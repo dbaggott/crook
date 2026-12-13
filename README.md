@@ -24,11 +24,16 @@ It is not a Claude Code plugin, and the marketplace does not list it.
 On the agent machine, with Go and Herdr's `hc` on `PATH`:
 
 ```bash
-go install github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/cmd/dnbg-inbox@<commit>
+GOBIN=<dir> go install github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/cmd/dnbg-inbox@<commit>
 ```
 
 `<commit>` is a commit of this repo: its tags name plugin releases, not Go
-module versions.
+module versions. `<dir>` is a folder on the login shell's `PATH`, which
+`zsh -lc 'echo $PATH'` (or your shell's equivalent) prints, such as
+`~/.local/bin`. Herdr, started from the Dock or Finder, runs programs with
+that `PATH`, without what an interactive shell adds to it (a version
+manager's `activate`, for example). Go's default install folder is often
+added only there.
 
 ## Use
 
@@ -41,7 +46,10 @@ dnbg-inbox act <item-id> <action-id> [--text <text>] [--for <duration>]
 keeps no state of its own. A `blocked` agent gets an item that jumps to it; a
 `done` or `idle` agent gets one item per ask in its `inbox.ask` label for its
 current turn, or, with no such label, an item showing the last lines of its
-screen.
+screen. For a harness it knows (Claude Code), those lines leave out the
+harness's own interface below the agent's output: the input box, its footer,
+and the status lines above it. Any other harness's lines are shown as they
+are.
 
 `act` carries out an effect action from an item: `reply` (`--text`),
 `dismiss`, `snooze` and `snooze-agent` (`--for`, Go duration syntax such as
@@ -51,11 +59,41 @@ Dismiss and snooze are labels on the agent's terminal, keyed to its turn, so
 the agent's next turn brings its cards back. Navigate actions, such as `jump`,
 are the surface's to run.
 
+## The Herdr mod
+
+`surfaces/herdr-mod/` draws the queue in Herdr: one group per agent, with
+Jump and Snooze agent on its header, and the agent's cards beneath it, each
+with its buttons. It runs `dnbg-inbox ls --json` on every machine that has an
+agent, again whenever an agent's status, turn or labels change and once a
+minute besides, and puts the item count on the Dock icon.
+
+Install the core on every machine with agents, then, on the machine running
+Herdr, from a checkout of this repo, link the mod into Herdr's mods folder
+and dock it:
+
+```bash
+ln -s "$PWD/dnbg-inbox/surfaces/herdr-mod" "${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/dnbg-inbox"
+dnbg-inbox/surfaces/herdr-mod/dock.sh
+```
+
+`dock.sh` puts the inbox at the right edge of the window, where it stays
+whichever space or tab is shown. Herdr's own layouts are read-only, so it
+works on a personal layout: it clones Herdr's `main` layout as
+`herdr-inbox` unless that exists (`dock.sh <name>` names another), adds the
+mod as a block once, and switches to it. It needs a running Herdr window and
+`jq`. The Dock badge is kept while the inbox is shown, and cleared when it closes.
+
+Herdr does not see changes behind the symlink. After updating the checkout,
+`touch -h "${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/dnbg-inbox"`
+reloads the mod.
+
 ## Develop
 
 ```bash
-cd dnbg-inbox/core && go vet ./... && go test ./...
+(cd dnbg-inbox/core && go vet ./... && go test ./...)
+(cd dnbg-inbox/surfaces/herdr-mod && node --test test/inbox.test.js && herdr-app check .)
 ```
 
-The tests run against a fake `hc` and validate the examples and `ls` output
-against the schemas.
+The core's tests run against a fake `hc` and validate the examples and `ls`
+output against the schemas. The mod's tests run its item handling, which
+imports nothing from Herdr, against the same examples.

@@ -272,7 +272,7 @@ func (LabelResolver) Resolve(_ context.Context, s Snapshot) ([]ResolvedAsk, bool
 }
 
 // GenericResolver claims every stopped agent with an idle item showing the
-// last lines of its screen.
+// last lines of its screen, after its harness's own interface (AgentOutput).
 type GenericResolver struct{}
 
 func (GenericResolver) Name() string { return "generic" }
@@ -282,6 +282,7 @@ func (GenericResolver) Resolve(_ context.Context, s Snapshot) ([]ResolvedAsk, bo
 	if err != nil {
 		return nil, false, err
 	}
+	text = AgentOutput(s.Terminal.Status.App, text)
 	return []ResolvedAsk{{Position: GenericPosition, Ask: Ask{Kind: KindIdle, Text: LastLines(text, ScreenLines)}}}, true, nil
 }
 
