@@ -9,7 +9,7 @@
   "properties": {
     "version": { "const": 1 },
     "writer": { "description": "The workflow that wrote the label, such as dnbg.", "type": "string", "minLength": 1 },
-    "turn": { "description": "The terminal's turn the label was written in.", "type": "integer", "minimum": 0 },
+    "turn": { "description": "The terminal's turn while the agent is stopped. A writer that runs before the agent stops, as a turn-end hook does, writes the turn the counter will advance to.", "type": "integer", "minimum": 0 },
     "asks": {
       "description": "One entry per thing owed to the operator; empty when nothing is.",
       "type": "array",

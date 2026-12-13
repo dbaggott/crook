@@ -140,3 +140,27 @@ func TestAskLabelAgreesWithSchema(t *testing.T) {
 		}
 	}
 }
+
+// The labels dnbg-workflow's turn-end hook is tested to write, one per closing
+// line, in tests/hooks.bats: each validates and parses.
+func TestDnbgTurnEndLabels(t *testing.T) {
+	files, err := filepath.Glob("../../../tests/fixtures/inbox-ask/*.json")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no labels: %v", err)
+	}
+	s := schema(t, "ask-label")
+	for _, file := range files {
+		t.Run(filepath.Base(file), func(t *testing.T) {
+			data, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := validate(t, s, data); err != nil {
+				t.Errorf("schema: %v", err)
+			}
+			if _, err := ParseAskLabel(string(data)); err != nil {
+				t.Errorf("ParseAskLabel: %v", err)
+			}
+		})
+	}
+}
