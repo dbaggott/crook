@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "t12:9:0",
+      "agent": { "address": "t12", "where": "api / 1", "title": "api", "harness": "codex", "status": "done" },
+      "ask": { "kind": "check", "text": "Try the new login page" },
+      "subject": {
+        "url": "https://github.com/acme/api/pull/570",
+        "kind": "github-pr",
+        "facts": [
+          { "name": "title", "value": "Rework the login page" },
+          { "name": "state", "value": "open" },
+          { "name": "review", "value": "review required" },
+          { "name": "checks", "value": "4 passing, 1 failing, 2 pending" },
+          { "name": "mergeable", "value": "mergeable (blocked)" },
+          { "name": "diff", "value": "+312 -40" },
+          { "name": "closes", "value": "https://github.com/acme/api/issues/561" }
+        ]
+      },
+      "actions": [
+        { "id": "reply", "label": "Reply", "kind": "effect", "scope": "item", "input": "text" },
+        { "id": "jump", "label": "Jump", "kind": "navigate", "scope": "agent", "target": { "terminal": "t12" } },
+        { "id": "dismiss", "label": "Dismiss", "kind": "effect", "scope": "item" },
+        { "id": "snooze", "label": "Snooze", "kind": "effect", "scope": "item", "input": "duration" },
+        { "id": "snooze-agent", "label": "Snooze agent", "kind": "effect", "scope": "agent", "input": "duration" },
+        { "id": "open", "label": "Open", "kind": "navigate", "scope": "item", "target": { "url": "https://github.com/acme/api/pull/570" } }
+      ],
+      "source": "label"
+    },
+    {
+      "id": "t12:9:1",
+      "agent": { "address": "t12", "where": "api / 1", "title": "api", "harness": "codex", "status": "done" },
+      "ask": { "kind": "merge", "text": "Merge the follow-up" },
+      "subject": {
+        "url": "https://github.com/acme/api/pull/571",
+        "kind": "github-pr",
+        "facts": [
+          { "name": "error", "value": "could not read the PR from GitHub: gh pr: exit status 1: could not resolve host: api.github.com" }
+        ]
+      },
+      "actions": [
+        { "id": "reply", "label": "Reply", "kind": "effect", "scope": "item", "input": "text" },
+        { "id": "jump", "label": "Jump", "kind": "navigate", "scope": "agent", "target": { "terminal": "t12" } },
+        { "id": "dismiss", "label": "Dismiss", "kind": "effect", "scope": "item" },
+        { "id": "snooze", "label": "Snooze", "kind": "effect", "scope": "item", "input": "duration" },
+        { "id": "snooze-agent", "label": "Snooze agent", "kind": "effect", "scope": "agent", "input": "duration" },
+        { "id": "open", "label": "Open", "kind": "navigate", "scope": "item", "target": { "url": "https://github.com/acme/api/pull/571" } }
+      ],
+      "source": "label"
+    }
+  ]
+}

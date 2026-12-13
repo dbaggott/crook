@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/github"
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/herdr"
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/inbox"
 )
@@ -25,8 +26,15 @@ const usage = `usage:
 `
 
 func main() {
-	in := inbox.New(herdr.Client{Runner: herdr.ExecRunner{}})
+	in := newInbox(herdr.ExecRunner{}, github.ExecRunner{})
 	os.Exit(run(context.Background(), in, os.Args[1:], time.Now, os.Stdout, os.Stderr))
+}
+
+// newInbox is the inbox with every subject provider registered.
+func newInbox(hc herdr.Runner, gh github.Runner) *inbox.Inbox {
+	in := inbox.New(herdr.Client{Runner: hc})
+	in.Providers = []inbox.SubjectProvider{github.PRProvider{Runner: gh}}
+	return in
 }
 
 // run is the command with its dependencies passed in; it returns the exit

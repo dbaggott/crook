@@ -28,6 +28,8 @@ type Item struct {
 
 	// position is the ask's position, the last part of ID.
 	position string
+	// provider is the subject provider that claimed Subject, if any.
+	provider SubjectProvider
 }
 
 // Agent is the terminal an item belongs to.

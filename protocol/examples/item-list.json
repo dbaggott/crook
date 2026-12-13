@@ -32,7 +32,7 @@
       "subject": {
         "url": "https://github.com/acme/api/pull/570",
         "kind": "github-pr",
-        "facts": [ { "name": "review", "value": "approved" }, { "name": "checks", "value": "passing" } ]
+        "facts": [ { "name": "review", "value": "approved" }, { "name": "checks", "value": "6 passing, 0 failing, 0 pending" } ]
       },
       "actions": [
         { "id": "reply", "label": "Reply", "kind": "effect", "scope": "item", "input": "text" },

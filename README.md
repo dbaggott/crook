@@ -21,7 +21,8 @@ It is not a Claude Code plugin, and the marketplace does not list it.
 
 ## Install
 
-On the agent machine, with Go and Herdr's `hc` on `PATH`:
+On the agent machine, with Go and Herdr's `hc` on `PATH`, and GitHub's `gh`
+logged in for the facts on pull requests:
 
 ```bash
 GOBIN=<dir> go install github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/cmd/dnbg-inbox@<commit>
@@ -50,6 +51,13 @@ screen. For a harness it knows (Claude Code), those lines leave out the
 harness's own interface below the agent's output: the input box, its footer,
 and the status lines above it. Any other harness's lines are shown as they
 are.
+
+An ask whose subject is a GitHub pull request URL gets the PR's title, state,
+review decision, checks, mergeable state, diff size and the issues it closes,
+and an `open` action. `ls` reads each PR once with `gh pr view`, all of them
+at the same time, and gives up on any not read within 10 seconds; a card whose
+PR could not be read gets an `error` fact instead, and `ls` still succeeds.
+`act` reads no facts, so a press never waits on GitHub.
 
 `act` carries out an effect action from an item: `reply` (`--text`),
 `dismiss`, `snooze` and `snooze-agent` (`--for`, Go duration syntax such as
@@ -94,6 +102,6 @@ reloads the mod.
 (cd dnbg-inbox/surfaces/herdr-mod && node --test test/inbox.test.js && herdr-app check .)
 ```
 
-The core's tests run against a fake `hc` and validate the examples and `ls`
-output against the schemas. The mod's tests run its item handling, which
-imports nothing from Herdr, against the same examples.
+The core's tests run against a fake `hc` and `gh` and validate the examples
+and `ls` output against the schemas. The mod's tests run its item handling,
+which imports nothing from Herdr, against the same examples.

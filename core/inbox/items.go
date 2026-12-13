@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/herdr"
 )
@@ -48,12 +50,22 @@ type AskResolver interface {
 	Resolve(ctx context.Context, s Snapshot) (asks []ResolvedAsk, claimed bool, err error)
 }
 
-// SubjectProvider adds facts and actions to an item whose subject URL it
-// recognises.
+// SubjectProvider adds a kind, actions and facts to an item whose subject URL
+// it recognises. Claim reads nothing, so computing items for `act` costs no
+// fetch; only `ls` asks for Facts.
 type SubjectProvider interface {
-	Name() string
-	Describe(ctx context.Context, item Item) (kind string, facts []Fact, actions []Action, ok bool, err error)
+	// Claim reports whether the provider recognises url, and if so the
+	// subject's kind and the actions it adds.
+	Claim(url string) (kind string, actions []Action, ok bool)
+	// Facts reads the facts about a URL the provider claimed. It returns by
+	// ctx's deadline, and a fact it could not read becomes a fact saying so.
+	Facts(ctx context.Context, url string) []Fact
 }
+
+// FactsTimeout bounds the fetching of every subject's facts in one Items
+// call, so a slow subject source costs cards their facts rather than holding
+// up `ls`.
+const FactsTimeout = 10 * time.Second
 
 // Inbox computes items from Herdr's terminals.
 type Inbox struct {
@@ -72,9 +84,10 @@ func New(client herdr.Client) *Inbox {
 }
 
 // Items returns the items of every live terminal, leaving out those
-// dismissed or snoozed for the current turn. A terminal that fails is left
-// out too, with its error in errs, so it hides no other agent's items; a
-// terminal that ended since the list was read is left out silently.
+// dismissed or snoozed for the current turn, with their subjects' facts. A
+// terminal that fails is left out too, with its error in errs, so it hides
+// no other agent's items; a terminal that ended since the list was read is
+// left out silently.
 func (in *Inbox) Items(ctx context.Context, nowMs int64) (items []Item, errs []error, err error) {
 	addrs, err := in.Herdr.List(ctx)
 	if err != nil {
@@ -96,10 +109,44 @@ func (in *Inbox) Items(ctx context.Context, nowMs int64) (items []Item, errs []e
 			errs = append(errs, err)
 		}
 	}
+	in.addFacts(ctx, items)
 	return items, errs, nil
 }
 
-// TerminalItems returns every item of one terminal, hidden ones included.
+// addFacts fills in the facts of every claimed subject, reading each distinct
+// URL once, all at the same time, within FactsTimeout.
+func (in *Inbox) addFacts(ctx context.Context, items []Item) {
+	ctx, cancel := context.WithTimeout(ctx, FactsTimeout)
+	defer cancel()
+	facts := map[string][]Fact{}
+	seen := map[string]bool{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for _, it := range items {
+		if it.provider == nil || seen[it.Subject.URL] {
+			continue
+		}
+		url := it.Subject.URL
+		seen[url] = true
+		wg.Add(1)
+		go func(p SubjectProvider) {
+			defer wg.Done()
+			got := p.Facts(ctx, url)
+			mu.Lock()
+			facts[url] = got
+			mu.Unlock()
+		}(it.provider)
+	}
+	wg.Wait()
+	for i := range items {
+		if items[i].provider != nil {
+			items[i].Subject.Facts = facts[items[i].Subject.URL]
+		}
+	}
+}
+
+// TerminalItems returns every item of one terminal, hidden ones included,
+// with their subjects claimed but without their facts.
 func (in *Inbox) TerminalItems(ctx context.Context, t herdr.Terminal) ([]Item, error) {
 	if t.Status == nil || t.Status.App == "" {
 		return nil, nil
@@ -142,28 +189,23 @@ func (in *Inbox) TerminalItems(ctx context.Context, t herdr.Terminal) ([]Item, e
 		}
 		if a.SubjectURL != "" {
 			it.Subject = &Subject{URL: a.SubjectURL}
-			if err := in.describe(ctx, &it); err != nil {
-				return nil, err
-			}
+			in.claim(&it)
 		}
 		items = append(items, it)
 	}
 	return items, nil
 }
 
-func (in *Inbox) describe(ctx context.Context, it *Item) error {
+// claim gives an item's subject to the first provider that recognises its
+// URL.
+func (in *Inbox) claim(it *Item) {
 	for _, p := range in.Providers {
-		kind, facts, actions, ok, err := p.Describe(ctx, *it)
-		if err != nil {
-			return fmt.Errorf("%s provider on %s: %w", p.Name(), it.Subject.URL, err)
-		}
-		if ok {
-			it.Subject.Kind, it.Subject.Facts = kind, facts
+		if kind, actions, ok := p.Claim(it.Subject.URL); ok {
+			it.Subject.Kind, it.provider = kind, p
 			it.Actions = append(it.Actions, actions...)
-			return nil
+			return
 		}
 	}
-	return nil
 }
 
 func (in *Inbox) screen(ctx context.Context, address string) func() (string, error) {
