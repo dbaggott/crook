@@ -1,0 +1,135 @@
+package inbox
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/herdr"
+)
+
+// fakeHC answers `hc` calls from an in-memory set of terminals, applies
+// labels to them, and records every argv it was given.
+type fakeHC struct {
+	terms   map[string]*herdr.Terminal
+	screens map[string]string
+	calls   [][]string
+	// listed are addresses `ls` lists that `get` does not know: terminals
+	// that ended between the two calls.
+	listed []string
+	// fail holds addresses whose every call fails.
+	fail map[string]bool
+}
+
+func newFakeHC(terms ...herdr.Terminal) *fakeHC {
+	f := &fakeHC{terms: map[string]*herdr.Terminal{}, screens: map[string]string{}, fail: map[string]bool{}}
+	for i := range terms {
+		t := terms[i]
+		if t.Labels == nil {
+			t.Labels = map[string]string{}
+		}
+		f.terms[t.Address] = &t
+	}
+	return f
+}
+
+func (f *fakeHC) Run(_ context.Context, args ...string) ([]byte, error) {
+	f.calls = append(f.calls, append([]string(nil), args...))
+	// Every call the client makes is `<cmd> --json -- <terminal> ...`, but ls.
+	if args[0] == "ls" {
+		addrs := make([]string, 0, len(f.terms))
+		for a := range f.terms {
+			addrs = append(addrs, a)
+		}
+		addrs = append(addrs, f.listed...)
+		sort.Strings(addrs)
+		var resp struct {
+			Terminals []map[string]string `json:"terminals"`
+		}
+		for _, a := range addrs {
+			resp.Terminals = append(resp.Terminals, map[string]string{"address": a})
+		}
+		return json.Marshal(resp)
+	}
+	if len(args) < 4 || args[1] != "--json" || args[2] != "--" {
+		return nil, fmt.Errorf("fake hc: unexpected argv %q", args)
+	}
+	if f.fail[args[3]] {
+		return nil, &herdr.Error{Command: args[0], Kind: "unavailable", Message: "fake failure"}
+	}
+	t, ok := f.terms[args[3]]
+	if !ok {
+		return nil, &herdr.Error{Command: args[0], Kind: herdr.NotFound, Message: "no terminal " + args[3]}
+	}
+	switch args[0] {
+	case "get":
+		return json.Marshal(t)
+	case "read":
+		return json.Marshal(map[string]any{"complete": true, "how": "screen", "text": f.screens[t.Address]})
+	case "label":
+		for _, kv := range args[4:] {
+			k, v, _ := strings.Cut(kv, "=")
+			if v == "" {
+				delete(t.Labels, k)
+			} else {
+				t.Labels[k] = v
+			}
+		}
+		return json.Marshal(t)
+	case "send":
+		return []byte(`{"started":null,"status":null,"turn":0}`), nil
+	}
+	return nil, fmt.Errorf("fake hc: unknown command %q", args[0])
+}
+
+// writes returns the calls that change something: label and send.
+func (f *fakeHC) writes() [][]string {
+	var out [][]string
+	for _, c := range f.calls {
+		if c[0] == "label" || c[0] == "send" {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func (f *fakeHC) inbox() *Inbox { return New(herdr.Client{Runner: f}) }
+
+func agent(address, state string, turn uint64, labels map[string]string) herdr.Terminal {
+	return herdr.Terminal{
+		Address: address,
+		Title:   "title " + address,
+		Turn:    turn,
+		Labels:  labels,
+		Status:  &herdr.Status{App: "claude-code", State: state},
+	}
+}
+
+func items(t *testing.T, f *fakeHC, nowMs int64) []Item {
+	t.Helper()
+	its, errs, err := f.inbox().Items(context.Background(), nowMs)
+	if err != nil || len(errs) != 0 {
+		t.Fatalf("Items: %v %v", err, errs)
+	}
+	return its
+}
+
+func ids(its []Item) []string {
+	out := make([]string, len(its))
+	for i, it := range its {
+		out[i] = it.ID
+	}
+	return out
+}
+
+func labelJSON(t *testing.T, l AskLabel) string {
+	t.Helper()
+	b, err := json.Marshal(l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}

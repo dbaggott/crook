@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "writer": "dnbg",
+  "turn": 9,
+  "asks": [
+    { "kind": "merge", "text": "Merge the PR", "subject": "https://github.com/acme/api/pull/570", "command": "gh pr merge 570 --squash" },
+    { "kind": "question", "text": "Keep the old flag?", "options": ["Keep it", "Drop it"] }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dbaggott/dnbg-plugins/dnbg-inbox/protocol/ask-label.schema.json",
+  "title": "inbox.ask label",
+  "description": "The value a workflow writes to the inbox.ask label on its agent's terminal (`hc label <t> inbox.ask=<json>`): what the agent's turn asks of the operator. The inbox ignores a label whose turn is not the terminal's current turn.",
+  "type": "object",
+  "required": ["version", "writer", "turn", "asks"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "writer": { "description": "The workflow that wrote the label, such as dnbg.", "type": "string", "minLength": 1 },
+    "turn": { "description": "The terminal's turn the label was written in.", "type": "integer", "minimum": 0 },
+    "asks": {
+      "description": "One entry per thing owed to the operator; empty when nothing is.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind", "text"],
+        "additionalProperties": false,
+        "properties": {
+          "kind": { "enum": ["question", "check", "merge"] },
+          "text": { "type": "string", "minLength": 1 },
+          "options": { "type": "array", "items": { "type": "string" } },
+          "subject": { "description": "The URL the ask is about.", "type": "string", "pattern": "^https?://[^/]" },
+          "command": { "description": "Shown to the operator, never run.", "type": "string" }
+        }
+      }
+    }
+  }
+}

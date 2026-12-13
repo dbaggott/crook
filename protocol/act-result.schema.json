@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dbaggott/dnbg-plugins/dnbg-inbox/protocol/act-result.schema.json",
+  "title": "dnbg-inbox act result",
+  "description": "What `dnbg-inbox act` prints. ok: the effect ran. stale: the item or the action no longer exists, and nothing ran. error: the effect could not run or failed; message says why. act exits 0 on ok and stale, 1 on error.",
+  "type": "object",
+  "required": ["version", "result"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "result": { "enum": ["ok", "stale", "error"] },
+    "message": { "type": "string" }
+  }
+}

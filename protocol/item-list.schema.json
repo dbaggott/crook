@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dbaggott/dnbg-plugins/dnbg-inbox/protocol/item-list.schema.json",
+  "title": "dnbg-inbox item list",
+  "description": "What `dnbg-inbox ls --json` prints: one item per ask of each agent's current turn.",
+  "type": "object",
+  "required": ["version", "items"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "items": { "type": "array", "items": { "$ref": "#/$defs/item" } }
+  },
+  "$defs": {
+    "item": {
+      "type": "object",
+      "required": ["id", "agent", "ask", "actions", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "<address>:<turn>:<position>; position is the ask's index in its label, or g for an item no label wrote.",
+          "type": "string",
+          "pattern": "^.+:[0-9]+:([0-9]+|g)$"
+        },
+        "agent": { "$ref": "#/$defs/agent" },
+        "ask": { "$ref": "#/$defs/ask" },
+        "subject": { "$ref": "#/$defs/subject" },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/action" } },
+        "source": { "description": "The resolver that produced the item.", "type": "string", "minLength": 1 }
+      }
+    },
+    "agent": {
+      "type": "object",
+      "required": ["address", "where", "title", "harness", "status"],
+      "additionalProperties": false,
+      "properties": {
+        "address": { "type": "string", "minLength": 1 },
+        "where": { "type": "string" },
+        "title": { "type": "string" },
+        "harness": { "description": "The app the agent's status names, such as claude-code.", "type": "string" },
+        "status": { "enum": ["blocked", "done", "idle"] }
+      }
+    },
+    "ask": {
+      "type": "object",
+      "required": ["kind", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["blocked", "idle", "question", "check", "merge"] },
+        "text": { "type": "string" },
+        "options": { "type": "array", "items": { "type": "string" } },
+        "command": { "description": "Shown to the operator, never run.", "type": "string" }
+      }
+    },
+    "subject": {
+      "type": "object",
+      "required": ["url"],
+      "additionalProperties": false,
+      "properties": {
+        "url": { "type": "string", "pattern": "^https?://" },
+        "kind": { "description": "Set by the subject provider that recognised the URL.", "type": "string" },
+        "facts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "value"],
+            "additionalProperties": false,
+            "properties": { "name": { "type": "string" }, "value": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "action": {
+      "type": "object",
+      "required": ["id", "label", "kind", "scope"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "label": { "type": "string" },
+        "kind": {
+          "description": "navigate: the surface runs it. effect: the surface runs `dnbg-inbox act <item-id> <action-id>`.",
+          "enum": ["navigate", "effect"]
+        },
+        "scope": {
+          "description": "item: acts on this card. agent: acts on every card of the agent, and is the same on each.",
+          "enum": ["item", "agent"]
+        },
+        "input": {
+          "description": "What the press takes from the operator: text is passed to act as --text, duration as --for (Go duration syntax; act's default is 1h).",
+          "enum": ["text", "duration"]
+        },
+        "target": {
+          "description": "Where a navigate action goes.",
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 1,
+          "additionalProperties": false,
+          "properties": {
+            "terminal": { "type": "string", "minLength": 1 },
+            "url": { "type": "string", "pattern": "^https?://" }
+          }
+        }
+      },
+      "if": { "properties": { "kind": { "const": "navigate" } } },
+      "then": { "required": ["target"] }
+    }
+  }
+}

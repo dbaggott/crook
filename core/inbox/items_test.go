@@ -1,0 +1,279 @@
+package inbox
+
+import (
+	"fmt"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/herdr"
+)
+
+const now = int64(1_800_000_000_000)
+
+func twoAsks(turn uint64) AskLabel {
+	return AskLabel{Version: 1, Writer: "test", Turn: turn, Asks: []LabelAsk{
+		{Kind: KindMerge, Text: "Merge it", Subject: "https://github.com/o/r/pull/1", Command: "gh pr merge 1"},
+		{Kind: KindQuestion, Text: "Which?", Options: []string{"a", "b"}},
+	}}
+}
+
+func TestStatusGates(t *testing.T) {
+	plain := herdr.Terminal{Address: "t1", Turn: 3, Labels: map[string]string{}}
+	noApp := herdr.Terminal{Address: "t2", Turn: 3, Status: &herdr.Status{State: StateIdle}}
+	working := agent("t3", StateWorking, 3, nil)
+	blocked := agent("t4", StateBlocked, 3, map[string]string{AskLabelKey: labelJSON(t, twoAsks(3))})
+	blocked.Status.Kind, blocked.Status.Msg = "question", "Pick one\n1. yes\n2. no"
+	bare := agent("t5", StateBlocked, 3, nil)
+	bare.Status.Kind = "permission"
+
+	f := newFakeHC(plain, noApp, working, blocked, bare)
+	got := items(t, f, now)
+	if want := []string{"t4:3:g", "t5:3:g"}; !reflect.DeepEqual(ids(got), want) {
+		t.Fatalf("ids = %v, want %v", ids(got), want)
+	}
+	if a := got[0].Ask; a.Kind != KindBlocked || a.Text != "Pick one\n1. yes\n2. no" {
+		t.Errorf("blocked with a label: ask = %+v, want the generic blocked ask carrying status.msg", a)
+	}
+	if got[0].Source != "generic" {
+		t.Errorf("source = %q, want generic", got[0].Source)
+	}
+	if a := got[1].Ask; a.Kind != KindBlocked || a.Text != "Needs you (permission)" {
+		t.Errorf("blocked without msg: ask = %+v", a)
+	}
+	for _, c := range f.calls {
+		if c[0] == "read" {
+			t.Errorf("read a screen for a terminal with no idle item: %q", c)
+		}
+	}
+}
+
+func TestDoneAgentWithLabel(t *testing.T) {
+	var last []string
+	for i := 1; i <= 15; i++ {
+		last = append(last, fmt.Sprintf("line %d", i))
+	}
+	last15 := strings.Join(last, "\n")
+	screen := strings.Repeat("old\n", 10) + last15 + "\n\n  \n"
+
+	cases := []struct {
+		name    string
+		label   string
+		wantIDs []string
+		check   func(t *testing.T, its []Item)
+	}{
+		{
+			name:    "current-turn label of two asks",
+			label:   labelJSON(t, twoAsks(7)),
+			wantIDs: []string{"t1:7:0", "t1:7:1"},
+			check: func(t *testing.T, its []Item) {
+				if !reflect.DeepEqual(its[0].Ask, Ask{Kind: KindMerge, Text: "Merge it", Command: "gh pr merge 1"}) {
+					t.Errorf("ask 0 = %+v", its[0].Ask)
+				}
+				if its[0].Subject == nil || its[0].Subject.URL != "https://github.com/o/r/pull/1" {
+					t.Errorf("subject 0 = %+v", its[0].Subject)
+				}
+				if !reflect.DeepEqual(its[1].Ask.Options, []string{"a", "b"}) || its[1].Subject != nil {
+					t.Errorf("item 1 = %+v", its[1])
+				}
+				for _, it := range its {
+					if it.Source != "label" {
+						t.Errorf("source = %q, want label", it.Source)
+					}
+				}
+			},
+		},
+		{
+			name:  "empty asks list",
+			label: labelJSON(t, AskLabel{Version: 1, Writer: "test", Turn: 7, Asks: []LabelAsk{}}),
+		},
+		{
+			name:    "previous-turn label",
+			label:   labelJSON(t, twoAsks(6)),
+			wantIDs: []string{"t1:7:g"},
+			check: func(t *testing.T, its []Item) {
+				if its[0].Ask.Kind != KindIdle || its[0].Ask.Text != last15 || its[0].Source != "generic" {
+					t.Errorf("item = %+v, want the generic idle item with the last 15 lines %q", its[0], last15)
+				}
+			},
+		},
+		{
+			name:    "unparseable label",
+			label:   `{"version":1,"writer":`,
+			wantIDs: []string{"t1:7:g"},
+			check: func(t *testing.T, its []Item) {
+				if its[0].Ask.Kind != KindIdle || !strings.Contains(its[0].Ask.Text, "inbox.ask label could not be read") {
+					t.Errorf("ask = %+v, want an idle ask saying the label could not be read", its[0].Ask)
+				}
+			},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFakeHC(agent("t1", StateDone, 7, map[string]string{AskLabelKey: c.label}))
+			f.screens["t1"] = screen
+			got := items(t, f, now)
+			if len(got) != len(c.wantIDs) || (len(got) > 0 && !reflect.DeepEqual(ids(got), c.wantIDs)) {
+				t.Fatalf("ids = %v, want %v", ids(got), c.wantIDs)
+			}
+			if c.check != nil {
+				c.check(t, got)
+			}
+		})
+	}
+}
+
+func TestOneTerminalDoesNotHideTheRest(t *testing.T) {
+	f := newFakeHC(agent("t1", StateBlocked, 1, nil), agent("t2", StateIdle, 1, nil), agent("t3", StateBlocked, 1, nil))
+	f.listed = []string{"t0"}
+	f.fail["t2"] = true
+	its, errs, err := f.inbox().Items(t.Context(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(its); !reflect.DeepEqual(got, []string{"t1:1:g", "t3:1:g"}) {
+		t.Errorf("ids = %v", got)
+	}
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "fake failure") {
+		t.Errorf("errs = %v, want t2's failure alone", errs)
+	}
+}
+
+func TestAgentActionsAreTheSameOnEveryItem(t *testing.T) {
+	f := newFakeHC(agent("t1", StateIdle, 7, map[string]string{AskLabelKey: labelJSON(t, twoAsks(7))}))
+	its := items(t, f, now)
+	agentActions := func(it Item) []Action {
+		var out []Action
+		for _, a := range it.Actions {
+			if a.Scope == ScopeAgent {
+				out = append(out, a)
+			}
+		}
+		return out
+	}
+	first := agentActions(its[0])
+	var gotIDs []string
+	for _, a := range first {
+		gotIDs = append(gotIDs, a.ID)
+	}
+	if want := []string{ActJump, ActSnoozeAgent}; !reflect.DeepEqual(gotIDs, want) {
+		t.Fatalf("agent-scope actions = %v, want %v", gotIDs, want)
+	}
+	for _, it := range its[1:] {
+		if !reflect.DeepEqual(agentActions(it), first) {
+			t.Errorf("%s agent actions %+v differ from %+v", it.ID, agentActions(it), first)
+		}
+	}
+}
+
+func TestDismissAndSnooze(t *testing.T) {
+	label := labelJSON(t, twoAsks(7))
+	start := time.UnixMilli(now)
+	press := func(t *testing.T, f *fakeHC, item, action string, d time.Duration) {
+		t.Helper()
+		if d == 0 {
+			d = DefaultSnooze
+		}
+		res := f.inbox().Act(t.Context(), Press{ItemID: item, ActionID: action, For: d}, start)
+		if res.Result != ResultOK {
+			t.Fatalf("act %s %s = %+v", item, action, res)
+		}
+	}
+
+	t.Run("dismissing position 0 hides only it", func(t *testing.T) {
+		f := newFakeHC(agent("t1", StateDone, 7, map[string]string{AskLabelKey: label}))
+		press(t, f, "t1:7:0", ActDismiss, 0)
+		if got := ids(items(t, f, now)); !reflect.DeepEqual(got, []string{"t1:7:1"}) {
+			t.Errorf("ids = %v", got)
+		}
+		if v := f.terms["t1"].Labels["inbox.dismissed.0"]; v != "7" {
+			t.Errorf("inbox.dismissed.0 = %q, want 7", v)
+		}
+	})
+
+	t.Run("agent snooze hides both until its time", func(t *testing.T) {
+		f := newFakeHC(agent("t1", StateDone, 7, map[string]string{AskLabelKey: label}))
+		press(t, f, "t1:7:1", ActSnoozeAgent, 0)
+		until := now + time.Hour.Milliseconds()
+		if v := f.terms["t1"].Labels[SnoozedAgentKey]; v != fmt.Sprintf("7:%d", until) {
+			t.Errorf("inbox.snoozed = %q", v)
+		}
+		if got := items(t, f, until-1); len(got) != 0 {
+			t.Errorf("before the time: ids = %v, want none", ids(got))
+		}
+		if got := ids(items(t, f, until)); !reflect.DeepEqual(got, []string{"t1:7:0", "t1:7:1"}) {
+			t.Errorf("at the time: ids = %v", got)
+		}
+	})
+
+	t.Run("item snooze length from --for", func(t *testing.T) {
+		f := newFakeHC(agent("t1", StateDone, 7, map[string]string{AskLabelKey: label}))
+		press(t, f, "t1:7:0", ActSnooze, 15*time.Minute)
+		if v := f.terms["t1"].Labels["inbox.snoozed.0"]; v != fmt.Sprintf("7:%d", now+15*time.Minute.Milliseconds()) {
+			t.Errorf("inbox.snoozed.0 = %q", v)
+		}
+		if got := ids(items(t, f, now)); !reflect.DeepEqual(got, []string{"t1:7:1"}) {
+			t.Errorf("ids = %v", got)
+		}
+	})
+
+	t.Run("a blocked item has no dismiss", func(t *testing.T) {
+		f := newFakeHC(agent("t1", StateBlocked, 7, nil))
+		its := items(t, f, now)
+		for _, a := range its[0].Actions {
+			if a.ID == ActDismiss {
+				t.Fatalf("blocked item has dismiss: %+v", its[0].Actions)
+			}
+		}
+		res := f.inbox().Act(t.Context(), Press{ItemID: "t1:7:g", ActionID: ActDismiss}, start)
+		if res.Result != ResultStale || len(f.writes()) != 0 {
+			t.Errorf("dismiss on blocked = %+v, writes %v", res, f.writes())
+		}
+	})
+
+	t.Run("a generic item's keys use g", func(t *testing.T) {
+		dismissed := newFakeHC(agent("t1", StateIdle, 7, nil))
+		press(t, dismissed, "t1:7:g", ActDismiss, 0)
+		snoozed := newFakeHC(agent("t1", StateIdle, 7, nil))
+		press(t, snoozed, "t1:7:g", ActSnooze, 0)
+		want := [][]string{
+			{"label", "--json", "--", "t1", "inbox.dismissed.g=7"},
+			{"label", "--json", "--", "t1", fmt.Sprintf("inbox.snoozed.g=7:%d", now+time.Hour.Milliseconds())},
+		}
+		if got := append(dismissed.writes(), snoozed.writes()...); !reflect.DeepEqual(got, want) {
+			t.Errorf("writes = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("values for another turn are ignored", func(t *testing.T) {
+		f := newFakeHC(agent("t1", StateDone, 8, map[string]string{
+			AskLabelKey:          labelJSON(t, twoAsks(8)),
+			"inbox.dismissed.0":  "7",
+			"inbox.snoozed.1":    fmt.Sprintf("7:%d", now+time.Hour.Milliseconds()),
+			SnoozedAgentKey:      fmt.Sprintf("7:%d", now+time.Hour.Milliseconds()),
+			"inbox.dismissed.g":  "8",
+			"inbox.snoozed.junk": "x",
+		}))
+		if got := ids(items(t, f, now)); !reflect.DeepEqual(got, []string{"t1:8:0", "t1:8:1"}) {
+			t.Errorf("ids = %v", got)
+		}
+	})
+}
+
+func TestItemID(t *testing.T) {
+	for _, id := range []string{"t1:7:0", "cremini/t8:22:g", "a:b/t3:0:12"} {
+		addr, turn, pos, err := ParseItemID(id)
+		if err != nil {
+			t.Fatalf("ParseItemID(%q): %v", id, err)
+		}
+		if back := ItemID(addr, turn, pos); back != id {
+			t.Errorf("round trip %q -> %q", id, back)
+		}
+	}
+	for _, bad := range []string{"", "t1", "t1:7", "t1:x:0", ":7:0", "t1:7:"} {
+		if _, _, _, err := ParseItemID(bad); err == nil {
+			t.Errorf("ParseItemID(%q) accepted", bad)
+		}
+	}
+}

@@ -1,0 +1,142 @@
+package inbox
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+)
+
+const protocolDir = "../../protocol"
+
+// schema compiles protocol/<name>.schema.json.
+func schema(t *testing.T, name string) *jsonschema.Schema {
+	t.Helper()
+	path, err := filepath.Abs(filepath.Join(protocolDir, name+".schema.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := jsonschema.NewCompiler().Compile(path)
+	if err != nil {
+		t.Fatalf("compile %s: %v", path, err)
+	}
+	return s
+}
+
+func validate(t *testing.T, s *jsonschema.Schema, data []byte) error {
+	t.Helper()
+	v, err := jsonschema.UnmarshalJSON(bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	return s.Validate(v)
+}
+
+// Every example under protocol/examples/ is named <schema>.json or
+// <schema>.<case>.json. Each validates against its schema and decodes into
+// its Go type with no field left over.
+func TestExamples(t *testing.T) {
+	types := map[string]func() any{
+		"item-list":  func() any { return &ItemList{} },
+		"ask-label":  func() any { return &AskLabel{} },
+		"act-result": func() any { return &ActResult{} },
+	}
+	files, err := filepath.Glob(filepath.Join(protocolDir, "examples", "*.json"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no examples: %v", err)
+	}
+	seen := map[string]bool{}
+	for _, file := range files {
+		name, _, _ := strings.Cut(filepath.Base(file), ".")
+		t.Run(filepath.Base(file), func(t *testing.T) {
+			newT, ok := types[name]
+			if !ok {
+				t.Fatalf("no schema named %s", name)
+			}
+			seen[name] = true
+			data, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := validate(t, schema(t, name), data); err != nil {
+				t.Errorf("schema: %v", err)
+			}
+			dec := json.NewDecoder(bytes.NewReader(data))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(newT()); err != nil {
+				t.Errorf("decode: %v", err)
+			}
+			if name == "ask-label" {
+				if _, err := ParseAskLabel(string(data)); err != nil {
+					t.Errorf("ParseAskLabel: %v", err)
+				}
+			}
+		})
+	}
+	for name := range types {
+		if !seen[name] {
+			t.Errorf("no example for %s", name)
+		}
+	}
+}
+
+func TestLsOutputValidates(t *testing.T) {
+	blocked := agent("t4", StateBlocked, 3, nil)
+	blocked.Status.Msg = "Pick one"
+	f := newFakeHC(
+		agent("t1", StateDone, 7, map[string]string{AskLabelKey: labelJSON(t, twoAsks(7))}),
+		agent("t2", StateIdle, 2, nil),
+		agent("t3", StateIdle, 2, map[string]string{AskLabelKey: "{"}),
+		blocked,
+	)
+	f.screens["t2"] = "done\n"
+	its := items(t, f, now)
+	if len(its) != 5 {
+		t.Fatalf("got %d items, want 5", len(its))
+	}
+	data, err := json.Marshal(ItemList{Version: ProtocolVersion, Items: its})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validate(t, schema(t, "item-list"), data); err != nil {
+		t.Errorf("ls output fails the schema: %v\n%s", err, data)
+	}
+}
+
+// ParseAskLabel and the schema accept and refuse the same labels.
+func TestAskLabelAgreesWithSchema(t *testing.T) {
+	s := schema(t, "ask-label")
+	cases := []string{
+		`{"version":1,"writer":"w","turn":0,"asks":[]}`,
+		`{"version":1,"writer":"w","turn":3,"asks":[{"kind":"check","text":"t","subject":"https://x.y/z","command":"c","options":["a"]}]}`,
+		`{"version":2,"writer":"w","turn":3,"asks":[]}`,
+		`{"writer":"w","turn":3,"asks":[]}`,
+		`{"version":1,"turn":3,"asks":[]}`,
+		`{"version":1,"writer":"","turn":3,"asks":[]}`,
+		`{"version":1,"writer":"w","asks":[]}`,
+		`{"version":1,"writer":"w","turn":-1,"asks":[]}`,
+		`{"version":1,"writer":"w","turn":3}`,
+		`{"version":1,"writer":"w","turn":3,"asks":[],"extra":1}`,
+		`{"version":1,"writer":"w","turn":3,"asks":[{"kind":"blocked","text":"t"}]}`,
+		`{"version":1,"writer":"w","turn":3,"asks":[{"kind":"check","text":""}]}`,
+		`{"version":1,"writer":"w","turn":3,"asks":[{"kind":"check"}]}`,
+		`{"version":1,"writer":"w","turn":3,"asks":[{"kind":"check","text":"t","subject":"ftp://x"}]}`,
+		`{"version":1,"writer":"w","turn":3,"asks":[{"kind":"check","text":"t","subject":"https:///x"}]}`,
+		`{"version":1,"writer":"w","turn":3,"asks":[{"kind":"check","text":"t","more":1}]}`,
+		`{"version":1,"writer":"w","turn":3,"asks":[]}}`,
+		`{"version":1,"writer":"w","turn":3,"asks":[]} {}`,
+		`{"version":1,"writer":"w","turn":3,"asks":[{"kind":"check","text":"t","subject":"HTTPS://x.y"}]}`,
+		`{"version":1,"writer":"w","turn":3,"asks":[{"kind":"check","text":"t","subject":"http://?q"}]}`,
+	}
+	for _, c := range cases {
+		schemaOK := validate(t, s, []byte(c)) == nil
+		_, err := ParseAskLabel(c)
+		if schemaOK != (err == nil) {
+			t.Errorf("%s: schema accepts=%v, ParseAskLabel err=%v", c, schemaOK, err)
+		}
+	}
+}
