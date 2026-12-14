@@ -129,11 +129,10 @@ type Target struct {
 type AskLabel struct {
 	Version int    `json:"version"`
 	Writer  string `json:"writer"`
-	Turn    uint64 `json:"turn"`
-	// Ended, when set, says the label counts turns itself: Turn is the
-	// writer's own turn number, and Ended whether that turn has ended. Unset,
-	// Turn is the terminal's turn as Herdr counts it.
-	Ended *bool      `json:"ended,omitempty"`
+	// Turn is the writer's own turn number, and Ended whether that turn has
+	// ended.
+	Turn  uint64     `json:"turn"`
+	Ended bool       `json:"ended"`
 	Asks  []LabelAsk `json:"asks"`
 }
 
@@ -144,6 +143,8 @@ type LabelAsk struct {
 	Options []string `json:"options,omitempty"`
 	Subject string   `json:"subject,omitempty"`
 	Command string   `json:"command,omitempty"`
+	// ID is the writer's own key for the ask, if it gave one.
+	ID string `json:"id,omitempty"`
 }
 
 // Results of `act`.

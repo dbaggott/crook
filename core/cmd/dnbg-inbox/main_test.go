@@ -149,7 +149,7 @@ func TestUsage(t *testing.T) {
 const prSubject = "https://github.com/o/r/pull/5"
 
 // prLabel is a label for t1's turn 4 whose one ask is about prSubject.
-const prLabel = `{"version":1,"writer":"test","turn":4,"asks":[{"kind":"merge","text":"Merge it","subject":"` + prSubject + `"}]}`
+const prLabel = `{"version":1,"writer":"test","turn":4,"ended":true,"asks":[{"kind":"merge","text":"Merge it","subject":"` + prSubject + `"}]}`
 
 // lsPRItem runs `ls --json` on prLabel and returns its one item, after
 // checking the output against the item-list schema.
@@ -218,7 +218,7 @@ func TestLsGitHubUnreachable(t *testing.T) {
 }
 
 func TestLsNonPRSubjectRunsNoGH(t *testing.T) {
-	label := `{"version":1,"writer":"test","turn":4,"asks":[{"kind":"check","text":"Look","subject":"https://github.com/o/r/issues/5"}]}`
+	label := `{"version":1,"writer":"test","turn":4,"ended":true,"asks":[{"kind":"check","text":"Look","subject":"https://github.com/o/r/issues/5"}]}`
 	gh := &stubGH{}
 	code, out, errOut := runWith(t, &stubHC{label: label}, gh, "ls", "--json")
 	if code != 0 || strings.Contains(out, `"kind":"github-pr"`) || strings.Contains(out, `"facts"`) {
@@ -231,7 +231,7 @@ func TestLsNonPRSubjectRunsNoGH(t *testing.T) {
 
 func TestActRunsNoGH(t *testing.T) {
 	gh := &stubGH{}
-	code, out, errOut := runWith(t, &stubHC{label: prLabel}, gh, "act", "t1:4:0", "dismiss")
+	code, out, errOut := runWith(t, &stubHC{label: prLabel}, gh, "act", "t1:w4:0", "dismiss")
 	if code != 0 || !strings.Contains(out, `"result":"ok"`) {
 		t.Fatalf("exit %d, out %s, stderr %s", code, out, errOut)
 	}
@@ -241,14 +241,14 @@ func TestActRunsNoGH(t *testing.T) {
 }
 
 // dnbgMergeLabel is dnbg's label for t1's turn 4 asking for prSubject's merge.
-const dnbgMergeLabel = `{"version":1,"writer":"dnbg","turn":4,"asks":[{"kind":"merge","text":"Merge it","subject":"` + prSubject + `","command":"$(rm -rf ~)"}]}`
+const dnbgMergeLabel = `{"version":1,"writer":"dnbg","turn":4,"ended":true,"asks":[{"kind":"merge","text":"Merge it","subject":"` + prSubject + `","command":"$(rm -rf ~)"}]}`
 
 func TestLsOffersMergeWithoutTheScript(t *testing.T) {
 	code, out, errOut := runWith(t, &stubHC{label: dnbgMergeLabel}, &stubGH{}, "ls", "--json")
 	if code != 0 || !strings.Contains(out, `{"id":"merge","label":"Merge","kind":"effect","scope":"item"}`) {
 		t.Errorf("exit %d, out %s, stderr %s", code, out, errOut)
 	}
-	code, out, _ = runWith(t, &stubHC{label: dnbgMergeLabel}, &stubGH{}, "act", "t1:4:0", "merge")
+	code, out, _ = runWith(t, &stubHC{label: dnbgMergeLabel}, &stubGH{}, "act", "t1:w4:0", "merge")
 	if code != 1 || !strings.Contains(out, "no dnbg-workflow is installed") {
 		t.Errorf("act without the script: exit %d, out %s", code, out)
 	}
@@ -280,7 +280,7 @@ func TestActMerge(t *testing.T) {
 		hc := &stubHC{label: dnbgMergeLabel}
 		in := newInbox(hc, &stubGH{}, workflow.Merger{Runner: sc, Scripts: func() (string, error) { return dir, nil }})
 		var out, errOut strings.Builder
-		code := run(t.Context(), in, []string{"act", "t1:4:0", "merge"}, clock, &out, &errOut)
+		code := run(t.Context(), in, []string{"act", "t1:w4:0", "merge"}, clock, &out, &errOut)
 		var res inbox.ActResult
 		if err := json.Unmarshal([]byte(out.String()), &res); err != nil || code != c.code || res.Result != c.result || !strings.Contains(res.Message, c.has) {
 			t.Errorf("%q: exit %d, out %s, stderr %s", c.out, code, out.String(), errOut.String())

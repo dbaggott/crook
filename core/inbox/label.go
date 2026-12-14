@@ -20,6 +20,10 @@ const maxTurn = 1<<53 - 1
 // subjectURL is the schema's pattern for an ask's subject.
 var subjectURL = regexp.MustCompile(`^https?://[^/]`)
 
+// askID is the schema's pattern for an ask's id. It holds no `:`, which
+// separates the parts of an item id (ParseItemID).
+var askID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+
 // ParseAskLabel decodes and validates an `inbox.ask` value against
 // protocol/ask-label.schema.json; the tests hold the two to the same cases.
 func ParseAskLabel(value string) (AskLabel, error) {
@@ -29,7 +33,7 @@ func ParseAskLabel(value string) (AskLabel, error) {
 		Writer  string          `json:"writer"`
 		Turn    json.RawMessage `json:"turn"`
 		Ended   json.RawMessage `json:"ended"`
-		Asks    []LabelAsk      `json:"asks"`
+		Asks    []wireAsk       `json:"asks"`
 	}
 	var l AskLabel
 	dec := json.NewDecoder(bytes.NewReader([]byte(value)))
@@ -54,21 +58,32 @@ func ParseAskLabel(value string) (AskLabel, error) {
 	if !turn.IsInt() || turn.Sign() < 0 || turn.Cmp(big.NewRat(maxTurn, 1)) > 0 {
 		return l, fmt.Errorf("turn %s is not an integer from 0 to %d", wire.Turn, maxTurn)
 	}
-	l = AskLabel{Version: ProtocolVersion, Writer: wire.Writer, Turn: turn.Num().Uint64(), Asks: wire.Asks}
-	if wire.Ended != nil {
-		var ended bool
-		if err := json.Unmarshal(wire.Ended, &ended); err != nil || string(wire.Ended) == "null" {
-			return l, fmt.Errorf("ended %s is not true or false", wire.Ended)
-		}
-		l.Ended = &ended
+	if wire.Ended == nil {
+		return l, errors.New("ended is missing")
 	}
+	var ended bool
+	if err := json.Unmarshal(wire.Ended, &ended); err != nil || string(wire.Ended) == "null" {
+		return l, fmt.Errorf("ended %s is not true or false", wire.Ended)
+	}
+	l = AskLabel{Version: ProtocolVersion, Writer: wire.Writer, Turn: turn.Num().Uint64(), Ended: ended}
 	if l.Writer == "" {
 		return l, errors.New("writer is empty")
 	}
-	if l.Asks == nil {
+	if wire.Asks == nil {
 		return l, errors.New("asks is missing")
 	}
-	for i, a := range l.Asks {
+	l.Asks = make([]LabelAsk, len(wire.Asks))
+	for i, w := range wire.Asks {
+		a := w.LabelAsk
+		if w.ID != nil {
+			if err := json.Unmarshal(w.ID, &a.ID); err != nil || string(w.ID) == "null" {
+				return l, fmt.Errorf("asks[%d]: id %s is not a string", i, w.ID)
+			}
+			if !askID.MatchString(a.ID) {
+				return l, fmt.Errorf("asks[%d]: id %q does not match %s", i, a.ID, askID)
+			}
+		}
+		l.Asks[i] = a
 		switch a.Kind {
 		case KindQuestion, KindCheck, KindMerge:
 		default:
@@ -82,6 +97,13 @@ func ParseAskLabel(value string) (AskLabel, error) {
 		}
 	}
 	return l, nil
+}
+
+// wireAsk is an ask as the label holds it. Its id is read raw, so that a null
+// or a number is refused rather than read as no id.
+type wireAsk struct {
+	LabelAsk
+	ID json.RawMessage `json:"id"`
 }
 
 // number reads the JSON number raw holds by value, as the schema's validator

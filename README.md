@@ -19,6 +19,18 @@ It is not a Claude Code plugin, and the marketplace does not list it.
   - `ask-label.schema.json`: the `inbox.ask` label an agent's workflow writes
     on its terminal to say what its turn asks.
 
+## Harnesses
+
+dnbg-workflow writes the inbox contract
+([`protocol/contract.md`](protocol/contract.md)) for these harnesses:
+
+- **Claude Code**: writes the contract at turn start, turn end, and a new or
+  cleared session's start.
+- **Codex**: not yet, https://github.com/dbaggott/dnbg-plugins/issues/271.
+- **OpenCode**: not yet, https://github.com/dbaggott/dnbg-plugins/issues/272.
+- **Antigravity CLI**: not yet,
+  https://github.com/dbaggott/dnbg-plugins/issues/273.
+
 ## Install
 
 On the agent machine, with Go and Herdr's `hc` on `PATH`, and GitHub's `gh`

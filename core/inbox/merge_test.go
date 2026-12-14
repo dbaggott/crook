@@ -35,7 +35,7 @@ func (m *fakeMerger) Merge(_ context.Context, url string) ActResult {
 const mergePR = "https://github.com/o/r/pull/1"
 
 func mergeLabel(t *testing.T, writer, kind, subject string) string {
-	return labelJSON(t, AskLabel{Version: 1, Writer: writer, Turn: 7, Asks: []LabelAsk{
+	return labelJSON(t, AskLabel{Version: 1, Writer: writer, Turn: 7, Ended: true, Asks: []LabelAsk{
 		{Kind: kind, Text: "Merge it", Subject: subject},
 	}})
 }
@@ -85,7 +85,7 @@ func TestMergePress(t *testing.T) {
 	want := ActResult{Version: ProtocolVersion, Result: ResultOK, Message: "Merged."}
 	m := &fakeMerger{res: want}
 	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{AskLabelKey: mergeLabel(t, WriterDnbg, KindMerge, mergePR)}))
-	res := mergeInbox(f, m).Act(t.Context(), Press{ItemID: "t1:7:0", ActionID: ActMerge}, time.UnixMilli(now))
+	res := mergeInbox(f, m).Act(t.Context(), Press{ItemID: "t1:w7:0", ActionID: ActMerge}, time.UnixMilli(now))
 	if !reflect.DeepEqual(res, want) {
 		t.Errorf("result = %+v, want the merger's %+v", res, want)
 	}
@@ -99,8 +99,8 @@ func TestMergePress(t *testing.T) {
 
 func TestMergeStaleRunsNothing(t *testing.T) {
 	m := &fakeMerger{}
-	f := newFakeHC(agent("t1", StateDone, 8, map[string]string{AskLabelKey: mergeLabel(t, WriterDnbg, KindMerge, mergePR)}))
-	res := mergeInbox(f, m).Act(t.Context(), Press{ItemID: "t1:7:0", ActionID: ActMerge}, time.UnixMilli(now))
+	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{AskLabelKey: mergeLabel(t, WriterDnbg, KindMerge, mergePR)}))
+	res := mergeInbox(f, m).Act(t.Context(), Press{ItemID: "t1:w6:0", ActionID: ActMerge}, time.UnixMilli(now))
 	if res.Result != ResultStale || len(m.urls) != 0 {
 		t.Errorf("result = %+v, merged %q", res, m.urls)
 	}
@@ -110,7 +110,7 @@ func TestMergeWithoutMerger(t *testing.T) {
 	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{AskLabelKey: mergeLabel(t, WriterDnbg, KindMerge, mergePR)}))
 	in := f.inbox()
 	in.Providers = []SubjectProvider{prProvider{}}
-	if res := in.Act(t.Context(), Press{ItemID: "t1:7:0", ActionID: ActMerge}, time.UnixMilli(now)); res.Result != ResultError {
+	if res := in.Act(t.Context(), Press{ItemID: "t1:w7:0", ActionID: ActMerge}, time.UnixMilli(now)); res.Result != ResultError {
 		t.Errorf("result = %+v, want error", res)
 	}
 }

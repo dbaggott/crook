@@ -162,11 +162,10 @@ func (in *Inbox) addFacts(ctx context.Context, items []Item) {
 // TerminalItems returns every item of one terminal, hidden ones included,
 // with their subjects claimed but without their facts.
 //
-// An agent whose `inbox.ask` label counts turns itself and says its turn has
-// ended gets that label's asks unless Herdr reports it blocked or in error,
-// since a harness may go on reporting `working` after the turn ends, while
-// background work it started runs. Any other agent gets items by Herdr's
-// status and turn.
+// An agent whose `inbox.ask` label says its turn has ended gets that label's
+// asks unless Herdr reports it blocked or in error, since a harness may go on
+// reporting `working` after the turn ends, while background work it started
+// runs. Any other agent gets items by Herdr's status and turn.
 func (in *Inbox) TerminalItems(ctx context.Context, t herdr.Terminal) ([]Item, error) {
 	if t.Status == nil || t.Status.App == "" {
 		return nil, nil
@@ -226,15 +225,14 @@ func (in *Inbox) TerminalItems(ctx context.Context, t herdr.Terminal) ([]Item, e
 	return items, nil
 }
 
-// endedLabel returns t's `inbox.ask` label when it counts turns itself and
-// says its turn has ended.
+// endedLabel returns t's `inbox.ask` label when it says its turn has ended.
 func endedLabel(t herdr.Terminal) (AskLabel, bool) {
 	raw, ok := t.Labels[AskLabelKey]
 	if !ok {
 		return AskLabel{}, false
 	}
 	l, err := ParseAskLabel(raw)
-	return l, err == nil && l.Ended != nil && *l.Ended
+	return l, err == nil && l.Ended
 }
 
 // offersMerge reports whether an ask gets Merge: a merge ask about a pull
@@ -271,7 +269,7 @@ func (in *Inbox) screen(ctx context.Context, address string) func() (string, err
 // HerdrTurn is the turn key of Herdr's turn n.
 func HerdrTurn(n uint64) string { return strconv.FormatUint(n, 10) }
 
-// WriterTurn is the turn key of turn n of a label that counts turns itself.
+// WriterTurn is the turn key of a label's turn n.
 // Its prefix keeps a dismiss or snooze recorded under one counter from
 // matching a turn of the other.
 func WriterTurn(n uint64) string { return "w" + strconv.FormatUint(n, 10) }
@@ -379,11 +377,11 @@ func optionActions(p Picker, actions []Action) ([]Action, map[string][]string) {
 	return append(out, actions...), keys
 }
 
-// LabelResolver reads the `inbox.ask` label. It claims the agent when the
-// label is for the current turn, and when the label cannot be read, in which
-// case the agent gets an idle item saying so. A label that counts turns itself
-// and says a turn has started leaves the agent to the next resolver: its turn
-// ended without the label being written, as an interrupted one does.
+// LabelResolver claims the agent when its `inbox.ask` label cannot be read,
+// with an idle item saying so. A label that says its turn has ended reaches no
+// resolver (TerminalItems), and one that says a turn has started leaves the
+// agent to the next resolver: its turn ended without the label being written,
+// as an interrupted one does.
 type LabelResolver struct{}
 
 func (LabelResolver) Name() string { return "label" }
@@ -393,17 +391,13 @@ func (LabelResolver) Resolve(_ context.Context, s Snapshot) ([]ResolvedAsk, bool
 	if !ok {
 		return nil, false, nil
 	}
-	l, err := ParseAskLabel(raw)
-	if err != nil {
+	if _, err := ParseAskLabel(raw); err != nil {
 		return []ResolvedAsk{{
 			Position: GenericPosition,
 			Ask:      Ask{Kind: KindIdle, Text: "The " + AskLabelKey + " label could not be read: " + err.Error()},
 		}}, true, nil
 	}
-	if l.Ended != nil || l.Turn != s.Terminal.Turn {
-		return nil, false, nil
-	}
-	return labelAsks(l), true, nil
+	return nil, false, nil
 }
 
 // labelAsks returns a label's asks, each at its index in the label.

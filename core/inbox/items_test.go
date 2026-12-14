@@ -13,7 +13,7 @@ import (
 const now = int64(1_800_000_000_000)
 
 func twoAsks(turn uint64) AskLabel {
-	return AskLabel{Version: 1, Writer: "test", Turn: turn, Asks: []LabelAsk{
+	return AskLabel{Version: 1, Writer: "test", Turn: turn, Ended: true, Asks: []LabelAsk{
 		{Kind: KindMerge, Text: "Merge it", Subject: "https://github.com/o/r/pull/1", Command: "gh pr merge 1"},
 		{Kind: KindQuestion, Text: "Which?", Options: []string{"a", "b"}},
 	}}
@@ -61,7 +61,7 @@ func TestAgentThatHasFinishedNoTurn(t *testing.T) {
 	)
 	f.screens["t3"] = "Error: could not start\n"
 	got := items(t, f, now)
-	if want := []string{"t3:0:g", "t4:0:0", "t4:0:1", "t5:0:g"}; !reflect.DeepEqual(ids(got), want) {
+	if want := []string{"t3:0:g", "t4:w0:0", "t4:w0:1", "t5:0:g"}; !reflect.DeepEqual(ids(got), want) {
 		t.Fatalf("ids = %v, want %v: the error agent and the labelled agents get cards, the screen of no other is read", ids(got), want)
 	}
 	for _, c := range f.calls {
@@ -86,9 +86,9 @@ func TestDoneAgentWithLabel(t *testing.T) {
 		check   func(t *testing.T, its []Item)
 	}{
 		{
-			name:    "current-turn label of two asks",
+			name:    "ended label of two asks",
 			label:   labelJSON(t, twoAsks(7)),
-			wantIDs: []string{"t1:7:0", "t1:7:1"},
+			wantIDs: []string{"t1:w7:0", "t1:w7:1"},
 			check: func(t *testing.T, its []Item) {
 				if !reflect.DeepEqual(its[0].Ask, Ask{Kind: KindMerge, Text: "Merge it", Command: "gh pr merge 1"}) {
 					t.Errorf("ask 0 = %+v", its[0].Ask)
@@ -108,11 +108,11 @@ func TestDoneAgentWithLabel(t *testing.T) {
 		},
 		{
 			name:  "empty asks list",
-			label: labelJSON(t, AskLabel{Version: 1, Writer: "test", Turn: 7, Asks: []LabelAsk{}}),
+			label: labelJSON(t, AskLabel{Version: 1, Writer: "test", Turn: 7, Ended: true, Asks: []LabelAsk{}}),
 		},
 		{
-			name:    "previous-turn label",
-			label:   labelJSON(t, twoAsks(6)),
+			name:    "started label",
+			label:   writerLabel(t, 8, false),
 			wantIDs: []string{"t1:7:g"},
 			check: func(t *testing.T, its []Item) {
 				if its[0].Ask.Kind != KindIdle || its[0].Ask.Text != last15 || its[0].Source != "generic" {
@@ -238,37 +238,37 @@ func TestDismissAndSnooze(t *testing.T) {
 
 	t.Run("dismissing position 0 hides only it", func(t *testing.T) {
 		f := newFakeHC(agent("t1", StateDone, 7, map[string]string{AskLabelKey: label}))
-		press(t, f, "t1:7:0", ActDismiss, 0)
-		if got := ids(items(t, f, now)); !reflect.DeepEqual(got, []string{"t1:7:1"}) {
+		press(t, f, "t1:w7:0", ActDismiss, 0)
+		if got := ids(items(t, f, now)); !reflect.DeepEqual(got, []string{"t1:w7:1"}) {
 			t.Errorf("ids = %v", got)
 		}
-		if v := f.terms["t1"].Labels["inbox.dismissed.0"]; v != "7" {
-			t.Errorf("inbox.dismissed.0 = %q, want 7", v)
+		if v := f.terms["t1"].Labels["inbox.dismissed.0"]; v != "w7" {
+			t.Errorf("inbox.dismissed.0 = %q, want w7", v)
 		}
 	})
 
 	t.Run("agent snooze hides both until its time", func(t *testing.T) {
 		f := newFakeHC(agent("t1", StateDone, 7, map[string]string{AskLabelKey: label}))
-		press(t, f, "t1:7:1", ActSnoozeAgent, 0)
+		press(t, f, "t1:w7:1", ActSnoozeAgent, 0)
 		until := now + time.Hour.Milliseconds()
-		if v := f.terms["t1"].Labels[SnoozedAgentKey]; v != fmt.Sprintf("7:%d", until) {
+		if v := f.terms["t1"].Labels[SnoozedAgentKey]; v != fmt.Sprintf("w7:%d", until) {
 			t.Errorf("inbox.snoozed = %q", v)
 		}
 		if got := items(t, f, until-1); len(got) != 0 {
 			t.Errorf("before the time: ids = %v, want none", ids(got))
 		}
-		if got := ids(items(t, f, until)); !reflect.DeepEqual(got, []string{"t1:7:0", "t1:7:1"}) {
+		if got := ids(items(t, f, until)); !reflect.DeepEqual(got, []string{"t1:w7:0", "t1:w7:1"}) {
 			t.Errorf("at the time: ids = %v", got)
 		}
 	})
 
 	t.Run("item snooze length from --for", func(t *testing.T) {
 		f := newFakeHC(agent("t1", StateDone, 7, map[string]string{AskLabelKey: label}))
-		press(t, f, "t1:7:0", ActSnooze, 15*time.Minute)
-		if v := f.terms["t1"].Labels["inbox.snoozed.0"]; v != fmt.Sprintf("7:%d", now+15*time.Minute.Milliseconds()) {
+		press(t, f, "t1:w7:0", ActSnooze, 15*time.Minute)
+		if v := f.terms["t1"].Labels["inbox.snoozed.0"]; v != fmt.Sprintf("w7:%d", now+15*time.Minute.Milliseconds()) {
 			t.Errorf("inbox.snoozed.0 = %q", v)
 		}
-		if got := ids(items(t, f, now)); !reflect.DeepEqual(got, []string{"t1:7:1"}) {
+		if got := ids(items(t, f, now)); !reflect.DeepEqual(got, []string{"t1:w7:1"}) {
 			t.Errorf("ids = %v", got)
 		}
 	})
@@ -304,13 +304,13 @@ func TestDismissAndSnooze(t *testing.T) {
 	t.Run("values for another turn are ignored", func(t *testing.T) {
 		f := newFakeHC(agent("t1", StateDone, 8, map[string]string{
 			AskLabelKey:          labelJSON(t, twoAsks(8)),
-			"inbox.dismissed.0":  "7",
-			"inbox.snoozed.1":    fmt.Sprintf("7:%d", now+time.Hour.Milliseconds()),
-			SnoozedAgentKey:      fmt.Sprintf("7:%d", now+time.Hour.Milliseconds()),
-			"inbox.dismissed.g":  "8",
+			"inbox.dismissed.0":  "w7",
+			"inbox.snoozed.1":    fmt.Sprintf("w7:%d", now+time.Hour.Milliseconds()),
+			SnoozedAgentKey:      fmt.Sprintf("w7:%d", now+time.Hour.Milliseconds()),
+			"inbox.dismissed.g":  "w8",
 			"inbox.snoozed.junk": "x",
 		}))
-		if got := ids(items(t, f, now)); !reflect.DeepEqual(got, []string{"t1:8:0", "t1:8:1"}) {
+		if got := ids(items(t, f, now)); !reflect.DeepEqual(got, []string{"t1:w8:0", "t1:w8:1"}) {
 			t.Errorf("ids = %v", got)
 		}
 	})
@@ -333,16 +333,16 @@ func TestItemID(t *testing.T) {
 	}
 }
 
-// writerLabel is twoAsks at turn n of a label that counts turns itself.
+// writerLabel is twoAsks at turn n, ended or started.
 func writerLabel(t *testing.T, n uint64, ended bool) string {
 	l := twoAsks(n)
-	l.Ended = &ended
+	l.Ended = ended
 	return labelJSON(t, l)
 }
 
 // A harness can go on reporting working after its turn ends, while background
-// work it started runs, and Herdr's turn moves only when it stops working. A
-// label that counts turns itself carries the turn's end and identity instead.
+// work it started runs, and Herdr's turn moves only when it stops working. The
+// label carries the turn's end and identity instead.
 func TestLabelThatCountsTurns(t *testing.T) {
 	start := time.UnixMilli(now)
 	hour := now + time.Hour.Milliseconds()
@@ -437,7 +437,7 @@ func TestLabelThatCountsTurns(t *testing.T) {
 			want   []string
 		}{
 			{"Herdr's values, a writer's turn", agent("t1", StateWorking, 5, map[string]string{AskLabelKey: writerLabel(t, 5, true)}), herdrValues, []string{"t1:w5:0", "t1:w5:1"}},
-			{"a writer's values, Herdr's turn", agent("t1", StateDone, 5, map[string]string{AskLabelKey: labelJSON(t, twoAsks(5))}), writerValues, []string{"t1:5:0", "t1:5:1"}},
+			{"a writer's values, Herdr's turn", agent("t1", StateDone, 5, map[string]string{}), writerValues, []string{"t1:5:g"}},
 			{"a writer's values, its own turn", agent("t1", StateWorking, 5, map[string]string{AskLabelKey: writerLabel(t, 5, true)}), writerValues, []string{}},
 		}
 		for _, c := range cases {

@@ -218,23 +218,6 @@ retired one leaves a gap.
 Where the code does not yet follow a principle, each with the issue that
 removes it:
 
-- **P1.** The label's `ended` is optional: without it, a label is read for
-  Herdr's turn while Herdr reports the agent stopped (`LabelResolver` in
-  `core/inbox/items.go`, `protocol/ask-label.schema.json`). Removed by
-  https://github.com/dbaggott/dnbg-plugins/issues/268.
-- **P11.** The contract's writer rules are not written down; parts of them are
-  in the schema's descriptions and in the comments of dnbg's writer
-  (`dnbg-workflow/hooks/checks/write-inbox-ask.sh`). Its session-start write is
-  in neither, and dnbg's writer does not make it, so a new session shows the
-  previous session's asks. Removed by
-  https://github.com/dbaggott/dnbg-plugins/issues/268.
-- **P3.** dnbg's writer makes an ask of `**Your move:** nothing`
-  (`write-inbox-ask.sh`). Removed by
-  https://github.com/dbaggott/dnbg-plugins/issues/268.
-- **P8.** dnbg's writer raises the turn at turn end, not turn start, so a turn
-  that never ends shares the previous turn's number and a dismissal outlives
-  its turn (`write-inbox-ask.sh`). Removed by
-  https://github.com/dbaggott/dnbg-plugins/issues/268.
 - **P6.** The card decision is split across three paths in `TerminalItems`
   (`core/inbox/items.go`): a blocked agent, an ended label, and the resolvers
   for every other stopped agent. A malformed label becomes a card through
@@ -248,13 +231,13 @@ removes it:
   in `items.go`; `AgentOutput`, `claudeCodeOutput` and `codexOutput` in
   `core/inbox/screen.go`). The error card shows the screen, not Herdr's status
   message. Removed by https://github.com/dbaggott/dnbg-plugins/issues/269.
-- **P2.** An agent in `error` whose label has no `ended` and matches Herdr's
-  turn gets the label's asks, not the error card, since `LabelResolver` claims
-  it before `GenericResolver` (`items.go`). Removed by
+- **P2.** An agent in `error` whose label cannot be read gets a card saying
+  so, not the error card, since `LabelResolver` claims it before
+  `GenericResolver` (`items.go`). Removed by
   https://github.com/dbaggott/dnbg-plugins/issues/269.
 - **P7.** Card keys are positions: a label's asks by their index, and every
   status card at `g` (`GenericPosition`, `items.go`). Identical asks are two
-  cards. Removed by https://github.com/dbaggott/dnbg-plugins/issues/269.
+  cards, and an ask's `id` is not read. Removed by https://github.com/dbaggott/dnbg-plugins/issues/269.
 - **P8, P9.** Hiding is one label per position, `inbox.dismissed.<position>`,
   `inbox.snoozed.<position>` and `inbox.snoozed`, and a snooze ends with its
   turn (`core/inbox/hide.go`). Removed by

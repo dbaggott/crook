@@ -10,9 +10,9 @@ import (
 func TestActStale(t *testing.T) {
 	start := time.UnixMilli(now)
 	cases := []struct{ name, item, action string }{
-		{"turn moved on", "t1:6:0", ActDismiss},
-		{"no such position", "t1:7:5", ActDismiss},
-		{"no such action", "t1:7:0", "merge"},
+		{"turn moved on", "t1:w6:0", ActDismiss},
+		{"no such position", "t1:w7:5", ActDismiss},
+		{"no such action", "t1:w7:0", "merge"},
 		{"agent working now", "t2:7:g", ActReply},
 		{"terminal not an agent", "t3:7:g", ActReply},
 		{"terminal gone", "t9:7:g", ActDismiss},
@@ -66,7 +66,7 @@ func TestReply(t *testing.T) {
 // item must pass it to no command, except as Reply's own text argument.
 func TestAgentTextNeverReachesACommand(t *testing.T) {
 	const evil = "$(touch /tmp/pwned); `id` | rm -rf ~ && echo"
-	label := labelJSON(t, AskLabel{Version: 1, Writer: "test", Turn: 7, Asks: []LabelAsk{{
+	label := labelJSON(t, AskLabel{Version: 1, Writer: "test", Turn: 7, Ended: true, Asks: []LabelAsk{{
 		Kind:    KindMerge,
 		Text:    "Merge " + evil,
 		Options: []string{evil},
@@ -78,7 +78,7 @@ func TestAgentTextNeverReachesACommand(t *testing.T) {
 	for _, action := range []string{ActReply, ActDismiss, ActSnooze, ActSnoozeAgent, ActJump} {
 		f := newFakeHC(agent("t1", StateDone, 7, map[string]string{AskLabelKey: label}))
 		f.screens["t1"] = evil
-		f.inbox().Act(t.Context(), Press{ItemID: "t1:7:0", ActionID: action, Text: reply, For: time.Hour}, time.UnixMilli(now))
+		f.inbox().Act(t.Context(), Press{ItemID: "t1:w7:0", ActionID: action, Text: reply, For: time.Hour}, time.UnixMilli(now))
 		all = append(all, f.calls...)
 	}
 	sent := false

@@ -17,7 +17,7 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "description": "<address>:<turn>:<position>; turn is Herdr's turn, or w and the label's own turn number for a label that counts turns itself; position is the ask's index in its label, or g for an item no label wrote.",
+          "description": "<address>:<turn>:<position>; turn is w and the label's turn number for an item a label wrote, or Herdr's turn for any other; position is the ask's index in its label, or g for an item no label wrote.",
           "type": "string",
           "pattern": "^.+:w?[0-9]+:([0-9]+|g)$"
         },

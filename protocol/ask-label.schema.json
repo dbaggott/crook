@@ -2,15 +2,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dbaggott/dnbg-plugins/dnbg-inbox/protocol/ask-label.schema.json",
   "title": "inbox.ask label",
-  "description": "The value a workflow writes to the inbox.ask label on its agent's terminal (`hc label <t> inbox.ask=<json>`): what the agent's turn asks of the operator. Without `ended`, the inbox reads the label only while Herdr reports the agent stopped, and ignores it when its turn is not the terminal's current turn. With `ended`, the label counts turns itself: the inbox shows its asks while `ended` is true, whatever status short of blocked Herdr reports, and ignores them once it is false.",
+  "description": "The value an agent's writer puts in the inbox.ask label on the agent's terminal (`hc label <t> inbox.ask=<json>`): whether the agent's turn has ended, and what it asks of the operator. When and what to write is the contract, contract.md beside this file.",
   "type": "object",
-  "required": ["version", "writer", "turn", "asks"],
+  "required": ["version", "writer", "turn", "ended", "asks"],
   "additionalProperties": false,
   "properties": {
     "version": { "const": 1 },
     "writer": { "description": "The workflow that wrote the label, such as dnbg.", "type": "string", "minLength": 1 },
-    "turn": { "description": "Without `ended`: the terminal's turn while the agent is stopped, so a writer that runs before the agent stops, as a turn-end hook does, writes the turn Herdr's counter will advance to. With `ended`: the writer's own turn number, which goes up at every turn end.", "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
-    "ended": { "description": "Present when the label counts turns itself: true when turn `turn` has ended, false once the next turn has started. A harness can go on reporting `working` after its turn ends, while background work it started runs, and Herdr's turn moves only when it stops working, so this is how such a writer says its turn has ended.", "type": "boolean" },
+    "turn": { "description": "The writer's own turn number: a turn's start and its end write the same number, and the next turn's start the next.", "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+    "ended": { "description": "False while turn `turn` runs, true once it has ended.", "type": "boolean" },
     "asks": {
       "description": "One entry per thing owed to the operator; empty when nothing is.",
       "type": "array",
@@ -23,7 +23,8 @@
           "text": { "type": "string", "minLength": 1 },
           "options": { "type": "array", "items": { "type": "string" } },
           "subject": { "description": "The URL the ask is about.", "type": "string", "pattern": "^https?://[^/]" },
-          "command": { "description": "Shown to the operator, never run.", "type": "string" }
+          "command": { "description": "Shown to the operator, never run.", "type": "string" },
+          "id": { "description": "The writer's own key for the ask. It holds no `:`, which separates the parts of a card's id.", "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" }
         }
       }
     }
