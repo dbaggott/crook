@@ -3,6 +3,7 @@ package inbox
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -160,16 +161,25 @@ func (in *Inbox) addFacts(ctx context.Context, items []Item) {
 
 // TerminalItems returns every item of one terminal, hidden ones included,
 // with their subjects claimed but without their facts.
+//
+// An agent whose `inbox.ask` label counts turns itself and says its turn has
+// ended gets that label's asks unless Herdr reports it blocked or in error,
+// since a harness may go on reporting `working` after the turn ends, while
+// background work it started runs. Any other agent gets items by Herdr's
+// status and turn.
 func (in *Inbox) TerminalItems(ctx context.Context, t herdr.Terminal) ([]Item, error) {
 	if t.Status == nil || t.Status.App == "" {
 		return nil, nil
 	}
 	var asks []ResolvedAsk
-	source := ""
-	switch t.Status.State {
-	case StateBlocked:
+	source, turn := "", HerdrTurn(t.Turn)
+	l, ended := endedLabel(t)
+	switch {
+	case t.Status.State == StateBlocked:
 		asks, source = []ResolvedAsk{in.blockedAsk(ctx, t)}, GenericResolver{}.Name()
-	case StateDone, StateIdle, StateError:
+	case ended && t.Status.State != StateError:
+		asks, source, turn = labelAsks(l), LabelResolver{}.Name(), WriterTurn(l.Turn)
+	case t.Status.State == StateDone, t.Status.State == StateIdle, t.Status.State == StateError:
 		snap := Snapshot{Terminal: t, Screen: in.screen(ctx, t.Address)}
 		for _, r := range in.Resolvers {
 			got, claimed, err := r.Resolve(ctx, snap)
@@ -187,7 +197,7 @@ func (in *Inbox) TerminalItems(ctx context.Context, t herdr.Terminal) ([]Item, e
 	items := make([]Item, 0, len(asks))
 	for _, a := range asks {
 		it := Item{
-			ID: ItemID(t.Address, t.Turn, a.Position),
+			ID: ItemID(t.Address, turn, a.Position),
 			Agent: Agent{
 				Address: t.Address,
 				Where:   t.Where(),
@@ -198,6 +208,7 @@ func (in *Inbox) TerminalItems(ctx context.Context, t herdr.Terminal) ([]Item, e
 			Ask:      a.Ask,
 			Actions:  actionsFor(t, a.Ask.Kind),
 			Source:   source,
+			turn:     turn,
 			position: a.Position,
 		}
 		if a.Picker != nil {
@@ -213,6 +224,17 @@ func (in *Inbox) TerminalItems(ctx context.Context, t herdr.Terminal) ([]Item, e
 		items = append(items, it)
 	}
 	return items, nil
+}
+
+// endedLabel returns t's `inbox.ask` label when it counts turns itself and
+// says its turn has ended.
+func endedLabel(t herdr.Terminal) (AskLabel, bool) {
+	raw, ok := t.Labels[AskLabelKey]
+	if !ok {
+		return AskLabel{}, false
+	}
+	l, err := ParseAskLabel(raw)
+	return l, err == nil && l.Ended != nil && *l.Ended
 }
 
 // offersMerge reports whether an ask gets Merge: a merge ask about a pull
@@ -246,28 +268,39 @@ func (in *Inbox) screen(ctx context.Context, address string) func() (string, err
 	}
 }
 
-// ItemID builds an item's id from its agent's address and turn and the ask's
-// position.
-func ItemID(address string, turn uint64, position string) string {
-	return address + ":" + strconv.FormatUint(turn, 10) + ":" + position
+// HerdrTurn is the turn key of Herdr's turn n.
+func HerdrTurn(n uint64) string { return strconv.FormatUint(n, 10) }
+
+// WriterTurn is the turn key of turn n of a label that counts turns itself.
+// Its prefix keeps a dismiss or snooze recorded under one counter from
+// matching a turn of the other.
+func WriterTurn(n uint64) string { return "w" + strconv.FormatUint(n, 10) }
+
+// ItemID builds an item's id from its agent's address, its turn key and the
+// ask's position.
+func ItemID(address, turn, position string) string {
+	return address + ":" + turn + ":" + position
 }
 
-// ParseItemID splits an item id into address, turn and position. The address
-// may itself hold a colon, so it splits from the right.
-func ParseItemID(id string) (address string, turn uint64, position string, err error) {
+// itemTurn matches a turn key: Herdr's turn, or a writer's after its w.
+var itemTurn = regexp.MustCompile(`^w?[0-9]+$`)
+
+// ParseItemID splits an item id into address, turn key and position. The
+// address may itself hold a colon, so it splits from the right.
+func ParseItemID(id string) (address, turn, position string, err error) {
 	i := strings.LastIndex(id, ":")
 	if i < 0 {
-		return "", 0, "", fmt.Errorf("item id %q has no position", id)
+		return "", "", "", fmt.Errorf("item id %q has no position", id)
 	}
 	position = id[i+1:]
 	rest := id[:i]
 	j := strings.LastIndex(rest, ":")
 	if j <= 0 || position == "" {
-		return "", 0, "", fmt.Errorf("item id %q is not <address>:<turn>:<position>", id)
+		return "", "", "", fmt.Errorf("item id %q is not <address>:<turn>:<position>", id)
 	}
-	turn, err = strconv.ParseUint(rest[j+1:], 10, 64)
-	if err != nil {
-		return "", 0, "", fmt.Errorf("item id %q: turn: %w", id, err)
+	turn = rest[j+1:]
+	if !itemTurn.MatchString(turn) {
+		return "", "", "", fmt.Errorf("item id %q: turn %q is not a number or w and a number", id, turn)
 	}
 	return rest[:j], turn, position, nil
 }
@@ -348,7 +381,9 @@ func optionActions(p Picker, actions []Action) ([]Action, map[string][]string) {
 
 // LabelResolver reads the `inbox.ask` label. It claims the agent when the
 // label is for the current turn, and when the label cannot be read, in which
-// case the agent gets an idle item saying so.
+// case the agent gets an idle item saying so. A label that counts turns itself
+// and says a turn has started leaves the agent to the next resolver: its turn
+// ended without the label being written, as an interrupted one does.
 type LabelResolver struct{}
 
 func (LabelResolver) Name() string { return "label" }
@@ -365,9 +400,14 @@ func (LabelResolver) Resolve(_ context.Context, s Snapshot) ([]ResolvedAsk, bool
 			Ask:      Ask{Kind: KindIdle, Text: "The " + AskLabelKey + " label could not be read: " + err.Error()},
 		}}, true, nil
 	}
-	if l.Turn != s.Terminal.Turn {
+	if l.Ended != nil || l.Turn != s.Terminal.Turn {
 		return nil, false, nil
 	}
+	return labelAsks(l), true, nil
+}
+
+// labelAsks returns a label's asks, each at its index in the label.
+func labelAsks(l AskLabel) []ResolvedAsk {
 	asks := make([]ResolvedAsk, len(l.Asks))
 	for i, a := range l.Asks {
 		asks[i] = ResolvedAsk{
@@ -377,7 +417,7 @@ func (LabelResolver) Resolve(_ context.Context, s Snapshot) ([]ResolvedAsk, bool
 			Writer:     l.Writer,
 		}
 	}
-	return asks, true, nil
+	return asks
 }
 
 // GenericResolver claims every stopped agent with an idle item showing the

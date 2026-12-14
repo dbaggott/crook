@@ -67,7 +67,7 @@ func subjectLabel(t *testing.T, turn uint64, subjects ...string) string {
 func TestItemsFetchFactsOncePerURL(t *testing.T) {
 	hidden := map[string]string{
 		AskLabelKey:       subjectLabel(t, 4, "https://p/a", "https://p/hidden"),
-		DismissedKey("1"): DismissedValue(4),
+		DismissedKey("1"): HerdrTurn(4),
 	}
 	f := newFakeHC(
 		agent("t1", StateDone, 7, map[string]string{AskLabelKey: subjectLabel(t, 7, "https://p/a", "https://p/b", "https://other/c")}),

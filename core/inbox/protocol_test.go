@@ -94,13 +94,14 @@ func TestLsOutputValidates(t *testing.T) {
 		blocked,
 		agent("t5", StateError, 4, nil),
 		agent("t6", StateBlocked, 4, nil),
+		agent("t7", StateWorking, 4, map[string]string{AskLabelKey: writerLabel(t, 9, true)}),
 	)
 	f.screens["t2"] = "done\n"
 	f.screens["t5"] = "failed\n"
 	f.screens["t6"] = readScreen(t, "screen-claude-code-question.txt")
 	its := items(t, f, now)
-	if len(its) != 7 {
-		t.Fatalf("got %d items, want 7", len(its))
+	if len(its) != 9 {
+		t.Fatalf("got %d items, want 9", len(its))
 	}
 	if opts := its[6].Ask.Options; len(opts) != 3 {
 		t.Fatalf("picker item options = %q, want 3", opts)
@@ -148,6 +149,11 @@ func TestAskLabelAgreesWithSchema(t *testing.T) {
 		`{"version":1,"writer":"w","turn":3,"asks":[]} {}`,
 		`{"version":1,"writer":"w","turn":3,"asks":[{"kind":"check","text":"t","subject":"HTTPS://x.y"}]}`,
 		`{"version":1,"writer":"w","turn":3,"asks":[{"kind":"check","text":"t","subject":"http://?q"}]}`,
+		`{"version":1,"writer":"w","turn":3,"ended":true,"asks":[]}`,
+		`{"version":1,"writer":"w","turn":3,"ended":false,"asks":[]}`,
+		`{"version":1,"writer":"w","turn":3,"ended":null,"asks":[]}`,
+		`{"version":1,"writer":"w","turn":3,"ended":1,"asks":[]}`,
+		`{"version":1,"writer":"w","turn":3,"ended":"true","asks":[]}`,
 	}
 	for _, c := range cases {
 		schemaOK := validate(t, s, []byte(c)) == nil

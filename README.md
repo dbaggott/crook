@@ -52,7 +52,11 @@ number in the agent's terminal; an option that types an answer gets none. A
 `done`, `idle` or `error` agent gets one item per ask in its `inbox.ask` label
 for its current turn, or, with no such label, an item showing the last lines of
 its screen. A `done` or `idle` agent with no label that has finished no turn
-in its terminal yet, such as one just started, gets no item. For a harness it
+in its terminal yet, such as one just started, gets no item. A label that
+counts turns itself, as dnbg-workflow's does, carries `ended`: while it is
+true the agent gets the label's asks even when Herdr reports it `working`, as
+Claude Code does after a turn ends while background work it started runs, and
+once it is false the agent gets items by Herdr's status again. For a harness it
 knows, the screen's lines leave out the harness's own interface below the
 agent's output: for Claude Code, the input box, its footer, and the status
 lines above it; for Codex, the prompt, its footer, and the blank, `Worked for`
@@ -75,7 +79,9 @@ picker the agent has since replaced is stale. A second press of the same
 option before the agent redraws its screen is not, and types the number into
 its input.
 Dismiss and snooze are labels on the agent's terminal, keyed to its turn, so
-the agent's next turn brings its cards back. Navigate actions, such as `jump`,
+the agent's next turn brings its cards back. The turn is Herdr's, or `w` and
+the label's own turn number for a label that counts turns itself, in item ids
+too. Navigate actions, such as `jump`,
 are the surface's to run.
 
 A `merge` ask about a pull request, in a label dnbg-workflow wrote (`writer`

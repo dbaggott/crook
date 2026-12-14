@@ -8,7 +8,8 @@ import (
 )
 
 // Dismiss and snooze live in labels on the agent's terminal, each keyed to
-// the turn it was pressed in, so a new turn brings the cards back.
+// the turn key (HerdrTurn or WriterTurn) it was pressed in, so a new turn
+// brings the cards back. A dismiss label's value is that turn key.
 const (
 	dismissedPrefix = "inbox.dismissed."
 	snoozedPrefix   = "inbox.snoozed."
@@ -22,26 +23,22 @@ func DismissedKey(position string) string { return dismissedPrefix + position }
 // SnoozedKey is the label that snoozes the ask at position.
 func SnoozedKey(position string) string { return snoozedPrefix + position }
 
-// DismissedValue is a dismiss label's value: the turn it was pressed in.
-func DismissedValue(turn uint64) string { return strconv.FormatUint(turn, 10) }
-
-// SnoozedValue is a snooze label's value: the turn it was pressed in and the
-// time, in Unix milliseconds, it lasts until.
-func SnoozedValue(turn uint64, untilMs int64) string {
-	return strconv.FormatUint(turn, 10) + ":" + strconv.FormatInt(untilMs, 10)
+// SnoozedValue is a snooze label's value: the turn key it was pressed in and
+// the time, in Unix milliseconds, it lasts until.
+func SnoozedValue(turn string, untilMs int64) string {
+	return turn + ":" + strconv.FormatInt(untilMs, 10)
 }
 
 // Visible returns the items of terminal t that are neither dismissed nor
-// snoozed for its current turn at nowMs.
+// snoozed for their turn at nowMs.
 func Visible(items []Item, t herdr.Terminal, nowMs int64) []Item {
-	agentSnoozed := snoozed(t.Labels[SnoozedAgentKey], t.Turn, nowMs)
 	out := []Item{}
 	for _, it := range items {
 		pos := it.position
-		if agentSnoozed || snoozed(t.Labels[SnoozedKey(pos)], t.Turn, nowMs) {
+		if snoozed(t.Labels[SnoozedAgentKey], it.turn, nowMs) || snoozed(t.Labels[SnoozedKey(pos)], it.turn, nowMs) {
 			continue
 		}
-		if dismissed, ok := t.Labels[DismissedKey(pos)]; ok && dismissed == DismissedValue(t.Turn) {
+		if dismissed, ok := t.Labels[DismissedKey(pos)]; ok && dismissed == it.turn {
 			continue
 		}
 		out = append(out, it)
@@ -51,9 +48,9 @@ func Visible(items []Item, t herdr.Terminal, nowMs int64) []Item {
 
 // snoozed reports whether a snooze value hides its item at nowMs on turn. A
 // value for another turn, or one that does not parse, hides nothing.
-func snoozed(value string, turn uint64, nowMs int64) bool {
+func snoozed(value, turn string, nowMs int64) bool {
 	t, until, ok := strings.Cut(value, ":")
-	if !ok || t != strconv.FormatUint(turn, 10) {
+	if !ok || t != turn {
 		return false
 	}
 	u, err := strconv.ParseInt(until, 10, 64)

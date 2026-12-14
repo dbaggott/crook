@@ -16,8 +16,9 @@ type ItemList struct {
 
 // Item is one ask of one agent's current turn.
 type Item struct {
-	// ID is "<address>:<turn>:<position>", where position is the ask's index
-	// in its label, or "g" for an item no label wrote.
+	// ID is "<address>:<turn>:<position>", where turn is the item's turn key
+	// (HerdrTurn or WriterTurn) and position is the ask's index in its label, or "g" for an
+	// item no label wrote.
 	ID      string   `json:"id"`
 	Agent   Agent    `json:"agent"`
 	Ask     Ask      `json:"ask"`
@@ -26,6 +27,8 @@ type Item struct {
 	// Source names the resolver that produced the item.
 	Source string `json:"source"`
 
+	// turn is the item's turn key, the middle part of ID.
+	turn string
 	// position is the ask's position, the last part of ID.
 	position string
 	// provider is the subject provider that claimed Subject, if any.
@@ -124,10 +127,14 @@ type Target struct {
 
 // AskLabel is the JSON an agent's workflow writes to the `inbox.ask` label.
 type AskLabel struct {
-	Version int        `json:"version"`
-	Writer  string     `json:"writer"`
-	Turn    uint64     `json:"turn"`
-	Asks    []LabelAsk `json:"asks"`
+	Version int    `json:"version"`
+	Writer  string `json:"writer"`
+	Turn    uint64 `json:"turn"`
+	// Ended, when set, says the label counts turns itself: Turn is the
+	// writer's own turn number, and Ended whether that turn has ended. Unset,
+	// Turn is the terminal's turn as Herdr counts it.
+	Ended *bool      `json:"ended,omitempty"`
+	Asks  []LabelAsk `json:"asks"`
 }
 
 // LabelAsk is one ask in an `inbox.ask` label.

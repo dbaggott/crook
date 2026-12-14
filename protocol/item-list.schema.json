@@ -17,9 +17,9 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "description": "<address>:<turn>:<position>; position is the ask's index in its label, or g for an item no label wrote.",
+          "description": "<address>:<turn>:<position>; turn is Herdr's turn, or w and the label's own turn number for a label that counts turns itself; position is the ask's index in its label, or g for an item no label wrote.",
           "type": "string",
-          "pattern": "^.+:[0-9]+:([0-9]+|g)$"
+          "pattern": "^.+:w?[0-9]+:([0-9]+|g)$"
         },
         "agent": { "$ref": "#/$defs/agent" },
         "ask": { "$ref": "#/$defs/ask" },
@@ -37,7 +37,7 @@
         "where": { "type": "string" },
         "title": { "type": "string" },
         "harness": { "description": "The app the agent's status names, such as claude-code.", "type": "string" },
-        "status": { "enum": ["blocked", "done", "idle", "error"] }
+        "status": { "description": "Herdr's status for the agent. It is working only for an agent whose label says its turn has ended while background work it started runs.", "enum": ["blocked", "done", "idle", "error", "working"] }
       }
     },
     "ask": {

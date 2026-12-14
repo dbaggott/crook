@@ -28,6 +28,7 @@ func ParseAskLabel(value string) (AskLabel, error) {
 		Version json.RawMessage `json:"version"`
 		Writer  string          `json:"writer"`
 		Turn    json.RawMessage `json:"turn"`
+		Ended   json.RawMessage `json:"ended"`
 		Asks    []LabelAsk      `json:"asks"`
 	}
 	var l AskLabel
@@ -54,6 +55,13 @@ func ParseAskLabel(value string) (AskLabel, error) {
 		return l, fmt.Errorf("turn %s is not an integer from 0 to %d", wire.Turn, maxTurn)
 	}
 	l = AskLabel{Version: ProtocolVersion, Writer: wire.Writer, Turn: turn.Num().Uint64(), Asks: wire.Asks}
+	if wire.Ended != nil {
+		var ended bool
+		if err := json.Unmarshal(wire.Ended, &ended); err != nil || string(wire.Ended) == "null" {
+			return l, fmt.Errorf("ended %s is not true or false", wire.Ended)
+		}
+		l.Ended = &ended
+	}
 	if l.Writer == "" {
 		return l, errors.New("writer is empty")
 	}

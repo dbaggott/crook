@@ -317,7 +317,7 @@ func TestDismissAndSnooze(t *testing.T) {
 }
 
 func TestItemID(t *testing.T) {
-	for _, id := range []string{"t1:7:0", "cremini/t8:22:g", "a:b/t3:0:12"} {
+	for _, id := range []string{"t1:7:0", "cremini/t8:22:g", "a:b/t3:0:12", "t1:w7:0"} {
 		addr, turn, pos, err := ParseItemID(id)
 		if err != nil {
 			t.Fatalf("ParseItemID(%q): %v", id, err)
@@ -326,9 +326,127 @@ func TestItemID(t *testing.T) {
 			t.Errorf("round trip %q -> %q", id, back)
 		}
 	}
-	for _, bad := range []string{"", "t1", "t1:7", "t1:x:0", ":7:0", "t1:7:"} {
+	for _, bad := range []string{"", "t1", "t1:7", "t1:x:0", ":7:0", "t1:7:", "t1:w:0", "t1:x7:0", "t1:7w:0"} {
 		if _, _, _, err := ParseItemID(bad); err == nil {
 			t.Errorf("ParseItemID(%q) accepted", bad)
 		}
 	}
+}
+
+// writerLabel is twoAsks at turn n of a label that counts turns itself.
+func writerLabel(t *testing.T, n uint64, ended bool) string {
+	l := twoAsks(n)
+	l.Ended = &ended
+	return labelJSON(t, l)
+}
+
+// A harness can go on reporting working after its turn ends, while background
+// work it started runs, and Herdr's turn moves only when it stops working. A
+// label that counts turns itself carries the turn's end and identity instead.
+func TestLabelThatCountsTurns(t *testing.T) {
+	start := time.UnixMilli(now)
+	hour := now + time.Hour.Milliseconds()
+
+	t.Run("an ended turn gets its cards while the agent still reports working", func(t *testing.T) {
+		f := newFakeHC(agent("t1", StateWorking, 3, map[string]string{AskLabelKey: writerLabel(t, 5, true)}))
+		got := items(t, f, now)
+		if want := []string{"t1:w5:0", "t1:w5:1"}; !reflect.DeepEqual(ids(got), want) {
+			t.Fatalf("ids = %v, want %v", ids(got), want)
+		}
+		for _, it := range got {
+			if it.Source != "label" || it.Agent.Status != StateWorking {
+				t.Errorf("item = %+v, want source label and status working", it)
+			}
+		}
+	})
+
+	t.Run("a started turn gets no card from the previous turn's label", func(t *testing.T) {
+		for _, state := range []string{StateWorking, StateDone} {
+			f := newFakeHC(agent("t1", state, 3, map[string]string{AskLabelKey: writerLabel(t, 5, false)}))
+			f.screens["t1"] = "screen\n"
+			for _, it := range items(t, f, now) {
+				if it.Source == "label" {
+					t.Errorf("%s: label item %s from a started turn", state, it.ID)
+				}
+			}
+		}
+	})
+
+	t.Run("an interrupted turn falls back to Herdr once it stops", func(t *testing.T) {
+		f := newFakeHC(agent("t1", StateDone, 4, map[string]string{AskLabelKey: writerLabel(t, 5, false)}))
+		f.screens["t1"] = "interrupted\n"
+		got := items(t, f, now)
+		if want := []string{"t1:4:g"}; !reflect.DeepEqual(ids(got), want) {
+			t.Fatalf("ids = %v, want %v", ids(got), want)
+		}
+		if got[0].Ask.Kind != KindIdle || got[0].Source != "generic" {
+			t.Errorf("item = %+v, want the generic idle item", got[0])
+		}
+	})
+
+	t.Run("a blocked agent gets its blocked card", func(t *testing.T) {
+		f := newFakeHC(agent("t1", StateBlocked, 3, map[string]string{AskLabelKey: writerLabel(t, 5, true)}))
+		got := items(t, f, now)
+		if len(got) != 1 || got[0].Ask.Kind != KindBlocked || got[0].ID != "t1:3:g" {
+			t.Fatalf("items = %+v, want the one blocked card at Herdr's turn", got)
+		}
+	})
+
+	t.Run("an agent in error gets its error card", func(t *testing.T) {
+		f := newFakeHC(agent("t1", StateError, 3, map[string]string{AskLabelKey: writerLabel(t, 5, true)}))
+		f.screens["t1"] = "API Error\n"
+		got := items(t, f, now)
+		if len(got) != 1 || got[0].ID != "t1:3:g" || got[0].Ask.Text != "API Error" {
+			t.Fatalf("items = %+v, want the one generic card showing the error", got)
+		}
+	})
+
+	t.Run("two turn ends with no Herdr turn between them are two turns", func(t *testing.T) {
+		f := newFakeHC(agent("t1", StateWorking, 3, map[string]string{AskLabelKey: writerLabel(t, 5, true)}))
+		res := f.inbox().Act(t.Context(), Press{ItemID: "t1:w5:0", ActionID: ActDismiss}, start)
+		if res.Result != ResultOK {
+			t.Fatalf("dismiss = %+v", res)
+		}
+		if v := f.terms["t1"].Labels[DismissedKey("0")]; v != "w5" {
+			t.Errorf("%s = %q, want w5", DismissedKey("0"), v)
+		}
+		if got := ids(items(t, f, now)); !reflect.DeepEqual(got, []string{"t1:w5:1"}) {
+			t.Errorf("after dismissing: ids = %v", got)
+		}
+		f.terms["t1"].Labels[AskLabelKey] = writerLabel(t, 6, true)
+		if got, want := ids(items(t, f, now)), []string{"t1:w6:0", "t1:w6:1"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("next turn end: ids = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("a value under one counter does not hide a turn of the other", func(t *testing.T) {
+		herdrValues := map[string]string{
+			DismissedKey("0"): "5",
+			SnoozedKey("1"):   fmt.Sprintf("5:%d", hour),
+			SnoozedAgentKey:   fmt.Sprintf("5:%d", hour),
+		}
+		writerValues := map[string]string{
+			DismissedKey("0"): "w5",
+			SnoozedKey("1"):   fmt.Sprintf("w5:%d", hour),
+			SnoozedAgentKey:   fmt.Sprintf("w5:%d", hour),
+		}
+		cases := []struct {
+			name   string
+			term   herdr.Terminal
+			values map[string]string
+			want   []string
+		}{
+			{"Herdr's values, a writer's turn", agent("t1", StateWorking, 5, map[string]string{AskLabelKey: writerLabel(t, 5, true)}), herdrValues, []string{"t1:w5:0", "t1:w5:1"}},
+			{"a writer's values, Herdr's turn", agent("t1", StateDone, 5, map[string]string{AskLabelKey: labelJSON(t, twoAsks(5))}), writerValues, []string{"t1:5:0", "t1:5:1"}},
+			{"a writer's values, its own turn", agent("t1", StateWorking, 5, map[string]string{AskLabelKey: writerLabel(t, 5, true)}), writerValues, []string{}},
+		}
+		for _, c := range cases {
+			for k, v := range c.values {
+				c.term.Labels[k] = v
+			}
+			if got := ids(items(t, newFakeHC(c.term), now)); !reflect.DeepEqual(got, c.want) {
+				t.Errorf("%s: ids = %v, want %v", c.name, got, c.want)
+			}
+		}
+	})
 }

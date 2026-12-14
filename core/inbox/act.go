@@ -73,11 +73,11 @@ func (in *Inbox) Act(ctx context.Context, p Press, now time.Time) ActResult {
 		}
 		err = in.Herdr.Send(ctx, address, p.Text)
 	case ActDismiss:
-		err = in.Herdr.Label(ctx, address, DismissedKey(position), DismissedValue(t.Turn))
+		err = in.Herdr.Label(ctx, address, DismissedKey(position), item.turn)
 	case ActSnooze:
-		err = in.Herdr.Label(ctx, address, SnoozedKey(position), SnoozedValue(t.Turn, until))
+		err = in.Herdr.Label(ctx, address, SnoozedKey(position), SnoozedValue(item.turn, until))
 	case ActSnoozeAgent:
-		err = in.Herdr.Label(ctx, address, SnoozedAgentKey, SnoozedValue(t.Turn, until))
+		err = in.Herdr.Label(ctx, address, SnoozedAgentKey, SnoozedValue(item.turn, until))
 	case ActMerge:
 		if in.Merger == nil {
 			return failed(fmt.Errorf("this inbox has no merger"))
