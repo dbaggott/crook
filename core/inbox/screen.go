@@ -1,6 +1,9 @@
 package inbox
 
-import "strings"
+import (
+	"strings"
+	"unicode"
+)
 
 // harness is what the inbox knows of how one agent harness draws its
 // screen.
@@ -16,7 +19,7 @@ type harness struct {
 // listed keeps every line and has no picker read.
 var harnesses = map[string]harness{
 	"claude-code": {output: claudeCodeOutput, picker: &claudeCodePicker},
-	"codex":       {picker: &codexPicker},
+	"codex":       {output: codexOutput, picker: &codexPicker},
 	"antigravity": {picker: &antigravityPicker},
 	"opencode":    {picker: &openCodePicker},
 }
@@ -86,4 +89,52 @@ func isClaudeCodeChrome(line string) bool {
 		return false
 	}
 	return true
+}
+
+// codexOutput cuts Codex's screen at its prompt (a line starting ›, below
+// which are only blank lines and Codex's indented footer), then drops what
+// Codex draws between its reply and the prompt: blank lines, the turn's
+// "Worked for 7s" line and "└ Tip:" lines. A screen whose bottom is not the
+// prompt, such as a picker, whose cursor is a › before a numbered option, is
+// left whole.
+func codexOutput(lines []string) []string {
+	prompt := -1
+	for i := len(lines) - 1; i >= 0; i-- {
+		if strings.HasPrefix(lines[i], "›") && !isNumberedOption(strings.TrimPrefix(lines[i], "›")) {
+			prompt = i
+			break
+		}
+		if strings.TrimSpace(lines[i]) != "" && !strings.HasPrefix(lines[i], "  ") {
+			return lines
+		}
+	}
+	if prompt < 0 {
+		return lines
+	}
+	end := prompt
+	for end > 0 && isCodexChrome(lines[end-1]) {
+		end--
+	}
+	return lines[:end]
+}
+
+func isCodexChrome(line string) bool {
+	trimmed := strings.TrimSpace(line)
+	return trimmed == "" || strings.HasPrefix(trimmed, "└ Tip:") || isCodexWorkedFor(trimmed)
+}
+
+// isCodexWorkedFor reports whether a trimmed line is Codex's turn line,
+// "Worked for" and a duration, after any marker such as ▸ or ─.
+func isCodexWorkedFor(trimmed string) bool {
+	label := strings.TrimLeftFunc(trimmed, func(r rune) bool { return !unicode.IsLetter(r) })
+	rest, ok := strings.CutPrefix(label, "Worked for ")
+	return ok && rest != "" && unicode.IsDigit(rune(rest[0]))
+}
+
+// isNumberedOption reports whether text, after leading spaces, starts with
+// an option number such as "1.".
+func isNumberedOption(text string) bool {
+	text = strings.TrimLeft(text, " ")
+	digits := strings.TrimLeftFunc(text, unicode.IsDigit)
+	return len(digits) < len(text) && strings.HasPrefix(digits, ".")
 }

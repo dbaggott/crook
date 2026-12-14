@@ -53,9 +53,11 @@ number in the agent's terminal; an option that types an answer gets none. A
 for its current turn, or, with no such label, an item showing the last lines of
 its screen. A `done` or `idle` agent with no label that has finished no turn
 in its terminal yet, such as one just started, gets no item. For a harness it
-knows (Claude Code), the screen's lines leave out the harness's own interface
-below the agent's output: the input box, its footer, and the status lines
-above it. Any other harness's lines are shown as they are.
+knows, the screen's lines leave out the harness's own interface below the
+agent's output: for Claude Code, the input box, its footer, and the status
+lines above it; for Codex, the prompt, its footer, and the blank, `Worked for`
+and `└ Tip:` lines above it. Any other harness's lines are shown as they are,
+less trailing blank lines.
 
 An ask whose subject is a GitHub pull request URL gets the PR's title, state,
 review decision, checks, mergeable state, diff size and the issues it closes,
