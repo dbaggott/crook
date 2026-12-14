@@ -2,8 +2,8 @@
 
 An operator inbox for coding agents running under [Herdr](https://herdr.dev):
 a queue of cards, one per thing an agent's current turn asks of the operator,
-with buttons that act on it. The design is
-https://github.com/dbaggott/dnbg-plugins/issues/214.
+with buttons that act on it. Its design is
+[`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 It is not a Claude Code plugin, and the marketplace does not list it.
 
@@ -73,55 +73,34 @@ dnbg-inbox ls [--json]
 dnbg-inbox act <item-id> <action-id> [--text <text>] [--for <duration>]
 ```
 
-`ls` computes the items from Herdr's terminals each time it runs; the inbox
-keeps no state of its own. A `blocked` agent gets an item that jumps to it.
-When its harness is Claude Code, Codex, Antigravity CLI or OpenCode and its
-screen shows a single-select picker, the item carries the picker's question
-and one `option-<n>-<digest>` action per option, which presses the option's
-number in the agent's terminal; an option that types an answer gets none. A
-`done`, `idle` or `error` agent gets one item per ask in its `inbox.ask` label
-for its current turn, or, with no such label, an item showing the last lines of
-its screen. A `done` or `idle` agent with no label that has finished no turn
-in its terminal yet, such as one just started, gets no item. A label that
-counts turns itself, as dnbg-workflow's does, carries `ended`: while it is
-true the agent gets the label's asks even when Herdr reports it `working`, as
-Claude Code does after a turn ends while background work it started runs, and
-once it is false the agent gets items by Herdr's status again. For a harness it
-knows, the screen's lines leave out the harness's own interface below the
-agent's output: for Claude Code, the input box, its footer, and the status
-lines above it; for Codex, the prompt, its footer, and the blank, `Worked for`
-and `└ Tip:` lines above it. Any other harness's lines are shown as they are,
-less trailing blank lines.
+`ls` prints the cards the agents on this machine have for you, and with
+`--json` the item list that
+[`protocol/item-list.schema.json`](protocol/item-list.schema.json) describes.
+`act` presses a card's button, named by the item and action ids `ls --json`
+prints: `--text` is Reply's text, and `--for` a snooze's length in Go duration
+syntax, such as `15m` or `4h`, `1h` by default. It prints the result that
+[`protocol/act-result.schema.json`](protocol/act-result.schema.json) describes,
+`"result":"stale"` when the card or the button is gone. A surface, such as the
+Herdr mod below, runs both for you.
 
-An ask whose subject is a GitHub pull request URL gets the PR's title, state,
+An agent tells the inbox what it needs from you by writing the inbox contract,
+[`protocol/contract.md`](protocol/contract.md). Which agents get cards, what
+each card shows and which buttons it has, and how cards are named, hidden and
+pressed are in [`ARCHITECTURE.md`](ARCHITECTURE.md).
+
+A card whose subject is a GitHub pull request shows the PR's title, state,
 review decision, checks, mergeable state, diff size and the issues it closes,
-and an `open` action. `ls` reads each PR once with `gh pr view`, all of them
-at the same time, and gives up on any not read within 10 seconds; a card whose
-PR could not be read gets an `error` fact instead, and `ls` still succeeds.
-`act` reads no facts, so a press never waits on GitHub.
+read with your own `gh` login, and has an Open button. A second press of a
+picker option before the agent redraws its screen types the option's number
+into the agent's input.
 
-`act` carries out an effect action from an item: `reply` (`--text`), an
-option, `dismiss`, `snooze` and `snooze-agent` (`--for`, Go duration syntax
-such as `15m` or `4h`, default `1h`). It recomputes the item first and prints
-`"result":"stale"` without acting when the item or the action is gone. An
-option's id names its picker's question and options, so a press made on a
-picker the agent has since replaced is stale. A second press of the same
-option before the agent redraws its screen is not, and types the number into
-its input.
-Dismiss and snooze are labels on the agent's terminal, keyed to its turn, so
-the agent's next turn brings its cards back. The turn is Herdr's, or `w` and
-the label's own turn number for a label that counts turns itself, in item ids
-too. Navigate actions, such as `jump`,
-are the surface's to run.
-
-A `merge` ask about a pull request, in a label dnbg-workflow wrote (`writer`
-`dnbg`), also gets `merge`. Pressing it runs dnbg-workflow's `merge-pr.sh`
-with that PR's URL, under your own `gh` login, and the script merges the PR
-only when dnbg would hand you a merge command that works now: a plain merge,
-auto-merge turned on, or a stack's merge requested from GitHub. Otherwise it
-merges nothing, and the result says why. It merges with the first method the
-repository allows, of squash, merge and rebase, so a repository with a merge
-convention enforces it in GitHub's allowed merge methods. The script is the newest dnbg-workflow
+Pressing Merge runs dnbg-workflow's `merge-pr.sh` with the PR's URL, under
+your own `gh` login, and the script merges the PR only when dnbg would hand you
+a merge command that works now: a plain merge, auto-merge turned on, or a
+stack's merge requested from GitHub. Otherwise it merges nothing, and the
+result says why. It merges with the first method the repository allows, of
+squash, merge and rebase, so a repository with a merge convention enforces it
+in GitHub's allowed merge methods. The script is the newest dnbg-workflow
 version installed under `~/.claude/plugins/cache/dnbg/dnbg-workflow/`, or the
 one in the scripts folder `DNBG_INBOX_WORKFLOW_SCRIPTS` names.
 

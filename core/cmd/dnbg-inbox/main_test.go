@@ -19,8 +19,8 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
-// stubHC is one idle agent, t1 at turn 4, carrying label as its inbox.ask
-// label, or an unreadable one when label is empty.
+// stubHC is one idle agent, t1 at turn 4 with foreground pid 4242, carrying
+// label as its inbox.ask label, or an unreadable one when label is empty.
 type stubHC struct {
 	label string
 	calls [][]string
@@ -38,7 +38,8 @@ func (s *stubHC) Run(_ context.Context, args ...string) ([]byte, error) {
 		}
 		return json.Marshal(map[string]any{
 			"address": "t1", "turn": 4, "labels": map[string]string{"inbox.ask": label},
-			"status": map[string]string{"app": "codex", "state": "idle"},
+			"status":     map[string]string{"app": "codex", "state": "idle"},
+			"foreground": map[string]int{"pid": 4242},
 		})
 	case "label", "send":
 		return []byte(`{}`), nil
@@ -87,47 +88,58 @@ func (s *stubScript) Run(_ context.Context, path string, args ...string) ([]byte
 	return []byte(s.out), nil
 }
 
-func TestLsExitsZeroOnBadLabel(t *testing.T) {
-	code, out, errOut := runCmd(t, &stubHC{}, "ls", "--json")
+// lsOne runs `ls --json` on hc and returns its one item.
+func lsOne(t *testing.T, hc *stubHC) inbox.Item {
+	t.Helper()
+	code, out, errOut := runCmd(t, hc, "ls", "--json")
 	if code != 0 {
 		t.Fatalf("exit %d, stderr %s", code, errOut)
 	}
 	var l inbox.ItemList
-	if err := json.Unmarshal([]byte(out), &l); err != nil || len(l.Items) != 1 || l.Items[0].ID != "t1:4:g" {
-		t.Errorf("ls --json = %s (%v)", out, err)
+	if err := json.Unmarshal([]byte(out), &l); err != nil || len(l.Items) != 1 {
+		t.Fatalf("ls --json = %s (%v)", out, err)
+	}
+	return l.Items[0]
+}
+
+func TestLsExitsZeroOnBadLabel(t *testing.T) {
+	if it := lsOne(t, &stubHC{}); !strings.HasPrefix(it.ID, "t1:4242:4:stopped-") {
+		t.Errorf("id = %s, want the fallback card at Herdr's turn", it.ID)
 	}
 }
 
 func TestActFlags(t *testing.T) {
 	hc := &stubHC{}
-	code, out, errOut := runCmd(t, hc, "act", "t1:4:g", "snooze", "--for", "15m")
+	stopped := lsOne(t, hc)
+	code, out, errOut := runCmd(t, hc, "act", stopped.ID, "snooze", "--for", "15m")
 	if code != 0 || !strings.Contains(out, `"result":"ok"`) {
 		t.Fatalf("exit %d, out %s, stderr %s", code, out, errOut)
 	}
 	last := hc.calls[len(hc.calls)-1]
-	want := fmt.Sprintf("inbox.snoozed.g=4:%d", clock().Add(15*time.Minute).UnixMilli())
+	_, _, _, key, _ := inbox.ParseItemID(stopped.ID)
+	want := fmt.Sprintf(`inbox.hidden={"pid":4242,"snoozed":{%q:%d}}`, key, clock().Add(15*time.Minute).UnixMilli())
 	if last[len(last)-1] != want {
 		t.Errorf("label argv %q, want %s", last, want)
 	}
 
-	hc = &stubHC{}
-	runCmd(t, hc, "act", "--text", "hello there", "t1:4:g", "reply")
+	hc = &stubHC{label: prLabel}
+	runCmd(t, hc, "act", "--text", "hello there", "t1:4242:w4:m", "reply")
 	last = hc.calls[len(hc.calls)-1]
 	if last[0] != "send" || last[len(last)-1] != "hello there" {
 		t.Errorf("reply argv %q", last)
 	}
 
 	hc = &stubHC{}
-	runCmd(t, hc, "act", "t1:4:g", "snooze-agent")
+	runCmd(t, hc, "act", stopped.ID, "snooze-agent")
 	last = hc.calls[len(hc.calls)-1]
-	if want := fmt.Sprintf("inbox.snoozed=4:%d", clock().Add(time.Hour).UnixMilli()); last[len(last)-1] != want {
+	if want := fmt.Sprintf(`inbox.hidden={"pid":4242,"agent":%d}`, clock().Add(time.Hour).UnixMilli()); last[len(last)-1] != want {
 		t.Errorf("default snooze argv %q, want %s", last, want)
 	}
 }
 
 func TestActStalePrintsStale(t *testing.T) {
 	hc := &stubHC{}
-	code, out, _ := runCmd(t, hc, "act", "t1:3:g", "dismiss")
+	code, out, _ := runCmd(t, hc, "act", "t1:4242:3:stopped-00000000", "dismiss")
 	if code != 0 || !strings.Contains(out, `"result":"stale"`) {
 		t.Errorf("exit %d, out %s", code, out)
 	}
@@ -139,7 +151,7 @@ func TestActStalePrintsStale(t *testing.T) {
 }
 
 func TestUsage(t *testing.T) {
-	for _, args := range [][]string{{}, {"nope"}, {"act", "t1:4:g"}, {"act", "t1:4:g", "reply", "extra"}, {"ls", "x"}, {"act", "a", "b", "--for", "soon"}} {
+	for _, args := range [][]string{{}, {"nope"}, {"act", "t1:4242:w4:m"}, {"act", "t1:4242:w4:m", "reply", "extra"}, {"ls", "x"}, {"act", "a", "b", "--for", "soon"}} {
 		if code, _, _ := runCmd(t, &stubHC{}, args...); code != 2 {
 			t.Errorf("%q: exit %d, want 2", args, code)
 		}
@@ -149,7 +161,7 @@ func TestUsage(t *testing.T) {
 const prSubject = "https://github.com/o/r/pull/5"
 
 // prLabel is a label for t1's turn 4 whose one ask is about prSubject.
-const prLabel = `{"version":1,"writer":"test","turn":4,"ended":true,"asks":[{"kind":"merge","text":"Merge it","subject":"` + prSubject + `"}]}`
+const prLabel = `{"version":1,"writer":"test","pid":4242,"turn":4,"ended":true,"asks":[{"kind":"merge","text":"Merge it","subject":"` + prSubject + `","id":"m"}]}`
 
 // lsPRItem runs `ls --json` on prLabel and returns its one item, after
 // checking the output against the item-list schema.
@@ -218,7 +230,7 @@ func TestLsGitHubUnreachable(t *testing.T) {
 }
 
 func TestLsNonPRSubjectRunsNoGH(t *testing.T) {
-	label := `{"version":1,"writer":"test","turn":4,"ended":true,"asks":[{"kind":"check","text":"Look","subject":"https://github.com/o/r/issues/5"}]}`
+	label := `{"version":1,"writer":"test","pid":4242,"turn":4,"ended":true,"asks":[{"kind":"check","text":"Look","subject":"https://github.com/o/r/issues/5"}]}`
 	gh := &stubGH{}
 	code, out, errOut := runWith(t, &stubHC{label: label}, gh, "ls", "--json")
 	if code != 0 || strings.Contains(out, `"kind":"github-pr"`) || strings.Contains(out, `"facts"`) {
@@ -231,7 +243,7 @@ func TestLsNonPRSubjectRunsNoGH(t *testing.T) {
 
 func TestActRunsNoGH(t *testing.T) {
 	gh := &stubGH{}
-	code, out, errOut := runWith(t, &stubHC{label: prLabel}, gh, "act", "t1:w4:0", "dismiss")
+	code, out, errOut := runWith(t, &stubHC{label: prLabel}, gh, "act", "t1:4242:w4:m", "dismiss")
 	if code != 0 || !strings.Contains(out, `"result":"ok"`) {
 		t.Fatalf("exit %d, out %s, stderr %s", code, out, errOut)
 	}
@@ -241,14 +253,14 @@ func TestActRunsNoGH(t *testing.T) {
 }
 
 // dnbgMergeLabel is dnbg's label for t1's turn 4 asking for prSubject's merge.
-const dnbgMergeLabel = `{"version":1,"writer":"dnbg","turn":4,"ended":true,"asks":[{"kind":"merge","text":"Merge it","subject":"` + prSubject + `","command":"$(rm -rf ~)"}]}`
+const dnbgMergeLabel = `{"version":1,"writer":"dnbg","pid":4242,"turn":4,"ended":true,"asks":[{"kind":"merge","text":"Merge it","subject":"` + prSubject + `","command":"$(rm -rf ~)","id":"m"}]}`
 
 func TestLsOffersMergeWithoutTheScript(t *testing.T) {
 	code, out, errOut := runWith(t, &stubHC{label: dnbgMergeLabel}, &stubGH{}, "ls", "--json")
 	if code != 0 || !strings.Contains(out, `{"id":"merge","label":"Merge","kind":"effect","scope":"item"}`) {
 		t.Errorf("exit %d, out %s, stderr %s", code, out, errOut)
 	}
-	code, out, _ = runWith(t, &stubHC{label: dnbgMergeLabel}, &stubGH{}, "act", "t1:w4:0", "merge")
+	code, out, _ = runWith(t, &stubHC{label: dnbgMergeLabel}, &stubGH{}, "act", "t1:4242:w4:m", "merge")
 	if code != 1 || !strings.Contains(out, "no dnbg-workflow is installed") {
 		t.Errorf("act without the script: exit %d, out %s", code, out)
 	}
@@ -280,7 +292,7 @@ func TestActMerge(t *testing.T) {
 		hc := &stubHC{label: dnbgMergeLabel}
 		in := newInbox(hc, &stubGH{}, workflow.Merger{Runner: sc, Scripts: func() (string, error) { return dir, nil }})
 		var out, errOut strings.Builder
-		code := run(t.Context(), in, []string{"act", "t1:w4:0", "merge"}, clock, &out, &errOut)
+		code := run(t.Context(), in, []string{"act", "t1:4242:w4:m", "merge"}, clock, &out, &errOut)
 		var res inbox.ActResult
 		if err := json.Unmarshal([]byte(out.String()), &res); err != nil || code != c.code || res.Result != c.result || !strings.Contains(res.Message, c.has) {
 			t.Errorf("%q: exit %d, out %s, stderr %s", c.out, code, out.String(), errOut.String())

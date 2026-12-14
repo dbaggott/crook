@@ -2,7 +2,7 @@
   "version": 1,
   "items": [
     {
-      "id": "t3:12:0",
+      "id": "t3:7301:w12:92cb8ccc",
       "agent": { "address": "t3", "where": "plugins / 2", "title": "plugins", "harness": "claude-code", "status": "done" },
       "ask": {
         "kind": "merge",

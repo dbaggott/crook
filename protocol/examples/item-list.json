@@ -2,7 +2,7 @@
   "version": 1,
   "items": [
     {
-      "id": "t8:22:g",
+      "id": "t8:51234:22:blocked-b8140e27",
       "agent": { "address": "t8", "where": "macelium / 1", "title": "macelium", "harness": "claude-code", "status": "blocked" },
       "ask": { "kind": "blocked", "text": "Which branch should I rebase onto?\n1. main\n2. release" },
       "actions": [
@@ -10,23 +10,22 @@
         { "id": "snooze", "label": "Snooze", "kind": "effect", "scope": "item", "input": "duration" },
         { "id": "snooze-agent", "label": "Snooze agent", "kind": "effect", "scope": "agent", "input": "duration" }
       ],
-      "source": "generic"
+      "source": "status"
     },
     {
-      "id": "cremini/t2:46:g",
+      "id": "cremini/t2:6120:46:stopped-90686715",
       "agent": { "address": "cremini/t2", "where": "dnbg-plugins / 1", "title": "dnbg-plugins", "harness": "codex", "status": "done" },
-      "ask": { "kind": "idle", "text": "All tests pass.\nAnything else?" },
+      "ask": { "kind": "stopped", "text": "The agent stopped without declaring its next steps." },
       "actions": [
-        { "id": "reply", "label": "Reply", "kind": "effect", "scope": "item", "input": "text" },
         { "id": "jump", "label": "Jump", "kind": "navigate", "scope": "agent", "target": { "terminal": "cremini/t2" } },
         { "id": "dismiss", "label": "Dismiss", "kind": "effect", "scope": "item" },
         { "id": "snooze", "label": "Snooze", "kind": "effect", "scope": "item", "input": "duration" },
         { "id": "snooze-agent", "label": "Snooze agent", "kind": "effect", "scope": "agent", "input": "duration" }
       ],
-      "source": "generic"
+      "source": "status"
     },
     {
-      "id": "t12:9:0",
+      "id": "t12:48810:w9:90aecfa2",
       "agent": { "address": "t12", "where": "herdr & dnbg-plugins / 1", "title": "dnbg-plugins issue 214", "harness": "claude-code", "status": "idle" },
       "ask": { "kind": "merge", "text": "Merge the PR", "command": "gh pr merge 570 --squash" },
       "subject": {
@@ -45,7 +44,7 @@
       "source": "label"
     },
     {
-      "id": "t12:9:1",
+      "id": "t12:48810:w9:old-flag",
       "agent": { "address": "t12", "where": "herdr & dnbg-plugins / 1", "title": "dnbg-plugins issue 214", "harness": "claude-code", "status": "idle" },
       "ask": { "kind": "question", "text": "Keep the old flag?", "options": ["Keep it", "Drop it"] },
       "actions": [

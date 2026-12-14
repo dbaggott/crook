@@ -10,12 +10,13 @@ import (
 func TestActStale(t *testing.T) {
 	start := time.UnixMilli(now)
 	cases := []struct{ name, item, action string }{
-		{"turn moved on", "t1:w6:0", ActDismiss},
-		{"no such position", "t1:w7:5", ActDismiss},
-		{"no such action", "t1:w7:0", "merge"},
-		{"agent working now", "t2:7:g", ActReply},
-		{"terminal not an agent", "t3:7:g", ActReply},
-		{"terminal gone", "t9:7:g", ActDismiss},
+		{"turn moved on", id("t1", "w6", "m"), ActDismiss},
+		{"no such key", id("t1", "w7", "zz"), ActDismiss},
+		{"another agent in the terminal", ItemID("t1", agentPid+1, "w7", "m"), ActDismiss},
+		{"no such action", id("t1", "w7", "m"), "merge"},
+		{"agent working now", id("t2", "7", "stopped-00000000"), ActDismiss},
+		{"terminal not an agent", id("t3", "7", "stopped-00000000"), ActDismiss},
+		{"terminal gone", id("t9", "7", "stopped-00000000"), ActDismiss},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -39,15 +40,16 @@ func TestActStale(t *testing.T) {
 
 func TestActRefusesNavigate(t *testing.T) {
 	f := newFakeHC(agent("t1", StateIdle, 7, nil))
-	res := f.inbox().Act(t.Context(), Press{ItemID: "t1:7:g", ActionID: ActJump}, time.UnixMilli(now))
+	res := f.inbox().Act(t.Context(), Press{ItemID: items(t, f, now)[0].ID, ActionID: ActJump}, time.UnixMilli(now))
 	if res.Result != ResultError || len(f.writes()) != 0 {
 		t.Errorf("jump = %+v, writes %q", res, f.writes())
 	}
 }
 
 func TestReply(t *testing.T) {
-	f := newFakeHC(agent("t1", StateDone, 7, nil))
-	res := f.inbox().Act(t.Context(), Press{ItemID: "t1:7:g", ActionID: ActReply, Text: "go ahead"}, time.UnixMilli(now))
+	label := map[string]string{AskLabelKey: labelJSON(t, twoAsks(7))}
+	f := newFakeHC(agent("t1", StateDone, 7, label))
+	res := f.inbox().Act(t.Context(), Press{ItemID: id("t1", "w7", "q"), ActionID: ActReply, Text: "go ahead"}, time.UnixMilli(now))
 	if res.Result != ResultOK {
 		t.Fatalf("reply = %+v", res)
 	}
@@ -56,8 +58,8 @@ func TestReply(t *testing.T) {
 		t.Errorf("writes = %q, want %q", got, want)
 	}
 
-	empty := newFakeHC(agent("t1", StateDone, 7, nil))
-	if res := empty.inbox().Act(t.Context(), Press{ItemID: "t1:7:g", ActionID: ActReply}, time.UnixMilli(now)); res.Result != ResultError || len(empty.writes()) != 0 {
+	empty := newFakeHC(agent("t1", StateDone, 7, label))
+	if res := empty.inbox().Act(t.Context(), Press{ItemID: id("t1", "w7", "q"), ActionID: ActReply}, time.UnixMilli(now)); res.Result != ResultError || len(empty.writes()) != 0 {
 		t.Errorf("reply with no text = %+v, writes %q", res, empty.writes())
 	}
 }
@@ -66,7 +68,7 @@ func TestReply(t *testing.T) {
 // item must pass it to no command, except as Reply's own text argument.
 func TestAgentTextNeverReachesACommand(t *testing.T) {
 	const evil = "$(touch /tmp/pwned); `id` | rm -rf ~ && echo"
-	label := labelJSON(t, AskLabel{Version: 1, Writer: "test", Turn: 7, Ended: true, Asks: []LabelAsk{{
+	label := labelJSON(t, AskLabel{Version: 1, Writer: "test", Pid: agentPid, Turn: 7, Ended: true, Asks: []LabelAsk{{
 		Kind:    KindMerge,
 		Text:    "Merge " + evil,
 		Options: []string{evil},
@@ -78,7 +80,7 @@ func TestAgentTextNeverReachesACommand(t *testing.T) {
 	for _, action := range []string{ActReply, ActDismiss, ActSnooze, ActSnoozeAgent, ActJump} {
 		f := newFakeHC(agent("t1", StateDone, 7, map[string]string{AskLabelKey: label}))
 		f.screens["t1"] = evil
-		f.inbox().Act(t.Context(), Press{ItemID: "t1:w7:0", ActionID: action, Text: reply, For: time.Hour}, time.UnixMilli(now))
+		f.inbox().Act(t.Context(), Press{ItemID: items(t, f, now)[0].ID, ActionID: action, Text: reply, For: time.Hour}, time.UnixMilli(now))
 		all = append(all, f.calls...)
 	}
 	sent := false

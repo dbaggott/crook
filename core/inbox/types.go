@@ -16,21 +16,19 @@ type ItemList struct {
 
 // Item is one ask of one agent's current turn.
 type Item struct {
-	// ID is "<address>:<turn>:<position>", where turn is the item's turn key
-	// (HerdrTurn or WriterTurn) and position is the ask's index in its label, or "g" for an
-	// item no label wrote.
+	// ID is ItemID's "<address>:<pid>:<turn>:<key>".
 	ID      string   `json:"id"`
 	Agent   Agent    `json:"agent"`
 	Ask     Ask      `json:"ask"`
 	Subject *Subject `json:"subject,omitempty"`
 	Actions []Action `json:"actions"`
-	// Source names the resolver that produced the item.
+	// Source is SourceLabel or SourceStatus.
 	Source string `json:"source"`
 
-	// turn is the item's turn key, the middle part of ID.
+	// turn is the item's turn key, HerdrTurn or WriterTurn, a part of ID.
 	turn string
-	// position is the ask's position, the last part of ID.
-	position string
+	// key names what the item shows, the last part of ID.
+	key string
 	// provider is the subject provider that claimed Subject, if any.
 	provider SubjectProvider
 	// optionKeys are the keys each picker option's action presses, by
@@ -47,11 +45,19 @@ type Agent struct {
 	Status  string `json:"status"`
 }
 
-// Ask kinds. Blocked and idle come from the generic fallback; the rest come
+// Item sources: an ask from the agent's label, or a card made from Herdr's
+// status.
+const (
+	SourceLabel  = "label"
+	SourceStatus = "status"
+)
+
+// Ask kinds. Blocked, error and stopped are the status cards'; the rest come
 // from a label.
 const (
 	KindBlocked  = "blocked"
-	KindIdle     = "idle"
+	KindError    = "error"
+	KindStopped  = "stopped"
 	KindQuestion = "question"
 	KindCheck    = "check"
 	KindMerge    = "merge"
@@ -129,6 +135,9 @@ type Target struct {
 type AskLabel struct {
 	Version int    `json:"version"`
 	Writer  string `json:"writer"`
+	// Pid is the terminal's foreground pid when the writer wrote the label:
+	// the agent's process. A label with another pid is another agent's.
+	Pid int `json:"pid"`
 	// Turn is the writer's own turn number, and Ended whether that turn has
 	// ended.
 	Turn  uint64     `json:"turn"`

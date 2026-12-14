@@ -17,15 +17,15 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "description": "<address>:<turn>:<position>; turn is w and the label's turn number for an item a label wrote, or Herdr's turn for any other; position is the ask's index in its label, or g for an item no label wrote.",
+          "description": "<address>:<pid>:<turn>:<key>; pid is the terminal's foreground pid; turn is w and the label's turn number when the agent has a valid label, or Herdr's turn otherwise; key names what the card shows (dnbg-inbox/ARCHITECTURE.md, \"Card identity and hiding\").",
           "type": "string",
-          "pattern": "^.+:w?[0-9]+:([0-9]+|g)$"
+          "pattern": "^.+:[0-9]+:w?[0-9]+:[A-Za-z0-9._-]+$"
         },
         "agent": { "$ref": "#/$defs/agent" },
         "ask": { "$ref": "#/$defs/ask" },
         "subject": { "$ref": "#/$defs/subject" },
         "actions": { "type": "array", "items": { "$ref": "#/$defs/action" } },
-        "source": { "description": "The resolver that produced the item.", "type": "string", "minLength": 1 }
+        "source": { "description": "label for a card made from an ask in the agent's label, status for one made from Herdr's status.", "enum": ["label", "status"] }
       }
     },
     "agent": {
@@ -45,7 +45,7 @@
       "required": ["kind", "text"],
       "additionalProperties": false,
       "properties": {
-        "kind": { "enum": ["blocked", "idle", "question", "check", "merge"] },
+        "kind": { "description": "blocked, error and stopped are the cards Herdr's status makes; question, check and merge are an ask's.", "enum": ["blocked", "error", "stopped", "question", "check", "merge"] },
         "text": { "type": "string" },
         "options": { "type": "array", "items": { "type": "string" } },
         "command": { "description": "Shown to the operator, never run.", "type": "string" }

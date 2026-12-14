@@ -28,10 +28,12 @@ https://github.com/dbaggott/dnbg-plugins/issues/266.
 - **The contract writer**: any agent's workflow that writes the `inbox.ask`
   label on its terminal. dnbg-workflow's turn hooks are the reference writer.
   It owns when a turn starts and ends, the turn's number, and what the turn
-  asks of the operator, an empty list included.
+  asks of the operator, an empty list included. Each write carries the pid it
+  was written for.
 - **Herdr** runs the agents' terminals. It owns each agent's status
   (`working`, `blocked`, `done`, `idle`, `error`) and its message, its own turn
-  count, the terminal's labels, its screen, and the keys and text sent to it.
+  count, the terminal's foreground pid, which is the agent's process, the
+  terminal's labels, its screen, and the keys and text sent to it.
 - **The core**, `core/`, is the `dnbg-inbox` command on the machine the agents
   run on. It owns whether an agent gets cards and which, each card's id and
   buttons, the facts about a card's subject, hiding, the stale check, and every
@@ -71,16 +73,25 @@ case per row.
 | `done` or `idle` | missing, at Herdr turn 0 | none: no turn has run, as in an agent just started |
 | `working` | started, missing, or invalid | none |
 
-The cards:
+A label whose `pid` is not the terminal's foreground pid is another agent's, so
+it counts as missing, and a new agent in a terminal inherits neither the
+previous agent's asks nor its hiding (D14).
 
-- **An ask's card** shows the ask. A subject a provider claims, such as a
-  GitHub PR, adds its facts.
-- **The blocked card** shows Herdr's status message. When the harness has a
+Herdr's turn does not reset when a new agent starts in a terminal another agent
+ran a turn in. So an agent without the contract, just started in such a
+terminal, gets the fallback card before its first turn ends, which dismissing
+it hides until then. In a new terminal it gets none.
+
+The cards, with the ask kind each carries:
+
+- **An ask's card**, `question`, `check` or `merge` as the ask says, shows the
+  ask. A subject a provider claims, such as a GitHub PR, adds its facts.
+- **The blocked card**, `blocked`, shows Herdr's status message. When the harness has a
   picker reader and the screen shows a picker, it carries the picker's question
   and one button per option.
-- **The error card** shows Herdr's status message, or "The agent reported an
+- **The error card**, `error`, shows Herdr's status message, or "The agent reported an
   error" when there is none. It replaces any asks the label has.
-- **The fallback card** says the agent stopped without declaring next steps,
+- **The fallback card**, `stopped`, says the agent stopped without declaring next steps,
   plus the label's validation error when the label was invalid. It shows no
   screen text.
 
@@ -97,15 +108,18 @@ subject, and whether a merge performer is installed:
 
 ## Card identity and hiding
 
-A card's id is `<address>:<turn>:<key>`.
+A card's id is `<address>:<pid>:<turn>:<key>`.
 
-- The turn is the label's turn when the agent has a valid label, and Herdr's
-  turn otherwise. The label's turn carries a `w` prefix, so the two never
+- The pid is the terminal's foreground pid, so a new agent in the terminal
+  starts with new cards (D14).
+- The turn is the label's turn when the agent has a valid label of its own pid,
+  and Herdr's turn otherwise. The label's turn carries a `w` prefix, so the two never
   match.
 - An ask's key is the `id` its writer gave it, or otherwise a short hash of its
-  kind, subject, text and command. Identical asks are one card.
-- A status card's key is its kind and a short hash of what it shows: the status
-  message, and for a blocked card with a picker, the picker's digest.
+  kind, subject, text and command. An ask that repeats an earlier ask's `id`
+  keys on the hash, so every ask gets a card. Identical asks are one card.
+- A status card's key is its kind and a short hash of what it shows: its text,
+  and for a blocked card with a picker, the picker's digest.
 
 A key names what the card is, never where it sits in the label, so a writer
 that rewrites or reorders its label within a turn moves no dismissal onto a card
@@ -115,14 +129,25 @@ keeps the `id` on that ask. The turn stays in the id because the writer
 re-raises an outstanding ask at every turn end, and a re-raise means it is still
 needed (D7).
 
-Hiding lives in one label per agent, `inbox.hidden`. It holds:
+Hiding lives in one label per agent, `inbox.hidden`, as JSON:
 
+```json
+{"pid": 48810, "dismissed": {"<key>": "<turn>"}, "snoozed": {"<key>": 1800000000000}, "agent": 1800000000000}
+```
+
+It holds:
+
+- the foreground pid it was written for. Entries written for another pid hide
+  nothing, and the next write drops them (D14). While the agent hands the
+  terminal to a child in a process group of its own, Herdr reports the child's
+  pid, so a press then drops the agent's entries. An editor the agent opens runs
+  in the agent's own group and changes nothing;
 - the dismissed cards' keys, each with the turn it was dismissed in. A
   dismissal hides its card for that turn only (D7);
-- the snoozed cards' keys, each with its deadline, and an agent snooze with its
-  deadline. A snooze hides its card, or every card of the agent, until its
-  deadline, across turns, since an agent waiting on its subagents ends a turn
-  at every notification (D12).
+- the snoozed cards' keys, each with its deadline in Unix milliseconds, and an
+  agent snooze with its deadline. A snooze hides its card, or every card of the
+  agent, until its deadline, across turns, since an agent waiting on its
+  subagents ends a turn at every notification (D12).
 
 Each write drops dismissals from turns other than the agent's current one, and
 snoozes past their deadline, so the label stays bounded although keys are not
@@ -218,33 +243,6 @@ retired one leaves a gap.
 Where the code does not yet follow a principle, each with the issue that
 removes it:
 
-- **P6.** The card decision is split across three paths in `TerminalItems`
-  (`core/inbox/items.go`): a blocked agent, an ended label, and the resolvers
-  for every other stopped agent. A malformed label becomes a card through
-  `LabelResolver` but is ignored by `endedLabel`. Removed by
-  https://github.com/dbaggott/dnbg-plugins/issues/269.
-- **P6.** Buttons are built in four places (`actionsFor`, `optionActions`,
-  `claim` and `offersMerge`, `items.go`), and the error and idle cards get
-  Reply. Removed by https://github.com/dbaggott/dnbg-plugins/issues/269.
-- **P5.** A stopped or failed agent with no label for its turn gets an idle
-  card made from its screen, trimmed by per-harness grammars (`GenericResolver`
-  in `items.go`; `AgentOutput`, `claudeCodeOutput` and `codexOutput` in
-  `core/inbox/screen.go`). The error card shows the screen, not Herdr's status
-  message. Removed by https://github.com/dbaggott/dnbg-plugins/issues/269.
-- **P2.** An agent in `error` whose label cannot be read gets a card saying
-  so, not the error card, since `LabelResolver` claims it before
-  `GenericResolver` (`items.go`). Removed by
-  https://github.com/dbaggott/dnbg-plugins/issues/269.
-- **P7.** Card keys are positions: a label's asks by their index, and every
-  status card at `g` (`GenericPosition`, `items.go`). Identical asks are two
-  cards, and an ask's `id` is not read. Removed by https://github.com/dbaggott/dnbg-plugins/issues/269.
-- **P8, P9.** Hiding is one label per position, `inbox.dismissed.<position>`,
-  `inbox.snoozed.<position>` and `inbox.snoozed`, and a snooze ends with its
-  turn (`core/inbox/hide.go`). Removed by
-  https://github.com/dbaggott/dnbg-plugins/issues/269.
-- **P11.** `README.md`'s "Use" restates the card decision, card ids, hiding
-  and Merge's mechanics, and the README does not link to this document.
-  Removed by https://github.com/dbaggott/dnbg-plugins/issues/269.
 - **P4.** Merge is offered only on a label whose `writer` is `dnbg`
   (`offersMerge`, `items.go`). The performer is found only in Claude Code's
   plugin cache for dnbg-workflow, or `$DNBG_INBOX_WORKFLOW_SCRIPTS`

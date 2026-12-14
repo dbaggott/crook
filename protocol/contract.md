@@ -22,8 +22,9 @@ turn.
   asks. This includes a turn that something other than the operator started,
   such as a background task's notification.
 - **At each turn end**, write `ended: true` and the turn's asks. When the label
-  says turn `N` started, the end is turn `N`. When it says a turn has already
-  ended, or there is no valid label, no start was seen: write the next number.
+  says turn `N` started, and has the writer's own `pid`, the end is turn `N`.
+  When it says a turn has already ended, has another `pid`, or there is no
+  valid label, no start was seen: write the next number.
 - **At a new or cleared session's start**, write the next turn number,
   `ended: true`, and no asks, so the terminal stops showing the previous
   session's asks. A resumed or compacted session writes nothing then, since its
@@ -31,6 +32,10 @@ turn.
 
 ## What to write
 
+- **`pid`** is the terminal's foreground pid as Herdr reports it at the write
+  (`hc get --json`, `.foreground.pid`): the agent's own process, also while a
+  hook or a tool of the agent's runs. A label with any other pid is another
+  agent's, which the inbox reads as no label.
 - **`asks`** lists what the turn needs from the operator. An empty list means
   nothing is owed.
 - **Each ask has a `kind`**, saying what it asks of the operator:
@@ -43,6 +48,9 @@ turn.
   URL the ask is about, and `command` is shown to the operator, never run.
 - **`id`** is optional: the writer's own key for the ask, so that its card
   stays the same card when the writer rewrites the ask's text within a turn.
-  It is 1 to 64 letters, digits, `.`, `_` and `-`.
+  It is 1 to 64 letters, digits, `.`, `_` and `-`, and should be shared with
+  no other ask of the label: the inbox keys a later ask that repeats an `id` on
+  its content instead, so that card does not keep its identity through a
+  rewrite.
 - **Asks identical in kind, subject, text and command are one ask**, with one
   card.

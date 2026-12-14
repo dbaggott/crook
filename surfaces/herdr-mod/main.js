@@ -5,7 +5,7 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exec, run, panes, terminals, theme, setBadge, checking } from "herdr";
-import { actArgs, actOutcome, agentMachines, agentsKey, badgeText, groupByAgent, messageColor, navigation, parseItemList, showCommand, statusColor } from "./inbox.js";
+import { actArgs, actOutcome, agentMachines, agentsKey, badgeText, groupByAgent, kindColor, messageColor, navigation, parseItemList, showCommand, statusColor } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -184,11 +184,9 @@ export default class Inbox extends View {
       .child(close));
   }
 
-  // The ask's kind as a label in the color of what it needs: an agent
-  // waiting on a prompt, an idle one, or an ask its workflow wrote.
+  // The ask's kind as a label in the color of what it needs.
   kindLabel(kind) {
-    const t = theme();
-    const color = kind === "blocked" ? t.blocked : kind === "idle" ? t.done : t.accent;
+    const color = kindColor(theme(), kind);
     return h_flex().child(div().px(6).py(1).rounded(4).border_1().border_color(color)
       .text_size(10.5).font_medium().text_color(color).child(kind.toUpperCase()));
   }

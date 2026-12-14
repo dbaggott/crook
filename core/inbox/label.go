@@ -17,6 +17,10 @@ const AskLabelKey = "inbox.ask"
 // that holds numbers as doubles keeps exactly.
 const maxTurn = 1<<53 - 1
 
+// maxPid is the schema's maximum for pid, the largest process id Herdr
+// reports (a 32-bit signed integer).
+const maxPid = 1<<31 - 1
+
 // subjectURL is the schema's pattern for an ask's subject.
 var subjectURL = regexp.MustCompile(`^https?://[^/]`)
 
@@ -31,6 +35,7 @@ func ParseAskLabel(value string) (AskLabel, error) {
 	var wire struct {
 		Version json.RawMessage `json:"version"`
 		Writer  string          `json:"writer"`
+		Pid     json.RawMessage `json:"pid"`
 		Turn    json.RawMessage `json:"turn"`
 		Ended   json.RawMessage `json:"ended"`
 		Asks    []wireAsk       `json:"asks"`
@@ -51,6 +56,13 @@ func ParseAskLabel(value string) (AskLabel, error) {
 	if version.Cmp(big.NewRat(ProtocolVersion, 1)) != 0 {
 		return l, fmt.Errorf("version %s, want %d", wire.Version, ProtocolVersion)
 	}
+	pid, err := number("pid", wire.Pid)
+	if err != nil {
+		return l, err
+	}
+	if !pid.IsInt() || pid.Sign() <= 0 || pid.Cmp(big.NewRat(maxPid, 1)) > 0 {
+		return l, fmt.Errorf("pid %s is not an integer from 1 to %d", wire.Pid, maxPid)
+	}
 	turn, err := number("turn", wire.Turn)
 	if err != nil {
 		return l, err
@@ -65,7 +77,7 @@ func ParseAskLabel(value string) (AskLabel, error) {
 	if err := json.Unmarshal(wire.Ended, &ended); err != nil || string(wire.Ended) == "null" {
 		return l, fmt.Errorf("ended %s is not true or false", wire.Ended)
 	}
-	l = AskLabel{Version: ProtocolVersion, Writer: wire.Writer, Turn: turn.Num().Uint64(), Ended: ended}
+	l = AskLabel{Version: ProtocolVersion, Writer: wire.Writer, Pid: int(pid.Num().Int64()), Turn: turn.Num().Uint64(), Ended: ended}
 	if l.Writer == "" {
 		return l, errors.New("writer is empty")
 	}

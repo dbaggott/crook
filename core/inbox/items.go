@@ -2,6 +2,8 @@ package inbox
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -12,13 +14,6 @@ import (
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/herdr"
 )
 
-// ScreenLines is how many lines of the screen a generic idle item shows.
-const ScreenLines = 15
-
-// GenericPosition is the position of an item no label wrote. It is not a
-// number, so its dismiss and snooze keys never collide with a label's asks.
-const GenericPosition = "g"
-
 // Agent states, as Herdr reports them.
 const (
 	StateWorking = "working"
@@ -27,35 +22,6 @@ const (
 	StateIdle    = "idle"
 	StateError   = "error"
 )
-
-// Snapshot is one stopped agent terminal as resolvers see it.
-type Snapshot struct {
-	Terminal herdr.Terminal
-	// Screen returns the terminal's screen text, read on first call.
-	Screen func() (string, error)
-}
-
-// ResolvedAsk is one ask a resolver found, at its position in the agent's
-// list of asks.
-type ResolvedAsk struct {
-	Position string
-	Ask      Ask
-	// SubjectURL is what the ask is about, if anything.
-	SubjectURL string
-	// Writer is the writer of the label the ask came from, if any.
-	Writer string
-	// Picker is the picker a blocked agent's screen shows, if its harness's
-	// reader recognised one.
-	Picker *Picker
-}
-
-// AskResolver says what a stopped (done, idle or error) agent asks. Resolvers
-// run in order and the first to claim the agent decides its items; a claim with
-// no asks means the agent owes nothing.
-type AskResolver interface {
-	Name() string
-	Resolve(ctx context.Context, s Snapshot) (asks []ResolvedAsk, claimed bool, err error)
-}
 
 // SubjectProvider adds a kind, actions and facts to an item whose subject URL
 // it recognises. Claim reads nothing, so computing items for `act` costs no
@@ -82,26 +48,20 @@ type Merger interface {
 // Inbox computes items from Herdr's terminals.
 type Inbox struct {
 	Herdr     herdr.Client
-	Resolvers []AskResolver
 	Providers []SubjectProvider
 	// Merger runs Merge; with none, pressing it is an error.
 	Merger Merger
 }
 
-// New returns the inbox with its resolvers in their fixed order: the
-// `inbox.ask` label, then the generic fallback.
+// New returns the inbox that reads and writes Herdr through client.
 func New(client herdr.Client) *Inbox {
-	return &Inbox{
-		Herdr:     client,
-		Resolvers: []AskResolver{LabelResolver{}, GenericResolver{}},
-	}
+	return &Inbox{Herdr: client}
 }
 
 // Items returns the items of every live terminal on this machine, leaving
-// out those dismissed or snoozed for the current turn, with their subjects'
-// facts. A terminal that fails is left out too, with its error in errs, so it
-// hides no other agent's items; a terminal that ended since the list was read
-// is left out silently.
+// out hidden ones, with their subjects' facts. A terminal that fails is left
+// out too, with its error in errs, so it hides no other agent's items; a
+// terminal that ended since the list was read is left out silently.
 func (in *Inbox) Items(ctx context.Context, nowMs int64) (items []Item, errs []error, err error) {
 	addrs, err := in.Herdr.List(ctx)
 	if err != nil {
@@ -110,17 +70,12 @@ func (in *Inbox) Items(ctx context.Context, nowMs int64) (items []Item, errs []e
 	items = []Item{}
 	for _, a := range addrs {
 		t, err := in.Herdr.Get(ctx, a)
-		if herdr.IsNotFound(err) {
-			continue
-		}
-		if err == nil {
-			var its []Item
-			if its, err = in.TerminalItems(ctx, t); err == nil {
-				items = append(items, Visible(its, t, nowMs)...)
-			}
-		}
-		if err != nil {
+		switch {
+		case herdr.IsNotFound(err):
+		case err != nil:
 			errs = append(errs, err)
+		default:
+			items = append(items, Visible(in.TerminalItems(ctx, t), t, nowMs)...)
 		}
 	}
 	in.addFacts(ctx, items)
@@ -159,148 +114,216 @@ func (in *Inbox) addFacts(ctx context.Context, items []Item) {
 	}
 }
 
-// TerminalItems returns every item of one terminal, hidden ones included,
-// with their subjects claimed but without their facts.
-//
-// An agent whose `inbox.ask` label says its turn has ended gets that label's
-// asks unless Herdr reports it blocked or in error, since a harness may go on
-// reporting `working` after the turn ends, while background work it started
-// runs. Any other agent gets items by Herdr's status and turn.
-func (in *Inbox) TerminalItems(ctx context.Context, t herdr.Terminal) ([]Item, error) {
-	if t.Status == nil || t.Status.App == "" {
-		return nil, nil
-	}
-	var asks []ResolvedAsk
-	source, turn := "", HerdrTurn(t.Turn)
-	l, ended := endedLabel(t)
-	switch {
-	case t.Status.State == StateBlocked:
-		asks, source = []ResolvedAsk{in.blockedAsk(ctx, t)}, GenericResolver{}.Name()
-	case ended && t.Status.State != StateError:
-		asks, source, turn = labelAsks(l), LabelResolver{}.Name(), WriterTurn(l.Turn)
-	case t.Status.State == StateDone, t.Status.State == StateIdle, t.Status.State == StateError:
-		snap := Snapshot{Terminal: t, Screen: in.screen(ctx, t.Address)}
-		for _, r := range in.Resolvers {
-			got, claimed, err := r.Resolve(ctx, snap)
-			if err != nil {
-				return nil, fmt.Errorf("%s resolver on %s: %w", r.Name(), t.Address, err)
-			}
-			if claimed {
-				asks, source = got, r.Name()
-				break
-			}
-		}
-	default:
-		return nil, nil
-	}
-	items := make([]Item, 0, len(asks))
-	for _, a := range asks {
-		it := Item{
-			ID: ItemID(t.Address, turn, a.Position),
-			Agent: Agent{
-				Address: t.Address,
-				Where:   t.Where(),
-				Title:   t.Title,
-				Harness: t.Status.App,
-				Status:  t.Status.State,
-			},
-			Ask:      a.Ask,
-			Actions:  actionsFor(t, a.Ask.Kind),
-			Source:   source,
-			turn:     turn,
-			position: a.Position,
-		}
-		if a.Picker != nil {
-			it.Actions, it.optionKeys = optionActions(*a.Picker, it.Actions)
-		}
-		if a.SubjectURL != "" {
-			it.Subject = &Subject{URL: a.SubjectURL}
-			in.claim(&it)
-		}
-		if offersMerge(a, it.Subject) {
-			it.Actions = append(it.Actions, Action{ID: ActMerge, Label: "Merge", Kind: ActionEffect, Scope: ScopeItem})
-		}
-		items = append(items, it)
-	}
-	return items, nil
-}
+// labelState is the state of an agent's `inbox.ask` label, as the card
+// decision reads it.
+type labelState int
 
-// endedLabel returns t's `inbox.ask` label when it says its turn has ended.
-func endedLabel(t herdr.Terminal) (AskLabel, bool) {
+const (
+	labelMissing labelState = iota
+	labelInvalid
+	labelStarted
+	labelEnded
+)
+
+// readLabel returns the state of t's `inbox.ask` label, with the label when it
+// is valid and the validation error when it is not. A label whose pid is not
+// the terminal's foreground pid is another agent's, so it counts as missing.
+func readLabel(t herdr.Terminal) (labelState, AskLabel, error) {
 	raw, ok := t.Labels[AskLabelKey]
 	if !ok {
-		return AskLabel{}, false
+		return labelMissing, AskLabel{}, nil
 	}
 	l, err := ParseAskLabel(raw)
-	return l, err == nil && l.Ended
+	switch {
+	case err != nil:
+		return labelInvalid, AskLabel{}, err
+	case l.Pid != t.Pid():
+		return labelMissing, AskLabel{}, nil
+	case !l.Ended:
+		return labelStarted, l, nil
+	}
+	return labelEnded, l, nil
 }
 
-// offersMerge reports whether an ask gets Merge: a merge ask about a pull
-// request, written by dnbg, whose merge script it runs.
-func offersMerge(a ResolvedAsk, s *Subject) bool {
-	return a.Writer == WriterDnbg && a.Ask.Kind == KindMerge && s != nil && s.Kind == SubjectGitHubPR
+// card is one card the decision made, before its buttons.
+type card struct {
+	source string
+	ask    Ask
+	key    string
+	// subjectURL is what an ask's card is about, if anything.
+	subjectURL string
+	// writer is the writer of the label an ask's card came from.
+	writer string
+	// picker is the picker a blocked agent's screen shows, if its harness's
+	// reader recognised one.
+	picker *Picker
+}
+
+// TerminalItems is the card decision in ARCHITECTURE.md, "The card decision",
+// for one terminal: its cards from its Herdr status and the state of its
+// `inbox.ask` label, as items with their buttons and claimed subjects, hidden
+// ones included, without their facts. `ls` and `act` both decide through it.
+func (in *Inbox) TerminalItems(ctx context.Context, t herdr.Terminal) []Item {
+	if t.Status == nil || t.Status.App == "" {
+		return nil
+	}
+	state, l, labelErr := readLabel(t)
+	turn := HerdrTurn(t.Turn)
+	if state == labelStarted || state == labelEnded {
+		turn = WriterTurn(l.Turn)
+	}
+	var cards []card
+	switch s := t.Status.State; {
+	case s == StateBlocked:
+		cards = []card{in.blockedCard(ctx, t)}
+	case s == StateError:
+		cards = []card{errorCard(t.Status.Msg)}
+	case state == labelEnded:
+		cards = askCards(l)
+	case s != StateDone && s != StateIdle:
+		// Working, with no ended turn: nothing to show yet.
+	case state == labelMissing && t.Turn == 0:
+		// No turn has run, as in an agent just started.
+	default:
+		cards = []card{fallbackCard(labelErr)}
+	}
+	items := make([]Item, len(cards))
+	for i, c := range cards {
+		items[i] = in.item(t, turn, c)
+	}
+	return items
+}
+
+// askCards returns one card per distinct ask of a label, in the label's
+// order. Asks identical in what they ask are one card, whatever their ids.
+// An ask's key is its id, or a digest of what it asks. An id an earlier ask
+// took gives way to the digest, so a writer that repeats an id loses no ask.
+func askCards(l AskLabel) []card {
+	cards := []card{}
+	sameAsk := map[string]bool{}
+	taken := map[string]bool{}
+	for _, a := range l.Asks {
+		content := digest(a.Kind, a.Subject, a.Text, a.Command)
+		if sameAsk[content] {
+			continue
+		}
+		sameAsk[content] = true
+		key := a.ID
+		if key == "" || taken[key] {
+			key = content
+		}
+		taken[key] = true
+		cards = append(cards, card{
+			source:     SourceLabel,
+			ask:        Ask{Kind: a.Kind, Text: a.Text, Options: a.Options, Command: a.Command},
+			key:        key,
+			subjectURL: a.Subject,
+			writer:     l.Writer,
+		})
+	}
+	return cards
+}
+
+// statusCard is a card made from Herdr's status. Its key is its kind and a
+// digest of what it shows, so a status card of another kind, or one showing
+// something else, is another card.
+func statusCard(kind, text string, p *Picker) card {
+	shown := []string{text}
+	if p != nil {
+		shown = append(shown, p.Digest)
+	}
+	return card{source: SourceStatus, ask: Ask{Kind: kind, Text: text}, key: kind + "-" + digest(shown...), picker: p}
+}
+
+// errorCard is a failed agent's card, showing Herdr's status message.
+func errorCard(msg string) card {
+	if msg == "" {
+		msg = "The agent reported an error"
+	}
+	return statusCard(KindError, msg, nil)
+}
+
+// fallbackCard is the card of an agent that stopped without declaring its
+// next steps, with its label's validation error when the label was invalid.
+func fallbackCard(labelErr error) card {
+	text := "The agent stopped without declaring its next steps."
+	if labelErr != nil {
+		text += " Its " + AskLabelKey + " label is not valid: " + labelErr.Error()
+	}
+	return statusCard(KindStopped, text, nil)
+}
+
+// blockedCard is a blocked agent's card: what its status says, with the
+// options of the picker on its screen when its harness's reader recognises
+// one, and the picker's question when it has one. The screen is read only for
+// a harness with a reader. A screen that cannot be read costs the card its
+// options, not the card: a blocked agent with no card is stuck unseen.
+func (in *Inbox) blockedCard(ctx context.Context, t herdr.Terminal) card {
+	s := t.Status
+	text := s.Msg
+	if text == "" {
+		text = "Needs you"
+		if s.Kind != "" {
+			text += " (" + s.Kind + ")"
+		}
+	}
+	if !ReadsPickers(s.App) {
+		return statusCard(KindBlocked, text, nil)
+	}
+	screen, err := in.Herdr.Read(ctx, t.Address)
+	if err != nil {
+		return statusCard(KindBlocked, text, nil)
+	}
+	p, ok := ReadPicker(s.App, screen)
+	if !ok {
+		return statusCard(KindBlocked, text, nil)
+	}
+	if p.Question != "" {
+		text = p.Question
+	}
+	c := statusCard(KindBlocked, text, &p)
+	for _, o := range p.Options {
+		c.ask.Options = append(c.ask.Options, o.Label)
+	}
+	return c
+}
+
+// item is card c of terminal t at turn, with its subject claimed and its
+// buttons.
+func (in *Inbox) item(t herdr.Terminal, turn string, c card) Item {
+	it := Item{
+		ID: ItemID(t.Address, t.Pid(), turn, c.key),
+		Agent: Agent{
+			Address: t.Address,
+			Where:   t.Where(),
+			Title:   t.Title,
+			Harness: t.Status.App,
+			Status:  t.Status.State,
+		},
+		Ask:    c.ask,
+		Source: c.source,
+		turn:   turn,
+		key:    c.key,
+	}
+	var provided []Action
+	if c.subjectURL != "" {
+		it.Subject = &Subject{URL: c.subjectURL}
+		provided = in.claim(&it)
+	}
+	it.Actions, it.optionKeys = actions(t, c, it.Subject, provided)
+	return it
 }
 
 // claim gives an item's subject to the first provider that recognises its
-// URL.
-func (in *Inbox) claim(it *Item) {
+// URL, and returns the actions that provider adds.
+func (in *Inbox) claim(it *Item) []Action {
 	for _, p := range in.Providers {
 		if kind, actions, ok := p.Claim(it.Subject.URL); ok {
 			it.Subject.Kind, it.provider = kind, p
-			it.Actions = append(it.Actions, actions...)
-			return
+			return actions
 		}
 	}
-}
-
-func (in *Inbox) screen(ctx context.Context, address string) func() (string, error) {
-	var text string
-	var err error
-	read := false
-	return func() (string, error) {
-		if !read {
-			text, err = in.Herdr.Read(ctx, address)
-			read = true
-		}
-		return text, err
-	}
-}
-
-// HerdrTurn is the turn key of Herdr's turn n.
-func HerdrTurn(n uint64) string { return strconv.FormatUint(n, 10) }
-
-// WriterTurn is the turn key of a label's turn n.
-// Its prefix keeps a dismiss or snooze recorded under one counter from
-// matching a turn of the other.
-func WriterTurn(n uint64) string { return "w" + strconv.FormatUint(n, 10) }
-
-// ItemID builds an item's id from its agent's address, its turn key and the
-// ask's position.
-func ItemID(address, turn, position string) string {
-	return address + ":" + turn + ":" + position
-}
-
-// itemTurn matches a turn key: Herdr's turn, or a writer's after its w.
-var itemTurn = regexp.MustCompile(`^w?[0-9]+$`)
-
-// ParseItemID splits an item id into address, turn key and position. The
-// address may itself hold a colon, so it splits from the right.
-func ParseItemID(id string) (address, turn, position string, err error) {
-	i := strings.LastIndex(id, ":")
-	if i < 0 {
-		return "", "", "", fmt.Errorf("item id %q has no position", id)
-	}
-	position = id[i+1:]
-	rest := id[:i]
-	j := strings.LastIndex(rest, ":")
-	if j <= 0 || position == "" {
-		return "", "", "", fmt.Errorf("item id %q is not <address>:<turn>:<position>", id)
-	}
-	turn = rest[j+1:]
-	if !itemTurn.MatchString(turn) {
-		return "", "", "", fmt.Errorf("item id %q: turn %q is not a number or w and a number", id, turn)
-	}
-	return rest[:j], turn, position, nil
+	return nil
 }
 
 // Action ids.
@@ -313,134 +336,105 @@ const (
 	ActMerge       = "merge"
 )
 
-func actionsFor(t herdr.Terminal, kind string) []Action {
+// actions builds every card's buttons, per ARCHITECTURE.md's card decision,
+// from the card, its claimed subject and the actions that subject's provider
+// adds. It returns the keys each picker option's action presses, by action id.
+func actions(t herdr.Terminal, c card, subject *Subject, provided []Action) ([]Action, map[string][]string) {
 	jump := Action{ID: ActJump, Label: "Jump", Kind: ActionNavigate, Scope: ScopeAgent, Target: &Target{Terminal: t.Address}}
+	dismiss := Action{ID: ActDismiss, Label: "Dismiss", Kind: ActionEffect, Scope: ScopeItem}
 	snooze := Action{ID: ActSnooze, Label: "Snooze", Kind: ActionEffect, Scope: ScopeItem, Input: InputDuration}
 	snoozeAgent := Action{ID: ActSnoozeAgent, Label: "Snooze agent", Kind: ActionEffect, Scope: ScopeAgent, Input: InputDuration}
-	if kind == KindBlocked {
-		// No dismiss: hiding a blocked card leaves the agent stuck unseen.
-		return []Action{jump, snooze, snoozeAgent}
-	}
-	reply := Action{ID: ActReply, Label: "Reply", Kind: ActionEffect, Scope: ScopeItem, Input: InputText}
-	dismiss := Action{ID: ActDismiss, Label: "Dismiss", Kind: ActionEffect, Scope: ScopeItem}
-	return []Action{reply, jump, dismiss, snooze, snoozeAgent}
-}
-
-// blockedAsk is a blocked agent's ask: what its status says, with the
-// options of the picker on its screen when its harness's reader recognises
-// one, and the picker's question when it has one. The screen is read only for
-// a harness with a reader. A screen that cannot be read costs the card its
-// options, not the card: a blocked agent with no card is stuck unseen.
-func (in *Inbox) blockedAsk(ctx context.Context, t herdr.Terminal) ResolvedAsk {
-	s := t.Status
-	text := s.Msg
-	if text == "" {
-		text = "Needs you"
-		if s.Kind != "" {
-			text += " (" + s.Kind + ")"
+	switch {
+	case c.source == SourceLabel:
+		reply := Action{ID: ActReply, Label: "Reply", Kind: ActionEffect, Scope: ScopeItem, Input: InputText}
+		out := append([]Action{reply, jump, dismiss, snooze, snoozeAgent}, provided...)
+		if offersMerge(c, subject) {
+			out = append(out, Action{ID: ActMerge, Label: "Merge", Kind: ActionEffect, Scope: ScopeItem})
 		}
+		return out, nil
+	case c.ask.Kind == KindBlocked:
+		// No Dismiss: hiding a blocked card leaves the agent stuck unseen.
+		out, keys := optionActions(c.picker)
+		return append(out, jump, snooze, snoozeAgent), keys
 	}
-	ask := ResolvedAsk{Position: GenericPosition, Ask: Ask{Kind: KindBlocked, Text: text}}
-	if !ReadsPickers(s.App) {
-		return ask
-	}
-	screen, err := in.screen(ctx, t.Address)()
-	if err != nil {
-		return ask
-	}
-	p, ok := ReadPicker(s.App, screen)
-	if !ok {
-		return ask
-	}
-	if p.Question != "" {
-		ask.Ask.Text = p.Question
-	}
-	for _, o := range p.Options {
-		ask.Ask.Options = append(ask.Ask.Options, o.Label)
-	}
-	ask.Picker = &p
-	return ask
+	return []Action{jump, dismiss, snooze, snoozeAgent}, nil
 }
 
-// optionActions puts one action per picker option before actions, each
-// with the id option-<n>-<digest>, where n is the number the harness draws,
-// so that a press names the exact picker it was made on. It returns the keys
-// that select each one by its id.
-func optionActions(p Picker, actions []Action) ([]Action, map[string][]string) {
+// offersMerge reports whether an ask's card gets Merge: a merge ask about a
+// pull request, written by dnbg, whose merge script it runs.
+func offersMerge(c card, s *Subject) bool {
+	return c.writer == WriterDnbg && c.ask.Kind == KindMerge && s != nil && s.Kind == SubjectGitHubPR
+}
+
+// optionActions returns one action per option of picker p, if any, each with
+// the id option-<n>-<digest>, where n is the number the harness draws, so
+// that a press names the exact picker it was made on, and the keys that
+// select each one by its id.
+func optionActions(p *Picker) ([]Action, map[string][]string) {
+	if p == nil {
+		return nil, nil
+	}
 	keys := make(map[string][]string, len(p.Options))
-	out := make([]Action, 0, len(p.Options)+len(actions))
+	out := make([]Action, 0, len(p.Options))
 	for _, o := range p.Options {
 		id := "option-" + strconv.Itoa(o.Number) + "-" + p.Digest
 		keys[id] = o.Keys
 		out = append(out, Action{ID: id, Label: o.Label, Kind: ActionEffect, Scope: ScopeItem})
 	}
-	return append(out, actions...), keys
+	return out, keys
 }
 
-// LabelResolver claims the agent when its `inbox.ask` label cannot be read,
-// with an idle item saying so. A label that says its turn has ended reaches no
-// resolver (TerminalItems), and one that says a turn has started leaves the
-// agent to the next resolver: its turn ended without the label being written,
-// as an interrupted one does.
-type LabelResolver struct{}
-
-func (LabelResolver) Name() string { return "label" }
-
-func (LabelResolver) Resolve(_ context.Context, s Snapshot) ([]ResolvedAsk, bool, error) {
-	raw, ok := s.Terminal.Labels[AskLabelKey]
-	if !ok {
-		return nil, false, nil
-	}
-	if _, err := ParseAskLabel(raw); err != nil {
-		return []ResolvedAsk{{
-			Position: GenericPosition,
-			Ask:      Ask{Kind: KindIdle, Text: "The " + AskLabelKey + " label could not be read: " + err.Error()},
-		}}, true, nil
-	}
-	return nil, false, nil
-}
-
-// labelAsks returns a label's asks, each at its index in the label.
-func labelAsks(l AskLabel) []ResolvedAsk {
-	asks := make([]ResolvedAsk, len(l.Asks))
-	for i, a := range l.Asks {
-		asks[i] = ResolvedAsk{
-			Position:   strconv.Itoa(i),
-			Ask:        Ask{Kind: a.Kind, Text: a.Text, Options: a.Options, Command: a.Command},
-			SubjectURL: a.Subject,
-			Writer:     l.Writer,
+// digest is a short hash of parts, which it keeps apart, so that moving text
+// from one part to the next changes it.
+func digest(parts ...string) string {
+	h := sha256.New()
+	for i, p := range parts {
+		if i > 0 {
+			h.Write([]byte{0})
 		}
+		h.Write([]byte(p))
 	}
-	return asks
+	return hex.EncodeToString(h.Sum(nil))[:8]
 }
 
-// GenericResolver claims every stopped agent with an idle item showing the
-// last lines of its screen, after its harness's own interface (AgentOutput).
-// A done or idle agent at turn 0 has finished no turn in its terminal, as one
-// just started has, so it gets no item: Herdr advances the turn when an agent
-// stops. An error at turn 0 is an agent that failed to start, and gets one.
-type GenericResolver struct{}
+// HerdrTurn is the turn key of Herdr's turn n.
+func HerdrTurn(n uint64) string { return strconv.FormatUint(n, 10) }
 
-func (GenericResolver) Name() string { return "generic" }
+// WriterTurn is the turn key of a label's turn n.
+// Its prefix keeps a dismissal recorded under one counter from matching a
+// turn of the other.
+func WriterTurn(n uint64) string { return "w" + strconv.FormatUint(n, 10) }
 
-func (GenericResolver) Resolve(_ context.Context, s Snapshot) ([]ResolvedAsk, bool, error) {
-	if s.Terminal.Turn == 0 && s.Terminal.Status.State != StateError {
-		return nil, true, nil
-	}
-	text, err := s.Screen()
-	if err != nil {
-		return nil, false, err
-	}
-	text = AgentOutput(s.Terminal.Status.App, text)
-	return []ResolvedAsk{{Position: GenericPosition, Ask: Ask{Kind: KindIdle, Text: LastLines(text, ScreenLines)}}}, true, nil
+// ItemID builds an item's id from its agent's address and foreground pid, its
+// turn key and its card's key.
+func ItemID(address string, pid int, turn, key string) string {
+	return address + ":" + strconv.Itoa(pid) + ":" + turn + ":" + key
 }
 
-// LastLines returns the last n lines of text that has had its trailing blank
-// lines removed.
-func LastLines(text string, n int) string {
-	lines := strings.Split(strings.TrimRight(text, " \t\n"), "\n")
-	if len(lines) > n {
-		lines = lines[len(lines)-n:]
+// itemTurn matches a turn key: Herdr's turn, or a writer's after its w.
+var itemTurn = regexp.MustCompile(`^w?[0-9]+$`)
+
+// itemPid matches a pid as ItemID writes it.
+var itemPid = regexp.MustCompile(`^[0-9]+$`)
+
+// ParseItemID splits an item id into address, pid, turn key and key. The
+// address may itself hold a colon, so it splits from the right.
+func ParseItemID(id string) (address string, pid int, turn, key string, err error) {
+	parts := strings.Split(id, ":")
+	n := len(parts)
+	if n < 4 {
+		return "", 0, "", "", fmt.Errorf("item id %q is not <address>:<pid>:<turn>:<key>", id)
 	}
-	return strings.Join(lines, "\n")
+	address, key, turn = strings.Join(parts[:n-3], ":"), parts[n-1], parts[n-2]
+	if address == "" || key == "" {
+		return "", 0, "", "", fmt.Errorf("item id %q is not <address>:<pid>:<turn>:<key>", id)
+	}
+	if !itemTurn.MatchString(turn) {
+		return "", 0, "", "", fmt.Errorf("item id %q: turn %q is not a number or w and a number", id, turn)
+	}
+	pid, err = strconv.Atoi(parts[n-3])
+	if err != nil || !itemPid.MatchString(parts[n-3]) {
+		return "", 0, "", "", fmt.Errorf("item id %q: pid %q is not a number", id, parts[n-3])
+	}
+	return address, pid, turn, key, nil
 }

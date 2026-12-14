@@ -28,7 +28,7 @@ type Press struct {
 // A picker option presses keys its harness's reader built from the option's
 // number.
 func (in *Inbox) Act(ctx context.Context, p Press, now time.Time) ActResult {
-	address, _, position, err := ParseItemID(p.ItemID)
+	address, _, _, _, err := ParseItemID(p.ItemID)
 	if err != nil {
 		return failed(err)
 	}
@@ -39,10 +39,7 @@ func (in *Inbox) Act(ctx context.Context, p Press, now time.Time) ActResult {
 	if err != nil {
 		return failed(err)
 	}
-	items, err := in.TerminalItems(ctx, t)
-	if err != nil {
-		return failed(err)
-	}
+	items := in.TerminalItems(ctx, t)
 	var item *Item
 	var action *Action
 	visible := Visible(items, t, now.UnixMilli())
@@ -65,19 +62,14 @@ func (in *Inbox) Act(ctx context.Context, p Press, now time.Time) ActResult {
 	if (action.ID == ActSnooze || action.ID == ActSnoozeAgent) && p.For <= 0 {
 		return failed(fmt.Errorf("snooze length %s is not positive", p.For))
 	}
-	until := now.Add(p.For).UnixMilli()
 	switch action.ID {
 	case ActReply:
 		if p.Text == "" {
 			return failed(fmt.Errorf("reply needs --text"))
 		}
 		err = in.Herdr.Send(ctx, address, p.Text)
-	case ActDismiss:
-		err = in.Herdr.Label(ctx, address, DismissedKey(position), item.turn)
-	case ActSnooze:
-		err = in.Herdr.Label(ctx, address, SnoozedKey(position), SnoozedValue(item.turn, until))
-	case ActSnoozeAgent:
-		err = in.Herdr.Label(ctx, address, SnoozedAgentKey, SnoozedValue(item.turn, until))
+	case ActDismiss, ActSnooze, ActSnoozeAgent:
+		err = in.hide(ctx, t, *item, action.ID, now.UnixMilli(), now.Add(p.For).UnixMilli())
 	case ActMerge:
 		if in.Merger == nil {
 			return failed(fmt.Errorf("this inbox has no merger"))

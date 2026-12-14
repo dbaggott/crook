@@ -4,11 +4,12 @@
   "title": "inbox.ask label",
   "description": "The value an agent's writer puts in the inbox.ask label on the agent's terminal (`hc label <t> inbox.ask=<json>`): whether the agent's turn has ended, and what it asks of the operator. When and what to write is the contract, contract.md beside this file.",
   "type": "object",
-  "required": ["version", "writer", "turn", "ended", "asks"],
+  "required": ["version", "writer", "pid", "turn", "ended", "asks"],
   "additionalProperties": false,
   "properties": {
     "version": { "const": 1 },
     "writer": { "description": "The workflow that wrote the label, such as dnbg.", "type": "string", "minLength": 1 },
+    "pid": { "description": "The terminal's foreground pid when the label was written, as Herdr reports it (`hc get --json`, `.foreground.pid`): the agent's process. A label with another pid is another agent's.", "type": "integer", "minimum": 1, "maximum": 2147483647 },
     "turn": { "description": "The writer's own turn number: a turn's start and its end write the same number, and the next turn's start the next.", "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
     "ended": { "description": "False while turn `turn` runs, true once it has ended.", "type": "boolean" },
     "asks": {
@@ -24,7 +25,7 @@
           "options": { "type": "array", "items": { "type": "string" } },
           "subject": { "description": "The URL the ask is about.", "type": "string", "pattern": "^https?://[^/]" },
           "command": { "description": "Shown to the operator, never run.", "type": "string" },
-          "id": { "description": "The writer's own key for the ask. It holds no `:`, which separates the parts of a card's id.", "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" }
+          "id": { "description": "The writer's own key for the ask, which should be shared with no other ask of the label. It holds no `:`, which separates the parts of a card's id.", "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" }
         }
       }
     }

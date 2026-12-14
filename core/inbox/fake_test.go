@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 	"testing"
@@ -110,13 +111,18 @@ func (f *fakeHC) writes() [][]string {
 
 func (f *fakeHC) inbox() *Inbox { return New(herdr.Client{Runner: f}) }
 
+// agentPid is the foreground pid of every terminal agent makes, and the pid
+// the tests' labels are written for.
+const agentPid = 100
+
 func agent(address, state string, turn uint64, labels map[string]string) herdr.Terminal {
 	return herdr.Terminal{
-		Address: address,
-		Title:   "title " + address,
-		Turn:    turn,
-		Labels:  labels,
-		Status:  &herdr.Status{App: "claude-code", State: state},
+		Address:    address,
+		Title:      "title " + address,
+		Turn:       turn,
+		Labels:     labels,
+		Status:     &herdr.Status{App: "claude-code", State: state},
+		Foreground: &herdr.Foreground{Pid: agentPid},
 	}
 }
 
@@ -144,4 +150,15 @@ func labelJSON(t *testing.T, l AskLabel) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// readScreen returns testdata/<name>, an `hc read` of an agent's screen
+// captured from Herdr.
+func readScreen(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile("testdata/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }

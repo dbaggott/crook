@@ -1,8 +1,6 @@
 package inbox
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"regexp"
 	"strconv"
 	"strings"
@@ -27,16 +25,6 @@ type PickerOption struct {
 	Label  string
 	// Keys are the key names `hc keys` presses to select the option.
 	Keys []string
-}
-
-func pickerDigest(question string, labels []string) string {
-	h := sha256.New()
-	h.Write([]byte(question))
-	for _, l := range labels {
-		h.Write([]byte{0})
-		h.Write([]byte(l))
-	}
-	return hex.EncodeToString(h.Sum(nil))[:8]
 }
 
 // pickerLayout is how a harness draws a numbered picker. Every harness the
@@ -143,7 +131,7 @@ func (l pickerLayout) read(screen string) (Picker, bool) {
 	}
 
 	p := Picker{Question: strings.Join(question, "\n")}
-	p.Digest = pickerDigest(p.Question, labels)
+	p.Digest = digest(append([]string{p.Question}, labels...)...)
 	for i, label := range labels {
 		if l.noButton != nil && l.noButton(label) {
 			continue

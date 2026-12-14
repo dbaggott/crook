@@ -78,6 +78,12 @@ type Status struct {
 	Msg  string `json:"msg"`
 }
 
+// Foreground is the process a terminal runs in the foreground.
+type Foreground struct {
+	// Pid is the leader of the terminal's foreground process group.
+	Pid int `json:"pid"`
+}
+
 // Terminal is the part of `hc get --json` the inbox reads.
 type Terminal struct {
 	Address string            `json:"address"`
@@ -85,6 +91,16 @@ type Terminal struct {
 	Turn    uint64            `json:"turn"`
 	Labels  map[string]string `json:"labels"`
 	Status  *Status           `json:"status"`
+	// Foreground is nil once the terminal's program has finished.
+	Foreground *Foreground `json:"foreground"`
+}
+
+// Pid is the terminal's foreground pid, or 0 when nothing runs in it.
+func (t Terminal) Pid() int {
+	if t.Foreground == nil {
+		return 0
+	}
+	return t.Foreground.Pid
 }
 
 // Where is the terminal's place in Herdr ("project / 1"), which Herdr keeps

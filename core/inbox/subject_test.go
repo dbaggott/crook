@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -55,9 +56,9 @@ func (p *fakeProvider) Facts(ctx context.Context, url string) []Fact {
 
 func subjectLabel(t *testing.T, turn uint64, subjects ...string) string {
 	t.Helper()
-	l := AskLabel{Version: 1, Writer: "test", Turn: turn, Ended: true}
-	for _, s := range subjects {
-		l.Asks = append(l.Asks, LabelAsk{Kind: KindCheck, Text: "look", Subject: s})
+	l := AskLabel{Version: 1, Writer: "test", Pid: agentPid, Turn: turn, Ended: true}
+	for i, s := range subjects {
+		l.Asks = append(l.Asks, LabelAsk{Kind: KindCheck, Text: "look", Subject: s, ID: "s" + strconv.Itoa(i)})
 	}
 	return labelJSON(t, l)
 }
@@ -66,8 +67,8 @@ func subjectLabel(t *testing.T, turn uint64, subjects ...string) string {
 // under one deadline, and none for an unclaimed URL or a hidden item.
 func TestItemsFetchFactsOncePerURL(t *testing.T) {
 	hidden := map[string]string{
-		AskLabelKey:       subjectLabel(t, 4, "https://p/a", "https://p/hidden"),
-		DismissedKey("1"): WriterTurn(4),
+		AskLabelKey: subjectLabel(t, 4, "https://p/a", "https://p/hidden"),
+		HiddenKey:   `{"pid":100,"dismissed":{"s1":"w4"}}`,
 	}
 	f := newFakeHC(
 		agent("t1", StateDone, 7, map[string]string{AskLabelKey: subjectLabel(t, 7, "https://p/a", "https://p/b", "https://other/c")}),
@@ -110,10 +111,10 @@ func TestActReadsNoFacts(t *testing.T) {
 	p := newFakeProvider(1)
 	in := f.inbox()
 	in.Providers = []SubjectProvider{p}
-	if res := in.Act(t.Context(), Press{ItemID: "t1:w7:0", ActionID: "open"}, time.UnixMilli(now)); res.Result != ResultError || !strings.Contains(res.Message, "navigate") {
+	if res := in.Act(t.Context(), Press{ItemID: id("t1", "w7", "s0"), ActionID: "open"}, time.UnixMilli(now)); res.Result != ResultError || !strings.Contains(res.Message, "navigate") {
 		t.Errorf("open = %+v, want the navigate refusal, which means the press saw the provider's action", res)
 	}
-	if res := in.Act(t.Context(), Press{ItemID: "t1:w7:0", ActionID: ActDismiss}, time.UnixMilli(now)); res.Result != ResultOK {
+	if res := in.Act(t.Context(), Press{ItemID: id("t1", "w7", "s0"), ActionID: ActDismiss}, time.UnixMilli(now)); res.Result != ResultOK {
 		t.Fatalf("dismiss = %+v", res)
 	}
 	if len(p.urls) != 0 {

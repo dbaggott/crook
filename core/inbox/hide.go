@@ -1,58 +1,93 @@
 package inbox
 
 import (
-	"strconv"
-	"strings"
+	"context"
+	"encoding/json"
 
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/herdr"
 )
 
-// Dismiss and snooze live in labels on the agent's terminal, each keyed to
-// the turn key (HerdrTurn or WriterTurn) it was pressed in, so a new turn
-// brings the cards back. A dismiss label's value is that turn key.
-const (
-	dismissedPrefix = "inbox.dismissed."
-	snoozedPrefix   = "inbox.snoozed."
-	// SnoozedAgentKey snoozes every item of the agent.
-	SnoozedAgentKey = "inbox.snoozed"
-)
+// HiddenKey is the label on an agent's terminal that holds its hidden cards.
+const HiddenKey = "inbox.hidden"
 
-// DismissedKey is the label that dismisses the ask at position.
-func DismissedKey(position string) string { return dismissedPrefix + position }
-
-// SnoozedKey is the label that snoozes the ask at position.
-func SnoozedKey(position string) string { return snoozedPrefix + position }
-
-// SnoozedValue is a snooze label's value: the turn key it was pressed in and
-// the time, in Unix milliseconds, it lasts until.
-func SnoozedValue(turn string, untilMs int64) string {
-	return turn + ":" + strconv.FormatInt(untilMs, 10)
+// Hidden is the value of the `inbox.hidden` label: what the operator hid of
+// the agent whose foreground pid is Pid.
+type Hidden struct {
+	Pid int `json:"pid"`
+	// Dismissed maps a card's key to the turn key it was dismissed in.
+	Dismissed map[string]string `json:"dismissed,omitempty"`
+	// Snoozed maps a card's key to the Unix milliseconds its snooze lasts
+	// until.
+	Snoozed map[string]int64 `json:"snoozed,omitempty"`
+	// Agent is the Unix milliseconds the agent's snooze lasts until, or 0.
+	Agent int64 `json:"agent,omitempty"`
 }
 
-// Visible returns the items of terminal t that are neither dismissed nor
-// snoozed for their turn at nowMs.
-func Visible(items []Item, t herdr.Terminal, nowMs int64) []Item {
-	out := []Item{}
-	for _, it := range items {
-		pos := it.position
-		if snoozed(t.Labels[SnoozedAgentKey], it.turn, nowMs) || snoozed(t.Labels[SnoozedKey(pos)], it.turn, nowMs) {
-			continue
+// hidden reads terminal t's `inbox.hidden` label. A value that does not parse,
+// or one written for another pid, hides nothing.
+func hidden(t herdr.Terminal) Hidden {
+	var h Hidden
+	if json.Unmarshal([]byte(t.Labels[HiddenKey]), &h) != nil || h.Pid != t.Pid() {
+		h = Hidden{Pid: t.Pid()}
+	}
+	return h
+}
+
+// hides reports whether h hides item it at nowMs: a dismissal on the item's
+// own turn, or a snooze of the item or the agent that has not ended.
+func (h Hidden) hides(it Item, nowMs int64) bool {
+	turn, dismissed := h.Dismissed[it.key]
+	return (dismissed && turn == it.turn) || nowMs < h.Snoozed[it.key] || nowMs < h.Agent
+}
+
+// pruned returns h without dismissals from turns other than turn, or snoozes
+// that have ended by nowMs.
+func (h Hidden) pruned(turn string, nowMs int64) Hidden {
+	out := Hidden{Pid: h.Pid, Dismissed: map[string]string{}, Snoozed: map[string]int64{}}
+	for k, t := range h.Dismissed {
+		if t == turn {
+			out.Dismissed[k] = t
 		}
-		if dismissed, ok := t.Labels[DismissedKey(pos)]; ok && dismissed == it.turn {
-			continue
+	}
+	for k, until := range h.Snoozed {
+		if nowMs < until {
+			out.Snoozed[k] = until
 		}
-		out = append(out, it)
+	}
+	if nowMs < h.Agent {
+		out.Agent = h.Agent
 	}
 	return out
 }
 
-// snoozed reports whether a snooze value hides its item at nowMs on turn. A
-// value for another turn, or one that does not parse, hides nothing.
-func snoozed(value, turn string, nowMs int64) bool {
-	t, until, ok := strings.Cut(value, ":")
-	if !ok || t != turn {
-		return false
+// Visible returns the items of terminal t that are not hidden at nowMs.
+func Visible(items []Item, t herdr.Terminal, nowMs int64) []Item {
+	h := hidden(t)
+	out := []Item{}
+	for _, it := range items {
+		if !h.hides(it, nowMs) {
+			out = append(out, it)
+		}
 	}
-	u, err := strconv.ParseInt(until, 10, 64)
-	return err == nil && nowMs < u
+	return out
+}
+
+// hide carries out a Dismiss, Snooze or Snooze agent press on item it of
+// terminal t, a snooze lasting until untilMs, and writes `inbox.hidden` pruned
+// at nowMs.
+func (in *Inbox) hide(ctx context.Context, t herdr.Terminal, it Item, action string, nowMs, untilMs int64) error {
+	h := hidden(t).pruned(it.turn, nowMs)
+	switch action {
+	case ActDismiss:
+		h.Dismissed[it.key] = it.turn
+	case ActSnooze:
+		h.Snoozed[it.key] = untilMs
+	case ActSnoozeAgent:
+		h.Agent = untilMs
+	}
+	value, err := json.Marshal(h)
+	if err != nil {
+		return err
+	}
+	return in.Herdr.Label(ctx, t.Address, HiddenKey, string(value))
 }

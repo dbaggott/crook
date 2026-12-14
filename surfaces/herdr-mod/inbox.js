@@ -131,6 +131,14 @@ export function statusColor(theme, status) {
   return theme[status === "error" ? "blocked" : status] ?? theme.unknown;
 }
 
+// A card's kind in the theme's color for what it needs: an agent blocked or
+// failed wants attention, one that stopped without declaring is done, and an
+// ask its workflow wrote is the accent.
+export function kindColor(theme, kind) {
+  if (kind === "blocked" || kind === "error") return theme.blocked;
+  return kind === "stopped" ? theme.done : theme.accent;
+}
+
 export function badgeText(count) {
   return count > 0 ? String(count) : null;
 }

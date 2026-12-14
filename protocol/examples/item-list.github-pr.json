@@ -2,7 +2,7 @@
   "version": 1,
   "items": [
     {
-      "id": "t12:9:0",
+      "id": "t12:48810:w9:463d3892",
       "agent": { "address": "t12", "where": "api / 1", "title": "api", "harness": "codex", "status": "done" },
       "ask": { "kind": "check", "text": "Try the new login page" },
       "subject": {
@@ -29,7 +29,7 @@
       "source": "label"
     },
     {
-      "id": "t12:9:1",
+      "id": "t12:48810:w9:a6477044",
       "agent": { "address": "t12", "where": "api / 1", "title": "api", "harness": "codex", "status": "done" },
       "ask": { "kind": "merge", "text": "Merge the follow-up" },
       "subject": {

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  actArgs, actOutcome, agentMachines, badgeText, groupByAgent, machineOf, messageColor, navigation, parseItemList, showCommand, statusColor,
+  actArgs, actOutcome, agentMachines, badgeText, groupByAgent, kindColor, machineOf, messageColor, navigation, parseItemList, showCommand, statusColor,
 } from "../inbox.js";
 
 const examples = fileURLToPath(new URL("../../../protocol/examples/", import.meta.url));
@@ -46,16 +46,16 @@ for (const file of itemLists) {
 test("an agent's several asks are several cards under one group", () => {
   const items = parseItemList(read("item-list.json"));
   const g = groupByAgent([{ machine: null, items }]).find((g) => g.agent.address === "t12");
-  assert.deepEqual(g.cards.map((c) => c.item.id), ["t12:9:0", "t12:9:1"]);
+  assert.deepEqual(g.cards.map((c) => c.item.id), ["t12:48810:w9:90aecfa2", "t12:48810:w9:old-flag"]);
   assert.deepEqual(g.actions.map((a) => a.id), ["jump", "snooze-agent"]);
-  assert.equal(g.actionItem, "t12:9:0");
+  assert.equal(g.actionItem, "t12:48810:w9:90aecfa2");
 });
 
 test("the same terminal id on two machines is two agents", () => {
   const items = parseItemList(read("item-list.json")).filter((i) => i.agent.address === "t8");
   const groups = groupByAgent([{ machine: null, items }, { machine: "vps", items }]);
   assert.deepEqual(groups.map((g) => g.key), ["t8", "vps/t8"]);
-  assert.deepEqual(groups.map((g) => g.cards[0].key), ["t8:22:g", "vps/t8:22:g"]);
+  assert.deepEqual(groups.map((g) => g.cards[0].key), ["t8:51234:22:blocked-b8140e27", "vps/t8:51234:22:blocked-b8140e27"]);
 });
 
 test("a list of another protocol version is refused", () => {
@@ -93,9 +93,9 @@ test("Jump focuses an agent a pane shows and peeks at one no pane shows", () => 
 });
 
 test("a press passes text as --text and a duration as --for", () => {
-  assert.deepEqual(actArgs("t2:4:g", { id: "dismiss" }, null), ["act", "t2:4:g", "dismiss"]);
-  assert.deepEqual(actArgs("t2:4:g", { id: "reply", input: "text" }, "go on"), ["act", "t2:4:g", "reply", "--text", "go on"]);
-  assert.deepEqual(actArgs("t2:4:g", { id: "snooze", input: "duration" }, "15m"), ["act", "t2:4:g", "snooze", "--for", "15m"]);
+  assert.deepEqual(actArgs("t2:6120:4:stopped-90686715", { id: "dismiss" }, null), ["act", "t2:6120:4:stopped-90686715", "dismiss"]);
+  assert.deepEqual(actArgs("t2:6120:4:stopped-90686715", { id: "reply", input: "text" }, "go on"), ["act", "t2:6120:4:stopped-90686715", "reply", "--text", "go on"]);
+  assert.deepEqual(actArgs("t2:6120:4:stopped-90686715", { id: "snooze", input: "duration" }, "15m"), ["act", "t2:6120:4:stopped-90686715", "snooze", "--for", "15m"]);
 });
 
 for (const file of actResults) {
@@ -151,4 +151,12 @@ test("an agent's status picks its theme color, error taking blocked's", () => {
   assert.equal(statusColor(theme, "done"), "green");
   assert.equal(statusColor(theme, "error"), "red");
   assert.equal(statusColor(theme, "working"), "grey");
+});
+
+test("a card's kind picks its theme color: blocked and error want attention, stopped is done", () => {
+  const theme = { blocked: "red", done: "green", accent: "blue" };
+  assert.equal(kindColor(theme, "blocked"), "red");
+  assert.equal(kindColor(theme, "error"), "red");
+  assert.equal(kindColor(theme, "stopped"), "green");
+  for (const kind of ["question", "check", "merge"]) assert.equal(kindColor(theme, kind), "blue");
 });
