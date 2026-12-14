@@ -152,10 +152,13 @@ export default class Inbox extends View {
 
   button(id, label, onClick, disabled) {
     const t = theme();
-    return h_flex().id(id).h(22).px(8).items_center().rounded(6).border_1().border_color(t.input)
-      .bg(t.raised).text_size(11.5).text_color(disabled ? t.dim : t.foreground)
-      .when(!disabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(onClick))
-      .child(label);
+    // A label wider than the row, such as a long picker option, wraps within
+    // it. The fill is a tint, so a button stands out from whichever surface
+    // holds it, a card or a group header.
+    return h_flex().id(id).min_h(22).py(3).px(8).max_w_full().min_w_0().items_center().rounded(6).border_1().border_color(t.input)
+      .bg(t.hover).text_size(11.5).text_color(disabled ? t.dim : t.foreground)
+      .when(!disabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.selected)).on_click(onClick))
+      .child(div().min_w_0().child(label));
   }
 
   // The buttons of one card or group header, with what a pending press of
@@ -201,12 +204,12 @@ export default class Inbox extends View {
     const t = theme();
     const { item } = card;
     const lines = (text) => text.split("\n").map((line) => div().child(line || " "));
-    return this.message(v_flex().id(card.key).gap(8).p(10).rounded(8).border_1().border_color(t.input).bg(t.background).shadow_sm()
+    return this.message(v_flex().id(card.key).gap(8).p(10).rounded(8).border_1().border_color(t.input).bg(t.popover).shadow_sm()
       .child(this.kindLabel(item.ask.kind))
       .child(v_flex().text_size(12.5).text_color(t.foreground).children(lines(item.ask.text)))
       .when(Boolean(item.ask.options?.length), (el) => el.child(v_flex().text_size(12).text_color(t.muted)
         .children(item.ask.options.map((o, i) => div().child(`${i + 1}. ${o}`)))))
-      .when(Boolean(item.ask.command), (el) => el.child(div().p(6).rounded(4).bg(t.surface).text_size(11.5).text_color(t.muted).child(item.ask.command)))
+      .when(Boolean(item.ask.command), (el) => el.child(div().p(6).rounded(4).bg(t.canvas).text_size(11.5).text_color(t.muted).child(item.ask.command)))
       .when(Boolean(item.subject), (el) => el.child(v_flex().text_size(11.5).text_color(t.muted)
         .child(div().truncate().child(item.subject.url))
         .children((item.subject.facts ?? []).map((f) => div().child(`${f.name}: ${f.value}`))))), card.key)
@@ -214,16 +217,18 @@ export default class Inbox extends View {
         .child(this.actions(card.key, item.id, group.machine, card.actions)));
   }
 
+  // Three surfaces, each set apart from the next: the group's header a
+  // raised band, its cards lifted off the recessed body beneath it.
   group(group) {
     const t = theme();
-    return v_flex().rounded(10).border_1().border_color(t.border).bg(t.surface)
-      .child(this.message(v_flex().gap(4).px(10).py(8).border_b_1().border_color(t.border)
+    return v_flex().rounded(10).border_1().border_color(t.input).bg(t.canvas)
+      .child(this.message(v_flex().gap(4).px(10).py(8).rounded_t(9).bg(t.raised).border_b_1().border_color(t.input)
         .child(h_flex().gap(6).items_center()
           .child(div().w(8).h(8).rounded(4).bg(statusColor(t, group.agent.status)))
-          .child(div().flex_1().truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(group.agent.title || group.agent.address)))
+          .child(div().flex_1().truncate().text_size(13.5).font_bold().text_color(t.foreground).child(group.agent.title || group.agent.address)))
         .child(div().truncate().text_size(11).text_color(t.muted).child(group.agent.where)), group.key)
         .child(div().pt(2).child(this.actions(group.key, group.actionItem, group.machine, group.actions))))
-      .child(v_flex().gap(8).p(8).children(group.cards.map((c) => this.card(group, c))));
+      .child(v_flex().gap(12).p(10).children(group.cards.map((c) => this.card(group, c))));
   }
 
   render(cx) {
@@ -236,7 +241,7 @@ export default class Inbox extends View {
       .child(h_flex().px(12).py(10).gap(6).items_center()
         .child(div().text_size(13).font_semibold().text_color(t.foreground).child("Inbox"))
         .when(count > 0, (el) => el.child(div().text_size(12).text_color(t.muted).child(String(count)))))
-      .child(v_flex().id("dnbg-inbox-list").flex_1().min_h(0).px(10).pb(10).gap(14).overflow_y_scrollbar()
+      .child(v_flex().id("dnbg-inbox-list").flex_1().min_h(0).px(10).pb(10).gap(20).overflow_y_scrollbar()
         .children(this.failures.map((f) => div().text_size(11.5).text_color(t.blocked).child(`${where(f.machine)}: ${f.error}`)))
         .when(!this.groups.length && !this.failures.length, (el) => el.child(div().text_size(12).text_color(t.dim).child("Nothing waiting")))
         .children(this.groups.map((g) => this.group(g))));
