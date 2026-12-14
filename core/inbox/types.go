@@ -30,6 +30,9 @@ type Item struct {
 	position string
 	// provider is the subject provider that claimed Subject, if any.
 	provider SubjectProvider
+	// optionKeys are the keys each picker option's action presses, by
+	// action id.
+	optionKeys map[string][]string
 }
 
 // Agent is the terminal an item belongs to.

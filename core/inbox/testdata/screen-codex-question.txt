@@ -1,0 +1,119 @@
+
+  >_ OpenAI Codex (v0.177.4)
+     ~/project
+
+
+› Use your request_user_input tool (the multiple-choice question tool) to ask me which fruit I prefer, with options Apple, Banana, Cherry. Then tell me what I picked.
+
+
+? Which fruit do you prefer?
+
+  • Apple
+  • Banana
+  • Cherry
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+• Working (1m 00s • esc to interrupt)
+
+• Queued follow-up inputs
+
+
+  Which fruit do you prefer?
+
+  › 1. Apple
+    2. Banana
+    3. Cherry
+    4. Other
+
+  enter submit   ⌃] skip   ⇧→ main prompt

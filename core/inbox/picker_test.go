@@ -1,0 +1,151 @@
+package inbox
+
+import (
+	"reflect"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// The screen-<app>-*.txt files are `hc read` of a blocked agent, captured
+// from Herdr, with the working directory and account shortened.
+func TestReadPicker(t *testing.T) {
+	cases := []struct {
+		app, screen, question string
+		labels                []string
+		keys                  []string
+	}{
+		{
+			"claude-code", "screen-claude-code-question.txt",
+			"☐ Fruit\nWhich fruit do you prefer?",
+			[]string{"Apple", "Banana", "Cherry"}, []string{"1", "2", "3"},
+		},
+		{
+			"claude-code", "screen-claude-code-form-first.txt",
+			"←  ☐ Color  ☐ Toppings  ✔ Submit  →\nWhich color?",
+			[]string{"Red", "Green"}, []string{"1", "2"},
+		},
+		{
+			"claude-code", "screen-claude-code-permission.txt",
+			"Bash command\nTip: auto mode handles these prompts for you — choose \"switch to auto mode\" below\nCreate empty file made-by-test.txt\ntouch made-by-test.txt && ls -l made-by-test.txt\nDo you want to proceed?",
+			[]string{"Yes", "Yes, and always allow access to ~/project from this project", "Yes, and switch to auto mode · auto mode handles these prompts for you", "No"},
+			[]string{"1", "2", "3", "4"},
+		},
+		{
+			"codex", "screen-codex-question.txt",
+			"Which fruit do you prefer?",
+			[]string{"Apple", "Banana", "Cherry"}, []string{"1", "2", "3"},
+		},
+		{
+			"codex", "screen-codex-permission.txt",
+			"Would you like to run the following command?\nEnvironment: local\nReason: May I create made-by-codex.txt in the workspace as requested?\n$ touch made-by-codex.txt",
+			[]string{"Yes, proceed", "Yes, and don't ask again for commands that start with `touch made-by-codex.txt`", "No, and tell Codex what to do differently"},
+			[]string{"1", "2", "3"},
+		},
+		{
+			"antigravity", "screen-antigravity-question.txt",
+			"Question 1/1: Which fruit do you prefer?",
+			[]string{"Apple", "Banana", "Cherry"}, []string{"1", "2", "3"},
+		},
+		{
+			"antigravity", "screen-antigravity-permission.txt",
+			"Requesting permission for:\ntouch made-by-agy.txt\nRun this command?",
+			[]string{"Yes, run command", "Yes, and always allow in this conversation for commands that start with 'touch'", "Yes, and always allow for commands that start with 'touch' (Persist to settings.json)", "No, cancel"},
+			[]string{"1", "2", "3", "4"},
+		},
+		{
+			"opencode", "screen-opencode-question.txt",
+			"Which fruit do you prefer?",
+			[]string{"Apple", "Banana", "Cherry"}, []string{"1", "2", "3"},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.screen, func(t *testing.T) {
+			p, ok := ReadPicker(c.app, readScreen(t, c.screen))
+			if !ok {
+				t.Fatal("no picker read")
+			}
+			if p.Question != c.question {
+				t.Errorf("question = %q, want %q", p.Question, c.question)
+			}
+			var labels, keys []string
+			for _, o := range p.Options {
+				labels = append(labels, o.Label)
+				keys = append(keys, strings.Join(o.Keys, " "))
+			}
+			if !reflect.DeepEqual(labels, c.labels) {
+				t.Errorf("labels = %q, want %q", labels, c.labels)
+			}
+			if !reflect.DeepEqual(keys, c.keys) {
+				t.Errorf("keys = %q, want %q", keys, c.keys)
+			}
+		})
+	}
+}
+
+func TestReadPickerRecognisesNoOtherScreen(t *testing.T) {
+	cases := []struct{ name, app, screen string }{
+		// One press cannot choose a set.
+		{"multi-select", "claude-code", readScreen(t, "screen-claude-code-form-multi-select.txt")},
+		// The trust prompt's options carry no numbers.
+		{"unnumbered options", "claude-code", readScreen(t, "screen-claude-code-trust.txt")},
+		{"an idle screen", "claude-code", readScreen(t, "screen-claude-code-done.txt")},
+		{"a harness without a reader", "pi", readScreen(t, "screen-claude-code-question.txt")},
+		{"another harness's picker", "codex", readScreen(t, "screen-claude-code-question.txt")},
+		// An agent quoting a picker in its transcript, above the input box.
+		{"a picker above the input box", "claude-code", strings.Replace(
+			readScreen(t, "screen-claude-code-done.txt"), "⏺ ", "Pick one:\n❯ 1. Yes\n  2. No\nEsc to cancel\n⏺ ", 1)},
+		{"options out of order", "claude-code", "────\nPick\n❯ 1. Yes\n  3. No\nEsc to cancel"},
+		{"one option", "claude-code", "────\nPick\n❯ 1. Yes\nEsc to cancel"},
+		{"more options than digits", "claude-code", "────\nPick\n" + tenOptions() + "Esc to cancel"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if p, ok := ReadPicker(c.app, c.screen); ok {
+				t.Errorf("read a picker: %+v", p)
+			}
+		})
+	}
+}
+
+func tenOptions() string {
+	var b strings.Builder
+	for i := 1; i <= 10; i++ {
+		b.WriteString("  " + strconv.Itoa(i) + ". option\n")
+	}
+	return b.String()
+}
+
+func TestPickerDigest(t *testing.T) {
+	read := func(screen string) Picker {
+		t.Helper()
+		p, ok := ReadPicker("claude-code", screen)
+		if !ok {
+			t.Fatalf("no picker read in %q", screen)
+		}
+		return p
+	}
+	const screen = "────\nWhich?\n❯ 1. a\n  2. b\n  3. Type something.\nEsc to cancel"
+	p := read(screen)
+	changed := map[string]string{
+		"question":                 strings.Replace(screen, "Which?", "Which one?", 1),
+		"order":                    strings.Replace(strings.Replace(screen, "1. a", "1. x", 1), "2. b", "2. a", 1),
+		"an option added":          strings.Replace(screen, "3. Type something.", "3. c\n  4. Type something.", 1),
+		"an option with no button": "────\nWhich?\n❯ 1. Type something.\n  2. a\n  3. b\nEsc to cancel",
+	}
+	for name, c := range changed {
+		if read(c).Digest == p.Digest {
+			t.Errorf("%s: same digest as %q", name, screen)
+		}
+	}
+}
+
+func TestCodexLabelsKeepAuthorsParentheses(t *testing.T) {
+	p, ok := ReadPicker("codex", "  Which plan?\n\n  › 1. Use plan (b)\n    2. Skip\n\n  enter submit")
+	if !ok {
+		t.Fatal("no picker read")
+	}
+	if p.Options[0].Label != "Use plan (b)" {
+		t.Errorf("label = %q, want the author's text", p.Options[0].Label)
+	}
+}

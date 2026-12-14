@@ -27,6 +27,8 @@ func TestStatusGates(t *testing.T) {
 	blocked.Status.Kind, blocked.Status.Msg = "question", "Pick one\n1. yes\n2. no"
 	bare := agent("t5", StateBlocked, 3, nil)
 	bare.Status.Kind = "permission"
+	// A harness with no picker reader, whose blocked screen is never read.
+	blocked.Status.App, bare.Status.App = "pi", "pi"
 
 	f := newFakeHC(plain, noApp, working, blocked, bare)
 	got := items(t, f, now)

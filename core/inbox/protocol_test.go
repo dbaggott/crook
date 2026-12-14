@@ -93,12 +93,17 @@ func TestLsOutputValidates(t *testing.T) {
 		agent("t3", StateIdle, 2, map[string]string{AskLabelKey: "{"}),
 		blocked,
 		agent("t5", StateError, 4, nil),
+		agent("t6", StateBlocked, 4, nil),
 	)
 	f.screens["t2"] = "done\n"
 	f.screens["t5"] = "failed\n"
+	f.screens["t6"] = readScreen(t, "screen-claude-code-question.txt")
 	its := items(t, f, now)
-	if len(its) != 6 {
-		t.Fatalf("got %d items, want 6", len(its))
+	if len(its) != 7 {
+		t.Fatalf("got %d items, want 7", len(its))
+	}
+	if opts := its[6].Ask.Options; len(opts) != 3 {
+		t.Fatalf("picker item options = %q, want 3", opts)
 	}
 	data, err := json.Marshal(ItemList{Version: ProtocolVersion, Items: its})
 	if err != nil {

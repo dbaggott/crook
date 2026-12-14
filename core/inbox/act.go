@@ -25,6 +25,8 @@ type Press struct {
 // carries out the action's effect. Every command it runs is built from typed
 // fields. Text an agent wrote reaches a command only as Reply's text argument
 // and as Merge's PR URL, which the merger checks against the PR URL pattern.
+// A picker option presses keys its harness's reader built from the option's
+// number.
 func (in *Inbox) Act(ctx context.Context, p Press, now time.Time) ActResult {
 	address, _, position, err := ParseItemID(p.ItemID)
 	if err != nil {
@@ -82,7 +84,11 @@ func (in *Inbox) Act(ctx context.Context, p Press, now time.Time) ActResult {
 		}
 		return in.Merger.Merge(ctx, item.Subject.URL)
 	default:
-		err = fmt.Errorf("no effect for action %s", action.ID)
+		keys, ok := item.optionKeys[action.ID]
+		if !ok {
+			return failed(fmt.Errorf("no effect for action %s", action.ID))
+		}
+		err = in.Herdr.Keys(ctx, address, keys...)
 	}
 	if err != nil {
 		return failed(err)

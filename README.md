@@ -44,7 +44,11 @@ dnbg-inbox act <item-id> <action-id> [--text <text>] [--for <duration>]
 ```
 
 `ls` computes the items from Herdr's terminals each time it runs; the inbox
-keeps no state of its own. A `blocked` agent gets an item that jumps to it; a
+keeps no state of its own. A `blocked` agent gets an item that jumps to it.
+When its harness is Claude Code, Codex, Antigravity CLI or OpenCode and its
+screen shows a single-select picker, the item carries the picker's question
+and one `option-<n>-<digest>` action per option, which presses the option's
+number in the agent's terminal; an option that types an answer gets none. A
 `done`, `idle` or `error` agent gets one item per ask in its `inbox.ask` label
 for its current turn, or, with no such label, an item showing the last lines of
 its screen. A `done` or `idle` agent with no label that has finished no turn
@@ -60,10 +64,14 @@ at the same time, and gives up on any not read within 10 seconds; a card whose
 PR could not be read gets an `error` fact instead, and `ls` still succeeds.
 `act` reads no facts, so a press never waits on GitHub.
 
-`act` carries out an effect action from an item: `reply` (`--text`),
-`dismiss`, `snooze` and `snooze-agent` (`--for`, Go duration syntax such as
-`15m` or `4h`, default `1h`). It recomputes the item first and prints
-`"result":"stale"` without acting when the item or the action is gone.
+`act` carries out an effect action from an item: `reply` (`--text`), an
+option, `dismiss`, `snooze` and `snooze-agent` (`--for`, Go duration syntax
+such as `15m` or `4h`, default `1h`). It recomputes the item first and prints
+`"result":"stale"` without acting when the item or the action is gone. An
+option's id names its picker's question and options, so a press made on a
+picker the agent has since replaced is stale. A second press of the same
+option before the agent redraws its screen is not, and types the number into
+its input.
 Dismiss and snooze are labels on the agent's terminal, keyed to its turn, so
 the agent's next turn brings its cards back. Navigate actions, such as `jump`,
 are the surface's to run.

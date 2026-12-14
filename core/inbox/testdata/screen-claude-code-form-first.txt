@@ -1,0 +1,38 @@
+ ▐▛███▛█   Claude Code v2.1.332
+▝▜██████▀  Opus 5.5 · Claude Max
+ ▝▝   ▝▝   ~/project
+
+
+❯ Use the AskUserQuestion tool to ask me which fruit I prefer, with options Apple, Banana, Cherry. Single select. Then tell me what I picked.
+
+⏺ PushNotification(Answer 1 question: which fruit you prefer)
+  ⎿  Not sent because you're active in this terminal.
+
+⏺ Answered Claude's questions:
+  ⎿  · Which fruit do you prefer? → Banana
+
+⏺ You picked Banana.
+
+  Done: nothing is waiting on you.
+
+✻ Baked for 7s · done 10:01 PM
+
+❯ <hc from="t1p">Now use AskUserQuestion once with two questions: first 'Which color?' options Red, Green (single select); second 'Which toppings?' options Nuts, Sprinkles, Cream with multiSelect
+  true.</hc>
+
+⏺ PushNotification(Answer 2 questions: color and toppings)
+  ⎿  Not sent because you're active in this terminal.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☐ Color  ☐ Toppings  ✔ Submit  →
+
+Which color?
+
+❯ 1. Red
+     Red
+  2. Green
+     Green
+  3. Type something.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · Tab/Arrow keys to navigate · Esc to cancel

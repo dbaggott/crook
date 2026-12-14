@@ -1,0 +1,25 @@
+ ▐▛███▛█   Claude Code v2.1.332
+▝▜██████▀  Opus 5.5 · Claude Max
+ ▝▝   ▝▝   ~/project
+
+
+❯ Use the AskUserQuestion tool to ask me which fruit I prefer, with options Apple, Banana, Cherry. Single select. Then tell me what I picked.
+
+⏺ PushNotification(Answer 1 question: which fruit you prefer)
+  ⎿  Not sent because you're active in this terminal.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☐ Fruit
+
+Which fruit do you prefer?
+
+❯ 1. Apple
+     Crisp and sweet or tart
+  2. Banana
+     Soft and sweet
+  3. Cherry
+     Small, sweet or sour stone fruit
+  4. Type something.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  5. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel

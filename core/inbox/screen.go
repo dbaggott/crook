@@ -2,19 +2,46 @@ package inbox
 
 import "strings"
 
-// harnessChrome removes a harness's own interface from the bottom of its
-// screen, keyed by the app its status names. A harness not listed keeps
-// every line.
-var harnessChrome = map[string]func(lines []string) []string{
-	"claude-code": claudeCodeOutput,
+// harness is what the inbox knows of how one agent harness draws its
+// screen.
+type harness struct {
+	// output removes the interface the harness draws below the agent's
+	// output. Nil keeps every line.
+	output func(lines []string) []string
+	// picker is how the harness draws a picker. Nil reads none.
+	picker *pickerLayout
+}
+
+// harnesses is keyed by the app an agent's status names. A harness not
+// listed keeps every line and has no picker read.
+var harnesses = map[string]harness{
+	"claude-code": {output: claudeCodeOutput, picker: &claudeCodePicker},
+	"codex":       {picker: &codexPicker},
+	"antigravity": {picker: &antigravityPicker},
+	"opencode":    {picker: &openCodePicker},
+}
+
+// ReadsPickers reports whether the inbox reads the pickers of an app's
+// harness.
+func ReadsPickers(app string) bool { return harnesses[app].picker != nil }
+
+// ReadPicker returns the single-select picker at the bottom of a blocked
+// agent's screen, or false when its harness has no picker reader or the
+// screen shows no picker the reader recognises.
+func ReadPicker(app, screen string) (Picker, bool) {
+	l := harnesses[app].picker
+	if l == nil {
+		return Picker{}, false
+	}
+	return l.read(screen)
 }
 
 // AgentOutput returns the screen text with the interface the agent's harness
 // draws below its output removed, or the text unchanged for a harness it
 // does not know.
 func AgentOutput(app, text string) string {
-	trim, ok := harnessChrome[app]
-	if !ok {
+	trim := harnesses[app].output
+	if trim == nil {
 		return text
 	}
 	return strings.Join(trim(strings.Split(text, "\n")), "\n")

@@ -168,3 +168,9 @@ func (c Client) Send(ctx context.Context, address, text string) error {
 	_, err := c.Runner.Run(ctx, "send", "--json", "--", address, text)
 	return err
 }
+
+// Keys presses named keys, such as enter or 2, in a terminal.
+func (c Client) Keys(ctx context.Context, address string, keys ...string) error {
+	_, err := c.Runner.Run(ctx, append([]string{"keys", "--json", "--", address}, keys...)...)
+	return err
+}

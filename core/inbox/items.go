@@ -43,6 +43,9 @@ type ResolvedAsk struct {
 	SubjectURL string
 	// Writer is the writer of the label the ask came from, if any.
 	Writer string
+	// Picker is the picker a blocked agent's screen shows, if its harness's
+	// reader recognised one.
+	Picker *Picker
 }
 
 // AskResolver says what a stopped (done, idle or error) agent asks. Resolvers
@@ -165,7 +168,7 @@ func (in *Inbox) TerminalItems(ctx context.Context, t herdr.Terminal) ([]Item, e
 	source := ""
 	switch t.Status.State {
 	case StateBlocked:
-		asks, source = []ResolvedAsk{blockedAsk(t.Status)}, GenericResolver{}.Name()
+		asks, source = []ResolvedAsk{in.blockedAsk(ctx, t)}, GenericResolver{}.Name()
 	case StateDone, StateIdle, StateError:
 		snap := Snapshot{Terminal: t, Screen: in.screen(ctx, t.Address)}
 		for _, r := range in.Resolvers {
@@ -196,6 +199,9 @@ func (in *Inbox) TerminalItems(ctx context.Context, t herdr.Terminal) ([]Item, e
 			Actions:  actionsFor(t, a.Ask.Kind),
 			Source:   source,
 			position: a.Position,
+		}
+		if a.Picker != nil {
+			it.Actions, it.optionKeys = optionActions(*a.Picker, it.Actions)
 		}
 		if a.SubjectURL != "" {
 			it.Subject = &Subject{URL: a.SubjectURL}
@@ -289,7 +295,13 @@ func actionsFor(t herdr.Terminal, kind string) []Action {
 	return []Action{reply, jump, dismiss, snooze, snoozeAgent}
 }
 
-func blockedAsk(s *herdr.Status) ResolvedAsk {
+// blockedAsk is a blocked agent's ask: what its status says, with the
+// options of the picker on its screen when its harness's reader recognises
+// one, and the picker's question when it has one. The screen is read only for
+// a harness with a reader. A screen that cannot be read costs the card its
+// options, not the card: a blocked agent with no card is stuck unseen.
+func (in *Inbox) blockedAsk(ctx context.Context, t herdr.Terminal) ResolvedAsk {
+	s := t.Status
 	text := s.Msg
 	if text == "" {
 		text = "Needs you"
@@ -297,7 +309,41 @@ func blockedAsk(s *herdr.Status) ResolvedAsk {
 			text += " (" + s.Kind + ")"
 		}
 	}
-	return ResolvedAsk{Position: GenericPosition, Ask: Ask{Kind: KindBlocked, Text: text}}
+	ask := ResolvedAsk{Position: GenericPosition, Ask: Ask{Kind: KindBlocked, Text: text}}
+	if !ReadsPickers(s.App) {
+		return ask
+	}
+	screen, err := in.screen(ctx, t.Address)()
+	if err != nil {
+		return ask
+	}
+	p, ok := ReadPicker(s.App, screen)
+	if !ok {
+		return ask
+	}
+	if p.Question != "" {
+		ask.Ask.Text = p.Question
+	}
+	for _, o := range p.Options {
+		ask.Ask.Options = append(ask.Ask.Options, o.Label)
+	}
+	ask.Picker = &p
+	return ask
+}
+
+// optionActions puts one action per picker option before actions, each
+// with the id option-<n>-<digest>, where n is the number the harness draws,
+// so that a press names the exact picker it was made on. It returns the keys
+// that select each one by its id.
+func optionActions(p Picker, actions []Action) ([]Action, map[string][]string) {
+	keys := make(map[string][]string, len(p.Options))
+	out := make([]Action, 0, len(p.Options)+len(actions))
+	for _, o := range p.Options {
+		id := "option-" + strconv.Itoa(o.Number) + "-" + p.Digest
+		keys[id] = o.Keys
+		out = append(out, Action{ID: id, Label: o.Label, Kind: ActionEffect, Scope: ScopeItem})
+	}
+	return append(out, actions...), keys
 }
 
 // LabelResolver reads the `inbox.ask` label. It claims the agent when the

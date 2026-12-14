@@ -1,0 +1,119 @@
+
+  ┃                                                                                                                                                             Favorite fruit choice
+  ┃  Use your question tool to ask me which fruit I prefer, with options Apple, Banana, Cherry (single choice). Then tell me what I picked.
+  ┃
+
+     + 1 thought
+
+     → Asked 1 question
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ┃
+  ┃  Questions
+  ┃                                                                                                                                                               ⬖ Getting started                ✕
+  ┃  Which fruit do you prefer?
+  ┃                                                                                                                                                                 OpenCode includes free models so
+  ┃  1. Apple                                                                                                                                                       you can start immediately.
+  ┃     A crisp, sweet fruit
+  ┃  2. Banana                                                                                                                                                      Connect from 75+ providers to
+  ┃     A soft, sweet tropical fruit                                                                                                                                use other models, including
+  ┃  3. Cherry                                                                                                                                                      Claude, GPT, Gemini etc
+  ┃     A small, tart-sweet stone fruit
+  ┃  4. Type your own answer                                                                                                                                        Connect provider        /connect
+  ┃
+  ┃  ↑↓ select  enter submit  esc dismiss
+  ┃                                                                                                                                                             ~/project:main

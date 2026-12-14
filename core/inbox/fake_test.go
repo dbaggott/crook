@@ -22,13 +22,15 @@ type fakeHC struct {
 	listed []string
 	// fail holds addresses whose every call fails.
 	fail map[string]bool
+	// unreadable holds addresses whose screen read fails with kind.
+	unreadable map[string]string
 	// machines are the machines added to this one, which `ls` lists; with
 	// none, `ls` leaves the key out, as hc does.
 	machines []string
 }
 
 func newFakeHC(terms ...herdr.Terminal) *fakeHC {
-	f := &fakeHC{terms: map[string]*herdr.Terminal{}, screens: map[string]string{}, fail: map[string]bool{}}
+	f := &fakeHC{terms: map[string]*herdr.Terminal{}, screens: map[string]string{}, fail: map[string]bool{}, unreadable: map[string]string{}}
 	for i := range terms {
 		t := terms[i]
 		if t.Labels == nil {
@@ -75,6 +77,9 @@ func (f *fakeHC) Run(_ context.Context, args ...string) ([]byte, error) {
 	case "get":
 		return json.Marshal(t)
 	case "read":
+		if kind, ok := f.unreadable[t.Address]; ok {
+			return nil, &herdr.Error{Command: args[0], Kind: kind, Message: "fake read failure"}
+		}
 		return json.Marshal(map[string]any{"complete": true, "how": "screen", "text": f.screens[t.Address]})
 	case "label":
 		for _, kv := range args[4:] {
@@ -86,17 +91,17 @@ func (f *fakeHC) Run(_ context.Context, args ...string) ([]byte, error) {
 			}
 		}
 		return json.Marshal(t)
-	case "send":
+	case "send", "keys":
 		return []byte(`{"started":null,"status":null,"turn":0}`), nil
 	}
 	return nil, fmt.Errorf("fake hc: unknown command %q", args[0])
 }
 
-// writes returns the calls that change something: label and send.
+// writes returns the calls that change something: label, send and keys.
 func (f *fakeHC) writes() [][]string {
 	var out [][]string
 	for _, c := range f.calls {
-		if c[0] == "label" || c[0] == "send" {
+		if c[0] == "label" || c[0] == "send" || c[0] == "keys" {
 			out = append(out, c)
 		}
 	}

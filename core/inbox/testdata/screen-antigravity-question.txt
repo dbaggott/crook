@@ -1,0 +1,27 @@
+
+      ▄▀▀▄        Antigravity CLI 1.5.30
+     ▀▀▀▀▀▀       user@example.com (Antigravity Starter Quota)
+    ▀▀▀▀▀▀▀▀      Gemini 4 Hydrogen (High)
+   ▄▀▀    ▀▀▄     ~/project
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Use your ask-user question tool to ask me which fruit I prefer, with options Apple, Banana, Cherry (single choice). Then tell me what I picked.
+
+▸ Thought for 3s, 201 tokens
+  Target choice formatting requires prepending the recommended option with specific text. Selection parameters mandate unnumbered entries while omitting custom write-in fields. Formulating the pro...
+
+? Which fruit do you prefer?
+
+Question
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Question 1/1: Which fruit do you prefer?
+
+> 1. Apple
+  2. Banana
+  3. Cherry
+  4. Write-in...
+
+  ↑/↓ Navigate · enter Select · esc Skip
+esc to cancel                                                                                                                                                            auto · Gemini 4 Hydrogen · high
