@@ -92,11 +92,13 @@ func TestLsOutputValidates(t *testing.T) {
 		agent("t2", StateIdle, 2, nil),
 		agent("t3", StateIdle, 2, map[string]string{AskLabelKey: "{"}),
 		blocked,
+		agent("t5", StateError, 4, nil),
 	)
 	f.screens["t2"] = "done\n"
+	f.screens["t5"] = "failed\n"
 	its := items(t, f, now)
-	if len(its) != 5 {
-		t.Fatalf("got %d items, want 5", len(its))
+	if len(its) != 6 {
+		t.Fatalf("got %d items, want 6", len(its))
 	}
 	data, err := json.Marshal(ItemList{Version: ProtocolVersion, Items: its})
 	if err != nil {

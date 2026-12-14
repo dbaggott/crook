@@ -124,6 +124,26 @@ func TestDoneAgentWithLabel(t *testing.T) {
 	}
 }
 
+func TestErrorAgentGetsTheIdleItem(t *testing.T) {
+	f := newFakeHC(agent("t1", StateError, 7, nil))
+	f.screens["t1"] = "Error: request failed\n"
+	got := items(t, f, now)
+	if !reflect.DeepEqual(ids(got), []string{"t1:7:g"}) {
+		t.Fatalf("ids = %v, want one generic item", ids(got))
+	}
+	it := got[0]
+	if it.Agent.Status != StateError || it.Ask.Kind != KindIdle || it.Ask.Text != "Error: request failed" {
+		t.Errorf("item = %+v, want an idle ask with the screen's last lines and status error", it)
+	}
+	var actions []string
+	for _, a := range it.Actions {
+		actions = append(actions, a.ID)
+	}
+	if want := []string{ActReply, ActJump, ActDismiss, ActSnooze, ActSnoozeAgent}; !reflect.DeepEqual(actions, want) {
+		t.Errorf("actions = %v, want %v", actions, want)
+	}
+}
+
 func TestOneTerminalDoesNotHideTheRest(t *testing.T) {
 	f := newFakeHC(agent("t1", StateBlocked, 1, nil), agent("t2", StateIdle, 1, nil), agent("t3", StateBlocked, 1, nil))
 	f.listed = []string{"t0"}

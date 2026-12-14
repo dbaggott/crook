@@ -37,7 +37,7 @@
         "where": { "type": "string" },
         "title": { "type": "string" },
         "harness": { "description": "The app the agent's status names, such as claude-code.", "type": "string" },
-        "status": { "enum": ["blocked", "done", "idle"] }
+        "status": { "enum": ["blocked", "done", "idle", "error"] }
       }
     },
     "ask": {

@@ -5,7 +5,7 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exec, run, terminals, theme, setBadge, checking } from "herdr";
-import { actArgs, actOutcome, agentMachines, agentsKey, badgeText, groupByAgent, navigation, parseItemList } from "./inbox.js";
+import { actArgs, actOutcome, agentMachines, agentsKey, badgeText, groupByAgent, navigation, parseItemList, statusColor } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -214,7 +214,7 @@ export default class Inbox extends View {
     return v_flex().rounded(10).border_1().border_color(t.border).bg(t.surface)
       .child(this.message(v_flex().gap(4).px(10).py(8).border_b_1().border_color(t.border)
         .child(h_flex().gap(6).items_center()
-          .child(div().w(8).h(8).rounded(4).bg(t[group.agent.status] ?? t.unknown))
+          .child(div().w(8).h(8).rounded(4).bg(statusColor(t, group.agent.status)))
           .child(div().flex_1().truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(group.agent.title || group.agent.address)))
         .child(div().truncate().text_size(11).text_color(t.muted).child(group.agent.where)), group.key)
         .child(div().pt(2).child(this.actions(group.key, group.actionItem, group.machine, group.actions))))

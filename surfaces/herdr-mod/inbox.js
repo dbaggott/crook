@@ -1,6 +1,7 @@
 // What the mod makes of the core's output, kept free of `herdr` imports so
 // `node --test` can load it: the item list's parsing and grouping, the argv of
-// a press, what an `act` result means for the view, and the badge's text.
+// a press, what an `act` result means for the view, an agent's status color,
+// and the badge's text.
 // The protocol is dnbg-inbox/protocol/; nothing here decides what an agent
 // needs.
 
@@ -103,6 +104,12 @@ export function actOutcome({ code, stdout, stderr }) {
   }
   if (result.result === "stale") return { refetch: true, message: null };
   return { refetch: result.result === "ok", message: result.message ?? null };
+}
+
+// An agent's status in the theme's color for it. The theme has none for
+// `error`, which wants attention as `blocked` does.
+export function statusColor(theme, status) {
+  return theme[status === "error" ? "blocked" : status] ?? theme.unknown;
 }
 
 export function badgeText(count) {

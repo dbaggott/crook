@@ -24,6 +24,7 @@ const (
 	StateBlocked = "blocked"
 	StateDone    = "done"
 	StateIdle    = "idle"
+	StateError   = "error"
 )
 
 // Snapshot is one stopped agent terminal as resolvers see it.
@@ -44,9 +45,9 @@ type ResolvedAsk struct {
 	Writer string
 }
 
-// AskResolver says what a stopped (done or idle) agent asks. Resolvers run in
-// order and the first to claim the agent decides its items; a claim with no
-// asks means the agent owes nothing.
+// AskResolver says what a stopped (done, idle or error) agent asks. Resolvers
+// run in order and the first to claim the agent decides its items; a claim with
+// no asks means the agent owes nothing.
 type AskResolver interface {
 	Name() string
 	Resolve(ctx context.Context, s Snapshot) (asks []ResolvedAsk, claimed bool, err error)
@@ -165,7 +166,7 @@ func (in *Inbox) TerminalItems(ctx context.Context, t herdr.Terminal) ([]Item, e
 	switch t.Status.State {
 	case StateBlocked:
 		asks, source = []ResolvedAsk{blockedAsk(t.Status)}, GenericResolver{}.Name()
-	case StateDone, StateIdle:
+	case StateDone, StateIdle, StateError:
 		snap := Snapshot{Terminal: t, Screen: in.screen(ctx, t.Address)}
 		for _, r := range in.Resolvers {
 			got, claimed, err := r.Resolve(ctx, snap)

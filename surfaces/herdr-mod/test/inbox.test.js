@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  actArgs, actOutcome, agentMachines, badgeText, groupByAgent, machineOf, navigation, parseItemList,
+  actArgs, actOutcome, agentMachines, badgeText, groupByAgent, machineOf, navigation, parseItemList, statusColor,
 } from "../inbox.js";
 
 const examples = fileURLToPath(new URL("../../../protocol/examples/", import.meta.url));
@@ -119,4 +119,11 @@ test("the badge is the item count, and null at zero", () => {
   assert.equal(badgeText(12), "12");
   const items = parseItemList(read("item-list.json"));
   assert.equal(badgeText(groupByAgent([{ machine: null, items }]).flatMap((g) => g.cards).length), String(items.length));
+});
+
+test("an agent's status picks its theme color, error taking blocked's", () => {
+  const theme = { blocked: "red", done: "green", unknown: "grey" };
+  assert.equal(statusColor(theme, "done"), "green");
+  assert.equal(statusColor(theme, "error"), "red");
+  assert.equal(statusColor(theme, "working"), "grey");
 });
