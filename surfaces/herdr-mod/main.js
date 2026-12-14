@@ -1,11 +1,16 @@
 // The dnbg-inbox queue: one group per agent, its cards beneath, from
 // `dnbg-inbox ls --json` on every machine with agents. Navigate actions run
 // here; effect actions run `dnbg-inbox act` on the agent's machine.
+// Docked by dock.sh as a panel beside Files and Changes (props {part:
+// "panel"}), with a second copy (props {part: "button"}) as the tab-row
+// button that opens and closes it. The button copy fetches, posts the
+// banners and sets the badge, and publishes what it fetched for the panel to
+// draw; a copy with no part does both, as a block of its own.
 
-import { View, div } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { exec, run, panes, terminals, theme, setBadge, checking, home, window } from "herdr";
-import { actArgs, actOutcome, agentMachines, agentsKey, badgeText, bannerArgs, bannerGroup, bannerPlan, groupByAgent, kindColor, messageColor, navigation, notifierFailure, parseBannerList, parseItemList, showCommand, showShellCommand, statusColor } from "./inbox.js";
+import { exec, run, panes, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
+import { actArgs, actionWeight, actOutcome, agentMachines, agentsKey, badgeText, bannerArgs, bannerGroup, bannerPlan, groupByAgent, kindColor, liveKeys, messageColor, navigation, notifierFailure, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, pruneMarks, showCommand, showShellCommand, statusColor, subjectLine, subjectRef, orderActions, openAction, whereLine } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -18,22 +23,46 @@ const SNOOZE_LENGTHS = ["15m", "1h", "4h"];
 const NOT_STARTED_HINT = "If dnbg-inbox is not installed there, install it into a folder on that machine's login-shell PATH, as dnbg-inbox/README.md says.";
 const NOTIFIER_MISSING = "No banners: the notifier is not installed. Run dnbg-inbox/surfaces/herdr-mod/notifier.sh, as dnbg-inbox/README.md says.";
 const HERDR_APP_MISSING = "Banners can't show their agent: herdr-app is not on the login-shell PATH.";
+// The running copy's last fetch, for the drawing copies: { groups, failures,
+// notices, asked }, where asked is the refresh request the fetch started after.
+const STATE_KEY = "dnbg-inbox.state";
+// A drawing copy's request for a fetch, a number it counts up.
+const REFRESH_KEY = "dnbg-inbox.refresh";
 
 export default class Inbox extends View {
   init(_props, cx) {
-    this.groups = [];
-    this.failures = [];
-    // What a card or group header shows beyond its item, by key:
-    // { message?, pressing?, settling? }. pressing is a press whose act has
-    // not returned; settling is the fetch count at a press that succeeded,
-    // whose buttons stay disabled until a fetch started after it has drawn
-    // the list. refresh drops an entry once its key is gone and it is idle.
-    this.marks = new Map();
-    this.fetches = 0;
+    this.part = part(props());
+    this.runs = this.part !== "panel";
+    this.draws = this.part !== "button";
+    if (this.part === "button") {
+      const panels = panelsWithInbox(shared("workspace.panels"));
+      if (panels && !checking()) setShared("workspace.panels", panels);
+    }
+    if (this.draws) {
+      // What a card or group header shows beyond its item, by key:
+      // { message?, pressing?, settling? }. pressing is a press whose act has
+      // not returned; settling is the refresh request a press that succeeded
+      // made, whose buttons stay disabled until a fetch started after it is
+      // published. pruneMarks drops an entry once its key is gone and it is idle.
+      this.marks = new Map();
+      // The press waiting on the operator: { key, itemId, machine, action, input? }.
+      this.pending = null;
+      // The published state the marks were last brought in line with.
+      this.synced = undefined;
+    }
+    if (this.runs) this.startRunning(cx);
+  }
+
+  startRunning(cx) {
+    // Shared values persist; a state left by an earlier run is stale.
+    if (!checking()) setShared(STATE_KEY, null);
+    this.published = null;
+    this.requested = shared(REFRESH_KEY) ?? 0;
     // Each machine's last good answer, kept while a fetch of it fails.
     this.answered = new Map();
-    // The press waiting on the operator: { key, itemId, machine, action, input? }.
-    this.pending = null;
+    this.groups = [];
+    this.failures = [];
+    this.asked = 0;
     this.badge = undefined;
     this.seen = null;
     this.fetching = false;
@@ -50,19 +79,24 @@ export default class Inbox extends View {
     this.herdrApp = undefined;
     if (checking()) return;
     cx.timer.every(SLOW_REFRESH_MS, (cx) => this.refresh(cx));
-    cx.timer.every(AGENTS_CHECK_MS, (cx) => this.checkAgents(cx));
+    cx.timer.every(AGENTS_CHECK_MS, (cx) => this.check(cx));
   }
 
-  checkAgents(cx) {
+  // Fetches again when the agents changed or a drawing copy asked.
+  check(cx) {
     const key = agentsKey(terminals());
-    if (key !== this.seen) { this.seen = key; this.refresh(cx); }
+    const requested = shared(REFRESH_KEY) ?? 0;
+    if (key === this.seen && requested === this.requested) return;
+    this.seen = key;
+    this.requested = requested;
+    this.refresh(cx);
   }
 
   refresh(cx) {
     if (checking()) return;
     if (this.fetching) { this.again = true; return; }
     this.fetching = true;
-    const fetch = ++this.fetches;
+    const asked = shared(REFRESH_KEY) ?? 0;
     const machines = agentMachines(terminals());
     cx.spawn(async (cx) => {
       try {
@@ -84,16 +118,11 @@ export default class Inbox extends View {
         }));
         for (const m of this.answered.keys()) if (!machines.includes(m)) this.answered.delete(m);
         this.groups = groupByAgent(answers);
-        this.failures = answers.filter((a) => a.error);
-        const cards = this.groups.flatMap((g) => g.cards.map((c) => c.key));
-        const live = new Set([...cards, ...this.groups.map((g) => g.key)]);
-        for (const [key, m] of this.marks) {
-          if (m.settling !== undefined && m.settling < fetch) delete m.settling;
-          if (!m.pressing && (!live.has(key) || (m.message === undefined && m.settling === undefined))) this.marks.delete(key);
-        }
-        if (this.pending && !live.has(this.pending.key)) this.cancel();
-        const badge = badgeText(cards.length);
+        this.failures = answers.filter((a) => a.error).map(({ machine, error }) => ({ machine, error }));
+        this.asked = asked;
+        const badge = badgeText(this.groups.reduce((n, g) => n + g.cards.length, 0));
         if (badge !== this.badge) { this.badge = badge; setBadge(badge); }
+        this.publish();
         const seeding = new Set(answers.filter((a) => a.first).map((a) => a.machine));
         this.banners(cx, this.groups, seeding, window()?.active ?? false);
       } finally {
@@ -129,7 +158,18 @@ export default class Inbox extends View {
       }
     });
     const queued = this.notifierQueue;
-    cx.spawn(async (cx) => { await queued; cx.notify(); });
+    cx.spawn(async (cx) => { await queued; this.publish(); cx.notify(); });
+  }
+
+  // Shares the last fetch and why banners fail, when either changed; setting
+  // it re-renders every copy.
+  publish() {
+    const notices = [this.notifierError, this.herdrApp === null ? HERDR_APP_MISSING : null].filter(Boolean);
+    const state = { groups: this.groups, failures: this.failures, notices, asked: this.asked };
+    const json = JSON.stringify(state);
+    if (json === this.published) return;
+    this.published = json;
+    setShared(STATE_KEY, state);
   }
 
   // Runs the notifier, keeping the inbox's line about why banners fail
@@ -226,52 +266,66 @@ export default class Inbox extends View {
         m.result = outcome.result;
       }
       if (outcome.refetch) {
-        m.settling = this.fetches;
-        this.refresh(cx);
+        m.settling = (shared(REFRESH_KEY) ?? 0) + 1;
+        setShared(REFRESH_KEY, m.settling);
       }
       cx.notify();
     });
   }
 
-  button(id, label, onClick, disabled) {
+  // weight is actionWeight's: a primary button solid, a quiet one bare until
+  // hovered, a plain one a tint, so it stands out from the card that holds it.
+  // A label wider than the row, such as a long picker option, wraps within it.
+  button(id, label, onClick, disabled, weight = "plain") {
     const t = theme();
-    // A label wider than the row, such as a long picker option, wraps within
-    // it. The fill is a tint, so a button stands out from whichever surface
-    // holds it, a card or a group header.
-    return h_flex().id(id).min_h(22).py(3).px(8).max_w_full().min_w_0().items_center().rounded(6).border_1().border_color(t.input)
-      .bg(t.hover).text_size(11.5).text_color(disabled ? t.dim : t.foreground)
-      .when(!disabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.selected)).on_click(onClick))
+    const primary = weight === "primary" && !disabled;
+    const plain = weight === "plain" || (weight === "primary" && disabled);
+    return h_flex().id(id).min_h(24).py(3).px(9).max_w_full().min_w_0().items_center().rounded(6).text_size(11.5)
+      .when(plain, (el) => el.border_1().border_color(t.input).bg(t.hover))
+      .when(primary, (el) => el.bg(t.solid).font_medium())
+      .text_color(disabled ? t.dim : primary ? t.solid_foreground : weight === "quiet" ? t.muted : t.foreground)
+      .when(!disabled, (el) => el.cursor_pointer()
+        .hover((s) => primary ? s.opacity(0.85) : s.bg(t.selected).text_color(t.foreground)).on_click(onClick))
       .child(div().min_w_0().child(label));
   }
 
-  // The buttons of one card or group header, with what a pending press of
-  // theirs asks for beneath them.
-  actions(key, itemId, machine, actions) {
+  // The buttons of one card or group header: plain and primary ones first,
+  // quiet ones at the row's end.
+  buttons(key, itemId, machine, actions) {
     const t = theme();
     const m = this.marks.get(key);
     const busy = Boolean(m?.pressing) || m?.settling !== undefined;
-    const row = h_flex().gap(6).flex_wrap().children(actions.map((a) =>
-      this.button(`${key}-${a.id}`, a.label, (_e, cx) => { cx.stop_propagation(); this.press(cx, key, itemId, machine, a); }, busy)));
-    const p = this.pending?.key === key ? this.pending : null;
-    if (!p) return row;
-    const close = this.button(`${key}-cancel`, "Cancel", (_e, cx) => { this.cancel(); cx.notify(); });
-    if (p.action.input === "duration") {
-      return v_flex().gap(6).child(row).child(h_flex().gap(6).items_center()
-        .child(div().text_size(11.5).text_color(t.muted).child(`${p.action.label} for`))
-        .children(SNOOZE_LENGTHS.map((d) => this.button(`${key}-for-${d}`, d, (_e, cx) => { this.cancel(); this.act(cx, key, itemId, machine, p.action, d); })))
-        .child(close));
-    }
-    return v_flex().gap(6).child(row).child(h_flex().gap(6).items_center()
-      .child(Input.new(p.input).flex_1().h(26).px(8).rounded(6).border_1().border_color(t.accent).bg(t.background).text_size(12).text_color(t.foreground))
-      .child(this.button(`${key}-send`, "Send", (_e, cx) => this.submitText(cx)))
-      .child(close));
+    const onClick = (a) => (_e, cx) => { cx.stop_propagation(); this.press(cx, key, itemId, machine, a); };
+    const make = (a) => this.button(`${key}-${a.id}`, a.label, onClick(a), busy, actionWeight(a));
+    // Dismiss and Snooze, on every card, are an icon each, named by a tooltip.
+    const icon = (a) => div().id(`${key}-${a.id}`).size(24).flex().items_center().justify_center().rounded(6)
+      .accessibility_label(a.label).tooltip(a.label).text_color(busy ? t.dim : t.muted)
+      .when(!busy, (el) => el.cursor_pointer().hover((s) => s.bg(t.selected).text_color(t.foreground)).on_click(onClick(a)))
+      .child(svg(`mods/dnbg-inbox/${a.id}.svg`).size(14));
+    const ordered = orderActions(actions);
+    const quiet = ordered.filter((a) => actionWeight(a) === "quiet");
+    return h_flex().gap(6).items_start()
+      .child(h_flex().flex_1().min_w_0().gap(6).flex_wrap().items_center()
+        .children(ordered.filter((a) => actionWeight(a) !== "quiet").map(make)))
+      .when(quiet.length > 0, (el) => el.child(h_flex().flex_none().gap(2).children(quiet.map(icon))));
   }
 
-  // The ask's kind as a label in the color of what it needs.
-  kindLabel(kind) {
-    const color = kindColor(theme(), kind);
-    return h_flex().child(div().px(6).py(1).rounded(4).border_1().border_color(color)
-      .text_size(10.5).font_medium().text_color(color).child(kind.toUpperCase()));
+  // What a pending press of a key's buttons asks for, or null.
+  pendingRow(key, itemId, machine) {
+    const t = theme();
+    const p = this.pending?.key === key ? this.pending : null;
+    if (!p) return null;
+    const close = this.button(`${key}-cancel`, "Cancel", (_e, cx) => { this.cancel(); cx.notify(); }, false, "quiet");
+    if (p.action.input === "duration") {
+      return h_flex().gap(6).items_center()
+        .child(div().text_size(11.5).text_color(t.muted).child(`${p.action.label} for`))
+        .children(SNOOZE_LENGTHS.map((d) => this.button(`${key}-for-${d}`, d, (_e, cx) => { this.cancel(); this.act(cx, key, itemId, machine, p.action, d); })))
+        .child(close);
+    }
+    return h_flex().gap(6).items_center()
+      .child(Input.new(p.input).flex_1().h(26).px(8).rounded(6).border_1().border_color(t.accent).bg(t.background).text_size(12).text_color(t.foreground))
+      .child(this.button(`${key}-send`, "Send", (_e, cx) => this.submitText(cx), false, "primary"))
+      .child(close);
   }
 
   // The message the last press on a key left, beneath what it pressed.
@@ -281,56 +335,141 @@ export default class Inbox extends View {
       .text_color(messageColor(theme(), m.result)).child(m.message)));
   }
 
+  // A card: a stripe down its left edge in the color of how much it needs;
+  // its subject's title as the headline, when the subject has one, over the
+  // subject's reference and the issues it closes, with the agent's ask beneath;
+  // the rest of the subject's facts, laid out as label and value; the buttons.
   card(group, card) {
     const t = theme();
     const { item } = card;
+    const color = kindColor(t, item.ask.kind);
     const lines = (text) => text.split("\n").map((line) => div().child(line || " "));
-    return this.message(v_flex().id(card.key).gap(8).p(10).rounded(8).border_1().border_color(t.input).bg(t.popover).shadow_sm()
-      .child(this.kindLabel(item.ask.kind))
-      .child(v_flex().text_size(12.5).text_color(t.foreground).children(lines(item.ask.text)))
-      .when(Boolean(item.ask.options?.length), (el) => el.child(v_flex().text_size(12).text_color(t.muted)
-        .children(item.ask.options.map((o, i) => div().child(`${i + 1}. ${o}`)))))
-      .when(Boolean(item.ask.command), (el) => el.child(div().p(6).rounded(4).bg(t.canvas).text_size(11.5).text_color(t.muted).child(item.ask.command)))
-      .when(Boolean(item.subject), (el) => el.child(v_flex().text_size(11.5).text_color(t.muted)
-        .child(div().truncate().child(item.subject.url))
-        .children((item.subject.facts ?? []).map((f) => div().child(`${f.name}: ${f.value}`))))), card.key)
-      .child(div().pt(8).border_t_1().border_color(t.border)
-        .child(this.actions(card.key, item.id, group.machine, card.actions)));
+    const facts = item.subject?.facts ?? [];
+    const title = facts.find((f) => f.name === "title");
+    const shown = facts.filter((f) => f !== title && f.name !== "closes");
+    const ask = v_flex().children(lines(item.ask.text));
+    // The subject's reference is its Open: a click opens it in the browser.
+    const open = openAction(card.actions);
+    const ref = h_flex().id(`${card.key}-open`).gap(4).items_center().min_w_0().text_size(11).text_color(t.dim)
+      .child(div().min_w_0().truncate().child(item.subject ? subjectLine(item.subject) : ""))
+      .when(Boolean(open), (el) => el.flex_none().max_w_full().cursor_pointer().tooltip("Open in the browser")
+        .hover((s) => s.text_color(t.accent))
+        .on_click((_e, cx) => { cx.stop_propagation(); this.press(cx, card.key, item.id, group.machine, open); })
+        .child(svg("mods/dnbg-inbox/open.svg").size(11).flex_none()));
+    const pending = this.pendingRow(card.key, item.id, group.machine);
+    const body = v_flex().flex_1().min_w_0().gap(8).py(10).pl(10).pr(12)
+      .when(Boolean(title), (el) => el.child(v_flex().gap(2)
+        .child(div().text_size(13.5).font_semibold().text_color(t.foreground).child(title.value))
+        .child(ref)))
+      .when(!title && Boolean(item.subject), (el) => el.child(ref))
+      .child(ask.text_size(title ? 12.5 : 13).text_color(title ? t.muted : t.foreground))
+      .when(Boolean(item.ask.options?.length), (el) => el.child(v_flex().gap(2).text_size(12).text_color(t.muted)
+        .children(item.ask.options.map((o, i) => h_flex().gap(6)
+          .child(div().flex_none().text_color(t.dim).child(`${i + 1}.`)).child(div().min_w_0().child(o))))))
+      .when(Boolean(item.ask.command), (el) => el.child(div().px(8).py(6).rounded(5).bg(t.canvas)
+        .font_family(settings().font_family ?? "JetBrains Mono").text_size(11.5).text_color(t.muted).child(item.ask.command)))
+      .when(shown.length > 0, (el) => el.child(v_flex().gap(3).px(8).py(6).rounded(5).bg(t.canvas).text_size(11.5)
+        .children(shown.map((f) => h_flex().gap(8).items_start()
+          .child(div().w(64).flex_none().text_color(t.dim).child(f.name))
+          .child(div().flex_1().min_w_0().text_color(t.muted).child(subjectRef(f.value)))))))
+      .child(this.buttons(card.key, item.id, group.machine, card.actions.filter((a) => a !== open)))
+      .when(pending !== null, (el) => el.child(pending));
+    return h_flex().id(card.key).items_stretch().rounded(8).border_1().border_color(t.input).bg(t.popover).shadow_sm().overflow_hidden()
+      .child(div().w(3).flex_none().bg(color))
+      .child(this.message(body, card.key));
   }
 
-  // Three surfaces, each set apart from the next: the group's header a
-  // raised band, its cards lifted off the recessed body beneath it.
+  // An agent's cards under a header on the panel itself: its status, title
+  // and where it runs, with its own buttons beside them.
   group(group) {
     const t = theme();
-    return v_flex().rounded(10).border_1().border_color(t.input).bg(t.canvas)
-      .child(this.message(v_flex().gap(4).px(10).py(8).rounded_t(9).bg(t.raised).border_b_1().border_color(t.input)
-        .child(h_flex().gap(6).items_center()
-          .child(div().w(8).h(8).rounded(4).bg(statusColor(t, group.agent.status)))
-          .child(div().flex_1().truncate().text_size(13.5).font_bold().text_color(t.foreground).child(group.agent.title || group.agent.address)))
-        .child(div().truncate().text_size(11).text_color(t.muted).child(group.agent.where)), group.key)
-        .child(div().pt(2).child(this.actions(group.key, group.actionItem, group.machine, group.actions))))
-      .child(v_flex().gap(12).p(10).children(group.cards.map((c) => this.card(group, c))));
+    const pending = this.pendingRow(group.key, group.actionItem, group.machine);
+    return v_flex().gap(8)
+      .child(this.message(v_flex().gap(6).px(2)
+        .child(h_flex().gap(8).flex_wrap().items_center()
+          .child(div().w(8).h(8).flex_none().rounded(4).bg(statusColor(t, group.agent.status)))
+          .child(v_flex().flex_1().min_w(120)
+            .child(div().truncate().text_size(13).font_semibold().text_color(t.foreground).child(group.agent.title || group.agent.address))
+            .child(div().truncate().text_size(11).text_color(t.dim).child(whereLine(group.agent.where, group.agent.title))))
+          .child(div().flex_none().child(this.buttons(group.key, group.actionItem, group.machine, group.actions))))
+        .when(pending !== null, (el) => el.child(pending)), group.key))
+      .children(group.cards.map((c) => this.card(group, c)));
+  }
+
+  // The tab-row button, styled as Herdr's Files and Changes buttons are, with
+  // the card count beside its label.
+  renderButton() {
+    const t = theme();
+    const { present, open } = panelState(layout());
+    const count = badgeText(this.groups.reduce((n, g) => n + g.cards.length, 0));
+    const toggle = (_e, cx) => {
+      cx.stop_propagation();
+      if (open) { run("layout.hide", { id: "panel" }); return; }
+      run("layout.select", { stack: "panel-body", child: PANEL_ID });
+      run("layout.show", { id: "panel" });
+    };
+    return h_flex().id("dnbg-inbox-button-row").size_full().items_end()
+      .child(h_flex().h(35).items_center().when(present, (el) => el
+        .child(h_flex().id("panel-inbox").h(28).px(9).gap(6).flex_none().items_center().rounded(7)
+          .accessibility_label("Inbox").text_size(12.5)
+          .when(open, (el) => el.bg(t.selected)).text_color(open ? t.foreground : t.muted)
+          .hover((s) => s.bg(t.hover)).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(toggle)
+          .child(svg("mods/dnbg-inbox/inbox.svg").size(14)).child("Inbox")
+          .when(count !== null, (el) => el.child(div().px(6).rounded(8).bg(t.accent).text_size(11).font_medium()
+            .text_color(t.background).child(count))))));
+  }
+
+  // The published state, with the marks and any pending press brought in
+  // line with it when it changed.
+  sync() {
+    const state = shared(STATE_KEY) ?? { groups: [], failures: [], notices: [], asked: 0 };
+    const json = JSON.stringify(state);
+    if (json !== this.synced) {
+      this.synced = json;
+      const live = liveKeys(state.groups);
+      pruneMarks(this.marks, live, state.asked);
+      if (this.pending && !live.has(this.pending.key)) this.cancel();
+    }
+    return state;
   }
 
   render(cx) {
-    this.checkAgents(cx);
+    if (this.runs) this.check(cx);
+    if (this.part === "button") return this.renderButton();
+    const { groups, failures, notices } = this.sync();
     const t = theme();
     const where = (m) => m ?? "this computer";
-    const count = this.groups.reduce((n, g) => n + g.cards.length, 0);
-    return v_flex().id("dnbg-inbox").size_full().bg(t.chrome)
-      .child(h_flex().px(12).py(10).gap(6).items_center()
-        .child(div().text_size(13).font_semibold().text_color(t.foreground).child("Inbox"))
-        .when(count > 0, (el) => el.child(div().text_size(12).text_color(t.muted).child(String(count)))))
-      .child(v_flex().id("dnbg-inbox-list").flex_1().min_h(0).px(10).pb(10).gap(20).overflow_y_scrollbar()
-        .children(this.failures.map((f) => div().text_size(11.5).text_color(t.blocked).child(`${where(f.machine)}: ${f.error}`)))
-        .children([this.notifierError, this.herdrApp === null ? HERDR_APP_MISSING : null].filter(Boolean)
-          .map((line) => div().text_size(11.5).text_color(t.blocked).child(line)))
-        .when(!this.groups.length && !this.failures.length, (el) => el.child(div().text_size(12).text_color(t.dim).child("Nothing waiting")))
-        .children(this.groups.map((g) => this.group(g))));
+    const count = groups.reduce((n, g) => n + g.cards.length, 0);
+    // Bare, as Herdr's panels are in its main layout: no fill of its own and a
+    // 32 pt header, the count where Files shows its folder.
+    const bare = props()?.bare === true;
+    return v_flex().id("dnbg-inbox").size_full().when(!bare, (el) => el.bg(t.chrome))
+      .child(bare
+        ? h_flex().h(32).flex_none().px(14).gap(8).items_center().text_size(12.5)
+          .child(div().font_medium().text_color(t.foreground).child("Inbox"))
+          .child(div().flex_1().text_right().text_color(t.dim).child(count > 0 ? String(count) : ""))
+        : h_flex().px(12).py(10).gap(6).items_center()
+          .child(div().text_size(13).font_semibold().text_color(t.foreground).child("Inbox"))
+          .when(count > 0, (el) => el.child(div().text_size(12).text_color(t.muted).child(String(count)))))
+      .child(v_flex().id("dnbg-inbox-list").flex_1().min_h(0).px(bare ? 14 : 10).pb(10).gap(20).overflow_y_scrollbar()
+        .children(failures.map((f) => div().text_size(11.5).text_color(t.blocked).child(`${where(f.machine)}: ${f.error}`)))
+        .children(notices.map((line) => div().text_size(11.5).text_color(t.blocked).child(line)))
+        .when(!groups.length && !failures.length, (el) => el.child(div().text_size(12).text_color(t.dim).child("Nothing waiting")))
+        .children(groups.map((g) => this.group(g))));
   }
 
+  // The button copy takes the inbox out of the shared panels it added it to,
+  // so a layout without the inbox never has Herdr's tab row restore it. The
+  // running copy clears the badge and what it published.
   async close() {
-    this.cancel();
-    setBadge(null);
+    if (this.part === "button") {
+      const panels = shared("workspace.panels");
+      if (Array.isArray(panels)) setShared("workspace.panels", panels.filter((p) => p !== PANEL_ID));
+    }
+    if (this.draws) this.cancel();
+    if (this.runs) {
+      setBadge(null);
+      setShared(STATE_KEY, null);
+    }
   }
 }

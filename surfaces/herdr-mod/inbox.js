@@ -131,15 +131,17 @@ export function statusColor(theme, status) {
   return theme[status === "error" ? "blocked" : status] ?? theme.unknown;
 }
 
-// A card's kind in the theme's color for what it needs: an agent blocked or
-// failed wants attention, one that stopped without declaring is done, and an
-// ask its workflow wrote is the accent.
+// A card's kind as the color of how much it needs: an agent blocked or
+// failed is stuck, an ask its workflow wrote is the accent, and one that
+// stopped without declaring anything recedes.
 export function kindColor(theme, kind) {
   if (kind === "blocked" || kind === "error") return theme.blocked;
-  return kind === "stopped" ? theme.done : theme.accent;
+  return kind === "stopped" ? theme.dim : theme.accent;
 }
 
+// Past nine the exact count tells the operator nothing more.
 export function badgeText(count) {
+  if (count > 9) return "9+";
   return count > 0 ? String(count) : null;
 }
 
@@ -220,4 +222,112 @@ export function notifierFailure({ code, stderr }) {
   if (code === 0) return null;
   if (code === 3) return "Notifications are not allowed for Herdr Inbox. Allow them in System Settings → Notifications → Herdr Inbox.";
   return stderr.trim() || `the notifier exited ${code}`;
+}
+
+// Herdr's main layout shows Files and Changes as children of the `panel-body`
+// stack in the `panel` column, toggled by its tab row; the inbox is a third
+// child of that stack, under this id.
+export const PANEL_ID = "inbox";
+
+function findNode(node, id) {
+  if (node?.id === id) return node;
+  for (const child of node?.children ?? []) {
+    const found = findNode(child, id);
+    if (found) return found;
+  }
+  return null;
+}
+
+// Whether the layout has the inbox in its panel stack, and whether that panel
+// is the one shown.
+export function panelState(layout) {
+  const panel = findNode(layout, "panel"), body = findNode(layout, "panel-body");
+  const present = Boolean(body?.children?.some((c) => c.id === PANEL_ID));
+  return { present, open: present && Boolean(panel) && !panel.hidden && body.active === PANEL_ID };
+}
+
+// A copy's part, from its props: "button", the tab-row button; "panel", the
+// panel beside Files and Changes; or "whole", a block of its own with the
+// list and no button. The button and a whole copy run the inbox (fetching,
+// banners, the badge), since Herdr starts a copy only once it is shown and
+// a closed panel is not; the panel and a whole copy draw the list.
+export function part(props) {
+  return props?.part === "button" || props?.part === "panel" ? props.part : "whole";
+}
+
+// The keys of a published inbox's agent groups and cards.
+export function liveKeys(groups) {
+  return new Set(groups.flatMap((g) => [g.key, ...g.cards.map((c) => c.key)]));
+}
+
+// Brings a drawing copy's marks in line with a newly published inbox: a
+// mark's settling, the refresh request its press made, ends once a fetch
+// that started after that request is published (asked), and a mark goes once
+// its key is gone or it has nothing left to show, unless its press is still
+// running.
+export function pruneMarks(marks, live, asked) {
+  for (const [key, m] of marks) {
+    if (m.settling !== undefined && m.settling <= asked) delete m.settling;
+    if (!m.pressing && (!live.has(key) || (m.message === undefined && m.settling === undefined))) marks.delete(key);
+  }
+}
+
+// Herdr's tab row restores each space's panel only when the panel is among
+// the shared `workspace.panels`, which defaults to Files and Changes when
+// unset. The list with the inbox in it, or null when it already is.
+export function panelsWithInbox(panels) {
+  const list = Array.isArray(panels) ? panels : ["files", "changes"];
+  return list.includes(PANEL_ID) ? null : [...list, PANEL_ID];
+}
+
+// A GitHub pull request or issue URL as its short reference, owner/repo #n,
+// and any other URL as itself.
+export function subjectRef(url) {
+  const m = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:pull|issues)\/(\d+)(?:[/?#]\S*)?$/.exec(url ?? "");
+  return m ? `${m[1]} #${m[2]}` : url;
+}
+
+// How a card's button is drawn: Merge, the one press that changes the world,
+// solid; Dismiss and Snooze, which only put the card away, quiet; the rest
+// plain.
+export function actionWeight(action) {
+  if (action.id === "merge") return "primary";
+  return action.id === "dismiss" || action.id === "snooze" ? "quiet" : "plain";
+}
+
+// Merge first, then the other plain buttons in the core's order, then the
+// quiet ones.
+export function orderActions(actions) {
+  const rank = { primary: 0, plain: 1, quiet: 2 };
+  return [...actions].sort((a, b) => rank[actionWeight(a)] - rank[actionWeight(b)]);
+}
+
+// The line under a subject's title: its short reference, and the issues it
+// closes, by number alone when they are in the subject's repository.
+export function subjectLine(subject) {
+  const ref = subjectRef(subject.url);
+  const closes = subject.facts?.find((f) => f.name === "closes")?.value;
+  if (!closes || closes === "none") return ref;
+  const repo = ref.replace(/ #\d+$/, "");
+  const issues = closes.split(", ").map((url) => {
+    const r = subjectRef(url);
+    return r.startsWith(`${repo} #`) ? r.slice(repo.length + 1) : r;
+  });
+  return `${ref} · closes ${issues.join(", ")}`;
+}
+
+// Herdr's `where` for an agent, `space / tab`, without the space when it only
+// repeats the agent's title: then the tab alone, as `tab <n>` when Herdr names
+// it by its place.
+export function whereLine(where, title) {
+  const cut = (where ?? "").lastIndexOf(" / ");
+  if (cut < 0 || where.slice(0, cut) !== title) return where;
+  const tab = where.slice(cut + 3);
+  return /^\d+$/.test(tab) ? `tab ${tab}` : tab;
+}
+
+// A card's Open, which the card draws as its subject's reference rather than
+// as a button, or undefined.
+export function openAction(actions) {
+  return actions.find((a) => a.id === "open" && a.kind === "navigate");
 }

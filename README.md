@@ -103,9 +103,9 @@ pressed are in [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 A card whose subject is a GitHub pull request shows the PR's title, state,
 review decision, checks, mergeable state, diff size and the issues it closes,
-read with your own `gh` login, and has an Open button. A second press of a
-picker option before the agent redraws its screen types the option's number
-into the agent's input.
+read with your own `gh` login, and its reference opens it in the browser. A
+second press of a picker option before the agent redraws its screen types the
+option's number into the agent's input.
 
 A `merge` card about a GitHub pull request, from any agent, offers Merge when
 a merge performer is installed. When the inbox is listed, the card shows the
@@ -135,7 +135,8 @@ such as a sub-agent, peeks at it, where Keep gives it a tab. It runs
 `dnbg-inbox ls --json` on every machine that has an agent, and each machine's
 core reports only its own agents, leaving out those of any machine added to
 its Herdr. It runs it again whenever an agent's status, turn or labels change
-and once a minute besides, and puts the item count on the Dock icon.
+and once a minute besides, and puts the item count on the Dock icon, as 9+
+past nine.
 
 When a card arrives while Herdr is not the active app, the mod posts a macOS
 banner: the agent, where it runs, and the card's first line. Clicking it shows
@@ -167,12 +168,17 @@ Herdr Inbox, in System Settings → Notifications. Run it again after updating
 terminal-notifier or Herdr. Without the notifier, or with its notifications
 not allowed, the inbox posts no banners and says why above its cards.
 
-`dock.sh` puts the inbox at the right edge of the window, where it stays
-whichever space or tab is shown. Herdr's own layouts are read-only, so it
-works on a personal layout: it clones Herdr's `main` layout as
-`herdr-inbox` unless that exists (`dock.sh <name>` names another), adds the
-mod as a block once, and switches to it. It needs a running Herdr window and
-`jq`. The Dock badge is kept while the inbox is shown, and cleared when it closes.
+`dock.sh` makes the inbox a panel beside Herdr's Files and Changes, with an
+Inbox button after theirs in the tab row that opens and closes it and shows
+the card count. As with Files and Changes, each space remembers whether its
+panel was open. Herdr's own layouts are read-only, so it works on a personal
+layout: it clones Herdr's `main` layout as `herdr-inbox` unless that exists
+(`dock.sh <name>` names another), adds the panel and the button once each,
+removes the separate inbox column an earlier `dock.sh` added, and switches to
+the layout. It needs a running Herdr window and `jq`. The button fetches the
+cards, posts the banners and sets the Dock badge, so they work from the moment
+the layout shows, whether or not the panel was ever opened; the badge is
+cleared when the inbox leaves the layout.
 
 Herdr does not see changes behind the symlink. After updating the checkout,
 `touch -h "${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/dnbg-inbox"`

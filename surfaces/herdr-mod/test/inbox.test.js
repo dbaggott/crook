@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  actArgs, actOutcome, agentMachines, badgeText, bannerArgs, bannerGroup, bannerPlan, groupByAgent, kindColor, machineOf, messageColor, navigation,
-  notifierFailure, notifierValue, parseBannerList, parseItemList, showCommand, showShellCommand, statusColor,
+  actArgs, actionWeight, actOutcome, agentMachines, badgeText, bannerArgs, bannerGroup, bannerPlan, groupByAgent, kindColor, machineOf, messageColor, navigation,
+  liveKeys, notifierFailure, notifierValue, openAction, orderActions, part, pruneMarks, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, showShellCommand, statusColor, subjectRef, whereLine,
 } from "../inbox.js";
 
 const examples = fileURLToPath(new URL("../../../protocol/examples/", import.meta.url));
@@ -139,10 +139,12 @@ test("a press's message is in the done color for ok and the blocked color otherw
   assert.equal(messageColor(theme, undefined), "red");
 });
 
-test("the badge is the item count, and null at zero", () => {
+test("the badge is the item count up to nine, 9+ past it, and null at zero", () => {
   assert.equal(badgeText(0), null);
   assert.equal(badgeText(1), "1");
-  assert.equal(badgeText(12), "12");
+  assert.equal(badgeText(9), "9");
+  assert.equal(badgeText(10), "9+");
+  assert.equal(badgeText(120), "9+");
   const items = parseItemList(read("item-list.json"));
   assert.equal(badgeText(groupByAgent([{ machine: null, items }]).flatMap((g) => g.cards).length), String(items.length));
 });
@@ -154,11 +156,11 @@ test("an agent's status picks its theme color, error taking blocked's", () => {
   assert.equal(statusColor(theme, "working"), "grey");
 });
 
-test("a card's kind picks its theme color: blocked and error want attention, stopped is done", () => {
-  const theme = { blocked: "red", done: "green", accent: "blue" };
+test("a card's kind picks its theme color: blocked and error are stuck, stopped recedes", () => {
+  const theme = { blocked: "red", dim: "grey", accent: "blue" };
   assert.equal(kindColor(theme, "blocked"), "red");
   assert.equal(kindColor(theme, "error"), "red");
-  assert.equal(kindColor(theme, "stopped"), "green");
+  assert.equal(kindColor(theme, "stopped"), "grey");
   for (const kind of ["question", "check", "merge"]) assert.equal(kindColor(theme, kind), "blue");
 });
 
@@ -243,4 +245,91 @@ test("a refused notifier says to allow it, another failure says what it printed"
   assert.match(notifierFailure({ code: 3, stderr: "" }), /System Settings → Notifications → Herdr Inbox/);
   assert.equal(notifierFailure({ code: 5, stderr: "refused\n" }), "refused");
   assert.equal(notifierFailure({ code: 5, stderr: "" }), "the notifier exited 5");
+});
+
+const tree = (hidden, active) => ({ id: "root", children: [{ id: "panel", hidden, children: [
+  { id: "panel-body", active, children: [{ id: "files" }, { id: "changes" }, { id: "inbox" }] }] }] });
+
+test("the inbox panel is open only when its column is shown with it active", () => {
+  assert.deepEqual(panelState(tree(false, "inbox")), { present: true, open: true });
+  assert.deepEqual(panelState(tree(true, "inbox")), { present: true, open: false });
+  assert.deepEqual(panelState(tree(false, "files")), { present: true, open: false });
+  assert.deepEqual(panelState({ id: "root", children: [] }), { present: false, open: false });
+});
+
+test("the inbox joins the shared panels once, after Herdr's defaults when unset", () => {
+  assert.deepEqual(panelsWithInbox(undefined), ["files", "changes", "inbox"]);
+  assert.deepEqual(panelsWithInbox([]), ["inbox"]);
+  assert.equal(panelsWithInbox(["files", "inbox"]), null);
+});
+
+test("a copy's part is its props' button or panel, and whole otherwise", () => {
+  assert.equal(part({ part: "button" }), "button");
+  assert.equal(part({ part: "panel", bare: true }), "panel");
+  assert.equal(part({ bare: true }), "whole");
+  assert.equal(part(undefined), "whole");
+});
+
+test("a published inbox's live keys are its groups' and their cards'", () => {
+  const groups = [{ key: "g1", cards: [{ key: "c1" }, { key: "c2" }] }, { key: "g2", cards: [] }];
+  assert.deepEqual([...liveKeys(groups)].sort(), ["c1", "c2", "g1", "g2"]);
+});
+
+test("a press settles once a fetch after its refresh request is published", () => {
+  const marks = new Map([
+    ["waiting", { settling: 3 }],
+    ["settled", { settling: 2 }],
+    ["said", { message: "done", settling: 2 }],
+    ["gone", { message: "done" }],
+    ["running", { pressing: true }],
+  ]);
+  pruneMarks(marks, new Set(["waiting", "settled", "said"]), 2);
+  assert.deepEqual(Object.fromEntries(marks), {
+    waiting: { settling: 3 },
+    said: { message: "done" },
+    running: { pressing: true },
+  });
+});
+
+test("a GitHub subject reads as owner/repo #n, any other URL as itself", () => {
+  assert.equal(subjectRef("https://github.com/acme/api/pull/570"), "acme/api #570");
+  assert.equal(subjectRef("https://github.com/acme/api/issues/561"), "acme/api #561");
+  assert.equal(subjectRef("https://example.com/x"), "https://example.com/x");
+  assert.equal(subjectRef("https://github.com/acme/api/pull/570/files"), "acme/api #570");
+  assert.equal(subjectRef("https://github.com/acme/api/pull/570 is open"), "https://github.com/acme/api/pull/570 is open");
+});
+
+test("Merge is the primary button, Dismiss and Snooze quiet", () => {
+  assert.equal(actionWeight({ id: "merge" }), "primary");
+  assert.equal(actionWeight({ id: "dismiss" }), "quiet");
+  assert.equal(actionWeight({ id: "snooze" }), "quiet");
+  assert.equal(actionWeight({ id: "reply" }), "plain");
+});
+
+test("Merge comes first and the quiet buttons last, the rest in the core's order", () => {
+  const ids = (xs) => orderActions(xs.map((id) => ({ id }))).map((a) => a.id);
+  assert.deepEqual(ids(["reply", "dismiss", "snooze", "open", "merge"]), ["merge", "reply", "open", "dismiss", "snooze"]);
+});
+
+test("a subject's line names the issues it closes, by number in its own repository", () => {
+  const url = "https://github.com/acme/api/pull/572";
+  const closes = (value) => ({ url, facts: [{ name: "closes", value }] });
+  assert.equal(subjectLine({ url }), "acme/api #572");
+  assert.equal(subjectLine(closes("none")), "acme/api #572");
+  assert.equal(subjectLine(closes("https://github.com/acme/api/issues/569")), "acme/api #572 · closes #569");
+  assert.equal(subjectLine(closes("https://github.com/acme/api/issues/1, https://github.com/acme/web/issues/2")),
+    "acme/api #572 · closes #1, acme/web #2");
+});
+
+test("an agent's place drops the space when it repeats the title", () => {
+  assert.equal(whereLine("dnbg-plugins / 1", "dnbg-plugins"), "tab 1");
+  assert.equal(whereLine("dnbg-plugins / fix login", "dnbg-plugins"), "fix login");
+  assert.equal(whereLine("dnbg-plugins / 1", "Herdr inbox"), "dnbg-plugins / 1");
+  assert.equal(whereLine("a / b / 2", "a / b"), "tab 2");
+  assert.equal(whereLine("", "x"), "");
+});
+
+test("Open is found among a card's actions only as a navigate action", () => {
+  assert.equal(openAction([{ id: "reply", kind: "effect" }]), undefined);
+  assert.deepEqual(openAction([{ id: "open", kind: "navigate" }]), { id: "open", kind: "navigate" });
 });
