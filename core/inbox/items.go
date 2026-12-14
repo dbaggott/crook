@@ -93,11 +93,11 @@ func New(client herdr.Client) *Inbox {
 	}
 }
 
-// Items returns the items of every live terminal, leaving out those
-// dismissed or snoozed for the current turn, with their subjects' facts. A
-// terminal that fails is left out too, with its error in errs, so it hides
-// no other agent's items; a terminal that ended since the list was read is
-// left out silently.
+// Items returns the items of every live terminal on this machine, leaving
+// out those dismissed or snoozed for the current turn, with their subjects'
+// facts. A terminal that fails is left out too, with its error in errs, so it
+// hides no other agent's items; a terminal that ended since the list was read
+// is left out silently.
 func (in *Inbox) Items(ctx context.Context, nowMs int64) (items []Item, errs []error, err error) {
 	addrs, err := in.Herdr.List(ctx)
 	if err != nil {

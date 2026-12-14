@@ -22,6 +22,9 @@ type fakeHC struct {
 	listed []string
 	// fail holds addresses whose every call fails.
 	fail map[string]bool
+	// machines are the machines added to this one, which `ls` lists; with
+	// none, `ls` leaves the key out, as hc does.
+	machines []string
 }
 
 func newFakeHC(terms ...herdr.Terminal) *fakeHC {
@@ -47,7 +50,11 @@ func (f *fakeHC) Run(_ context.Context, args ...string) ([]byte, error) {
 		addrs = append(addrs, f.listed...)
 		sort.Strings(addrs)
 		var resp struct {
+			Machines  []map[string]string `json:"machines,omitempty"`
 			Terminals []map[string]string `json:"terminals"`
+		}
+		for _, m := range f.machines {
+			resp.Machines = append(resp.Machines, map[string]string{"name": m, "state": "connected"})
 		}
 		for _, a := range addrs {
 			resp.Terminals = append(resp.Terminals, map[string]string{"address": a})

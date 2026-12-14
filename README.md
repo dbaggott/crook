@@ -83,8 +83,10 @@ one in the scripts folder `DNBG_INBOX_WORKFLOW_SCRIPTS` names.
 `surfaces/herdr-mod/` draws the queue in Herdr: one group per agent, with
 Jump and Snooze agent on its header, and the agent's cards beneath it, each
 with its buttons. It runs `dnbg-inbox ls --json` on every machine that has an
-agent, again whenever an agent's status, turn or labels change and once a
-minute besides, and puts the item count on the Dock icon.
+agent, and each machine's core reports only its own agents, leaving out those
+of any machine added to its Herdr. It runs it again whenever an agent's
+status, turn or labels change and once a minute besides, and puts the item
+count on the Dock icon.
 
 Install the core on every machine with agents, then, on the machine running
 Herdr, from a checkout of this repo, link the mod into Herdr's mods folder

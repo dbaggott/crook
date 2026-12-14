@@ -160,6 +160,19 @@ func TestOneTerminalDoesNotHideTheRest(t *testing.T) {
 	}
 }
 
+func TestAddedMachinesTerminalsAreLeftToThatMachine(t *testing.T) {
+	f := newFakeHC(agent("t1", StateBlocked, 1, nil), agent("cremini/t1m", StateBlocked, 3, nil))
+	f.machines = []string{"cremini"}
+	if got := ids(items(t, f, now)); !reflect.DeepEqual(got, []string{"t1:1:g"}) {
+		t.Errorf("ids = %v, want the local terminal's alone", got)
+	}
+	for _, c := range f.calls {
+		if c[0] != "ls" && c[3] == "cremini/t1m" {
+			t.Errorf("call %q reads the added machine's terminal", c)
+		}
+	}
+}
+
 func TestAgentActionsAreTheSameOnEveryItem(t *testing.T) {
 	f := newFakeHC(agent("t1", StateIdle, 7, map[string]string{AskLabelKey: labelJSON(t, twoAsks(7))}))
 	its := items(t, f, now)

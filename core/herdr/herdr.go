@@ -96,13 +96,18 @@ type Client struct {
 	Runner Runner
 }
 
-// List returns the address of every live terminal.
+// List returns the address of every live terminal on this machine. `hc ls`
+// also lists the terminals of each machine added to this one, as
+// `<machine>/<id>`; those are left out, since that machine answers for its own.
 func (c Client) List(ctx context.Context) ([]string, error) {
 	out, err := c.Runner.Run(ctx, "ls", "--json")
 	if err != nil {
 		return nil, err
 	}
 	var resp struct {
+		Machines []struct {
+			Name string `json:"name"`
+		} `json:"machines"`
 		Terminals []struct {
 			Address string `json:"address"`
 		} `json:"terminals"`
@@ -110,9 +115,15 @@ func (c Client) List(ctx context.Context) ([]string, error) {
 	if err := json.Unmarshal(out, &resp); err != nil {
 		return nil, fmt.Errorf("hc ls: %w", err)
 	}
-	addrs := make([]string, len(resp.Terminals))
-	for i, t := range resp.Terminals {
-		addrs[i] = t.Address
+	addrs := []string{}
+	for _, t := range resp.Terminals {
+		remote := false
+		for _, m := range resp.Machines {
+			remote = remote || strings.HasPrefix(t.Address, m.Name+"/")
+		}
+		if !remote {
+			addrs = append(addrs, t.Address)
+		}
 	}
 	return addrs, nil
 }
