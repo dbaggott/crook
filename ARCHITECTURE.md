@@ -184,14 +184,15 @@ What `ls` prints and `act` returns are `protocol/item-list.schema.json` and
 
 ## The merge performer
 
-A merge performer is a directory holding two scripts. Anything that provides it
-is a performer; the core reads only these parts of their output:
+A merge performer is a directory holding two executable scripts. Anything that
+provides it is a performer; the core reads only these parts of their output:
 
 - `merge-command.sh --pr=<URL>`: the `pr=` line's `form=` and `reason=`, and
   the lines under `── command ──`. A merge card shows that command, composed
   when `ls` runs, in place of the ask's own `command`. A `none` form shows its
-  reason and offers no Merge, and so does a composition that fails or runs out
-  of time, with its error as a fact.
+  reason as a `merge` fact, with no command and no Merge, and so does a
+  composition that fails or runs out of time, with its error, or that finds
+  no performer installed.
 - `merge-pr.sh --pr=<URL>`: the `result=` line, and on `result=NOT-READY` the
   `pr=` line's `form=` and `reason=`, which say why nothing merged. Pressing
   Merge runs it, under the operator's own `gh` login. It merges only when the
@@ -243,13 +244,8 @@ retired one leaves a gap.
 Where the code does not yet follow a principle, each with the issue that
 removes it:
 
-- **P4.** Merge is offered only on a label whose `writer` is `dnbg`
-  (`offersMerge`, `items.go`). The performer is found only in Claude Code's
-  plugin cache for dnbg-workflow, or `$DNBG_INBOX_WORKFLOW_SCRIPTS`
-  (`FindScripts`, `core/workflow/merge.go`). Removed by
-  https://github.com/dbaggott/dnbg-plugins/issues/270.
-- **P10.** The merge card shows the ask's own `command`, and `ls` runs no
-  `merge-command.sh` (`TerminalItems`, `items.go`). Merge is offered whether
-  or not a performer is installed, and the press fails when none is found
-  (`offersMerge`, `items.go`). Removed by
-  https://github.com/dbaggott/dnbg-plugins/issues/270.
+- **P4.** When neither `$DNBG_INBOX_WORKFLOW_SCRIPTS` nor setup's record names
+  a performer, the core looks for dnbg-workflow's scripts in Claude Code's
+  plugin cache (`newestCached`, `core/workflow/merge.go`), which the parent's
+  C5 keeps as the last route. Removed by
+  https://github.com/dbaggott/dnbg-plugins/issues/289.

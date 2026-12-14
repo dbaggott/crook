@@ -24,7 +24,7 @@ type Press struct {
 // Act recomputes the pressed item and, if it and the action still exist,
 // carries out the action's effect. Every command it runs is built from typed
 // fields. Text an agent wrote reaches a command only as Reply's text argument
-// and as Merge's PR URL, which the merger checks against the PR URL pattern.
+// and as Merge's PR URL, which the performer checks against the PR URL pattern.
 // A picker option presses keys its harness's reader built from the option's
 // number.
 func (in *Inbox) Act(ctx context.Context, p Press, now time.Time) ActResult {
@@ -71,10 +71,7 @@ func (in *Inbox) Act(ctx context.Context, p Press, now time.Time) ActResult {
 	case ActDismiss, ActSnooze, ActSnoozeAgent:
 		err = in.hide(ctx, t, *item, action.ID, now.UnixMilli(), now.Add(p.For).UnixMilli())
 	case ActMerge:
-		if in.Merger == nil {
-			return failed(fmt.Errorf("this inbox has no merger"))
-		}
-		return in.Merger.Merge(ctx, item.Subject.URL)
+		return in.Performer.Merge(ctx, item.Subject.URL)
 	default:
 		keys, ok := item.optionKeys[action.ID]
 		if !ok {

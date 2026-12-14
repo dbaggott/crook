@@ -27,15 +27,15 @@ const usage = `usage:
 `
 
 func main() {
-	in := newInbox(herdr.ExecRunner{}, github.ExecRunner{}, workflow.NewMerger(workflow.ExecRunner{}))
+	in := newInbox(herdr.ExecRunner{}, github.ExecRunner{}, workflow.NewPerformer(workflow.ExecRunner{}))
 	os.Exit(run(context.Background(), in, os.Args[1:], time.Now, os.Stdout, os.Stderr))
 }
 
 // newInbox is the inbox with every subject provider registered.
-func newInbox(hc herdr.Runner, gh github.Runner, merger inbox.Merger) *inbox.Inbox {
+func newInbox(hc herdr.Runner, gh github.Runner, performer inbox.Performer) *inbox.Inbox {
 	in := inbox.New(herdr.Client{Runner: hc})
 	in.Providers = []inbox.SubjectProvider{github.PRProvider{Runner: gh}}
-	in.Merger = merger
+	in.Performer = performer
 	return in
 }
 

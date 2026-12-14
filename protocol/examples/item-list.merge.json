@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "t3:7301:w12:92cb8ccc",
+      "agent": { "address": "t3", "where": "plugins / 2", "title": "plugins", "harness": "claude-code", "status": "done" },
+      "ask": {
+        "kind": "merge",
+        "text": "merge https://github.com/acme/api/pull/572, with the command below or from the browser. I'm watching for the merge.",
+        "command": "gh pr merge 572 --repo acme/api --squash --delete-branch --auto"
+      },
+      "subject": {
+        "url": "https://github.com/acme/api/pull/572",
+        "kind": "github-pr",
+        "facts": [
+          { "name": "title", "value": "Cache the session lookup" },
+          { "name": "state", "value": "open" },
+          { "name": "review", "value": "approved" },
+          { "name": "checks", "value": "4 passing, 0 failing, 1 pending" },
+          { "name": "mergeable", "value": "mergeable (blocked)" },
+          { "name": "diff", "value": "+48 -12" },
+          { "name": "closes", "value": "https://github.com/acme/api/issues/569" }
+        ]
+      },
+      "actions": [
+        { "id": "reply", "label": "Reply", "kind": "effect", "scope": "item", "input": "text" },
+        { "id": "jump", "label": "Jump", "kind": "navigate", "scope": "agent", "target": { "terminal": "t3" } },
+        { "id": "dismiss", "label": "Dismiss", "kind": "effect", "scope": "item" },
+        { "id": "snooze", "label": "Snooze", "kind": "effect", "scope": "item", "input": "duration" },
+        { "id": "snooze-agent", "label": "Snooze agent", "kind": "effect", "scope": "agent", "input": "duration" },
+        { "id": "open", "label": "Open", "kind": "navigate", "scope": "item", "target": { "url": "https://github.com/acme/api/pull/572" } },
+        { "id": "merge", "label": "Merge", "kind": "effect", "scope": "item" }
+      ],
+      "source": "label"
+    },
+    {
+      "id": "t5:7420:w3:merge-pr-581",
+      "agent": { "address": "t5", "where": "api / 1", "title": "api", "harness": "codex", "status": "idle" },
+      "ask": {
+        "kind": "merge",
+        "text": "PR https://github.com/acme/api/pull/581 is ready for you to merge."
+      },
+      "subject": {
+        "url": "https://github.com/acme/api/pull/581",
+        "kind": "github-pr",
+        "facts": [
+          { "name": "title", "value": "Retry the webhook delivery" },
+          { "name": "state", "value": "open" },
+          { "name": "review", "value": "review required" },
+          { "name": "checks", "value": "5 passing, 0 failing, 0 pending" },
+          { "name": "mergeable", "value": "mergeable (blocked)" },
+          { "name": "diff", "value": "+20 -3" },
+          { "name": "closes", "value": "none" },
+          { "name": "merge", "value": "nothing to merge yet: not-approved" }
+        ]
+      },
+      "actions": [
+        { "id": "reply", "label": "Reply", "kind": "effect", "scope": "item", "input": "text" },
+        { "id": "jump", "label": "Jump", "kind": "navigate", "scope": "agent", "target": { "terminal": "t5" } },
+        { "id": "dismiss", "label": "Dismiss", "kind": "effect", "scope": "item" },
+        { "id": "snooze", "label": "Snooze", "kind": "effect", "scope": "item", "input": "duration" },
+        { "id": "snooze-agent", "label": "Snooze agent", "kind": "effect", "scope": "agent", "input": "duration" },
+        { "id": "open", "label": "Open", "kind": "navigate", "scope": "item", "target": { "url": "https://github.com/acme/api/pull/581" } }
+      ],
+      "source": "label"
+    }
+  ]
+}

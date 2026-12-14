@@ -1,27 +1,40 @@
-// Package workflow runs dnbg-workflow's merge script, merge-pr.sh, for the
-// Merge action, and turns what it prints into an `act` result.
+// Package workflow is the merge performer ARCHITECTURE.md describes: it finds
+// the installed one, runs its merge-command.sh to compose a merge card's
+// command and its merge-pr.sh for the Merge action, and turns what they print
+// into the card's command and an `act` result.
 package workflow
 
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/github"
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/inbox"
 )
 
-// ScriptsEnv names a dnbg-workflow scripts directory to use in place of the
-// newest installed one.
+// ScriptsEnv names a performer directory to use in place of the one setup
+// recorded or the newest installed one.
 const ScriptsEnv = "DNBG_INBOX_WORKFLOW_SCRIPTS"
 
-// MergeScript is the script's file name in that directory.
-const MergeScript = "merge-pr.sh"
+// The performer's two scripts, by file name in its directory.
+const (
+	CommandScript = "merge-command.sh"
+	MergeScript   = "merge-pr.sh"
+)
+
+// RecordFile is the file dnbg-workflow's setup records the performer in,
+// under the user's config directory, as a JSON object whose `performer` key
+// names the directory.
+var RecordFile = filepath.Join("dnbg-inbox", "config.json")
 
 // pluginCache is where Claude Code installs dnbg-workflow's versions, under
 // the home directory.
@@ -38,9 +51,16 @@ type ExecRunner struct{}
 
 func (ExecRunner) Run(ctx context.Context, path string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, path, args...)
+	// A child the script leaves holding the pipes open, such as its gh, would
+	// otherwise keep Output waiting past ctx's deadline.
+	cmd.WaitDelay = time.Second
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
+	// A script that exited 0 succeeded, whatever child still holds its pipes.
+	if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState.Success() {
+		return out, nil
+	}
 	if err != nil {
 		if msg := strings.TrimSpace(stderr.String()); msg != "" {
 			return out, fmt.Errorf("%s: %w: %s", filepath.Base(path), err, msg)
@@ -50,36 +70,97 @@ func (ExecRunner) Run(ctx context.Context, path string, args ...string) ([]byte,
 	return out, nil
 }
 
-// Merger merges a PR by running merge-pr.sh.
-type Merger struct {
+// Performer runs the installed merge performer's scripts.
+type Performer struct {
 	Runner Runner
-	// Scripts returns the dnbg-workflow scripts directory.
+	// Scripts returns the installed performer's directory.
 	Scripts func() (string, error)
 }
 
-// NewMerger is the Merger for this machine, finding the scripts with
+// NewPerformer is the Performer for this machine, finding the directory with
 // FindScripts.
-func NewMerger(r Runner) Merger {
-	return Merger{Runner: r, Scripts: func() (string, error) {
+func NewPerformer(r Runner) Performer {
+	return Performer{Runner: r, Scripts: func() (string, error) {
 		home, err := os.UserHomeDir()
 		if err != nil && os.Getenv(ScriptsEnv) == "" {
-			return "", fmt.Errorf("no home directory to find dnbg-workflow in (%w); set %s", err, ScriptsEnv)
+			return "", fmt.Errorf("no home directory to find the merge performer in (%w); set %s", err, ScriptsEnv)
 		}
 		return FindScripts(os.Getenv, home)
 	}}
 }
 
-// FindScripts returns the dnbg-workflow scripts directory: $ScriptsEnv when
-// it is set, otherwise the scripts of the newest version installed under
-// home's plugin cache.
+// FindScripts returns the installed performer's directory: the one
+// $ScriptsEnv names when it is set, and otherwise the first of the one setup
+// recorded in RecordFile and the scripts of the newest dnbg-workflow version
+// in home's plugin cache that is installed. A directory is installed when it
+// holds both scripts, executable.
 func FindScripts(getenv func(string) string, home string) (string, error) {
 	if dir := getenv(ScriptsEnv); dir != "" {
+		if err := installed(dir); err != nil {
+			return "", fmt.Errorf("%s names no merge performer: %w", ScriptsEnv, err)
+		}
 		return dir, nil
 	}
+	var why []string
+	for _, find := range []func(func(string) string, string) (string, error){recorded, newestCached} {
+		dir, err := find(getenv, home)
+		if err == nil {
+			err = installed(dir)
+		}
+		if err == nil {
+			return dir, nil
+		}
+		why = append(why, err.Error())
+	}
+	return "", fmt.Errorf("no merge performer is installed (%s); run dnbg-workflow's setup, or set %s", strings.Join(why, "; "), ScriptsEnv)
+}
+
+// installed reports why dir is not an installed performer, if it is not.
+func installed(dir string) error {
+	for _, name := range []string{CommandScript, MergeScript} {
+		path := filepath.Join(dir, name)
+		info, err := os.Stat(path)
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+			return fmt.Errorf("%s is not an executable file", path)
+		}
+	}
+	return nil
+}
+
+// recorded returns the directory setup recorded in RecordFile, under
+// $XDG_CONFIG_HOME, or home's .config when that is unset.
+func recorded(getenv func(string) string, home string) (string, error) {
+	base := getenv("XDG_CONFIG_HOME")
+	if base == "" {
+		base = filepath.Join(home, ".config")
+	}
+	path := filepath.Join(base, RecordFile)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	var record struct {
+		Performer string `json:"performer"`
+	}
+	if err := json.Unmarshal(data, &record); err != nil {
+		return "", fmt.Errorf("%s: %w", path, err)
+	}
+	if record.Performer == "" {
+		return "", fmt.Errorf("%s names no performer", path)
+	}
+	return record.Performer, nil
+}
+
+// newestCached returns the scripts of the newest dnbg-workflow version in
+// home's plugin cache.
+func newestCached(_ func(string) string, home string) (string, error) {
 	cache := filepath.Join(home, pluginCache)
 	entries, err := os.ReadDir(cache)
 	if err != nil {
-		return "", fmt.Errorf("no dnbg-workflow is installed (%w); install it, or set %s", err, ScriptsEnv)
+		return "", err
 	}
 	var newest []int
 	name := ""
@@ -90,7 +171,7 @@ func FindScripts(getenv func(string) string, home string) (string, error) {
 		}
 	}
 	if name == "" {
-		return "", fmt.Errorf("no dnbg-workflow version is installed under %s; install it, or set %s", cache, ScriptsEnv)
+		return "", fmt.Errorf("no dnbg-workflow version under %s", cache)
 	}
 	return filepath.Join(cache, name, "scripts"), nil
 }
@@ -118,22 +199,88 @@ func newer(v, than []int) bool {
 	return len(v) > len(than)
 }
 
+// Installed reports whether a performer is installed.
+func (p Performer) Installed() bool {
+	_, err := p.Scripts()
+	return err == nil
+}
+
+// Compose runs merge-command.sh on prURL and returns the merge it composes
+// from GitHub's state.
+func (p Performer) Compose(ctx context.Context, prURL string) (inbox.MergeCommand, error) {
+	if !github.IsPR(prURL) {
+		return inbox.MergeCommand{}, fmt.Errorf("%q is not a pull request URL", prURL)
+	}
+	dir, err := p.Scripts()
+	if err != nil {
+		return inbox.MergeCommand{}, err
+	}
+	out, err := p.Runner.Run(ctx, filepath.Join(dir, CommandScript), "--pr="+prURL)
+	// A script killed at the context's end reports only the kill, so say why.
+	switch {
+	case err == nil:
+		return composed(string(out))
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return inbox.MergeCommand{}, fmt.Errorf("%s did not answer in time: %w", CommandScript, ctx.Err())
+	case ctx.Err() != nil:
+		return inbox.MergeCommand{}, fmt.Errorf("%s was stopped: %w", CommandScript, ctx.Err())
+	}
+	return inbox.MergeCommand{}, err
+}
+
+// commandHeader is the line merge-command.sh prints above the command.
+const commandHeader = "── command ──"
+
+// composed reads merge-command.sh's output for one PR: its `pr=` line's form
+// and reason, and the lines between the command header and its `result=OK`.
+func composed(out string) (inbox.MergeCommand, error) {
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	last := lines[len(lines)-1]
+	switch {
+	case strings.HasPrefix(last, "result=ERROR "):
+		return inbox.MergeCommand{}, fmt.Errorf("%s failed (%s)", CommandScript, fields(last)["reason"])
+	case last != "result=OK":
+		return inbox.MergeCommand{}, fmt.Errorf("%s printed no result: %q", CommandScript, out)
+	}
+	var mc inbox.MergeCommand
+	var command []string
+	in := false
+	for _, l := range lines[:len(lines)-1] {
+		switch {
+		case in:
+			command = append(command, l)
+		case l == commandHeader:
+			in = true
+		case strings.HasPrefix(l, "pr=") && mc.Form == "":
+			f := fields(l)
+			mc.Form, mc.Reason = f["form"], f["reason"]
+		}
+	}
+	mc.Command = strings.Join(command, "\n")
+	switch mc.Form {
+	case inbox.FormNone:
+	case "plain", "auto", "after-checks", "stack":
+		if mc.Command == "" {
+			return inbox.MergeCommand{}, fmt.Errorf("%s printed form %s and no command", CommandScript, mc.Form)
+		}
+	default:
+		return inbox.MergeCommand{}, fmt.Errorf("%s printed no known form: %q", CommandScript, out)
+	}
+	return mc, nil
+}
+
 // Merge runs merge-pr.sh on prURL and reports its result: ok when it merged,
 // turned auto-merge on or queued a stack's merge, and an error otherwise,
 // including when the PR is not ready to merge now.
-func (m Merger) Merge(ctx context.Context, prURL string) inbox.ActResult {
+func (p Performer) Merge(ctx context.Context, prURL string) inbox.ActResult {
 	if !github.IsPR(prURL) {
 		return failed("%q is not a pull request URL", prURL)
 	}
-	dir, err := m.Scripts()
+	dir, err := p.Scripts()
 	if err != nil {
 		return failed("%v", err)
 	}
-	script := filepath.Join(dir, MergeScript)
-	if _, err := os.Stat(script); err != nil {
-		return failed("no dnbg-workflow merge script: %v; update dnbg-workflow, or set %s", err, ScriptsEnv)
-	}
-	out, err := m.Runner.Run(ctx, script, "--pr="+prURL)
+	out, err := p.Runner.Run(ctx, filepath.Join(dir, MergeScript), "--pr="+prURL)
 	if err != nil {
 		return failed("%v", err)
 	}
@@ -183,4 +330,4 @@ func failed(format string, args ...any) inbox.ActResult {
 	return inbox.ActResult{Version: inbox.ProtocolVersion, Result: inbox.ResultError, Message: fmt.Sprintf(format, args...)}
 }
 
-var _ inbox.Merger = Merger{}
+var _ inbox.Performer = Performer{}

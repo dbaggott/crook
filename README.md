@@ -99,15 +99,24 @@ read with your own `gh` login, and has an Open button. A second press of a
 picker option before the agent redraws its screen types the option's number
 into the agent's input.
 
-Pressing Merge runs dnbg-workflow's `merge-pr.sh` with the PR's URL, under
-your own `gh` login, and the script merges the PR only when dnbg would hand you
-a merge command that works now: a plain merge, auto-merge turned on, or a
-stack's merge requested from GitHub. Otherwise it merges nothing, and the
-result says why. It merges with the first method the repository allows, of
-squash, merge and rebase, so a repository with a merge convention enforces it
-in GitHub's allowed merge methods. The script is the newest dnbg-workflow
-version installed under `~/.claude/plugins/cache/dnbg/dnbg-workflow/`, or the
-one in the scripts folder `DNBG_INBOX_WORKFLOW_SCRIPTS` names.
+A `merge` card about a GitHub pull request, from any agent, offers Merge when
+a merge performer is installed. When the inbox is listed, the card shows the
+merge command the performer composes from GitHub's state right then, in place
+of the one the agent wrote, or, when there is nothing to merge yet, why, with
+no Merge. With no performer installed, the card shows no command, and says to
+run dnbg-workflow's setup. Pressing Merge runs the performer's `merge-pr.sh` with the PR's URL,
+under your own `gh` login, and it merges only when that composed merge works
+now; otherwise it merges nothing, and the result says why. What a performer is
+is in [`ARCHITECTURE.md`](ARCHITECTURE.md), "The merge performer".
+
+dnbg-workflow's `scripts/` is the performer. The core finds it in the folder
+`DNBG_INBOX_WORKFLOW_SCRIPTS` names, else where dnbg-workflow's setup recorded
+it, the `performer` key of `~/.config/dnbg-inbox/config.json` (under
+`$XDG_CONFIG_HOME` when that is set), else the newest version in Claude Code's
+plugin cache. The setup rewrites the record on every run, so run it once on
+each harness, and again after updating dnbg-workflow. Its merge script merges with the first method the
+repository allows, of squash, merge and rebase, so a repository with a merge
+convention enforces it in GitHub's allowed merge methods.
 
 ## The Herdr mod
 
