@@ -60,6 +60,12 @@ type Ask struct {
 	Command string `json:"command,omitempty"`
 }
 
+// SubjectGitHubPR is the subject kind of a GitHub pull request.
+const SubjectGitHubPR = "github-pr"
+
+// WriterDnbg is the `inbox.ask` writer of dnbg-workflow's turn-end hook.
+const WriterDnbg = "dnbg"
+
 // Subject is what an ask is about. A subject provider that recognises the URL
 // fills in Kind and Facts.
 type Subject struct {

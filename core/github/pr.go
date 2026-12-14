@@ -21,7 +21,7 @@ import (
 
 // PRKind is the subject kind of a GitHub pull request, which actions on a PR
 // key on.
-const PRKind = "github-pr"
+const PRKind = inbox.SubjectGitHubPR
 
 // prURL is the PR_URL pattern of dnbg-workflow/scripts/merge-command.sh. Its
 // parts become `gh`'s argv, so only characters GitHub allows in a name get
@@ -77,6 +77,10 @@ func (ExecRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
 type PRProvider struct {
 	Runner Runner
 }
+
+// IsPR reports whether url is a pull request URL that is safe to pass to a
+// command.
+func IsPR(url string) bool { return prURL.MatchString(url) }
 
 // Claim claims a URL that matches prURL, with an Open action, and leaves any
 // other alone.

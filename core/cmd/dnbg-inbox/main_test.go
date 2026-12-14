@@ -6,13 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/github"
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/inbox"
+	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/workflow"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
@@ -67,8 +70,21 @@ func runCmd(t *testing.T, hc *stubHC, args ...string) (int, string, string) {
 func runWith(t *testing.T, hc *stubHC, gh *stubGH, args ...string) (int, string, string) {
 	t.Helper()
 	var out, errOut strings.Builder
-	code := run(t.Context(), newInbox(hc, gh), args, clock, &out, &errOut)
+	code := run(t.Context(), newInbox(hc, gh, workflow.Merger{Runner: &stubScript{}, Scripts: noScripts}), args, clock, &out, &errOut)
 	return code, out.String(), errOut.String()
+}
+
+func noScripts() (string, error) { return "", errors.New("no dnbg-workflow is installed") }
+
+// stubScript prints out for every script it runs, and records each argv.
+type stubScript struct {
+	out   string
+	calls [][]string
+}
+
+func (s *stubScript) Run(_ context.Context, path string, args ...string) ([]byte, error) {
+	s.calls = append(s.calls, append([]string{path}, args...))
+	return []byte(s.out), nil
 }
 
 func TestLsExitsZeroOnBadLabel(t *testing.T) {
@@ -221,5 +237,61 @@ func TestActRunsNoGH(t *testing.T) {
 	}
 	if len(gh.calls) != 0 {
 		t.Errorf("gh calls = %q", gh.calls)
+	}
+}
+
+// dnbgMergeLabel is dnbg's label for t1's turn 4 asking for prSubject's merge.
+const dnbgMergeLabel = `{"version":1,"writer":"dnbg","turn":4,"asks":[{"kind":"merge","text":"Merge it","subject":"` + prSubject + `","command":"$(rm -rf ~)"}]}`
+
+func TestLsOffersMergeWithoutTheScript(t *testing.T) {
+	code, out, errOut := runWith(t, &stubHC{label: dnbgMergeLabel}, &stubGH{}, "ls", "--json")
+	if code != 0 || !strings.Contains(out, `{"id":"merge","label":"Merge","kind":"effect","scope":"item"}`) {
+		t.Errorf("exit %d, out %s, stderr %s", code, out, errOut)
+	}
+	code, out, _ = runWith(t, &stubHC{label: dnbgMergeLabel}, &stubGH{}, "act", "t1:4:0", "merge")
+	if code != 1 || !strings.Contains(out, "no dnbg-workflow is installed") {
+		t.Errorf("act without the script: exit %d, out %s", code, out)
+	}
+}
+
+// Each result merge-pr.sh prints reaches act's result, and the script is run
+// with the subject's URL alone.
+func TestActMerge(t *testing.T) {
+	line := "pr=" + prSubject + " form=after-checks reason=none head=abc decided_by=" + prSubject + " ready=after-checks\n"
+	cases := []struct {
+		out    string
+		code   int
+		result string
+		has    string
+	}{
+		{line + "result=MERGED\n", 0, inbox.ResultOK, "Merged."},
+		{line + "result=AUTO-MERGE\n", 0, inbox.ResultOK, "Auto-merge is on"},
+		{line + "result=QUEUED\n", 0, inbox.ResultOK, "Merge requested"},
+		{line + "result=NOT-READY\n", 1, inbox.ResultError, "(form after-checks, reason none)"},
+		{"result=ERROR reason=repo-query\n", 1, inbox.ResultError, "repo-query"},
+	}
+	dir := t.TempDir()
+	script := filepath.Join(dir, workflow.MergeScript)
+	if err := os.WriteFile(script, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		sc := &stubScript{out: c.out}
+		hc := &stubHC{label: dnbgMergeLabel}
+		in := newInbox(hc, &stubGH{}, workflow.Merger{Runner: sc, Scripts: func() (string, error) { return dir, nil }})
+		var out, errOut strings.Builder
+		code := run(t.Context(), in, []string{"act", "t1:4:0", "merge"}, clock, &out, &errOut)
+		var res inbox.ActResult
+		if err := json.Unmarshal([]byte(out.String()), &res); err != nil || code != c.code || res.Result != c.result || !strings.Contains(res.Message, c.has) {
+			t.Errorf("%q: exit %d, out %s, stderr %s", c.out, code, out.String(), errOut.String())
+		}
+		if want := [][]string{{script, "--pr=" + prSubject}}; !reflect.DeepEqual(sc.calls, want) {
+			t.Errorf("script calls = %q, want %q", sc.calls, want)
+		}
+		for _, call := range hc.calls {
+			if call[0] == "label" || call[0] == "send" {
+				t.Errorf("merge wrote %q to Herdr", call)
+			}
+		}
 	}
 }

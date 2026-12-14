@@ -40,6 +40,8 @@ type ResolvedAsk struct {
 	Ask      Ask
 	// SubjectURL is what the ask is about, if anything.
 	SubjectURL string
+	// Writer is the writer of the label the ask came from, if any.
+	Writer string
 }
 
 // AskResolver says what a stopped (done or idle) agent asks. Resolvers run in
@@ -67,11 +69,18 @@ type SubjectProvider interface {
 // up `ls`.
 const FactsTimeout = 10 * time.Second
 
+// Merger merges a pull request when the operator presses Merge.
+type Merger interface {
+	Merge(ctx context.Context, prURL string) ActResult
+}
+
 // Inbox computes items from Herdr's terminals.
 type Inbox struct {
 	Herdr     herdr.Client
 	Resolvers []AskResolver
 	Providers []SubjectProvider
+	// Merger runs Merge; with none, pressing it is an error.
+	Merger Merger
 }
 
 // New returns the inbox with its resolvers in their fixed order: the
@@ -191,9 +200,18 @@ func (in *Inbox) TerminalItems(ctx context.Context, t herdr.Terminal) ([]Item, e
 			it.Subject = &Subject{URL: a.SubjectURL}
 			in.claim(&it)
 		}
+		if offersMerge(a, it.Subject) {
+			it.Actions = append(it.Actions, Action{ID: ActMerge, Label: "Merge", Kind: ActionEffect, Scope: ScopeItem})
+		}
 		items = append(items, it)
 	}
 	return items, nil
+}
+
+// offersMerge reports whether an ask gets Merge: a merge ask about a pull
+// request, written by dnbg, whose merge script it runs.
+func offersMerge(a ResolvedAsk, s *Subject) bool {
+	return a.Writer == WriterDnbg && a.Ask.Kind == KindMerge && s != nil && s.Kind == SubjectGitHubPR
 }
 
 // claim gives an item's subject to the first provider that recognises its
@@ -254,6 +272,7 @@ const (
 	ActDismiss     = "dismiss"
 	ActSnooze      = "snooze"
 	ActSnoozeAgent = "snooze-agent"
+	ActMerge       = "merge"
 )
 
 func actionsFor(t herdr.Terminal, kind string) []Action {
@@ -308,6 +327,7 @@ func (LabelResolver) Resolve(_ context.Context, s Snapshot) ([]ResolvedAsk, bool
 			Position:   strconv.Itoa(i),
 			Ask:        Ask{Kind: a.Kind, Text: a.Text, Options: a.Options, Command: a.Command},
 			SubjectURL: a.Subject,
+			Writer:     l.Writer,
 		}
 	}
 	return asks, true, nil

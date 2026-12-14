@@ -23,7 +23,8 @@ type Press struct {
 
 // Act recomputes the pressed item and, if it and the action still exist,
 // carries out the action's effect. Every command it runs is built from typed
-// fields; text an agent wrote reaches a command only as Reply's text argument.
+// fields. Text an agent wrote reaches a command only as Reply's text argument
+// and as Merge's PR URL, which the merger checks against the PR URL pattern.
 func (in *Inbox) Act(ctx context.Context, p Press, now time.Time) ActResult {
 	address, _, position, err := ParseItemID(p.ItemID)
 	if err != nil {
@@ -40,14 +41,16 @@ func (in *Inbox) Act(ctx context.Context, p Press, now time.Time) ActResult {
 	if err != nil {
 		return failed(err)
 	}
+	var item *Item
 	var action *Action
-	for _, it := range Visible(items, t, now.UnixMilli()) {
-		if it.ID != p.ItemID {
+	visible := Visible(items, t, now.UnixMilli())
+	for i := range visible {
+		if visible[i].ID != p.ItemID {
 			continue
 		}
-		for i := range it.Actions {
-			if it.Actions[i].ID == p.ActionID {
-				action = &it.Actions[i]
+		for j := range visible[i].Actions {
+			if visible[i].Actions[j].ID == p.ActionID {
+				item, action = &visible[i], &visible[i].Actions[j]
 			}
 		}
 	}
@@ -73,6 +76,11 @@ func (in *Inbox) Act(ctx context.Context, p Press, now time.Time) ActResult {
 		err = in.Herdr.Label(ctx, address, SnoozedKey(position), SnoozedValue(t.Turn, until))
 	case ActSnoozeAgent:
 		err = in.Herdr.Label(ctx, address, SnoozedAgentKey, SnoozedValue(t.Turn, until))
+	case ActMerge:
+		if in.Merger == nil {
+			return failed(fmt.Errorf("this inbox has no merger"))
+		}
+		return in.Merger.Merge(ctx, item.Subject.URL)
 	default:
 		err = fmt.Errorf("no effect for action %s", action.ID)
 	}
