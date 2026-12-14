@@ -4,8 +4,8 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { exec, run, terminals, theme, setBadge, checking } from "herdr";
-import { actArgs, actOutcome, agentMachines, agentsKey, badgeText, groupByAgent, messageColor, navigation, parseItemList, statusColor } from "./inbox.js";
+import { exec, run, panes, terminals, theme, setBadge, checking } from "herdr";
+import { actArgs, actOutcome, agentMachines, agentsKey, badgeText, groupByAgent, messageColor, navigation, parseItemList, showCommand, statusColor } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -89,7 +89,7 @@ export default class Inbox extends View {
   press(cx, key, itemId, machine, action) {
     if (action.kind === "navigate") {
       const to = navigation(machine, action);
-      if (to.terminal) run("agent.focus", { terminal: to.terminal });
+      if (to.terminal) run(showCommand(to.terminal, panes()), { terminal: to.terminal });
       else cx.open_url(to.url);
       return;
     }

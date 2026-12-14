@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  actArgs, actOutcome, agentMachines, badgeText, groupByAgent, machineOf, messageColor, navigation, parseItemList, statusColor,
+  actArgs, actOutcome, agentMachines, badgeText, groupByAgent, machineOf, messageColor, navigation, parseItemList, showCommand, statusColor,
 } from "../inbox.js";
 
 const examples = fileURLToPath(new URL("../../../protocol/examples/", import.meta.url));
@@ -82,6 +82,14 @@ test("Jump goes to the terminal as Herdr here names it; Open to the URL", () => 
   assert.deepEqual(navigation("vps", jump), { terminal: "vps/t2" });
   const open = { id: "open", kind: "navigate", scope: "item", target: { url: "https://github.com/acme/api/pull/570" } };
   assert.deepEqual(navigation("vps", open), { url: "https://github.com/acme/api/pull/570" });
+});
+
+test("Jump focuses an agent a pane shows and peeks at one no pane shows", () => {
+  const shown = [{ pane: "p1", terminal: "t2" }, { pane: "p2", terminal: "vps/t9" }, { pane: "p3", terminal: null, mod: "dnbg-inbox" }];
+  assert.equal(showCommand("t2", shown), "agent.focus");
+  assert.equal(showCommand("vps/t9", shown), "agent.focus");
+  assert.equal(showCommand("t3", shown), "terminal.peek");
+  assert.equal(showCommand("t9", shown), "terminal.peek");
 });
 
 test("a press passes text as --text and a duration as --for", () => {
