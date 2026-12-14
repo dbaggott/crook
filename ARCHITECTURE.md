@@ -44,8 +44,9 @@ https://github.com/dbaggott/dnbg-plugins/issues/266.
   and making that merge. dnbg-workflow's `scripts/` is the one this project
   uses.
 - **The surfaces** draw the cards: `surfaces/herdr-mod/` today, an app later.
-  A surface owns the drawing, the badge, when to list again, and the navigate
-  actions, such as Jump and Open. It decides no card and runs no effect.
+  A surface owns the drawing, the badge, the notifications that a card
+  arrived, when to list again, and the navigate actions, such as Jump and
+  Open. It decides no card and runs no effect.
 
 ## The contract
 

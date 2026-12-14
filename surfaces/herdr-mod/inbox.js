@@ -142,3 +142,82 @@ export function kindColor(theme, kind) {
 export function badgeText(count) {
   return count > 0 ? String(count) : null;
 }
+
+// Every banner the inbox posts is in a group named for its card's key, so
+// the inbox's banners are the groups with this prefix, whoever posted them.
+export const BANNER_GROUP_PREFIX = "dnbg-inbox-";
+
+export function bannerGroup(key) {
+  return BANNER_GROUP_PREFIX + key;
+}
+
+// The inbox's banners in `terminal-notifier -list ALL` output: tab separated,
+// a header row, the group in the first column.
+export function parseBannerList(stdout) {
+  const groups = new Set();
+  for (const row of stdout.split("\n").slice(1)) {
+    const group = row.split("\t")[0];
+    if (group.startsWith(BANNER_GROUP_PREFIX)) groups.add(group);
+  }
+  return groups;
+}
+
+// Which banners to post and which to remove after a fetch. `delivered` is the
+// inbox's banners in Notification Center; `seen` is the card keys already
+// accounted for; `keys` are the cards now; `seed` is the cards of machines
+// answering for the first time since the mod started, or since they last had
+// no agent; `active` is whether Herdr is the active app. A card new to `seen`
+// gets a banner only while Herdr is not active and its machine is not
+// seeding: the operator saw it arrive, or it was there before the mod could
+// see it. Every banner whose card is gone is removed, those from an earlier
+// run included. `seen` comes back as `keys`, so a card that leaves and returns
+// is new again.
+export function bannerPlan({ delivered, seen, keys, seed, active }) {
+  const now = new Set(keys);
+  const post = active ? [] : keys.filter((k) => !seen.has(k) && !seed.has(k));
+  const remove = [...delivered].filter((g) => !now.has(g.slice(BANNER_GROUP_PREFIX.length)));
+  return { post, remove, seen: now };
+}
+
+// terminal-notifier reads each value as a property list, so a value whose
+// first non-blank character starts one is misread unless the value starts
+// with a backslash, and a leading backslash is dropped. Nothing past the
+// first character needs it.
+export function notifierValue(text) {
+  return /^(\s*[[({<"]|\\)/.test(text) ? `\\${text}` : text;
+}
+
+function shellQuote(s) {
+  return `'${s.replaceAll("'", `'\\''`)}'`;
+}
+
+// The shell command a banner's click runs: `herdr-app do <command>` on the
+// card's agent, the way a press of Jump shows it.
+export function showShellCommand(herdrApp, command, terminal) {
+  return [herdrApp, "do", command, JSON.stringify({ terminal })].map(shellQuote).join(" ");
+}
+
+// The terminal-notifier argv for a card's banner: the agent as title, where
+// it runs as subtitle, the ask's first line as message. `click` is the shell
+// command a click runs, or null when there is none; a click activates Herdr
+// either way.
+export function bannerArgs(group, card, click) {
+  const { agent } = group;
+  const args = [
+    "-title", agent.title || agent.address,
+    "-message", card.item.ask.text.split("\n")[0] || card.item.ask.kind,
+    "-group", bannerGroup(card.key),
+    "-activate", "dev.herdr.app",
+  ];
+  if (agent.where) args.push("-subtitle", agent.where);
+  if (click) args.push("-execute", click);
+  return args.map((v, i) => (i % 2 ? notifierValue(v) : v));
+}
+
+// What a notifier run that failed means for the operator, as a line for the
+// inbox's failures: null when it succeeded.
+export function notifierFailure({ code, stderr }) {
+  if (code === 0) return null;
+  if (code === 3) return "Notifications are not allowed for Herdr Inbox. Allow them in System Settings → Notifications → Herdr Inbox.";
+  return stderr.trim() || `the notifier exited ${code}`;
+}

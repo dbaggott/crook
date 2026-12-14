@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  actArgs, actOutcome, agentMachines, badgeText, groupByAgent, kindColor, machineOf, messageColor, navigation, parseItemList, showCommand, statusColor,
+  actArgs, actOutcome, agentMachines, badgeText, bannerArgs, bannerGroup, bannerPlan, groupByAgent, kindColor, machineOf, messageColor, navigation,
+  notifierFailure, notifierValue, parseBannerList, parseItemList, showCommand, showShellCommand, statusColor,
 } from "../inbox.js";
 
 const examples = fileURLToPath(new URL("../../../protocol/examples/", import.meta.url));
@@ -159,4 +160,87 @@ test("a card's kind picks its theme color: blocked and error want attention, sto
   assert.equal(kindColor(theme, "error"), "red");
   assert.equal(kindColor(theme, "stopped"), "green");
   for (const kind of ["question", "check", "merge"]) assert.equal(kindColor(theme, kind), "blue");
+});
+
+const plan = (delivered, seen, keys, active, seed = []) =>
+  bannerPlan({ delivered: new Set(delivered.map(bannerGroup)), seen: new Set(seen), keys, seed: new Set(seed), active });
+
+test("a card new while Herdr is not active gets a banner", () => {
+  const p = plan([], ["a"], ["a", "b"], false);
+  assert.deepEqual(p.post, ["b"]);
+  assert.deepEqual(p.remove, []);
+});
+
+test("a card new while Herdr is active gets none, then or after switching away", () => {
+  const p = plan([], ["a"], ["a", "b"], true);
+  assert.deepEqual(p.post, []);
+  assert.deepEqual(plan([], [...p.seen], ["a", "b"], false).post, []);
+});
+
+test("the first fetch posts nothing for the cards already there", () => {
+  const p = plan([], [], ["a", "b"], false, ["a", "b"]);
+  assert.deepEqual(p.post, []);
+  assert.deepEqual([...p.seen], ["a", "b"]);
+});
+
+test("a machine answering for the first time posts nothing for its cards, while another's new card posts", () => {
+  assert.deepEqual(plan([], ["a"], ["a", "b", "vps/c"], false, ["vps/c"]).post, ["b"]);
+});
+
+test("a banner whose card is gone is removed, and one whose card is there kept", () => {
+  assert.deepEqual(plan(["a", "b"], ["a", "b"], ["b"], false).remove, [bannerGroup("a")]);
+});
+
+test("on the first fetch, a banner from an earlier run whose card is gone is removed", () => {
+  const p = plan(["gone", "kept"], [], ["kept"], false, ["kept"]);
+  assert.deepEqual(p.remove, [bannerGroup("gone")]);
+  assert.deepEqual(p.post, []);
+});
+
+test("a card that leaves and returns is new again", () => {
+  const p = plan([], ["a", "b"], ["a"], false);
+  assert.deepEqual(plan([], [...p.seen], ["a", "b"], false).post, ["b"]);
+});
+
+test("the inbox's banners are the groups of the list with its prefix", () => {
+  const out = "GroupID\tTitle\tSubtitle\tMessage\tDelivered At\n"
+    + `${bannerGroup("vps/t8:1:2:x")}\tagent\t\tMerge?\t2026-12-14 10:00:00 +0000\n`
+    + "build\tTerminal\t\tdone\t2026-12-14 10:00:00 +0000\n";
+  assert.deepEqual([...parseBannerList(out)], [bannerGroup("vps/t8:1:2:x")]);
+  assert.equal(parseBannerList("").size, 0);
+});
+
+test("a value starting with a property-list character is escaped, and nothing else changes", () => {
+  for (const c of ["[", "(", "{", "<", '"', "\\"]) assert.equal(notifierValue(`${c}WIP] x`), `\\${c}WIP] x`);
+  assert.equal(notifierValue("  (draft) x"), "\\  (draft) x");
+  assert.equal(notifierValue("'quoted' x"), "'quoted' x");
+  assert.equal(notifierValue(" plain"), " plain");
+  assert.equal(notifierValue("plain [x]"), "plain [x]");
+});
+
+test("a banner shows the agent, where it runs and the ask's first line, under the card's group", () => {
+  const items = parseItemList(read("item-list.json"));
+  const g = groupByAgent([{ machine: "vps", items }])[0];
+  const c = g.cards[0];
+  const args = bannerArgs({ ...g, agent: { ...g.agent, title: "[bot] fix" } }, { ...c, item: { ...c.item, ask: { kind: "question", text: "Merge?\nmore" } } }, "click");
+  const opt = (name) => args[args.indexOf(name) + 1];
+  assert.equal(opt("-title"), "\\[bot] fix");
+  assert.equal(opt("-message"), "Merge?");
+  assert.equal(opt("-subtitle"), g.agent.where);
+  assert.equal(opt("-group"), bannerGroup(c.key));
+  assert.equal(opt("-activate"), "dev.herdr.app");
+  assert.equal(opt("-execute"), "click");
+  assert.ok(!bannerArgs(g, c, null).includes("-execute"));
+});
+
+test("a banner's click shows the terminal through herdr-app, quoted for the shell", () => {
+  assert.equal(showShellCommand("/opt/h a/herdr-app", "agent.focus", "vps/t'8"),
+    `'/opt/h a/herdr-app' 'do' 'agent.focus' '{"terminal":"vps/t'\\''8"}'`);
+});
+
+test("a refused notifier says to allow it, another failure says what it printed", () => {
+  assert.equal(notifierFailure({ code: 0, stderr: "" }), null);
+  assert.match(notifierFailure({ code: 3, stderr: "" }), /System Settings → Notifications → Herdr Inbox/);
+  assert.equal(notifierFailure({ code: 5, stderr: "refused\n" }), "refused");
+  assert.equal(notifierFailure({ code: 5, stderr: "" }), "the notifier exited 5");
 });

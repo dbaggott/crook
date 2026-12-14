@@ -129,6 +129,13 @@ core reports only its own agents, leaving out those of any machine added to
 its Herdr. It runs it again whenever an agent's status, turn or labels change
 and once a minute besides, and puts the item count on the Dock icon.
 
+When a card arrives while Herdr is not the active app, the mod posts a macOS
+banner: the agent, where it runs, and the card's first line. Clicking it shows
+the agent in Herdr, and the banner leaves Notification Center when its card
+leaves the inbox. Cards that arrive while Herdr is in front get no banner,
+and neither do cards already there when the mod starts or when a machine's
+agents first come into view.
+
 Install the core on every machine with agents, then, on the machine running
 Herdr, from a checkout of this repo, link the mod into Herdr's mods folder
 and dock it:
@@ -137,6 +144,20 @@ and dock it:
 ln -s "$PWD/dnbg-inbox/surfaces/herdr-mod" "${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/dnbg-inbox"
 dnbg-inbox/surfaces/herdr-mod/dock.sh
 ```
+
+Banners go through a notifier installed once per Mac. With Homebrew's
+`terminal-notifier` installed (`brew install terminal-notifier`), run:
+
+```bash
+dnbg-inbox/surfaces/herdr-mod/notifier.sh
+```
+
+It installs `~/Applications/Herdr Inbox.app`, a copy of terminal-notifier with
+Herdr's icon, and posts a test banner, which makes macOS ask whether to allow
+notifications from Herdr Inbox. Allow them. They then have their own entry,
+Herdr Inbox, in System Settings → Notifications. Run it again after updating
+terminal-notifier or Herdr. Without the notifier, or with its notifications
+not allowed, the inbox posts no banners and says why above its cards.
 
 `dock.sh` puts the inbox at the right edge of the window, where it stays
 whichever space or tab is shown. Herdr's own layouts are read-only, so it

@@ -4,15 +4,20 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { exec, run, panes, terminals, theme, setBadge, checking } from "herdr";
-import { actArgs, actOutcome, agentMachines, agentsKey, badgeText, groupByAgent, kindColor, messageColor, navigation, parseItemList, showCommand, statusColor } from "./inbox.js";
+import { exec, run, panes, terminals, theme, setBadge, checking, home, window } from "herdr";
+import { actArgs, actOutcome, agentMachines, agentsKey, badgeText, bannerArgs, bannerGroup, bannerPlan, groupByAgent, kindColor, messageColor, navigation, notifierFailure, parseBannerList, parseItemList, showCommand, showShellCommand, statusColor } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
+// Herdr may stop rendering a window the operator is not looking at, which is
+// when a banner matters, so the agents' change is also checked on a timer.
+const AGENTS_CHECK_MS = 2000;
 const SNOOZE_LENGTHS = ["15m", "1h", "4h"];
 // Herdr started from the Dock runs programs with the login shell's PATH, not
 // an interactive shell's.
 const NOT_STARTED_HINT = "If dnbg-inbox is not installed there, install it into a folder on that machine's login-shell PATH, as dnbg-inbox/README.md says.";
+const NOTIFIER_MISSING = "No banners: the notifier is not installed. Run dnbg-inbox/surfaces/herdr-mod/notifier.sh, as dnbg-inbox/README.md says.";
+const HERDR_APP_MISSING = "Banners can't show their agent: herdr-app is not on the login-shell PATH.";
 
 export default class Inbox extends View {
   init(_props, cx) {
@@ -33,8 +38,24 @@ export default class Inbox extends View {
     this.seen = null;
     this.fetching = false;
     this.again = false;
+    // Banners: the inbox's in Notification Center, read on the first fetch
+    // and kept as they are posted and removed; the card keys accounted for;
+    // the one queue every notifier run goes through, so a remove never
+    // overtakes its post; and the line, if any, saying why banners fail.
+    this.delivered = null;
+    this.bannerSeen = new Set();
+    this.notifierQueue = Promise.resolve();
+    this.notifierError = null;
+    this.notifier = `${home()}/Applications/Herdr Inbox.app/Contents/MacOS/terminal-notifier`;
+    this.herdrApp = undefined;
     if (checking()) return;
     cx.timer.every(SLOW_REFRESH_MS, (cx) => this.refresh(cx));
+    cx.timer.every(AGENTS_CHECK_MS, (cx) => this.checkAgents(cx));
+  }
+
+  checkAgents(cx) {
+    const key = agentsKey(terminals());
+    if (key !== this.seen) { this.seen = key; this.refresh(cx); }
   }
 
   refresh(cx) {
@@ -54,7 +75,7 @@ export default class Inbox extends View {
           }
           try {
             if (r.code !== 0) throw new Error(r.stderr.trim() || `exited ${r.code}`);
-            const answer = { machine, items: parseItemList(r.stdout) };
+            const answer = { machine, items: parseItemList(r.stdout), first: !this.answered.has(machine) };
             this.answered.set(machine, answer.items);
             return answer;
           } catch (e) {
@@ -73,12 +94,74 @@ export default class Inbox extends View {
         if (this.pending && !live.has(this.pending.key)) this.cancel();
         const badge = badgeText(cards.length);
         if (badge !== this.badge) { this.badge = badge; setBadge(badge); }
+        const seeding = new Set(answers.filter((a) => a.first).map((a) => a.machine));
+        this.banners(cx, this.groups, seeding, window()?.active ?? false);
       } finally {
         this.fetching = false;
         cx.notify();
         if (this.again) { this.again = false; this.refresh(cx); }
       }
     });
+  }
+
+  // Brings the inbox's banners in line with the cards a fetch found, through
+  // the notifier queue.
+  banners(cx, groups, seeding, active) {
+    const cards = new Map(groups.flatMap((g) => g.cards.map((c) => [c.key, { group: g, card: c }])));
+    const seed = new Set(groups.filter((g) => seeding.has(g.machine)).flatMap((g) => g.cards.map((c) => c.key)));
+    this.notifierQueue = this.notifierQueue.then(async () => {
+      try {
+        if (this.delivered === null) {
+          const r = await this.runNotifier(["-list", "ALL"]);
+          if (r) this.delivered = parseBannerList(r.stdout);
+        }
+        const plan = bannerPlan({ delivered: this.delivered ?? new Set(), seen: this.bannerSeen, keys: [...cards.keys()], seed, active });
+        this.bannerSeen = plan.seen;
+        for (const group of plan.remove) {
+          if (await this.runNotifier(["-remove", group])) this.delivered.delete(group);
+        }
+        for (const key of plan.post) {
+          const { group, card } = cards.get(key);
+          if (await this.runNotifier(bannerArgs(group, card, await this.clickCommand(group)))) this.delivered?.add(bannerGroup(key));
+        }
+      } catch (e) {
+        this.notifierError = String(e?.message ?? e);
+      }
+    });
+    const queued = this.notifierQueue;
+    cx.spawn(async (cx) => { await queued; cx.notify(); });
+  }
+
+  // Runs the notifier, keeping the inbox's line about why banners fail
+  // current. Its result when it succeeded, and otherwise null.
+  async runNotifier(args) {
+    let r;
+    try {
+      r = await exec(this.notifier, args);
+    } catch {
+      this.notifierError = NOTIFIER_MISSING;
+      return null;
+    }
+    this.notifierError = notifierFailure(r);
+    return this.notifierError === null ? r : null;
+  }
+
+  // The shell command a click on the group's banner runs to show its agent,
+  // decided when the banner is posted; null when herdr-app can't be found,
+  // which is looked up again for the next banner.
+  async clickCommand(group) {
+    if (!this.herdrApp) {
+      try {
+        const r = await exec("/usr/bin/which", ["herdr-app"]);
+        this.herdrApp = r.code === 0 ? r.stdout.trim() : null;
+      } catch {
+        this.herdrApp = null;
+      }
+    }
+    const jump = group.actions.find((a) => a.kind === "navigate" && a.target.terminal);
+    if (!this.herdrApp || !jump) return null;
+    const { terminal } = navigation(group.machine, jump);
+    return showShellCommand(this.herdrApp, showCommand(terminal, panes()), terminal);
   }
 
   // A machine whose fetch failed keeps its last good items, under its error.
@@ -230,8 +313,7 @@ export default class Inbox extends View {
   }
 
   render(cx) {
-    const key = agentsKey(terminals());
-    if (key !== this.seen) { this.seen = key; this.refresh(cx); }
+    this.checkAgents(cx);
     const t = theme();
     const where = (m) => m ?? "this computer";
     const count = this.groups.reduce((n, g) => n + g.cards.length, 0);
@@ -241,6 +323,8 @@ export default class Inbox extends View {
         .when(count > 0, (el) => el.child(div().text_size(12).text_color(t.muted).child(String(count)))))
       .child(v_flex().id("dnbg-inbox-list").flex_1().min_h(0).px(10).pb(10).gap(20).overflow_y_scrollbar()
         .children(this.failures.map((f) => div().text_size(11.5).text_color(t.blocked).child(`${where(f.machine)}: ${f.error}`)))
+        .children([this.notifierError, this.herdrApp === null ? HERDR_APP_MISSING : null].filter(Boolean)
+          .map((line) => div().text_size(11.5).text_color(t.blocked).child(line)))
         .when(!this.groups.length && !this.failures.length, (el) => el.child(div().text_size(12).text_color(t.dim).child("Nothing waiting")))
         .children(this.groups.map((g) => this.group(g))));
   }
