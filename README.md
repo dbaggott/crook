@@ -107,7 +107,14 @@ mod as a block once, and switches to it. It needs a running Herdr window and
 
 Herdr does not see changes behind the symlink. After updating the checkout,
 `touch -h "${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/dnbg-inbox"`
-reloads the mod.
+reloads the mod. After pointing the link at a different folder, such as
+another worktree, that is not enough: Herdr reports the mod missing until you
+switch to another layout and back to the inbox's:
+
+```bash
+herdr-app do layout.switch --name main
+herdr-app do layout.switch --name herdr-inbox
+```
 
 ## Develop
 
