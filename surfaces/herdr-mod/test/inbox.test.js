@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  actArgs, actOutcome, agentMachines, badgeText, groupByAgent, machineOf, navigation, parseItemList, statusColor,
+  actArgs, actOutcome, agentMachines, badgeText, groupByAgent, machineOf, messageColor, navigation, parseItemList, statusColor,
 } from "../inbox.js";
 
 const examples = fileURLToPath(new URL("../../../protocol/examples/", import.meta.url));
@@ -91,13 +91,14 @@ test("a press passes text as --text and a duration as --for", () => {
 });
 
 for (const file of actResults) {
-  test(`${file}: stale refetches; any other result's message goes on the card`, () => {
+  test(`${file}: stale refetches; any other result's message goes on the card with its result`, () => {
     const stdout = read(file);
     const { result, message } = JSON.parse(stdout);
     const outcome = actOutcome({ code: result === "error" ? 1 : 0, stdout, stderr: "" });
     if (result === "stale") {
-      assert.deepEqual(outcome, { refetch: true, message: null });
+      assert.deepEqual(outcome, { result: "stale", refetch: true, message: null });
     } else {
+      assert.equal(outcome.result, result);
       assert.equal(outcome.message, message ?? null);
     }
   });
@@ -105,12 +106,28 @@ for (const file of actResults) {
 
 test("a message on an ok result is kept for the card", () => {
   const outcome = actOutcome({ code: 0, stdout: '{"version":1,"result":"ok","message":"queued"}', stderr: "" });
-  assert.deepEqual(outcome, { refetch: true, message: "queued" });
+  assert.deepEqual(outcome, { result: "ok", refetch: true, message: "queued" });
 });
 
-test("an act that printed no result shows what it said on stderr", () => {
-  assert.deepEqual(actOutcome({ code: 2, stdout: "", stderr: "usage: ...\n" }), { refetch: false, message: "usage: ..." });
-  assert.deepEqual(actOutcome({ code: 1, stdout: "", stderr: "" }), { refetch: false, message: "dnbg-inbox act exited 1" });
+test("an act that printed no result is an error showing what it said on stderr", () => {
+  assert.deepEqual(actOutcome({ code: 2, stdout: "", stderr: "usage: ...\n" }), { result: "error", refetch: false, message: "usage: ..." });
+  assert.deepEqual(actOutcome({ code: 1, stdout: "", stderr: "" }), { result: "error", refetch: false, message: "dnbg-inbox act exited 1" });
+});
+
+test("an act whose output is not a result object is an error showing what it said on stderr", () => {
+  assert.deepEqual(actOutcome({ code: 1, stdout: "null", stderr: "broken\n" }), { result: "error", refetch: false, message: "broken" });
+});
+
+test("a result outside ok and stale is an error", () => {
+  const outcome = actOutcome({ code: 1, stdout: '{"version":2,"result":"refused","message":"Not merged."}', stderr: "" });
+  assert.deepEqual(outcome, { result: "error", refetch: false, message: "Not merged." });
+});
+
+test("a press's message is in the done color for ok and the blocked color otherwise", () => {
+  const theme = { done: "green", blocked: "red" };
+  assert.equal(messageColor(theme, "ok"), "green");
+  assert.equal(messageColor(theme, "error"), "red");
+  assert.equal(messageColor(theme, undefined), "red");
 });
 
 test("the badge is the item count, and null at zero", () => {

@@ -91,19 +91,30 @@ export function actArgs(itemId, action, input) {
   return args;
 }
 
-// What an `act` run means for the view: `refetch` when the list may have
-// changed, which a stale result says outright and an ok one implies, and the
-// message to show on the card, if any. A run that printed no result is an
-// error whose message is what it said on stderr.
+// What an `act` run means for the view: the run's `result`, `refetch` when the
+// list may have changed, which a stale result says outright and an ok one
+// implies, and the message to show on the card, if any. A run that printed no
+// result is an error whose message is what it said on stderr; any result but
+// ok or stale is an error.
 export function actOutcome({ code, stdout, stderr }) {
   let result;
   try {
     result = JSON.parse(stdout);
   } catch {
-    return { refetch: false, message: stderr.trim() || `dnbg-inbox act exited ${code}` };
+    result = null;
   }
-  if (result.result === "stale") return { refetch: true, message: null };
-  return { refetch: result.result === "ok", message: result.message ?? null };
+  if (typeof result !== "object" || result === null) {
+    return { result: "error", refetch: false, message: stderr.trim() || `dnbg-inbox act exited ${code}` };
+  }
+  if (result.result === "stale") return { result: "stale", refetch: true, message: null };
+  const ok = result.result === "ok";
+  return { result: ok ? "ok" : "error", refetch: ok, message: result.message ?? null };
+}
+
+// The color of the message a press left: the theme's error color unless the
+// press succeeded.
+export function messageColor(theme, result) {
+  return result === "ok" ? theme.done : theme.blocked;
 }
 
 // An agent's status in the theme's color for it. The theme has none for
