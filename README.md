@@ -22,7 +22,10 @@ It is not a Claude Code plugin, and the marketplace does not list it.
 ## Harnesses
 
 dnbg-workflow writes the inbox contract
-([`protocol/contract.md`](protocol/contract.md)) for these harnesses:
+([`protocol/contract.md`](protocol/contract.md)) for these harnesses. It writes
+the label on the Herdr terminal whose foreground process group ran the hook,
+and on no terminal when none did, as for a hook run by a server shared
+between sessions in a process group of its own:
 
 - **Claude Code**: writes the contract at turn start, turn end, and a new or
   cleared session's start. Claude Code runs `PreToolUse` on its question
@@ -32,7 +35,12 @@ dnbg-workflow writes the inbox contract
   tool, its input and suggested permission changes, which are not the prompt's
   choices.
 - **Codex**: writes the contract at turn start, turn end, and a new or
-  cleared session's start, `/new` included. Codex also runs a hook before it
+  cleared session's start, `/new` included, only when started with
+  `codex --no-daemon`. By default Codex runs every session's hooks in one
+  shared background daemon, in a process group of its own, so dnbg cannot
+  tell which terminal a hook's session is in, and writes nothing.
+  `daemon_auto_start = false` in Codex's config does not keep a session out of
+  a daemon already running; `--no-daemon` does. Codex also runs a hook before it
   shows a question, `PreToolUse` on its question tool with the questions and
   their options, and one before a permission prompt, `PermissionRequest` with
   the tool and its input.
