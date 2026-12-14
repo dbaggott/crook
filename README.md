@@ -27,7 +27,15 @@ dnbg-workflow writes the inbox contract
 - **Claude Code**: writes the contract at turn start, turn end, and a new or
   cleared session's start.
 - **Codex**: not yet, https://github.com/dbaggott/dnbg-plugins/issues/271.
-- **OpenCode**: not yet, https://github.com/dbaggott/dnbg-plugins/issues/272.
+- **OpenCode**: writes nothing. OpenCode has turn-start, turn-end and
+  session-start hooks, but they run in dnbg's server plugin. By default that
+  server is shared by every OpenCode window on the machine, so it cannot tell
+  which terminal a session is in, or which terminal's label to write.
+  https://github.com/dbaggott/dnbg-plugins/issues/280 is to write the contract
+  from a plugin running in each window's own process. OpenCode has no hook of
+  its own for a picker or a permission prompt. A server plugin sees both as the
+  `form.created` and `permission.asked` events, and sees each permission check
+  through its `evaluate` hook, whose `effect` is `ask` when a prompt is shown.
 - **Antigravity CLI**: not yet,
   https://github.com/dbaggott/dnbg-plugins/issues/273.
 
