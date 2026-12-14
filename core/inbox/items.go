@@ -336,11 +336,17 @@ func (LabelResolver) Resolve(_ context.Context, s Snapshot) ([]ResolvedAsk, bool
 
 // GenericResolver claims every stopped agent with an idle item showing the
 // last lines of its screen, after its harness's own interface (AgentOutput).
+// A done or idle agent at turn 0 has finished no turn in its terminal, as one
+// just started has, so it gets no item: Herdr advances the turn when an agent
+// stops. An error at turn 0 is an agent that failed to start, and gets one.
 type GenericResolver struct{}
 
 func (GenericResolver) Name() string { return "generic" }
 
 func (GenericResolver) Resolve(_ context.Context, s Snapshot) ([]ResolvedAsk, bool, error) {
+	if s.Terminal.Turn == 0 && s.Terminal.Status.State != StateError {
+		return nil, true, nil
+	}
 	text, err := s.Screen()
 	if err != nil {
 		return nil, false, err

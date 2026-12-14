@@ -47,10 +47,11 @@ dnbg-inbox act <item-id> <action-id> [--text <text>] [--for <duration>]
 keeps no state of its own. A `blocked` agent gets an item that jumps to it; a
 `done`, `idle` or `error` agent gets one item per ask in its `inbox.ask` label
 for its current turn, or, with no such label, an item showing the last lines of
-its screen. For a harness it knows (Claude Code), those lines leave out the
-harness's own interface below the agent's output: the input box, its footer,
-and the status lines above it. Any other harness's lines are shown as they
-are.
+its screen. A `done` or `idle` agent with no label that has finished no turn
+in its terminal yet, such as one just started, gets no item. For a harness it
+knows (Claude Code), the screen's lines leave out the harness's own interface
+below the agent's output: the input box, its footer, and the status lines
+above it. Any other harness's lines are shown as they are.
 
 An ask whose subject is a GitHub pull request URL gets the PR's title, state,
 review decision, checks, mergeable state, diff size and the issues it closes,
