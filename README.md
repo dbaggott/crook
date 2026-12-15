@@ -64,20 +64,34 @@ between sessions in a process group of its own:
 
 ## Install
 
-On the agent machine, with Go and Herdr's `hc` on `PATH`, and GitHub's `gh`
-logged in for the facts on pull requests:
+On each machine, from a checkout of this repo, with Go on `PATH`:
+
+```bash
+dnbg-inbox/install-inbox.sh
+```
+
+It builds the core into `~/.local/bin`, or the folder `DNBG_INBOX_BIN` names,
+and checks that the folder, Herdr's `hc` and `gh` (for the facts on pull
+requests) are on the login shell's `PATH`, which `zsh -lc 'echo $PATH'` (or
+your shell's equivalent) prints: Herdr, started from the Dock or Finder, runs
+programs with that `PATH`, without what an interactive shell adds to it (a
+version manager's `activate`, for example). Where Herdr is installed it also
+links the [Herdr mod](#the-herdr-mod) into Herdr's mods folder, docks it, and
+installs the banner notifier when terminal-notifier is installed and the
+notifier is not. It installs from the repo's main checkout even when run from
+a worktree, so removing the worktree does not break the mod; `--here`
+installs from the checkout the script is in, to try a branch. It names each
+step it could not finish. Run it again after pulling. Merge on a card also
+needs dnbg-workflow's setup run once on each harness, as below.
+
+On a machine with agents and no checkout, install the core alone:
 
 ```bash
 GOBIN=<dir> go install github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/cmd/dnbg-inbox@<commit>
 ```
 
 `<commit>` is a commit of this repo: its tags name plugin releases, not Go
-module versions. `<dir>` is a folder on the login shell's `PATH`, which
-`zsh -lc 'echo $PATH'` (or your shell's equivalent) prints, such as
-`~/.local/bin`. Herdr, started from the Dock or Finder, runs programs with
-that `PATH`, without what an interactive shell adds to it (a version
-manager's `activate`, for example). Go's default install folder is often
-added only there.
+module versions. `<dir>` is a folder on the login shell's `PATH`.
 
 ## Use
 
@@ -145,24 +159,15 @@ leaves the inbox. Cards that arrive while Herdr is in front get no banner,
 and neither do cards already there when the mod starts or when a machine's
 agents first come into view.
 
-Install the core on every machine with agents, then, on the machine running
-Herdr, from a checkout of this repo, link the mod into Herdr's mods folder
-and dock it:
+[`install-inbox.sh`](#install) links the mod into Herdr's mods folder, runs
+`dock.sh` and, the first time, `notifier.sh`; the rest of this section says
+what those do, for running them by hand.
 
-```bash
-ln -s "$PWD/dnbg-inbox/surfaces/herdr-mod" "${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/dnbg-inbox"
-dnbg-inbox/surfaces/herdr-mod/dock.sh
-```
-
-Banners go through a notifier installed once per Mac. With Homebrew's
-`terminal-notifier` installed (`brew install terminal-notifier`), run:
-
-```bash
-dnbg-inbox/surfaces/herdr-mod/notifier.sh
-```
-
-It installs `~/Applications/Herdr Inbox.app`, a copy of terminal-notifier with
-Herdr's icon, and posts a test banner, which makes macOS ask whether to allow
+Banners go through a notifier installed once per Mac, which needs Homebrew's
+`terminal-notifier` (`brew install terminal-notifier`).
+`dnbg-inbox/surfaces/herdr-mod/notifier.sh` installs
+`~/Applications/Herdr Inbox.app`, a copy of terminal-notifier with Herdr's
+icon, and posts a test banner, which makes macOS ask whether to allow
 notifications from Herdr Inbox. Allow them. They then have their own entry,
 Herdr Inbox, in System Settings → Notifications. Run it again after updating
 terminal-notifier or Herdr. Without the notifier, or with its notifications
@@ -180,7 +185,8 @@ cards, posts the banners and sets the Dock badge, so they work from the moment
 the layout shows, whether or not the panel was ever opened; the badge is
 cleared when the inbox leaves the layout.
 
-Herdr does not see changes behind the symlink. After updating the checkout,
+Herdr does not see changes behind the symlink; `install-inbox.sh` reloads
+the mod as below. By hand: after updating the checkout,
 `touch -h "${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/dnbg-inbox"`
 reloads the mod. After pointing the link at a different folder, such as
 another worktree, that is not enough: Herdr reports the mod missing until you
