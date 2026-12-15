@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dbaggott/dnbg-plugins/dnbg-inbox/protocol/act-request.schema.json",
+  "title": "dnbg-inbox act request",
+  "description": "The body of POST /v1/act on `dnbg-inbox serve`: one press, with what `dnbg-inbox act` takes.",
+  "type": "object",
+  "required": ["item", "action"],
+  "additionalProperties": false,
+  "properties": {
+    "item": { "description": "The pressed card's id, from the item list.", "type": "string", "pattern": "^.+:[0-9]+:w?[0-9]+:[A-Za-z0-9._-]+$" },
+    "action": { "description": "The id of one of the card's effect actions.", "type": "string", "minLength": 1 },
+    "text": { "description": "For an action whose input is text.", "type": "string" },
+    "for": {
+      "description": "For an action whose input is duration, in Go duration syntax, such as 15m or 4h. Missing means 1h.",
+      "type": "string",
+      "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+$"
+    }
+  }
+}

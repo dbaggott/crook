@@ -3,27 +3,34 @@
 //
 //	dnbg-inbox ls [--json]
 //	dnbg-inbox act <item-id> <action-id> [--text <text>] [--for <duration>]
+//	dnbg-inbox serve
 package main
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
+	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/config"
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/github"
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/herdr"
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/inbox"
+	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/serve"
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/workflow"
 )
 
 const usage = `usage:
   dnbg-inbox ls [--json]
   dnbg-inbox act <item-id> <action-id> [--text <text>] [--for <duration>]
+  dnbg-inbox serve
 `
 
 func main() {
@@ -52,6 +59,8 @@ func run(ctx context.Context, in *inbox.Inbox, args []string, now func() time.Ti
 		return ls(ctx, in, args[1:], now, stdout, stderr)
 	case "act":
 		return act(ctx, in, args[1:], now, stdout, stderr)
+	case "serve":
+		return serveCards(ctx, in, args[1:], now, stderr)
 	case "-h", "--help", "help":
 		fmt.Fprint(stdout, usage)
 		return 0
@@ -117,10 +126,42 @@ func act(ctx context.Context, in *inbox.Inbox, args []string, now func() time.Ti
 	return 0
 }
 
+// serveCards runs the server until the process is told to stop.
+func serveCards(ctx context.Context, in *inbox.Inbox, args []string, now func() time.Time, stderr io.Writer) int {
+	if len(args) != 0 {
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	failed := func(err error) int {
+		fmt.Fprintf(stderr, "dnbg-inbox serve: %v\n", err)
+		return 1
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return failed(err)
+	}
+	c, err := config.Read(config.Path(os.Getenv, home))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return failed(err)
+	}
+	srv, err := serve.New(in, herdr.ExecRunner{}, c.Server, now, slog.New(slog.NewTextHandler(stderr, nil)))
+	if err != nil {
+		return failed(err)
+	}
+	l, err := serve.Listen(serve.Port)
+	if err != nil {
+		return failed(err)
+	}
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	if err := srv.Run(ctx, l); err != nil {
+		return failed(err)
+	}
+	return 0
+}
+
 func writeJSON(stdout, stderr io.Writer, v any) int {
-	enc := json.NewEncoder(stdout)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
+	if err := inbox.WriteJSON(stdout, v); err != nil {
 		fmt.Fprintf(stderr, "dnbg-inbox: %v\n", err)
 		return 1
 	}

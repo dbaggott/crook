@@ -39,6 +39,12 @@ https://github.com/dbaggott/dnbg-plugins/issues/266.
   buttons, the facts about a card's subject, hiding, the stale check, and every
   effect a press has. It keeps no state of its own: what it needs between runs
   is in Herdr's labels.
+- **The server**, `dnbg-inbox serve` (`core/serve/`), gives a surface on
+  another device what `ls` and `act` give one on this machine, over HTTP. It
+  is the core's own functions behind two requests, so it decides nothing about
+  cards. It owns who may ask, when the list it holds is recomputed, and which
+  cards have a press that list does not reflect yet. The list is a copy it can
+  lose.
 - **The merge performer** is a directory of two scripts the core runs for a
   pull request. It owns the merge command for the PR as GitHub's state stands,
   and making that merge. dnbg-workflow's `scripts/` is the one this project
@@ -159,6 +165,7 @@ snoozes past their deadline, so the label stays bounded although keys are not
 ```bash
 dnbg-inbox ls [--json]
 dnbg-inbox act <item-id> <action-id> [--text <text>] [--for <duration>]
+dnbg-inbox serve
 ```
 
 - **`ls`** computes every card from Herdr's terminals each time it runs. It
@@ -180,8 +187,34 @@ dnbg-inbox act <item-id> <action-id> [--text <text>] [--for <duration>]
   picker option sends the keys its harness's reader built from the option's
   number.
 
+- **`serve`** answers `GET /v1/cards` with the last list it computed, without
+  waiting on GitHub, and runs the press in a `POST /v1/act` as `act` does. It
+  recomputes the list when Herdr reports a change to an agent's status, turn
+  or labels or the end of a terminal, after every press, soon after a
+  recompute that failed, and once a minute for GitHub's facts. When the last
+  recompute failed, it answers an error rather than an old list.
+- **The list `serve` answers names the cards whose press it does not reflect
+  yet**, as `pressed`: from a press's start until a recompute that began after
+  the press ended has succeeded. The second after a Reply or a picker option
+  counts as part of the press, since the agent takes a moment to start its
+  turn. An agent action's press names every card of the agent. A surface keeps
+  those cards' buttons disabled.
+- **A press on `serve` runs to its end**, whether or not its client is still
+  there, unless it hangs for minutes. Told to stop, the server takes no new press and finishes the running
+  ones first.
+- **`serve` answers only the operator's own app.** It listens on localhost, and
+  `tailscale serve` publishes it on the tailnet. A request needs all of: the
+  operator's login in `Tailscale-User-Login`, which Tailscale sets and strips
+  from what a caller on the tailnet sent; this machine's tailnet name as its `Host`; and a `Dnbg-Inbox-Client`
+  header, with any value. A web page in the operator's browser carries their
+  login too, but cannot add the header without a permission the server never
+  gives. A program on the agents' own machine can reach the localhost port and
+  forge all three, so every local user and process is trusted.
+
 What `ls` prints and `act` returns are `protocol/item-list.schema.json` and
-`protocol/act-result.schema.json`.
+`protocol/act-result.schema.json`. `serve` answers in the same two forms, a
+request it refuses or fails included, and takes a press as
+`protocol/act-request.schema.json`.
 
 ## The merge performer
 

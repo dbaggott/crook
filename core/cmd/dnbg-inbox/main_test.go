@@ -6,15 +6,21 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/config"
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/github"
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/inbox"
+	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/serve"
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/workflow"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
@@ -23,10 +29,13 @@ import (
 // label as its inbox.ask label, or an unreadable one when label is empty.
 type stubHC struct {
 	label string
+	mu    sync.Mutex
 	calls [][]string
 }
 
 func (s *stubHC) Run(_ context.Context, args ...string) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.calls = append(s.calls, args)
 	switch args[0] {
 	case "ls":
@@ -151,7 +160,7 @@ func TestActStalePrintsStale(t *testing.T) {
 }
 
 func TestUsage(t *testing.T) {
-	for _, args := range [][]string{{}, {"nope"}, {"act", "t1:4242:w4:m"}, {"act", "t1:4242:w4:m", "reply", "extra"}, {"ls", "x"}, {"act", "a", "b", "--for", "soon"}} {
+	for _, args := range [][]string{{}, {"nope"}, {"act", "t1:4242:w4:m"}, {"act", "t1:4242:w4:m", "reply", "extra"}, {"ls", "x"}, {"act", "a", "b", "--for", "soon"}, {"serve", "x"}} {
 		if code, _, _ := runCmd(t, &stubHC{}, args...); code != 2 {
 			t.Errorf("%q: exit %d, want 2", args, code)
 		}
@@ -422,6 +431,87 @@ func TestActMerge(t *testing.T) {
 			if call[0] == "label" || call[0] == "send" {
 				t.Errorf("merge wrote %q to Herdr", call)
 			}
+		}
+	}
+}
+
+// quiet is an `hc events` that reports nothing.
+type quiet struct{}
+
+func (quiet) Stream(ctx context.Context, _ func([]byte), _ ...string) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// The server answers what `ls --json` and `act` print for the same Herdr.
+func TestServeAnswersWhatTheCommandsPrint(t *testing.T) {
+	hc := &stubHC{label: prLabel}
+	in := newInbox(hc, &stubGH{}, workflow.Performer{Runner: &stubScript{}, Scripts: noScripts})
+	srv, err := serve.New(in, quiet{}, config.Server{Login: "me@example.com", Host: "mac.example.ts.net"}, clock, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := serve.Listen(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- srv.Run(ctx, l) }()
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("Run: %v", err)
+		}
+	}()
+	ask := func(method, path, body string) (int, string) {
+		t.Helper()
+		r, err := http.NewRequestWithContext(t.Context(), method, "http://"+l.Addr().String()+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Host = "mac.example.ts.net:8738"
+		r.Header.Set(serve.LoginHeader, "me@example.com")
+		r.Header.Set(serve.ClientHeader, "test")
+		resp, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		data, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, string(data)
+	}
+
+	_, want, _ := runCmd(t, hc, "ls", "--json")
+	var code int
+	var got string
+	for range 500 {
+		if code, got = ask("GET", "/v1/cards", ""); code == 200 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if code != 200 || got != want {
+		t.Errorf("cards: %d %s\nls --json prints %s", code, got, want)
+	}
+
+	for _, c := range []struct {
+		body string
+		args []string
+		code int
+		has  string
+	}{
+		{`{"item":"t1:4242:w4:m","action":"snooze","for":"15m"}`, []string{"t1:4242:w4:m", "snooze", "--for", "15m"}, 200, `"result":"ok"`},
+		{`{"item":"t1:4242:w3:m","action":"dismiss"}`, []string{"t1:4242:w3:m", "dismiss"}, 200, `"result":"stale"`},
+		{`{"item":"t1:4242:w4:m","action":"reply"}`, []string{"t1:4242:w4:m", "reply"}, 500, `"result":"error"`},
+	} {
+		_, want, _ := runCmd(t, hc, append([]string{"act"}, c.args...)...)
+		code, got := ask("POST", "/v1/act", c.body)
+		if code != c.code || got != want || !strings.Contains(got, c.has) {
+			t.Errorf("%s: %d %s\nact prints %s", c.body, code, got, want)
 		}
 	}
 }

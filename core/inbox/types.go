@@ -5,13 +5,21 @@
 // decode every example file there into them.
 package inbox
 
+import (
+	"encoding/json"
+	"io"
+)
+
 // ProtocolVersion is the version of every JSON shape in dnbg-inbox/protocol/.
 const ProtocolVersion = 1
 
-// ItemList is what `dnbg-inbox ls --json` prints.
+// ItemList is what `dnbg-inbox ls --json` prints and the server answers.
 type ItemList struct {
 	Version int    `json:"version"`
 	Items   []Item `json:"items"`
+	// Pressed are the ids of the cards with a press this list does not
+	// reflect yet. Only the server sets it.
+	Pressed []string `json:"pressed,omitempty"`
 }
 
 // Item is one ask of one agent's current turn.
@@ -160,9 +168,28 @@ const (
 	ResultError = "error"
 )
 
-// ActResult is what `dnbg-inbox act` prints.
+// ActRequest is a press sent to the server.
+type ActRequest struct {
+	Item   string `json:"item"`
+	Action string `json:"action"`
+	// Text is Reply's text.
+	Text string `json:"text,omitempty"`
+	// For is a snooze's length in Go duration syntax; empty means
+	// DefaultSnooze.
+	For string `json:"for,omitempty"`
+}
+
+// ActResult is what `dnbg-inbox act` prints and the server answers a press
+// with.
 type ActResult struct {
 	Version int    `json:"version"`
 	Result  string `json:"result"`
 	Message string `json:"message,omitempty"`
+}
+
+// WriteJSON writes v as one line of JSON, as `ls --json` and `act` print it.
+func WriteJSON(w io.Writer, v any) error {
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	return enc.Encode(v)
 }

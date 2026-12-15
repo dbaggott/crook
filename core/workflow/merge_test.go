@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/config"
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/inbox"
 )
 
@@ -116,7 +117,7 @@ func env(vars map[string]string) func(string) string {
 // record writes setup's record under xdg, naming dir.
 func record(t *testing.T, xdg, dir string) {
 	t.Helper()
-	path := filepath.Join(xdg, RecordFile)
+	path := filepath.Join(xdg, config.File)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}

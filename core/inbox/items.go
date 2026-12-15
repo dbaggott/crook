@@ -75,6 +75,11 @@ type Inbox struct {
 	// ReadTimeout bounds the subject reads of one Items call; zero means
 	// FactsTimeout.
 	ReadTimeout time.Duration
+
+	// hiding is held by a press that hides, from reading the agent's one
+	// `inbox.hidden` label to writing it, so that two at once in this process
+	// both count.
+	hiding sync.Mutex
 }
 
 // New returns the inbox that reads and writes Herdr through client.
@@ -432,6 +437,9 @@ const (
 	ActMerge       = "merge"
 )
 
+// optionPrefix starts the id of every picker option's action.
+const optionPrefix = "option-"
+
 // actions builds every card's buttons, per ARCHITECTURE.md's card decision,
 // from the card, its claimed subject, the actions that subject's provider
 // adds, and whether a merge performer is installed. It returns the keys each
@@ -479,7 +487,7 @@ func optionActions(p *Picker) ([]Action, map[string][]string) {
 	keys := make(map[string][]string, len(p.Options))
 	out := make([]Action, 0, len(p.Options))
 	for _, o := range p.Options {
-		id := "option-" + strconv.Itoa(o.Number) + "-" + p.Digest
+		id := optionPrefix + strconv.Itoa(o.Number) + "-" + p.Digest
 		keys[id] = o.Keys
 		out = append(out, Action{ID: id, Label: o.Label, Kind: ActionEffect, Scope: ScopeItem})
 	}

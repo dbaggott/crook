@@ -5,6 +5,7 @@
 package herdr
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -65,6 +66,88 @@ func (ExecRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
 		return nil, e
 	}
 	return out, nil
+}
+
+// Streamer runs `hc` with args and passes each line it prints to line, until
+// it exits or ctx ends.
+type Streamer interface {
+	Stream(ctx context.Context, line func([]byte), args ...string) error
+}
+
+func (ExecRunner) Stream(ctx context.Context, line func([]byte), args ...string) error {
+	cmd := exec.CommandContext(ctx, "hc", args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	// Not a Scanner, which caps a line's length: a snapshot of many terminals
+	// is one long line.
+	r := bufio.NewReader(out)
+	for {
+		l, err := r.ReadBytes('\n')
+		if err != nil {
+			break
+		}
+		line(l)
+	}
+	if err := cmd.Wait(); err != nil {
+		return &Error{Command: args[0], Message: err.Error() + ": " + strings.TrimSpace(stderr.String())}
+	}
+	return nil
+}
+
+// cardEvents are the types of `hc events` events that can change an agent's
+// cards: its status, turn or labels changed, or its terminal ended.
+var cardEvents = map[string]bool{
+	"status": true, "turn": true, "labels": true,
+	"finished": true, "removed": true, "lost": true, "restarted": true,
+}
+
+// Watch follows `hc events` through s and calls changed whenever the cards of
+// an agent on this machine may have changed, until the stream or ctx ends. The
+// stream opens with a snapshot, which counts: anything may have changed before
+// it. A working agent reports its status again and again as it goes, with a new
+// message at most, which changes no card.
+func Watch(ctx context.Context, s Streamer, changed func()) error {
+	statuses := map[string]Status{}
+	return s.Stream(ctx, func(l []byte) {
+		var e struct {
+			Method string `json:"method"`
+			Params struct {
+				Type     string `json:"type"`
+				Terminal string `json:"terminal"`
+				Data     struct {
+					Status Status `json:"status"`
+				} `json:"data"`
+			} `json:"params"`
+		}
+		if json.Unmarshal(l, &e) != nil || e.Method == "heartbeat" {
+			return
+		}
+		if e.Method == "event" {
+			// Another machine's terminal is <machine>/<id>.
+			if !cardEvents[e.Params.Type] || strings.Contains(e.Params.Terminal, "/") {
+				return
+			}
+			if e.Params.Type == "status" {
+				st := e.Params.Data.Status
+				if st.State == "working" {
+					st.Msg = ""
+				}
+				last, seen := statuses[e.Params.Terminal]
+				if seen && last == st {
+					return
+				}
+				statuses[e.Params.Terminal] = st
+			}
+		}
+		changed()
+	}, "events", "--json")
 }
 
 // Status is the agent status a program reports over OSC 7501. It is absent

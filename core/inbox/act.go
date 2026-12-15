@@ -2,7 +2,10 @@ package inbox
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/herdr"
@@ -21,6 +24,51 @@ type Press struct {
 	For time.Duration
 }
 
+// Press checks a request and returns the press it asks for.
+func (r ActRequest) Press() (Press, error) {
+	if _, _, _, _, err := ParseItemID(r.Item); err != nil {
+		return Press{}, err
+	}
+	if r.Action == "" {
+		return Press{}, errors.New("the press names no action")
+	}
+	p := Press{ItemID: r.Item, ActionID: r.Action, Text: r.Text, For: DefaultSnooze}
+	if r.For != "" {
+		var err error
+		if p.For, err = time.ParseDuration(r.For); err != nil {
+			return Press{}, err
+		}
+	}
+	return p, nil
+}
+
+// Covers reports whether the press acts on item it: the pressed card, or for
+// an agent action every card of the agent.
+func (p Press) Covers(it Item) bool {
+	if it.ID == p.ItemID {
+		return true
+	}
+	address, pid, _, _, err := ParseItemID(p.ItemID)
+	if err != nil {
+		return false
+	}
+	a, d, _, _, err := ParseItemID(it.ID)
+	return err == nil && a == address && d == pid && slices.ContainsFunc(it.Actions, func(act Action) bool {
+		return act.ID == p.ActionID && act.Scope == ScopeAgent
+	})
+}
+
+// StartsTurn reports whether the press types into the agent's terminal, so
+// that its card goes only once the agent has started on what was typed.
+func (p Press) StartsTurn() bool {
+	return p.ActionID == ActReply || strings.HasPrefix(p.ActionID, optionPrefix)
+}
+
+// Failed is the result of a press that could not run or failed.
+func Failed(err error) ActResult {
+	return ActResult{Version: ProtocolVersion, Result: ResultError, Message: err.Error()}
+}
+
 // Act recomputes the pressed item and, if it and the action still exist,
 // carries out the action's effect. Every command it runs is built from typed
 // fields. Text an agent wrote reaches a command only as Reply's text argument
@@ -30,14 +78,19 @@ type Press struct {
 func (in *Inbox) Act(ctx context.Context, p Press, now time.Time) ActResult {
 	address, _, _, _, err := ParseItemID(p.ItemID)
 	if err != nil {
-		return failed(err)
+		return Failed(err)
+	}
+	switch p.ActionID {
+	case ActDismiss, ActSnooze, ActSnoozeAgent:
+		in.hiding.Lock()
+		defer in.hiding.Unlock()
 	}
 	t, err := in.Herdr.Get(ctx, address)
 	if herdr.IsNotFound(err) {
 		return stale()
 	}
 	if err != nil {
-		return failed(err)
+		return Failed(err)
 	}
 	items := in.TerminalItems(ctx, t)
 	var item *Item
@@ -57,15 +110,15 @@ func (in *Inbox) Act(ctx context.Context, p Press, now time.Time) ActResult {
 		return stale()
 	}
 	if action.Kind != ActionEffect {
-		return failed(fmt.Errorf("%s is a navigate action, which the surface runs", action.ID))
+		return Failed(fmt.Errorf("%s is a navigate action, which the surface runs", action.ID))
 	}
 	if (action.ID == ActSnooze || action.ID == ActSnoozeAgent) && p.For <= 0 {
-		return failed(fmt.Errorf("snooze length %s is not positive", p.For))
+		return Failed(fmt.Errorf("snooze length %s is not positive", p.For))
 	}
 	switch action.ID {
 	case ActReply:
 		if p.Text == "" {
-			return failed(fmt.Errorf("reply needs --text"))
+			return Failed(fmt.Errorf("reply needs --text"))
 		}
 		err = in.Herdr.Send(ctx, address, p.Text)
 	case ActDismiss, ActSnooze, ActSnoozeAgent:
@@ -75,20 +128,16 @@ func (in *Inbox) Act(ctx context.Context, p Press, now time.Time) ActResult {
 	default:
 		keys, ok := item.optionKeys[action.ID]
 		if !ok {
-			return failed(fmt.Errorf("no effect for action %s", action.ID))
+			return Failed(fmt.Errorf("no effect for action %s", action.ID))
 		}
 		err = in.Herdr.Keys(ctx, address, keys...)
 	}
 	if err != nil {
-		return failed(err)
+		return Failed(err)
 	}
 	return ActResult{Version: ProtocolVersion, Result: ResultOK}
 }
 
 func stale() ActResult {
 	return ActResult{Version: ProtocolVersion, Result: ResultStale, Message: "the item or the action no longer exists"}
-}
-
-func failed(err error) ActResult {
-	return ActResult{Version: ProtocolVersion, Result: ResultError, Message: err.Error()}
 }

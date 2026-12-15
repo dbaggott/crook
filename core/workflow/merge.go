@@ -7,7 +7,6 @@ package workflow
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -17,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/config"
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/github"
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/inbox"
 )
@@ -30,11 +30,6 @@ const (
 	CommandScript = "merge-command.sh"
 	MergeScript   = "merge-pr.sh"
 )
-
-// RecordFile is the file dnbg-workflow's setup records the performer in,
-// under the user's config directory, as a JSON object whose `performer` key
-// names the directory.
-var RecordFile = filepath.Join("dnbg-inbox", "config.json")
 
 // pluginCache is where Claude Code installs dnbg-workflow's versions, under
 // the home directory.
@@ -91,7 +86,7 @@ func NewPerformer(r Runner) Performer {
 
 // FindScripts returns the installed performer's directory: the one
 // $ScriptsEnv names when it is set, and otherwise the first of the one setup
-// recorded in RecordFile and the scripts of the newest dnbg-workflow version
+// recorded in the config file and the scripts of the newest dnbg-workflow version
 // in home's plugin cache that is installed. A directory is installed when it
 // holds both scripts, executable.
 func FindScripts(getenv func(string) string, home string) (string, error) {
@@ -130,28 +125,17 @@ func installed(dir string) error {
 	return nil
 }
 
-// recorded returns the directory setup recorded in RecordFile, under
-// $XDG_CONFIG_HOME, or home's .config when that is unset.
+// recorded returns the directory setup recorded in the config file.
 func recorded(getenv func(string) string, home string) (string, error) {
-	base := getenv("XDG_CONFIG_HOME")
-	if base == "" {
-		base = filepath.Join(home, ".config")
-	}
-	path := filepath.Join(base, RecordFile)
-	data, err := os.ReadFile(path)
+	path := config.Path(getenv, home)
+	c, err := config.Read(path)
 	if err != nil {
 		return "", err
 	}
-	var record struct {
-		Performer string `json:"performer"`
-	}
-	if err := json.Unmarshal(data, &record); err != nil {
-		return "", fmt.Errorf("%s: %w", path, err)
-	}
-	if record.Performer == "" {
+	if c.Performer == "" {
 		return "", fmt.Errorf("%s names no performer", path)
 	}
-	return record.Performer, nil
+	return c.Performer, nil
 }
 
 // newestCached returns the scripts of the newest dnbg-workflow version in

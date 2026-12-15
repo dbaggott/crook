@@ -2,25 +2,31 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dbaggott/dnbg-plugins/dnbg-inbox/protocol/item-list.schema.json",
   "title": "dnbg-inbox item list",
-  "description": "What `dnbg-inbox ls --json` prints: one item per ask of each agent's current turn.",
+  "description": "What `dnbg-inbox ls --json` prints and `dnbg-inbox serve` answers to GET /v1/cards: one item per ask of each agent's current turn.",
   "type": "object",
   "required": ["version", "items"],
   "additionalProperties": false,
   "properties": {
     "version": { "const": 1 },
-    "items": { "type": "array", "items": { "$ref": "#/$defs/item" } }
+    "items": { "type": "array", "items": { "$ref": "#/$defs/item" } },
+    "pressed": {
+      "description": "The ids of the cards with a press this list does not reflect yet. A surface keeps their buttons disabled. Only the server sets it, and it may name a card that has left the list.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/id" }
+    }
   },
   "$defs": {
+    "id": {
+      "description": "<address>:<pid>:<turn>:<key>; pid is the terminal's foreground pid; turn is w and the label's turn number when the agent has a valid label, or Herdr's turn otherwise; key names what the card shows (dnbg-inbox/ARCHITECTURE.md, \"Card identity and hiding\").",
+      "type": "string",
+      "pattern": "^.+:[0-9]+:w?[0-9]+:[A-Za-z0-9._-]+$"
+    },
     "item": {
       "type": "object",
       "required": ["id", "agent", "ask", "actions", "source"],
       "additionalProperties": false,
       "properties": {
-        "id": {
-          "description": "<address>:<pid>:<turn>:<key>; pid is the terminal's foreground pid; turn is w and the label's turn number when the agent has a valid label, or Herdr's turn otherwise; key names what the card shows (dnbg-inbox/ARCHITECTURE.md, \"Card identity and hiding\").",
-          "type": "string",
-          "pattern": "^.+:[0-9]+:w?[0-9]+:[A-Za-z0-9._-]+$"
-        },
+        "id": { "$ref": "#/$defs/id" },
         "agent": { "$ref": "#/$defs/agent" },
         "ask": { "$ref": "#/$defs/ask" },
         "subject": { "$ref": "#/$defs/subject" },

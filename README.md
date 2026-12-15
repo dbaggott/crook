@@ -14,8 +14,11 @@ It is not a Claude Code plugin, and the marketplace does not list it.
 - `protocol/`: JSON Schemas, with example files under `protocol/examples/`,
   for what crosses the boundary between the core and the agents and surfaces
   around it:
-  - `item-list.schema.json`: what `dnbg-inbox ls --json` prints.
-  - `act-result.schema.json`: what `dnbg-inbox act` prints.
+  - `item-list.schema.json`: what `dnbg-inbox ls --json` prints, and the
+    server's list.
+  - `act-result.schema.json`: what `dnbg-inbox act` prints, and the server's
+    answer to a press or to a request it refuses or fails.
+  - `act-request.schema.json`: a press sent to the server.
   - `ask-label.schema.json`: the `inbox.ask` label an agent's workflow writes
     on its terminal to say what its turn asks.
 
@@ -84,6 +87,41 @@ installs from the checkout the script is in, to try a branch. It names each
 step it could not finish. Run it again after pulling. Merge on a card also
 needs dnbg-workflow's setup run once on each harness, as below.
 
+### The server
+
+To reach this Mac's cards from another of your devices over
+[Tailscale](https://tailscale.com), add `--serve`:
+
+```bash
+dnbg-inbox/install-inbox.sh --serve
+```
+
+Tailscale must be signed in, and HTTPS certificates enabled for the tailnet
+first, on the [DNS page](https://login.tailscale.com/admin/dns) of its admin
+console, which puts your machines' names in public certificate logs. The script
+records this Mac's Tailscale login as the one that may use the server, with the
+Mac's tailnet name, in the `server` key of `~/.config/dnbg-inbox/config.json`.
+It installs the launchd agent `dev.dnbg.inbox-server`, which runs
+`dnbg-inbox serve` from login on and starts it again if it fails, and publishes
+it at `https://<this Mac's tailnet name>:8738`, leaving your other
+`tailscale serve` entries as they are. The first request can take half a minute,
+while Tailscale gets the certificate. Every later run, with or without
+`--serve`, restarts an installed server with the new core, waiting for a
+running press to finish. Run it with `--serve` again after the Mac's tailnet
+name or login changes. The server logs to
+`~/Library/Logs/dnbg-inbox-server.log`. What it answers, and to whom, is in
+[`ARCHITECTURE.md`](ARCHITECTURE.md), "The press model".
+
+To remove it:
+
+```bash
+tailscale serve --https=8738 off
+launchctl bootout "gui/$(id -u)/dev.dnbg.inbox-server"
+rm ~/Library/LaunchAgents/dev.dnbg.inbox-server.plist
+```
+
+### Without a checkout
+
 On a machine with agents and no checkout, install the core alone:
 
 ```bash
@@ -98,6 +136,7 @@ module versions. `<dir>` is a folder on the login shell's `PATH`.
 ```bash
 dnbg-inbox ls [--json]
 dnbg-inbox act <item-id> <action-id> [--text <text>] [--for <duration>]
+dnbg-inbox serve
 ```
 
 `ls` prints the cards the agents on this machine have for you, and with
@@ -107,7 +146,8 @@ dnbg-inbox act <item-id> <action-id> [--text <text>] [--for <duration>]
 prints: `--text` is Reply's text, and `--for` a snooze's length in Go duration
 syntax, such as `15m` or `4h`, `1h` by default. It prints the result that
 [`protocol/act-result.schema.json`](protocol/act-result.schema.json) describes,
-`"result":"stale"` when the card or the button is gone. A surface, such as the
+`"result":"stale"` when the card or the button is gone. `serve` runs
+[the server](#the-server), which launchd does for you. A surface, such as the
 Herdr mod below, runs both for you.
 
 An agent tells the inbox what it needs from you by writing the inbox contract,

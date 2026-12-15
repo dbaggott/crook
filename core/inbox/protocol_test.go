@@ -41,9 +41,10 @@ func validate(t *testing.T, s *jsonschema.Schema, data []byte) error {
 // its Go type with no field left over.
 func TestExamples(t *testing.T) {
 	types := map[string]func() any{
-		"item-list":  func() any { return &ItemList{} },
-		"ask-label":  func() any { return &AskLabel{} },
-		"act-result": func() any { return &ActResult{} },
+		"item-list":   func() any { return &ItemList{} },
+		"ask-label":   func() any { return &AskLabel{} },
+		"act-result":  func() any { return &ActResult{} },
+		"act-request": func() any { return &ActRequest{} },
 	}
 	files, err := filepath.Glob(filepath.Join(protocolDir, "examples", "*.json"))
 	if err != nil || len(files) == 0 {
@@ -73,6 +74,15 @@ func TestExamples(t *testing.T) {
 			if name == "ask-label" {
 				if _, err := ParseAskLabel(string(data)); err != nil {
 					t.Errorf("ParseAskLabel: %v", err)
+				}
+			}
+			if name == "act-request" {
+				var r ActRequest
+				if err := json.Unmarshal(data, &r); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := r.Press(); err != nil {
+					t.Errorf("Press: %v", err)
 				}
 			}
 		})
