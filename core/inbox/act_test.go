@@ -64,6 +64,24 @@ func TestReply(t *testing.T) {
 	}
 }
 
+// A blocked agent's dialog would take a reply as its answer, so one pressed as
+// the agent blocks is stale, and Send, which only Reply uses, leaves hc to
+// refuse one that still reaches it.
+func TestReplyToABlockedAgent(t *testing.T) {
+	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{AskLabelKey: labelJSON(t, twoAsks(7))}))
+	f.terms["t1"].Status.State = StateBlocked
+	res := f.inbox().Act(t.Context(), Press{ItemID: id("t1", "w7", "q"), ActionID: ActReply, Text: "go ahead"}, time.UnixMilli(now))
+	if res.Result != ResultStale || len(f.writes()) != 0 {
+		t.Errorf("reply = %+v, writes %q, want stale and none", res, f.writes())
+	}
+	if err := f.inbox().Herdr.Send(t.Context(), "t1", "go ahead"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := f.writes(), [][]string{{"send", "--json", "--", "t1", "go ahead"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("writes = %q, want %q", got, want)
+	}
+}
+
 // Label and screen text is agent-written. Pressing every action of every
 // item must pass it to no command, except as Reply's own text argument.
 func TestAgentTextNeverReachesACommand(t *testing.T) {

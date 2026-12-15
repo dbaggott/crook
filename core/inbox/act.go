@@ -18,7 +18,7 @@ const DefaultSnooze = time.Hour
 type Press struct {
 	ItemID   string
 	ActionID string
-	// Text is Reply's text.
+	// Text is the text of an action whose input is InputText.
 	Text string
 	// For is a snooze's length.
 	For time.Duration
@@ -71,10 +71,10 @@ func Failed(err error) ActResult {
 
 // Act recomputes the pressed item and, if it and the action still exist,
 // carries out the action's effect. Every command it runs is built from typed
-// fields. Text an agent wrote reaches a command only as Reply's text argument
-// and as Merge's PR URL, which the performer checks against the PR URL pattern.
-// A picker option presses keys its harness's reader built from the option's
-// number.
+// fields. Text an agent wrote reaches a command only as Merge's PR URL, which
+// the performer checks against the PR URL pattern. Text typed into a terminal
+// is the operator's own, and a picker option's key is the number its
+// harness's reader read.
 func (in *Inbox) Act(ctx context.Context, p Press, now time.Time) ActResult {
 	address, _, _, _, err := ParseItemID(p.ItemID)
 	if err != nil {
@@ -84,6 +84,11 @@ func (in *Inbox) Act(ctx context.Context, p Press, now time.Time) ActResult {
 	case ActDismiss, ActSnooze, ActSnoozeAgent:
 		in.hiding.Lock()
 		defer in.hiding.Unlock()
+	default:
+		if strings.HasPrefix(p.ActionID, optionPrefix) {
+			in.picking.Lock()
+			defer in.picking.Unlock()
+		}
 	}
 	t, err := in.Herdr.Get(ctx, address)
 	if herdr.IsNotFound(err) {
@@ -115,27 +120,99 @@ func (in *Inbox) Act(ctx context.Context, p Press, now time.Time) ActResult {
 	if (action.ID == ActSnooze || action.ID == ActSnoozeAgent) && p.For <= 0 {
 		return Failed(fmt.Errorf("snooze length %s is not positive", p.For))
 	}
+	if action.Input == InputText && p.Text == "" {
+		return Failed(fmt.Errorf("%s needs --text", action.Label))
+	}
 	switch action.ID {
 	case ActReply:
-		if p.Text == "" {
-			return Failed(fmt.Errorf("reply needs --text"))
-		}
 		err = in.Herdr.Send(ctx, address, p.Text)
 	case ActDismiss, ActSnooze, ActSnoozeAgent:
 		err = in.hide(ctx, t, *item, action.ID, now.UnixMilli(), now.Add(p.For).UnixMilli())
 	case ActMerge:
 		return in.Performer.Merge(ctx, item.Subject.URL)
 	default:
-		keys, ok := item.optionKeys[action.ID]
+		o, ok := item.option(action.ID)
 		if !ok {
 			return Failed(fmt.Errorf("no effect for action %s", action.ID))
 		}
-		err = in.Herdr.Keys(ctx, address, keys...)
+		err = in.pressOption(ctx, t, *item.picker, o, p.Text)
 	}
 	if err != nil {
 		return Failed(err)
 	}
 	return ActResult{Version: ProtocolVersion, Result: ResultOK}
+}
+
+// option returns the option of the item's picker whose action is id.
+func (it *Item) option(id string) (PickerOption, bool) {
+	if it.picker != nil {
+		for _, o := range it.picker.Options {
+			if it.picker.optionID(o) == id {
+				return o, true
+			}
+		}
+	}
+	return PickerOption{}, false
+}
+
+// pressOption selects option o of picker p, which t's screen shows, and types
+// text into it when it is a typed option. What a number key does depends on
+// the screen: it selects an option, unless a text box is open, which takes it
+// as text.
+func (in *Inbox) pressOption(ctx context.Context, t herdr.Terminal, p Picker, o PickerOption, text string) error {
+	if p.Typing != 0 && p.Typing != o.Number {
+		if err := in.Herdr.Keys(ctx, t.Address, p.leaveBox); err != nil {
+			return err
+		}
+		if err := in.awaitPicker(ctx, t, p.Digest, func(now Picker) bool { return now.Typing == 0 }); err != nil {
+			return fmt.Errorf("%q was not pressed, since the text box in the agent's terminal stayed open: %w", o.Label, err)
+		}
+		p.Typing = 0
+	}
+	if p.Typing == 0 {
+		if err := in.Herdr.Keys(ctx, t.Address, o.key()); err != nil {
+			return err
+		}
+	}
+	if !o.Typed {
+		return nil
+	}
+	// The text goes wherever the terminal's focus is, so only into the box.
+	ready := func(now Picker) bool { return now.Typing == o.Number && slices.Contains(now.Options, o) }
+	if err := in.awaitPicker(ctx, t, p.Digest, ready); err != nil {
+		return fmt.Errorf("the answer was not typed, since the agent's terminal did not show an empty text box for it: %w", err)
+	}
+	return in.Herdr.Answer(ctx, t.Address, text)
+}
+
+const (
+	// redrawTimeout bounds how long a harness may take to redraw its picker
+	// after a key.
+	redrawTimeout = 2 * time.Second
+	redrawPoll    = 50 * time.Millisecond
+)
+
+// awaitPicker reads t's screen until it shows the picker digest names in the
+// state ready wants, or fails once redrawTimeout has passed.
+func (in *Inbox) awaitPicker(ctx context.Context, t herdr.Terminal, digest string, ready func(Picker) bool) error {
+	deadline := time.Now().Add(redrawTimeout)
+	for {
+		screen, err := in.Herdr.Read(ctx, t.Address)
+		if err != nil {
+			return err
+		}
+		if p, ok := ReadPicker(t.Status.App, screen); ok && p.Digest == digest && ready(p) {
+			return nil
+		}
+		if !time.Now().Before(deadline) {
+			return fmt.Errorf("not seen within %s", redrawTimeout)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(redrawPoll):
+		}
+	}
 }
 
 func stale() ActResult {

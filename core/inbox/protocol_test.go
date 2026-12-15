@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -94,6 +95,23 @@ func TestExamples(t *testing.T) {
 	}
 }
 
+// item-list.picker.json is the card of the picker it was made from, so that
+// the example shows what the core answers.
+func TestPickerExample(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(protocolDir, "examples", "item-list.picker.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var example ItemList
+	if err := json.Unmarshal(data, &example); err != nil {
+		t.Fatal(err)
+	}
+	it := items(t, blockedOn(readScreen(t, "screen-claude-code-ask.txt")), now)[0]
+	if got := example.Items[0]; !reflect.DeepEqual(got.Ask, it.Ask) || !reflect.DeepEqual(got.Actions[:4], it.Actions[:4]) {
+		t.Errorf("the example has\n%+v\nand the core answers\n%+v", got, it)
+	}
+}
+
 func TestLsOutputValidates(t *testing.T) {
 	blocked := agent("t4", StateBlocked, 3, nil)
 	blocked.Status.Msg = "Pick one"
@@ -113,14 +131,17 @@ func TestLsOutputValidates(t *testing.T) {
 	if len(its) != 9 {
 		t.Fatalf("got %d items, want 9", len(its))
 	}
-	options := 0
+	options, typed := 0, 0
 	for _, a := range its[6].Actions {
 		if strings.HasPrefix(a.ID, "option-") {
 			options++
+			if a.Input == InputText {
+				typed++
+			}
 		}
 	}
-	if options != 3 {
-		t.Fatalf("picker item has %d option buttons, want 3", options)
+	if options != 4 || typed != 1 {
+		t.Fatalf("picker item has %d option buttons, %d of them typed, want 4 and 1", options, typed)
 	}
 	data, err := json.Marshal(ItemList{Version: ProtocolVersion, Items: its})
 	if err != nil {

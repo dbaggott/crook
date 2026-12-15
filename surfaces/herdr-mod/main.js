@@ -220,7 +220,7 @@ export default class Inbox extends View {
     this.cancel();
     this.pending = { key, itemId, machine, action };
     if (action.input === "text") {
-      const input = InputState.new({ placeholder: "Reply" });
+      const input = InputState.new({ placeholder: action.label });
       input.on("submit", (_e, cx) => this.submitText(cx));
       this.pending.input = input;
       input.focus();

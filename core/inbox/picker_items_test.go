@@ -40,13 +40,17 @@ func TestBlockedPickerItem(t *testing.T) {
 	}
 	p, _ := ReadPicker("claude-code", readScreen(t, "screen-claude-code-question.txt"))
 	d := p.Digest
-	want := []string{"option-1-" + d, "option-2-" + d, "option-3-" + d, ActJump, ActSnooze, ActSnoozeAgent}
+	want := []string{"option-1-" + d, "option-2-" + d, "option-3-" + d, "option-4-" + d, ActJump, ActSnooze, ActSnoozeAgent}
 	if got := actionIDs(it.Actions); !reflect.DeepEqual(got, want) {
 		t.Fatalf("actions = %q, want %q", got, want)
 	}
 	for i, o := range p.Options {
 		a := it.Actions[i]
-		if a.Label != o.Label || a.Kind != ActionEffect || a.Scope != ScopeItem || a.Input != "" {
+		input := ""
+		if o.Label == "Type something." {
+			input = InputText
+		}
+		if a.Label != o.Label || a.Kind != ActionEffect || a.Scope != ScopeItem || a.Input != input {
 			t.Errorf("option action %d = %+v", i+1, a)
 		}
 	}
@@ -169,7 +173,7 @@ func TestBlockedScreenUnreadable(t *testing.T) {
 // An option's id and keys carry the number the harness draws, past an
 // option that gets no button.
 func TestOptionNumberPastOptionWithoutButton(t *testing.T) {
-	f := blockedOn("────\nWhich?\n❯ 1. Yes\n  2. Type something.\n  3. No\nEsc to cancel")
+	f := blockedOn("────\nWhich?\n❯ 1. Yes\n  2. Chat about this\n  3. No\nEsc to cancel")
 	it := items(t, f, now)[0]
 	no := it.Actions[1]
 	if no.Label != "No" || !strings.HasPrefix(no.ID, "option-3-") {

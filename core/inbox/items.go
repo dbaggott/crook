@@ -80,6 +80,10 @@ type Inbox struct {
 	// `inbox.hidden` label to writing it, so that two at once in this process
 	// both count.
 	hiding sync.Mutex
+	// picking is held by a press of a picker option, from reading the screen
+	// to the last key or text it sends, so that another one in this process
+	// goes by the screen this one left.
+	picking sync.Mutex
 }
 
 // New returns the inbox that reads and writes Herdr through client.
@@ -405,13 +409,14 @@ func (in *Inbox) item(t herdr.Terminal, turn string, c card, installed func() bo
 		Source: c.source,
 		turn:   turn,
 		key:    c.key,
+		picker: c.picker,
 	}
 	var provided []Action
 	if c.subjectURL != "" {
 		it.Subject = &Subject{URL: c.subjectURL}
 		provided = in.claim(&it)
 	}
-	it.Actions, it.optionKeys = actions(t, c, it.Subject, provided, installed)
+	it.Actions = actions(t, c, it.Subject, provided, installed)
 	return it
 }
 
@@ -442,9 +447,8 @@ const optionPrefix = "option-"
 
 // actions builds every card's buttons, per ARCHITECTURE.md's card decision,
 // from the card, its claimed subject, the actions that subject's provider
-// adds, and whether a merge performer is installed. It returns the keys each
-// picker option's action presses, by action id.
-func actions(t herdr.Terminal, c card, subject *Subject, provided []Action, performer func() bool) ([]Action, map[string][]string) {
+// adds, and whether a merge performer is installed.
+func actions(t herdr.Terminal, c card, subject *Subject, provided []Action, performer func() bool) []Action {
 	jump := Action{ID: ActJump, Label: "Jump", Kind: ActionNavigate, Scope: ScopeAgent, Target: &Target{Terminal: t.Address}}
 	dismiss := Action{ID: ActDismiss, Label: "Dismiss", Kind: ActionEffect, Scope: ScopeItem}
 	snooze := Action{ID: ActSnooze, Label: "Snooze", Kind: ActionEffect, Scope: ScopeItem, Input: InputDuration}
@@ -456,13 +460,12 @@ func actions(t herdr.Terminal, c card, subject *Subject, provided []Action, perf
 		if isMergeCard(c.source, c.ask.Kind, subject) && performer() {
 			out = append(out, Action{ID: ActMerge, Label: "Merge", Kind: ActionEffect, Scope: ScopeItem})
 		}
-		return out, nil
+		return out
 	case c.ask.Kind == KindBlocked:
 		// No Dismiss: hiding a blocked card leaves the agent stuck unseen.
-		out, keys := optionActions(c.picker)
-		return append(out, jump, snooze, snoozeAgent), keys
+		return append(optionActions(c.picker), jump, snooze, snoozeAgent)
 	}
-	return []Action{jump, dismiss, snooze, snoozeAgent}, nil
+	return []Action{jump, dismiss, snooze, snoozeAgent}
 }
 
 // isMergeCard reports whether a card is a merge card: a `merge` ask whose
@@ -476,22 +479,28 @@ func (in *Inbox) performerInstalled() bool {
 	return in.Performer != nil && in.Performer.Installed()
 }
 
-// optionActions returns one action per option of picker p, if any, each with
-// the id option-<n>-<digest>, where n is the number the harness draws, so
-// that a press names the exact picker it was made on, and the keys that
-// select each one by its id.
-func optionActions(p *Picker) ([]Action, map[string][]string) {
+// optionID is the id of option o's action on picker p,
+// option-<n>-<digest>, where n is the number the harness draws, so that a
+// press names the exact picker it was made on.
+func (p *Picker) optionID(o PickerOption) string {
+	return optionPrefix + strconv.Itoa(o.Number) + "-" + p.Digest
+}
+
+// optionActions returns one action per option of picker p, if any. A typed
+// option's takes the text to type.
+func optionActions(p *Picker) []Action {
 	if p == nil {
-		return nil, nil
+		return nil
 	}
-	keys := make(map[string][]string, len(p.Options))
 	out := make([]Action, 0, len(p.Options))
 	for _, o := range p.Options {
-		id := optionPrefix + strconv.Itoa(o.Number) + "-" + p.Digest
-		keys[id] = o.Keys
-		out = append(out, Action{ID: id, Label: o.Label, Kind: ActionEffect, Scope: ScopeItem})
+		a := Action{ID: p.optionID(o), Label: o.Label, Kind: ActionEffect, Scope: ScopeItem}
+		if o.Typed {
+			a.Input = InputText
+		}
+		out = append(out, a)
 	}
-	return out, keys
+	return out
 }
 
 // digest is a short hash of parts, which it keeps apart, so that moving text

@@ -97,7 +97,7 @@ func ls(ctx context.Context, in *inbox.Inbox, args []string, now func() time.Tim
 func act(ctx context.Context, in *inbox.Inbox, args []string, now func() time.Time, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("act", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	text := fs.String("text", "", "Reply's text")
+	text := fs.String("text", "", "the text to send, for a button that takes text, such as Reply")
 	dur := fs.Duration("for", inbox.DefaultSnooze, "how long a snooze lasts, in Go duration syntax (15m, 1h, 4h)")
 	// The flags may follow the two positional arguments, which the flag
 	// package alone would not parse.

@@ -39,9 +39,8 @@ type Item struct {
 	key string
 	// provider is the subject provider that claimed Subject, if any.
 	provider SubjectProvider
-	// optionKeys are the keys each picker option's action presses, by
-	// action id.
-	optionKeys map[string][]string
+	// picker is the picker whose options are among Actions, if any.
+	picker *Picker
 }
 
 // Agent is the terminal an item belongs to.
@@ -172,7 +171,7 @@ const (
 type ActRequest struct {
 	Item   string `json:"item"`
 	Action string `json:"action"`
-	// Text is Reply's text.
+	// Text is the text of an action whose input is InputText.
 	Text string `json:"text,omitempty"`
 	// For is a snooze's length in Go duration syntax; empty means
 	// DefaultSnooze.

@@ -143,7 +143,8 @@ dnbg-inbox serve
 `--json` the item list that
 [`protocol/item-list.schema.json`](protocol/item-list.schema.json) describes.
 `act` presses a card's button, named by the item and action ids `ls --json`
-prints: `--text` is Reply's text, and `--for` a snooze's length in Go duration
+prints: `--text` is the text for a button that takes some, Reply or a picker's
+"type your own answer" option, and `--for` a snooze's length in Go duration
 syntax, such as `15m` or `4h`, `1h` by default. It prints the result that
 [`protocol/act-result.schema.json`](protocol/act-result.schema.json) describes,
 `"result":"stale"` when the card or the button is gone. `serve` runs

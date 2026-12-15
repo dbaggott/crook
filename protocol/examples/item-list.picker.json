@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "t8:51234:22:blocked-3fc78ed6",
+      "agent": { "address": "t8", "where": "orchard / 1", "title": "orchard", "harness": "claude-code", "status": "blocked" },
+      "ask": { "kind": "blocked", "text": "Ask · Fruit\nWhich fruit do you prefer?" },
+      "actions": [
+        { "id": "option-1-ecd9ce7a", "label": "Apple", "kind": "effect", "scope": "item" },
+        { "id": "option-2-ecd9ce7a", "label": "Banana", "kind": "effect", "scope": "item" },
+        { "id": "option-3-ecd9ce7a", "label": "Cherry", "kind": "effect", "scope": "item" },
+        { "id": "option-4-ecd9ce7a", "label": "Type something else", "kind": "effect", "scope": "item", "input": "text" },
+        { "id": "jump", "label": "Jump", "kind": "navigate", "scope": "agent", "target": { "terminal": "t8" } },
+        { "id": "snooze", "label": "Snooze", "kind": "effect", "scope": "item", "input": "duration" },
+        { "id": "snooze-agent", "label": "Snooze agent", "kind": "effect", "scope": "agent", "input": "duration" }
+      ],
+      "source": "status"
+    }
+  ]
+}

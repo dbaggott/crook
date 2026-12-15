@@ -268,6 +268,14 @@ func (c Client) Send(ctx context.Context, address, text string) error {
 	return err
 }
 
+// Answer is Send into a blocked terminal, which hc otherwise refuses since
+// the text may answer the dialog it is blocked on. Call it only once that
+// dialog is seen waiting for this text.
+func (c Client) Answer(ctx context.Context, address, text string) error {
+	_, err := c.Runner.Run(ctx, "send", "--json", "--force", "--", address, text)
+	return err
+}
+
 // Keys presses named keys, such as enter or 2, in a terminal.
 func (c Client) Keys(ctx context.Context, address string, keys ...string) error {
 	_, err := c.Runner.Run(ctx, append([]string{"keys", "--json", "--", address}, keys...)...)
