@@ -287,19 +287,23 @@ export function subjectRef(url) {
   return m ? `${m[1]} #${m[2]}` : url;
 }
 
+// The actions that only put the card away, in the order the card's corner
+// draws them: Dismiss at the far right, as a close button is.
+const QUIET = ["snooze", "dismiss"];
+
 // How a card's button is drawn: Merge, the one press that changes the world,
-// solid; Dismiss and Snooze, which only put the card away, quiet; the rest
-// plain.
+// solid; the quiet ones bare, in the corner; the rest plain.
 export function actionWeight(action) {
   if (action.id === "merge") return "primary";
-  return action.id === "dismiss" || action.id === "snooze" ? "quiet" : "plain";
+  return QUIET.includes(action.id) ? "quiet" : "plain";
 }
 
 // Merge first, then the other plain buttons in the core's order, then the
-// quiet ones.
+// quiet ones in QUIET's order.
 export function orderActions(actions) {
   const rank = { primary: 0, plain: 1, quiet: 2 };
-  return [...actions].sort((a, b) => rank[actionWeight(a)] - rank[actionWeight(b)]);
+  const key = (a) => rank[actionWeight(a)] * QUIET.length + Math.max(QUIET.indexOf(a.id), 0);
+  return [...actions].sort((a, b) => key(a) - key(b));
 }
 
 // The line under a subject's title: its short reference, and the issues it

@@ -289,25 +289,31 @@ export default class Inbox extends View {
       .child(div().min_w_0().child(label));
   }
 
-  // The buttons of one card or group header: plain and primary ones first,
-  // quiet ones at the row's end.
-  buttons(key, itemId, machine, actions) {
-    const t = theme();
+  // Whether a key's buttons wait on a press, and the click handler of each.
+  pressing(key, itemId, machine) {
     const m = this.marks.get(key);
     const busy = Boolean(m?.pressing) || m?.settling !== undefined;
-    const onClick = (a) => (_e, cx) => { cx.stop_propagation(); this.press(cx, key, itemId, machine, a); };
-    const make = (a) => this.button(`${key}-${a.id}`, a.label, onClick(a), busy, actionWeight(a));
-    // Dismiss and Snooze, on every card, are an icon each, named by a tooltip.
-    const icon = (a) => div().id(`${key}-${a.id}`).size(24).flex().items_center().justify_center().rounded(6)
-      .accessibility_label(a.label).tooltip(a.label).text_color(busy ? t.dim : t.muted)
-      .when(!busy, (el) => el.cursor_pointer().hover((s) => s.bg(t.selected).text_color(t.foreground)).on_click(onClick(a)))
-      .child(svg(`mods/dnbg-inbox/${a.id}.svg`).size(14));
-    const ordered = orderActions(actions);
-    const quiet = ordered.filter((a) => actionWeight(a) === "quiet");
-    return h_flex().gap(6).items_start()
-      .child(h_flex().flex_1().min_w_0().gap(6).flex_wrap().items_center()
-        .children(ordered.filter((a) => actionWeight(a) !== "quiet").map(make)))
-      .when(quiet.length > 0, (el) => el.child(h_flex().flex_none().gap(2).children(quiet.map(icon))));
+    return { busy, onClick: (a) => (_e, cx) => { cx.stop_propagation(); this.press(cx, key, itemId, machine, a); } };
+  }
+
+  // The buttons of one card or group header that are not quiet, primary first.
+  buttons(key, itemId, machine, actions) {
+    const { busy, onClick } = this.pressing(key, itemId, machine);
+    return h_flex().gap(6).flex_wrap().items_center()
+      .children(orderActions(actions).filter((a) => actionWeight(a) !== "quiet")
+        .map((a) => this.button(`${key}-${a.id}`, a.label, onClick(a), busy, actionWeight(a))));
+  }
+
+  // The quiet buttons as an icon each, named by a tooltip, for the card's
+  // top-right corner, away from the answers.
+  corner(key, itemId, machine, actions) {
+    const t = theme();
+    const { busy, onClick } = this.pressing(key, itemId, machine);
+    return h_flex().flex_none().children(orderActions(actions).filter((a) => actionWeight(a) === "quiet")
+      .map((a) => div().id(`${key}-${a.id}`).size(20).flex().items_center().justify_center().rounded(5)
+        .accessibility_label(a.label).tooltip(a.label).text_color(busy ? t.dim : t.muted)
+        .when(!busy, (el) => el.cursor_pointer().hover((s) => s.bg(t.selected).text_color(t.foreground)).on_click(onClick(a)))
+        .child(svg(`mods/dnbg-inbox/${a.id}.svg`).size(14))));
   }
 
   // What a pending press of a key's buttons asks for, or null.
@@ -337,8 +343,9 @@ export default class Inbox extends View {
 
   // A card: a stripe down its left edge in the color of how much it needs;
   // its subject's title as the headline, when the subject has one, over the
-  // subject's reference and the issues it closes, with the agent's ask beneath;
-  // the rest of the subject's facts, laid out as label and value; the buttons.
+  // subject's reference and the issues it closes, with the agent's ask beneath
+  // and Dismiss and Snooze in the top-right corner; the rest of the subject's
+  // facts, laid out as label and value; the buttons.
   card(group, card) {
     const t = theme();
     const { item } = card;
@@ -357,12 +364,19 @@ export default class Inbox extends View {
         .on_click((_e, cx) => { cx.stop_propagation(); this.press(cx, card.key, item.id, group.machine, open); })
         .child(svg("mods/dnbg-inbox/open.svg").size(11).flex_none()));
     const pending = this.pendingRow(card.key, item.id, group.machine);
-    const body = v_flex().flex_1().min_w_0().gap(8).py(10).pl(10).pr(12)
+    const actions = card.actions.filter((a) => a !== open);
+    // The card's first block, its title, subject or ask, shares a row with the
+    // corner's icons.
+    const head = v_flex().flex_1().min_w_0().gap(8)
       .when(Boolean(title), (el) => el.child(v_flex().gap(2)
         .child(div().text_size(13.5).font_semibold().text_color(t.foreground).child(title.value))
         .child(ref)))
       .when(!title && Boolean(item.subject), (el) => el.child(ref))
-      .child(ask.text_size(title ? 12.5 : 13).text_color(title ? t.muted : t.foreground))
+      .child(ask.text_size(title ? 12.5 : 13).text_color(title ? t.muted : t.foreground));
+    // Right padding 7: a corner icon's glyph sits 3 inside its box, so the
+    // glyph is 10 from the edge, as the text is from the stripe.
+    const body = v_flex().flex_1().min_w_0().gap(8).py(10).pl(10).pr(7)
+      .child(h_flex().gap(6).items_start().child(head).child(this.corner(card.key, item.id, group.machine, actions)))
       .when(Boolean(item.ask.options?.length), (el) => el.child(v_flex().gap(2).text_size(12).text_color(t.muted)
         .children(item.ask.options.map((o, i) => h_flex().gap(6)
           .child(div().flex_none().text_color(t.dim).child(`${i + 1}.`)).child(div().min_w_0().child(o))))))
@@ -372,7 +386,7 @@ export default class Inbox extends View {
         .children(shown.map((f) => h_flex().gap(8).items_start()
           .child(div().w(64).flex_none().text_color(t.dim).child(f.name))
           .child(div().flex_1().min_w_0().text_color(t.muted).child(subjectRef(f.value)))))))
-      .child(this.buttons(card.key, item.id, group.machine, card.actions.filter((a) => a !== open)))
+      .child(this.buttons(card.key, item.id, group.machine, actions))
       .when(pending !== null, (el) => el.child(pending));
     return h_flex().id(card.key).items_stretch().rounded(8).border_1().border_color(t.input).bg(t.popover).shadow_sm().overflow_hidden()
       .child(div().w(3).flex_none().bg(color))

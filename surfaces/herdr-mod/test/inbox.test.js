@@ -306,9 +306,10 @@ test("Merge is the primary button, Dismiss and Snooze quiet", () => {
   assert.equal(actionWeight({ id: "reply" }), "plain");
 });
 
-test("Merge comes first and the quiet buttons last, the rest in the core's order", () => {
+test("Merge comes first and the quiet buttons last, Snooze then Dismiss, the rest in the core's order", () => {
   const ids = (xs) => orderActions(xs.map((id) => ({ id }))).map((a) => a.id);
-  assert.deepEqual(ids(["reply", "dismiss", "snooze", "open", "merge"]), ["merge", "reply", "open", "dismiss", "snooze"]);
+  assert.deepEqual(ids(["reply", "dismiss", "snooze", "open", "merge"]), ["merge", "reply", "open", "snooze", "dismiss"]);
+  assert.deepEqual(ids(["snooze", "reply", "dismiss"]), ["reply", "snooze", "dismiss"]);
 });
 
 test("a subject's line names the issues it closes, by number in its own repository", () => {
