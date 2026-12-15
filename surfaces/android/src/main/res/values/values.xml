@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Inbox</string>
+    <color name="icon_background">#1F2430</color>
+    <style name="Theme.Inbox" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

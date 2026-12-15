@@ -13,7 +13,7 @@ https://github.com/dbaggott/dnbg-plugins/issues/266.
 
 ```
  Agent + contract writer        Herdr                    dnbg-inbox core                        Surfaces
- (dnbg = reference writer)                                                                      (Herdr mod; app later)
+ (dnbg = reference writer)                                                                      (Herdr mod, Android app)
  ─────────────────────────      ─────                    ───────────────                        ──────────────────────
  turn start: ended=false  ──▶   stores labels,     ──▶   one decision:                    ──▶   draw cards, badge;
  turn end:   ended=true,        reports status,          status × label → cards or none         Jump / Open;
@@ -49,10 +49,14 @@ https://github.com/dbaggott/dnbg-plugins/issues/266.
   pull request. It owns the merge command for the PR as GitHub's state stands,
   and making that merge. dnbg-workflow's `scripts/` is the one this project
   uses.
-- **The surfaces** draw the cards: `surfaces/herdr-mod/` today, an app later.
+- **The surfaces** draw the cards: `surfaces/herdr-mod/` in Herdr, and
+  `surfaces/android/` on a phone, from the server of each machine.
   A surface owns the drawing, the badge, the notifications that a card
   arrived, when to list again, and the navigate actions, such as Jump and
   Open. It decides no card and runs no effect.
+  For half a second after a button appears or moves other than by scrolling, a
+  surface ignores presses on it, so that a list change does not put another
+  button under a press.
 
 ## The contract
 

@@ -335,3 +335,44 @@ export function whereLine(where, title) {
 export function openAction(actions) {
   return actions.find((a) => a.id === "open" && a.kind === "navigate");
 }
+
+// How long a button ignores presses after it moved.
+export const SETTLE_MS = 500;
+
+// The key a block's part above its buttons is measured under.
+export const aboveKey = (key) => `${key}-above`;
+
+// A block of the list, an agent's header or a card, with its buttons, in the
+// order they are drawn, and the gap above it.
+export function buttonBlock(key, gap, actions) {
+  return { key, gap, buttons: JSON.stringify(orderActions(actions).map((a) => [a.id, a.label])) };
+}
+
+// Where each block of the list sits in it, what places its buttons inside it,
+// and how tall the list is, from the gap above each block and the measured
+// heights. Null until every height is known.
+export function listPlaces(blocks, heights) {
+  const places = new Map();
+  let y = 0;
+  for (const [i, { key, gap, buttons }] of blocks.entries()) {
+    if (!heights.has(key) || (buttons !== undefined && !heights.has(aboveKey(key)))) return null;
+    if (i > 0) y += gap;
+    places.set(key, { top: y, above: heights.get(aboveKey(key)), buttons });
+    y += heights.get(key);
+  }
+  return { places, height: y };
+}
+
+// The keys of the blocks with a button that a change from one listPlaces to
+// the next moved on screen or added, new blocks included. The kit tells sizes
+// and not places, so this goes by what decides a button's place: its block's
+// place, the height above the buttons, and which buttons there are. Scrolling
+// changes none of them. A list that gets shorter while scrolled to its end,
+// though, is pulled down, and every block with it. `view` is the scroll area's
+// offset and height.
+export function movedBlocks(before, after, view) {
+  const pulled = after.height < before.height && before.height > view.height
+    && view.offset >= Math.max(0, after.height - view.height) - 1;
+  const stayed = (a, b) => a !== undefined && a.top === b.top && a.above === b.above && a.buttons === b.buttons;
+  return [...after.places].filter(([key, place]) => pulled || !stayed(before.places.get(key), place)).map(([key]) => key);
+}

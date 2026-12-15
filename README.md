@@ -238,13 +238,50 @@ herdr-app do layout.switch --name main
 herdr-app do layout.switch --name herdr-inbox
 ```
 
+## The Android app
+
+`surfaces/android/` shows the cards of every machine that runs
+[the server](#the-server) as one queue, with the same buttons. While it is
+open, it asks each machine for its cards every two seconds. It does not notify.
+
+To install it, on a phone with Android 12 or later, signed in to your tailnet:
+
+1. In the phone's browser, open
+   [the app's releases](https://github.com/dbaggott/dnbg-plugins/releases?q=inbox-android)
+   and download `dnbg-inbox.apk` from the newest. Open it, and allow the
+   browser to install apps when Android asks.
+2. Open the app, type a machine's full Tailscale name, such as
+   `mac.tail1234.ts.net`, and press Add. Machines, at the top, adds and
+   removes more.
+
+To update it, install the newest release the same way. It installs over the
+old one and keeps your machines.
+
+A machine the app can't reach keeps its last cards, with the time they were
+read and why the request failed, and with their buttons off. Jump opens the
+Herdr app and says which agent to look for, since Herdr has no link to one
+agent. The app never sends a press again by itself: when the answer is lost, it
+says so, and the card's buttons come back once the machine's list shows that the
+press did not settle it. When a card goes before your reply on it was sent, or
+after a press on it did nothing, a line at the top says so and keeps your text to
+copy until you dismiss it.
+
 ## Develop
 
 ```bash
 (cd dnbg-inbox/core && go vet ./... && go test ./...)
 (cd dnbg-inbox/surfaces/herdr-mod && node --test test/inbox.test.js && herdr-app check .)
+dnbg-inbox/surfaces/android/gradlew -p dnbg-inbox/surfaces/android testDebugUnitTest lintDebug
+dnbg-inbox/surfaces/android/gradlew -p dnbg-inbox/surfaces/android installDebug
 ```
 
 The core's tests run against a fake `hc` and `gh` and validate the examples
 and `ls` output against the schemas. The mod's tests run its item handling,
 which imports nothing from Herdr, against the same examples.
+
+The Android app needs a JDK, and the Android SDK in the folder `ANDROID_HOME`
+names. Its tests run on the JDK, with no phone or emulator, and read the same
+examples. `installDebug` installs it on the phone or emulator `adb devices`
+lists, beside a released one. A merge to main that changes the app or the
+protocol publishes a release
+([`inbox-android-release.yml`](../.github/workflows/inbox-android-release.yml)).
