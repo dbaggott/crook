@@ -353,8 +353,9 @@ func fallbackCard(labelErr error) card {
 }
 
 // blockedCard is a blocked agent's card: what its status says, with the
-// options of the picker on its screen when its harness's reader recognises
-// one, and the picker's question when it has one. The screen is read only for
+// picker on its screen when its harness's reader recognises one, and the
+// picker's question when it has one. The picker's options are its buttons
+// alone, never also the ask's options, so a surface shows each once. The screen is read only for
 // a harness with a reader. A screen that cannot be read costs the card its
 // options, not the card: a blocked agent with no card is stuck unseen.
 func (in *Inbox) blockedCard(ctx context.Context, t herdr.Terminal) card {
@@ -380,11 +381,7 @@ func (in *Inbox) blockedCard(ctx context.Context, t herdr.Terminal) card {
 	if p.Question != "" {
 		text = p.Question
 	}
-	c := statusCard(KindBlocked, text, &p)
-	for _, o := range p.Options {
-		c.ask.Options = append(c.ask.Options, o.Label)
-	}
-	return c
+	return statusCard(KindBlocked, text, &p)
 }
 
 // item is card c of terminal t at turn, with its subject claimed and its

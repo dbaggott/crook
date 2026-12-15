@@ -1,0 +1,48 @@
+ ▐▛███▛█   Claude Code v2.1.345
+▝▜██████▀  Opus 5.5 · Claude Max
+ ▝▝   ▝▝   ~/project
+
+
+❯ Use the AskUserQuestion tool exactly once, with one single-select question, verbatim. Question: "The inbox picker fix is a draft at https://github.com/dbaggott/dnbg-plugins/pull/298. Should I send
+  it to review now?" Header: "Review". Options, each label then description: (1) "Send to review, and start the reviewer (Recommended)" / "I mark the PR ready, start a reviewer subagent, and answer
+  its rounds. You can't talk to the reviewer directly. To always start the reviewer this way, turn on auto_start_pr_reviewer with /dnbg-workflow:setup." (2) "Send to review, you start the reviewer" /
+  "I mark the PR ready and give you the prompt that starts a reviewer in a new session." (3) "Not yet" / "The PR stays in draft. Say 'ready' when you want it reviewed." This is a UI test: whatever
+  is picked, only reply with what was picked and do nothing else.
+  ⎿  Error: PreToolUse:AskUserQuestion hook error: ["/Users/dan/.claude/plugins/cache/dnbg/dnbg-workflow/2026.12.54"/hooks/adapters/claude.sh check check-picker-notify]: BLOCKED by
+     dnbg-workflow:check-picker-notify — no `PushNotification` call since the operator's last prompt or
+     your last picker, which the always-on rule
+     "Notify when the operator owes an action" asks for.
+     Load `PushNotification` if it is deferred and call it, then ask again; if this
+     session has no such tool, ask again and say so.
+
+     This hook comes from the dnbg-workflow@dnbg plugin.
+
+⏺ PushNotification(Answer 1 question: send PR 298 (inbox picker fix) to review?)
+  ⎿  Not sent because you're active in this terminal.
+
+⏺ Answered Claude's questions:
+  ⎿  · The inbox picker fix is a draft at https://github.com/dbaggott/dnbg-plugins/pull/298. Should I send it to review now? → Not yet
+
+⏺ You picked: Not yet.
+
+✻ Churned for 10s · done 5:01 PM
+
+❯ <hc from="t1b">Ask the exact same AskUserQuestion again, identical question and options.</hc>
+
+⏺ PushNotification(Answer 1 question: send PR 298 (inbox picker fix) to review?)
+  ⎿  Not sent because you're active in this terminal.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Review
+
+  │ The inbox picker fix is a draft at https://github.com/dbaggott/dnbg-plugins/pull/298. Should I send it to review now?
+  ❯ 1. Send to review, and start the reviewer (Recommended)
+       I mark the PR ready, start a reviewer subagent, and answer its rounds. You can't talk to the reviewer directly. To always start the reviewer this way, turn on `auto_start_pr_reviewer` with
+       `/dnbg-workflow:setup`.
+    2. Send to review, you start the reviewer
+       I mark the PR ready and give you the prompt that starts a reviewer in a new session.
+    3. Not yet
+       The PR stays in draft. Say 'ready' when you want it reviewed.
+    4. Type something else
+
+  ↑/↓ to navigate · enter to select · esc to cancel

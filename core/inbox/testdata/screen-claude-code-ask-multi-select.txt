@@ -1,0 +1,25 @@
+ ▐▛███▛█   Claude Code v2.1.345
+▝▜██████▀  Opus 5.5 · Claude Max
+ ▝▝   ▝▝   ~/project
+
+
+❯ Use the AskUserQuestion tool once, with two questions: first 'Which toppings?' with header Toppings, options Cheese, Olives, Basil, multiSelect true; second 'Which color?' with header Color,
+  options Red, Green, single select.
+
+⏺ PushNotification(Answer 2 questions: toppings and color)
+  ⎿  Not sent because you're active in this terminal.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Toppings   Color   Submit
+
+  Which toppings?
+  ❯ 1. [ ] Cheese
+           Cheese
+    2. [ ] Olives
+           Olives
+    3. [ ] Basil
+           Basil
+    4. [ ] Type something else
+       Next
+
+  ↑/↓ to navigate · ←/→ to switch · space to toggle · esc to cancel

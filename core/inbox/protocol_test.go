@@ -103,8 +103,14 @@ func TestLsOutputValidates(t *testing.T) {
 	if len(its) != 9 {
 		t.Fatalf("got %d items, want 9", len(its))
 	}
-	if opts := its[6].Ask.Options; len(opts) != 3 {
-		t.Fatalf("picker item options = %q, want 3", opts)
+	options := 0
+	for _, a := range its[6].Actions {
+		if strings.HasPrefix(a.ID, "option-") {
+			options++
+		}
+	}
+	if options != 3 {
+		t.Fatalf("picker item has %d option buttons, want 3", options)
 	}
 	data, err := json.Marshal(ItemList{Version: ProtocolVersion, Items: its})
 	if err != nil {

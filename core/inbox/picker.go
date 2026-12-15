@@ -177,13 +177,27 @@ func isLabel(labels ...string) func(string) bool {
 }
 
 // claudeCodePicker is the picker Claude Code draws in place of its input
-// box, under a rule, for a question and for a permission prompt alike.
-// "Type something." types an answer and "Chat about this" leaves the picker.
+// box, under a rule, for a question and for a permission prompt alike. Its
+// footer says "Esc to cancel", or from 2.1.345 "esc to cancel". From 2.1.345
+// it may draw a "│" bar before a question's lines. "Type something." and,
+// from 2.1.345, "Type something else" type an answer, and "Chat about this"
+// leaves the picker.
 var claudeCodePicker = pickerLayout{
-	footer:   func(last string) bool { return strings.Contains(last, "Esc to cancel") },
+	line:     claudeCodeLine,
+	footer:   func(last string) bool { return strings.Contains(strings.ToLower(last), "esc to cancel") },
 	cursor:   "❯",
 	top:      isRule,
-	noButton: isLabel("Type something.", "Chat about this"),
+	noButton: isLabel("Type something.", "Type something else", "Chat about this"),
+}
+
+// claudeCodeLine returns a screen line without the "│" bar Claude Code draws
+// before a question's lines.
+func claudeCodeLine(line string) string {
+	trimmed := strings.TrimLeft(line, " ")
+	if rest, ok := strings.CutPrefix(trimmed, "│"); ok {
+		return strings.TrimPrefix(rest, " ")
+	}
+	return line
 }
 
 // codexPicker is the picker Codex draws above its footer. Above a question

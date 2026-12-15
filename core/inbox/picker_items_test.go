@@ -35,8 +35,8 @@ func TestBlockedPickerItem(t *testing.T) {
 	if it.Ask.Kind != KindBlocked || it.Ask.Text != "☐ Fruit\nWhich fruit do you prefer?" {
 		t.Errorf("ask = %+v, want the reader's question", it.Ask)
 	}
-	if want := []string{"Apple", "Banana", "Cherry"}; !reflect.DeepEqual(it.Ask.Options, want) {
-		t.Errorf("options = %q, want %q", it.Ask.Options, want)
+	if it.Ask.Options != nil {
+		t.Errorf("options = %q, want none: the buttons carry them", it.Ask.Options)
 	}
 	p, _ := ReadPicker("claude-code", readScreen(t, "screen-claude-code-question.txt"))
 	d := p.Digest
@@ -44,9 +44,9 @@ func TestBlockedPickerItem(t *testing.T) {
 	if got := actionIDs(it.Actions); !reflect.DeepEqual(got, want) {
 		t.Fatalf("actions = %q, want %q", got, want)
 	}
-	for i, label := range it.Ask.Options {
+	for i, o := range p.Options {
 		a := it.Actions[i]
-		if a.Label != label || a.Kind != ActionEffect || a.Scope != ScopeItem || a.Input != "" {
+		if a.Label != o.Label || a.Kind != ActionEffect || a.Scope != ScopeItem || a.Input != "" {
 			t.Errorf("option action %d = %+v", i+1, a)
 		}
 	}
