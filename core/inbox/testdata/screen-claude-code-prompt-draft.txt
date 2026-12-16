@@ -1,0 +1,11 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Colour   Size   Submit
+
+  │ Which colour should the new settings page header have, given that the rest of the application is mostly grey?
+    1. Red
+       Warm
+    2. A quiet green that stays readable on a dark background and in print
+       Calm
+  ❯ 3. teal
+
+  ↑/↓ to navigate · enter to submit · ctrl+g to edit in Nvim · esc to cancel

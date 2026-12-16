@@ -11,6 +11,8 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -42,12 +44,24 @@ class ScreenTest {
     val screen = createAndroidComposeRule<ComponentActivity>()
 
     private var machines by mutableStateOf(emptyList<Machine>())
-    private val presses = mutableListOf<List<String?>>()
-    private val drafts = mutableListOf<Pair<String, String>>()
 
-    /** Shows one card of an example, alone on its machine. */
-    private fun show(example: String, card: String, change: (Machine) -> Machine = { it }): Item {
-        val item = Examples.list(example).item(card)
+    /** Each press: its card's id, its ask's key or null, its action, and its text or answers. */
+    private val presses = mutableListOf<List<Any?>>()
+    private val drafts = mutableListOf<Pair<String, String>>()
+    private val fills = mutableListOf<List<Answer>>()
+    private val snoozes = mutableListOf<Long>()
+
+    private val handlers = Handlers(
+        press = { _, item, ask, action, input -> presses += listOf(item.id, ask?.key, action.id, input.text ?: input.answers.ifEmpty { null }) },
+        draft = { _, _, _, action, text -> drafts += action.id to text },
+        fill = { _, _, _, answers -> fills += answers },
+        snooze = { _, _, millis -> snoozes += millis },
+        dismiss = { _, unsent -> machines = machines.map { it.copy(unsent = it.unsent - unsent) } },
+    )
+
+    /** Shows the card of an example whose id ends in [key], alone on its machine. */
+    private fun show(example: String, key: String, change: (Machine) -> Machine = { it }): Item {
+        val item = Examples.list(example).item(key)
         machines = listOf(change(Machine("enoki.ts.net", ItemList(items = listOf(item)), readAt = 1, link = Link.Reachable)))
         screen.setContent {
             InboxTheme {
@@ -55,9 +69,8 @@ class ScreenTest {
                     machines,
                     onAdd = { machines = machines + Machine(it) },
                     onRemove = { host -> machines = machines.filter { it.host != host } },
-                    onPress = { host, item, action, input -> presses += listOf(host, item.id, action.id, input) },
-                    onDraft = { _, _, action, text -> drafts += action.id to text },
-                    onDismiss = { _, unsent -> machines = machines.map { it.copy(unsent = it.unsent - unsent) } },
+                    on = handlers,
+                    now = { 0 },
                 )
             }
         }
@@ -68,29 +81,27 @@ class ScreenTest {
     /** Waits until no card ignores presses for having just moved. */
     private fun settle() = screen.mainClock.advanceTimeBy(600)
 
-    /** Shows two cards of one agent, the second below the first, and returns them. */
+    /** [item] as another agent's, [n], with its Dismiss named after it. */
+    private fun another(item: Item, n: Int, text: String = item.asks.last().text) = item.copy(
+        id = "many-$n:1:1:turn",
+        agent = item.agent.copy(address = "many-$n"),
+        asks = item.asks.dropLast(1) + item.asks.last().copy(text = text),
+        actions = item.actions.map { if (it.id == "dismiss") it.copy(label = "Dismiss $n") else it },
+    )
+
+    /** Shows two agents' cards, the second below the first, and returns them. */
     private fun showTwo(): Pair<Item, Item> {
-        val first = show("item-list.json", "old-flag")
-        val second = first.copy(
-            id = first.id + "-2",
-            ask = first.ask.copy(text = "The second question", options = emptyList()),
-            actions = first.actions.map { if (it.id == "dismiss") it.copy(label = "Dismiss 2") else it },
-        )
+        val first = another(show("item-list.json", "turn"), 1)
+        val second = another(first, 2, "The second question")
         list(first, second)
         settle()
         return first to second
     }
 
-    /** Shows more agents than a phone's screen holds, each with one card whose Dismiss is named after it, and returns their cards. */
+    /** Shows more agents than a phone's screen holds, each with a card whose Dismiss is named after it, and returns them. */
     private fun showMany(): List<Item> {
-        val first = show("item-list.json", "old-flag")
-        val items = (1..8).map { n ->
-            first.copy(
-                id = "many-$n",
-                agent = first.agent.copy(address = "many-$n"),
-                actions = first.actions.map { if (it.id == "dismiss") it.copy(label = "Dismiss $n") else it },
-            )
-        }
+        val first = show("item-list.json", "turn")
+        val items = (1..8).map { another(first, it) }
         list(*items.toTypedArray())
         settle()
         return items
@@ -114,9 +125,12 @@ class ScreenTest {
 
     private fun click(label: String) = screen.onNodeWithText(label).performClick()
 
+    /** The answer boxes, in order. */
+    private fun box(n: Int) = screen.onAllNodes(hasSetTextAction())[n]
+
     @Test
-    fun `a card shows its text, options, command, subject and facts`() {
-        show("item-list.merge.json", "92cb8ccc")
+    fun `a card shows its agent, and its ask's text, command, subject and facts`() {
+        show("item-list.merge.json", "w12:turn")
         for (text in listOf(
             "plugins", "tab 2 · enoki", "Cache the session lookup", "acme/api #572 · closes #569",
             "gh pr merge 572 --repo acme/api --squash --delete-branch --auto", "approved", "+48 -12",
@@ -125,74 +139,98 @@ class ScreenTest {
     }
 
     @Test
-    fun `a question shows its options`() {
-        show("item-list.json", "old-flag")
-        screen.onNodeWithText("Keep it").assertIsDisplayed()
-        screen.onNodeWithText("Drop it").assertIsDisplayed()
+    fun `an agent's card has every ask, numbered, each with its own buttons and answer box, and one Send`() {
+        val item = show("item-list.json", "turn")
+        for (text in listOf("1", "2", "Merge the PR", "Keep the old flag?", "Keep it", "Drop it", "Merge")) screen.onNodeWithText(text).assertIsDisplayed()
+        assertEquals(2, screen.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
+        assertEquals(1, screen.onAllNodesWithText("Send").fetchSemanticsNodes().size)
+        screen.onNodeWithText("Snooze agent").assertDoesNotExist()
+        click("Merge")
+        assertEquals(listOf(listOf(item.id, "90aecfa2", "merge", null)), presses)
     }
 
     @Test
-    fun `every button of a card is drawn whole, however many rows they take`() {
-        val item = show("item-list.json", "old-flag")
-        val labels = listOf("Red, because it stands out", "Blue, because it is calm", "Green, because it is natural", "Yellow, because it is bright")
-        val options = labels.mapIndexed { i, label -> Action("option-${i + 1}-d1", label, "effect", "item") }
-        machines = machines.map { it.copy(list = ItemList(items = listOf(item.copy(actions = options + item.actions)))) }
-        for (label in labels + "Reply") {
-            val button = screen.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode()
-            assertEquals(label, button.size.height.toFloat(), button.boundsInRoot.height, 1f)
-        }
+    fun `Send delivers every answer given, as one press, and none while none is given`() {
+        val item = show("item-list.json", "turn")
+        screen.onNodeWithText("Send").assertIsNotEnabled()
+        box(1).performTextInput("Drop it")
+        screen.onNodeWithText("Send").assertIsEnabled()
+        box(0).performTextInput("Not yet")
+        click("Send")
+        assertEquals(listOf(listOf(item.id, null, "reply", listOf(Answer("90aecfa2", "Not yet"), Answer("old-flag", "Drop it")))), presses)
+        assertEquals(listOf(Answer("old-flag", "Drop it")), fills.first())
     }
 
     @Test
-    fun `Snooze and Dismiss are in the card's top-right corner`() {
-        show("item-list.merge.json", "92cb8ccc")
+    fun `what is typed stays while the list changes`() {
+        val item = show("item-list.json", "turn")
+        box(1).performTextInput("Drop it")
+        list(another(item, 3), item)
+        screen.onNode(hasText("Drop it") and hasSetTextAction()).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a prompt's questions each take an option or a text, and Send waits for all of them`() {
+        val item = show("item-list.prompt.json", "blocked-toolu_01Ji5ffsJxUe6PiJp8jKwGQg")
+        val (colour, size) = item.asks.map { it.key }
+        click("Large")
+        screen.onNodeWithText("Large").assertIsSelected()
+        screen.onNodeWithText("Send").assertIsNotEnabled()
+        click("Red")
+        box(0).performTextInput("Teal")
+        screen.onNodeWithText("Red").assertIsNotSelected()
+        click("Send")
+        assertEquals(listOf(listOf(item.id, null, "answer", listOf(Answer(colour, "Teal"), Answer(size, option = "Large")))), presses)
+        click("Small")
+        box(1).performTextInput("Huge")
+        screen.onNodeWithText("Small").assertIsNotSelected()
+    }
+
+    @Test
+    fun `Snooze and Dismiss are in the card's top-right corner, beside the agent`() {
+        show("item-list.merge.json", "w12:turn")
         fun bounds(of: SemanticsNodeInteraction) = of.fetchSemanticsNode().boundsInRoot
+        val agent = bounds(screen.onNodeWithText("plugins"))
         val title = bounds(screen.onNodeWithText("Cache the session lookup"))
         val snooze = bounds(screen.onNodeWithContentDescription("Snooze"))
         val dismiss = bounds(screen.onNodeWithContentDescription("Dismiss"))
-        assertTrue(title.right <= snooze.left && snooze.right <= dismiss.left)
-        assertTrue(snooze.top <= title.top && dismiss.top <= title.top)
+        assertTrue(agent.right <= snooze.left && snooze.right <= dismiss.left)
+        assertTrue(snooze.bottom <= title.top && dismiss.bottom <= title.top)
     }
 
     @Test
     fun `an effect with no input is pressed at once`() {
-        val item = show("item-list.merge.json", "92cb8ccc")
+        val item = show("item-list.merge.json", "w12:turn")
         click("Merge")
         screen.onNodeWithContentDescription("Dismiss").performClick()
-        assertEquals(listOf(listOf("enoki.ts.net", item.id, "merge", null), listOf("enoki.ts.net", item.id, "dismiss", null)), presses)
+        assertEquals(listOf(listOf(item.id, "92cb8ccc", "merge", null), listOf(item.id, null, "dismiss", null)), presses)
     }
 
     @Test
-    fun `Reply asks for text first`() {
-        val item = show("item-list.json", "old-flag")
-        click("Reply")
+    fun `a picker's typed option asks for its text first`() {
+        val item = show("item-list.picker.json", "blocked-82893dd6")
+        screen.onNodeWithText("Send").assertDoesNotExist()
+        click("Type something else")
         assertTrue(presses.isEmpty())
-        screen.onNodeWithText("Send").assertIsNotEnabled()
-        screen.onNode(hasText("Reply") and hasSetTextAction()).performTextInput("Drop it")
+        screen.onNode(hasText("Type something else") and hasSetTextAction()).performTextInput("A pear")
         click("Send")
-        assertEquals(listOf(listOf("enoki.ts.net", item.id, "reply", "Drop it")), presses)
+        assertEquals(listOf(listOf(item.id, "blocked-82893dd6", "option-4-bcf13969", "A pear")), presses)
         screen.onNodeWithText("Send").assertDoesNotExist()
     }
 
     @Test
-    fun `a snooze offers its lengths`() {
-        val item = show("item-list.json", "old-flag")
+    fun `Snooze offers its lengths, and is the app's own`() {
+        show("item-list.json", "turn")
         screen.onNodeWithContentDescription("Snooze").performClick()
-        assertTrue(presses.isEmpty())
         screen.onNodeWithText("15m").assertIsDisplayed()
-        screen.onNodeWithText("1h").assertIsDisplayed()
         click("4h")
-        click("Snooze agent")
-        click("15m")
-        assertEquals(
-            listOf(listOf("enoki.ts.net", item.id, "snooze", "4h"), listOf("enoki.ts.net", item.id, "snooze-agent", "15m")),
-            presses,
-        )
+        assertEquals(listOf(240 * 60_000L), snoozes)
+        assertTrue(presses.isEmpty())
     }
 
     @Test
     fun `the subject's reference opens it`() {
-        show("item-list.json", "90aecfa2")
+        show("item-list.json", "turn")
         click("acme/api #570")
         val sent = shadowOf(screen.activity).nextStartedActivity
         assertEquals(Intent.ACTION_VIEW, sent.action)
@@ -206,7 +244,7 @@ class ScreenTest {
         val launcher = ComponentName("dev.herdr.app", "dev.herdr.app.Main")
         packages.addActivityIfNotPresent(launcher)
         packages.addIntentFilterForActivity(launcher, IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) })
-        show("item-list.json", "old-flag")
+        show("item-list.json", "turn")
         click("Jump")
         assertEquals(launcher, shadowOf(screen.activity).nextStartedActivity.component)
         assertEquals("Look for dnbg-plugins issue 214\nherdr & dnbg-plugins / 1 · enoki", ShadowToast.getTextOfLatestToast())
@@ -215,61 +253,58 @@ class ScreenTest {
 
     @Test
     fun `Jump says when the Herdr app is not installed`() {
-        show("item-list.json", "old-flag")
+        show("item-list.json", "turn")
         click("Jump")
         assertNull(shadowOf(screen.activity).nextStartedActivity)
         assertEquals("The Herdr app is not installed on this phone", ShadowToast.getTextOfLatestToast())
     }
 
+    private fun Item.reply(outcome: Outcome?, settled: Boolean = false) =
+        Press(1, this, null, action("reply"), Input(answers = listOf(Answer("old-flag", "Drop it"))), outcome, settled)
+
     @Test
     fun `each result shows on its card`() {
-        val item = show("item-list.json", "old-flag")
+        val item = show("item-list.json", "turn")
         fun shows(outcome: Outcome?, settled: Boolean, text: String) {
-            val press = Press(1, item, item.action("reply"), "Drop it", outcome, settled)
-            machines = machines.map { it.copy(presses = mapOf(press.shownOn to press)) }
+            machines = machines.map { it.copy(presses = mapOf(item.id to item.reply(outcome, settled))) }
             screen.onNodeWithText(text, substring = true).assertIsDisplayed()
         }
         shows(null, false, "Reply: running…")
-        screen.onNodeWithText("Reply").assertIsNotEnabled()
+        screen.onNodeWithText("Merge").assertIsNotEnabled()
         shows(Outcome.Done(null), true, "Reply: done")
-        screen.onNodeWithText("Reply").assertIsEnabled()
+        screen.onNodeWithText("Merge").assertIsEnabled()
         shows(Outcome.Done("Merged."), true, "Merged.")
         shows(Outcome.Stale, true, "nothing was done")
-        shows(Outcome.Failed("reply needs --text"), true, "reply needs --text")
+        shows(Outcome.Failed("Reply needs an answer"), true, "Reply needs an answer")
         shows(Outcome.Lost("timeout"), false, "no answer (timeout). Checking")
         shows(Outcome.Lost("timeout"), true, "The card is still here")
     }
 
     @Test
-    fun `a reply whose answer was lost can be sent again without typing it again`() {
-        val item = show("item-list.json", "old-flag")
-        val press = Press(1, item, item.action("reply"), "Drop it", Outcome.Lost("timeout"), settled = true)
-        machines = machines.map { it.copy(presses = mapOf(press.shownOn to press)) }
-        click("Reply")
+    fun `answers whose press was lost can be sent again without giving them again`() {
+        show("item-list.json", "turn") { m -> m.copy(presses = m.items.associate { it.id to it.reply(Outcome.Lost("timeout"), settled = true) }) }
         screen.onNode(hasText("Drop it") and hasSetTextAction()).assertIsDisplayed()
+        screen.onNodeWithText("Send").assertIsEnabled()
     }
 
     @Test
-    fun `what is typed is a draft, until Cancel drops it`() {
-        show("item-list.json", "old-flag")
-        click("Reply")
-        screen.onNode(hasSetTextAction()).performTextInput("Drop it")
-        click("Cancel")
-        assertEquals(listOf("reply" to "Drop it", "reply" to ""), drafts)
-    }
-
-    @Test
-    fun `a draft's input is open with its text after a restart`() {
-        show("item-list.json", "old-flag") { it.copy(unsent = listOf(Unsent(1, "agent", "reply", "Reply", "Drop it, bec", on = it.items.single().id))) }
+    fun `answers given are kept as a draft, and one that is restored shows`() {
+        show("item-list.json", "turn") {
+            it.copy(unsent = listOf(Unsent(1, "agent", null, "reply", "Reply", answers = listOf(Given("old-flag", "Keep the old flag?", "Drop it, bec")), on = it.items.single().id)))
+        }
         screen.onNode(hasText("Drop it, bec") and hasSetTextAction()).assertIsDisplayed()
+        box(0).performTextInput("No")
+        assertEquals(listOf(Answer("90aecfa2", "No"), Answer("old-flag", "Drop it, bec")), fills.last())
     }
 
     @Test
-    fun `what was not sent shows at the top with its text until dismissed`() {
-        show("item-list.json", "old-flag") { it.copy(unsent = listOf(Unsent(1, "plugins", "reply", "Reply", "Drop the flag, please", "nothing was done"))) }
+    fun `what was not sent shows at the top with its answers until dismissed`() {
+        show("item-list.json", "turn") {
+            it.copy(unsent = listOf(Unsent(1, "plugins", null, "reply", "Reply", answers = listOf(Given("old-flag", "Keep the old flag?", "Drop the flag, please")), reason = "nothing was done")))
+        }
         fun top(text: String) = screen.onNodeWithText(text).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
         assertTrue(top("plugins · enoki") < top("Reply: nothing was done"))
-        assertTrue(top("Drop the flag, please") < top("Snooze agent"))
+        assertTrue(top("Drop the flag, please") < top("Jump"))
         screen.onAllNodesWithContentDescription("Dismiss")[0].performClick()
         screen.onNodeWithText("Drop the flag, please").assertDoesNotExist()
         assertTrue(presses.isEmpty())
@@ -290,14 +325,14 @@ class ScreenTest {
             screen.onNodeWithText(text, substring = true).assertIsDisplayed()
             assertEquals(text, listOf(false, true), dismissAgain(1))
         }
-        machines = machines.map { it.copy(unsent = listOf(Unsent(1, "plugins", "reply", "Reply", "Drop the flag, please"))) }
+        machines = machines.map { it.copy(unsent = listOf(Unsent(1, "plugins", null, "reply", "Reply", answers = listOf(Given("k", "Q", "Drop the flag, please"))))) }
         added("Drop the flag, please")
         machines = machines.map { it.copy(unsent = emptyList()) } + Machine("cremini.ts.net", link = Link.Failed("timeout"))
         added("cremini: timeout")
         machines = machines.take(1)
         screen.waitForIdle()
         settle()
-        list(items.first().copy(id = "new", agent = items.first().agent.copy(address = "new", title = "a new agent")), *items.toTypedArray())
+        list(items.first().copy(id = "new:1:1:turn", agent = items.first().agent.copy(address = "new", title = "a new agent")), *items.toTypedArray())
         screen.onNodeWithText("a new agent").assertIsDisplayed()
     }
 
@@ -307,13 +342,17 @@ class ScreenTest {
         showMany()
         screen.onRoot().performTouchInput { swipeUp() }
         settle()
-        fun places() = (1..8).map { n ->
-            screen.onAllNodesWithContentDescription("Dismiss $n").fetchSemanticsNodes().map { it.boundsInRoot.top }
+        // Unclipped places, of the buttons composed both times: the list may compose another beyond its edge.
+        fun places() = (1..8).associateWith { n ->
+            screen.onAllNodesWithContentDescription("Dismiss $n").fetchSemanticsNodes().singleOrNull()?.positionInRoot?.y
         }
         val before = places()
         machines = machines + Machine("cremini.ts.net", link = Link.Failed("timeout"))
         screen.waitForIdle()
-        assertEquals(before, places())
+        val after = places()
+        val both = (1..8).filter { before[it] != null && after[it] != null }
+        assertTrue(both.isNotEmpty())
+        assertEquals(both.map { before[it] }, both.map { after[it] })
     }
 
     @Test
@@ -328,21 +367,21 @@ class ScreenTest {
         }
         assertTrue("scrolled", shown > 1)
         screen.onRoot().performTouchInput { click(button) }
-        assertEquals(listOf("many-$shown"), presses.map { it[1] })
+        assertEquals(listOf("many-$shown:1:1:turn"), presses.map { it[0] })
     }
 
     @Test
     fun `a machine that can't be reached shows why and when, with its buttons off`() {
-        show("item-list.json", "old-flag") { it.copy(link = Link.Failed("Unable to resolve host")) }
+        show("item-list.json", "turn") { it.copy(link = Link.Failed("Unable to resolve host")) }
         screen.onNodeWithText("enoki: Unable to resolve host · last read", substring = true).assertIsDisplayed()
         screen.onNodeWithText("As of", substring = true).assertIsDisplayed()
-        for (label in listOf("Reply", "Jump", "Snooze agent")) screen.onNodeWithText(label).assertIsNotEnabled()
+        for (label in listOf("Merge", "Jump")) screen.onNodeWithText(label).assertIsNotEnabled()
         screen.onNodeWithContentDescription("Dismiss").assertIsNotEnabled()
     }
 
     @Test
     fun `the subject's reference opens it when the machine can't be reached`() {
-        show("item-list.json", "90aecfa2") { it.copy(link = Link.Failed("Unable to resolve host")) }
+        show("item-list.json", "turn") { it.copy(link = Link.Failed("Unable to resolve host")) }
         click("acme/api #570")
         assertEquals("https://github.com/acme/api/pull/570", shadowOf(screen.activity).nextStartedActivity.dataString)
     }
@@ -355,43 +394,34 @@ class ScreenTest {
         assertEquals("left", listOf(false, true), pressesOfSecond())
         list(first, second)
         assertEquals("arrived", listOf(false, true), pressesOfSecond())
-        list(first.copy(ask = first.ask.copy(options = first.ask.options + "Ask again later")), second)
+        list(first.copy(asks = first.asks.map { it.copy(options = it.options + "Ask again later") }), second)
         assertEquals("changed height", listOf(false, true), pressesOfSecond())
     }
 
     @Test
-    fun `cards and an agent's buttons ignore a press just after a status line appeared or went`() {
+    fun `a card ignores a press just after a status line appeared or went`() {
         showTwo()
-        fun pressesOfAgent(): List<Boolean> = List(2) {
-            screen.onNodeWithText("Snooze agent").performClick()
-            val taken = screen.onAllNodesWithText("Snooze agent for").fetchSemanticsNodes().isNotEmpty()
-            if (taken) click("Cancel")
-            settle()
-            taken
-        }
         machines = machines + Machine("cremini.ts.net", link = Link.Failed("timeout"))
         screen.waitForIdle()
-        assertEquals(listOf(false, true), pressesOfAgent())
+        assertEquals(listOf(false, true), pressesOfSecond())
         machines = machines.take(1)
         screen.waitForIdle()
         assertEquals(listOf(false, true), pressesOfSecond())
     }
 
     @Test
-    fun `a card that gains Merge where Reply was ignores a press there at first`() {
-        val item = show("item-list.merge.json", "92cb8ccc")
-        val notReady = item.copy(ask = item.ask.copy(command = null), actions = item.actions.filter { it.id != "merge" })
-        // The same height, so that only the buttons change.
-        val ready = notReady.copy(actions = item.actions)
+    fun `an ask that gains Merge where another button was ignores a press there at first`() {
+        val item = show("item-list.json", "turn")
+        val merge = item.asks.first()
+        val rename = { a: Action -> if (a.id == "merge") a.copy(id = "later", label = "Merge") else a }
+        val notReady = item.copy(asks = listOf(merge.copy(actions = merge.actions.map(rename))) + item.asks.drop(1))
         list(notReady)
         settle()
-        val reply = screen.onNodeWithText("Reply").fetchSemanticsNode().boundsInRoot.center
-        fun pressThere() = screen.onRoot().performTouchInput { click(reply) }
-        list(ready)
+        val there = screen.onNodeWithText("Merge").fetchSemanticsNode().boundsInRoot.center
+        fun pressThere() = screen.onRoot().performTouchInput { click(there) }
+        list(item)
         pressThere()
-        click("Reply")
         assertEquals(emptyList<Any>(), presses)
-        screen.onNodeWithText("Send").assertDoesNotExist()
         screen.onNodeWithContentDescription("Dismiss").performClick()
         assertEquals("a button that did not move", listOf("dismiss"), presses.map { it[2] })
         settle()
@@ -401,22 +431,22 @@ class ScreenTest {
 
     @Test
     fun `the buttons a press opens work at once`() {
-        show("item-list.json", "old-flag")
+        show("item-list.json", "turn")
         screen.onNodeWithContentDescription("Snooze").performClick()
         click("1h")
-        assertEquals(listOf("1h"), presses.map { it[3] })
+        assertEquals(listOf(60 * 60_000L), snoozes)
     }
 
     @Test
     fun `a change below a card turns no press on it away`() {
         val (first, second) = showTwo()
-        list(first, second, first.copy(id = first.id + "-3", ask = first.ask.copy(text = "A third question")))
+        list(first, second, another(first, 3, "A third question"))
         assertEquals(listOf(true, true), pressesOfSecond())
     }
 
     @Test
     fun `machines are added and removed`() {
-        show("item-list.json", "old-flag")
+        show("item-list.json", "turn")
         click("Machines")
         click("Remove")
         screen.onNodeWithText("Add").assertIsNotEnabled()

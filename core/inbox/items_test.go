@@ -1,17 +1,12 @@
 package inbox
 
 import (
-	"encoding/json"
 	"reflect"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/herdr"
 )
-
-const now = int64(1_800_000_000_000)
 
 // twoAsks is an ended label of two asks, each with an id, at turn.
 func twoAsks(turn uint64) AskLabel {
@@ -33,13 +28,21 @@ func id(address string, turn, key string) string { return ItemID(address, agentP
 func kinds(its []Item) []string {
 	out := make([]string, len(its))
 	for i, it := range its {
-		out[i] = it.Ask.Kind
+		out[i] = it.Asks[0].Kind
+	}
+	return out
+}
+
+func askKinds(it Item) []string {
+	out := make([]string, len(it.Asks))
+	for i, a := range it.Asks {
+		out[i] = a.Kind
 	}
 	return out
 }
 
 // TestCardDecision has one case per row of ARCHITECTURE.md's card decision
-// table, run through TerminalItems, which `ls` and `act` both decide through.
+// table, run through TerminalItem, which `ls` and `act` both decide through.
 func TestCardDecision(t *testing.T) {
 	const screen = "SCREEN TEXT"
 	ended := writerLabel(t, 5, true)
@@ -54,7 +57,8 @@ func TestCardDecision(t *testing.T) {
 		state string
 		turn  uint64
 		label string
-		// kinds are the cards' kinds, and turn the turn key of their ids.
+		// kinds are the kinds of the card's asks, none without a card, and
+		// turnKey the turn key of its id.
 		kinds   []string
 		turnKey string
 	}{
@@ -87,16 +91,16 @@ func TestCardDecision(t *testing.T) {
 			term.Status.Msg = "the status message"
 			f := newFakeHC(term)
 			f.screens["t1"] = screen
-			got := f.inbox().TerminalItems(t.Context(), term)
-			if len(got) != len(c.kinds) || (len(got) > 0 && !reflect.DeepEqual(kinds(got), c.kinds)) {
-				t.Fatalf("kinds = %v, want %v", kinds(got), c.kinds)
+			it, ok := f.inbox().TerminalItem(t.Context(), term)
+			if ok != (c.kinds != nil) || (ok && !reflect.DeepEqual(askKinds(it), c.kinds)) {
+				t.Fatalf("card %v of kinds %v, want %v", ok, askKinds(it), c.kinds)
 			}
-			for _, it := range got {
-				if !strings.HasPrefix(it.ID, id("t1", c.turnKey, "")) {
-					t.Errorf("id %s, want turn %s", it.ID, c.turnKey)
-				}
-				if strings.Contains(it.Ask.Text, screen) {
-					t.Errorf("%s shows the screen: %q", it.ID, it.Ask.Text)
+			if ok && !strings.HasPrefix(it.ID, id("t1", c.turnKey, "")) {
+				t.Errorf("id %s, want turn %s", it.ID, c.turnKey)
+			}
+			for _, a := range it.Asks {
+				if strings.Contains(a.Text, screen) {
+					t.Errorf("%s shows the screen: %q", it.ID, a.Text)
 				}
 			}
 			for _, call := range f.calls {
@@ -111,7 +115,7 @@ func TestCardDecision(t *testing.T) {
 func TestNotAnAgent(t *testing.T) {
 	plain := herdr.Terminal{Address: "t1", Turn: 3, Labels: map[string]string{}}
 	noApp := herdr.Terminal{Address: "t2", Turn: 3, Status: &herdr.Status{State: StateIdle}}
-	if got := items(t, newFakeHC(plain, noApp), now); len(got) != 0 {
+	if got := items(t, newFakeHC(plain, noApp)); len(got) != 0 {
 		t.Errorf("ids = %v, want none", ids(got))
 	}
 }
@@ -122,8 +126,8 @@ func TestStatusCards(t *testing.T) {
 		withMsg.Status.App, withMsg.Status.Msg = "pi", "Pick one\n1. yes\n2. no"
 		bare := agent("t2", StateBlocked, 3, nil)
 		bare.Status.App, bare.Status.Kind = "pi", "permission"
-		got := items(t, newFakeHC(withMsg, bare), now)
-		if len(got) != 2 || got[0].Ask.Text != "Pick one\n1. yes\n2. no" || got[1].Ask.Text != "Needs you (permission)" {
+		got := items(t, newFakeHC(withMsg, bare))
+		if len(got) != 2 || got[0].Asks[0].Text != "Pick one\n1. yes\n2. no" || got[1].Asks[0].Text != "Needs you (permission)" {
 			t.Fatalf("items = %+v", got)
 		}
 		if got[0].Source != SourceStatus {
@@ -134,8 +138,8 @@ func TestStatusCards(t *testing.T) {
 	t.Run("error shows the status message, or the default", func(t *testing.T) {
 		withMsg := agent("t1", StateError, 3, nil)
 		withMsg.Status.Msg = "API Error: overloaded"
-		got := items(t, newFakeHC(withMsg, agent("t2", StateError, 3, nil)), now)
-		if len(got) != 2 || got[0].Ask.Text != "API Error: overloaded" || got[1].Ask.Text != "The agent reported an error" {
+		got := items(t, newFakeHC(withMsg, agent("t2", StateError, 3, nil)))
+		if len(got) != 2 || got[0].Asks[0].Text != "API Error: overloaded" || got[1].Asks[0].Text != "The agent reported an error" {
 			t.Fatalf("items = %+v", got)
 		}
 	})
@@ -144,21 +148,21 @@ func TestStatusCards(t *testing.T) {
 		got := items(t, newFakeHC(
 			agent("t1", StateDone, 3, nil),
 			agent("t2", StateDone, 3, map[string]string{AskLabelKey: `{"version":1,"writer":"w","pid":100,"turn":3,"asks":[]}`}),
-		), now)
+		))
 		if len(got) != 2 {
 			t.Fatalf("items = %+v", got)
 		}
-		if got[0].Ask.Text != "The agent stopped without declaring its next steps." {
-			t.Errorf("missing label: text = %q", got[0].Ask.Text)
+		if got[0].Asks[0].Text != "The agent stopped without declaring its next steps." {
+			t.Errorf("missing label: text = %q", got[0].Asks[0].Text)
 		}
-		if !strings.HasPrefix(got[1].Ask.Text, got[0].Ask.Text) || !strings.Contains(got[1].Ask.Text, "ended is missing") {
-			t.Errorf("invalid label: text = %q, want the fallback with the validation error", got[1].Ask.Text)
+		if !strings.HasPrefix(got[1].Asks[0].Text, got[0].Asks[0].Text) || !strings.Contains(got[1].Asks[0].Text, "ended is missing") {
+			t.Errorf("invalid label: text = %q, want the fallback with the validation error", got[1].Asks[0].Text)
 		}
 	})
 }
 
-// Every card has Jump and Snooze agent; each source's other buttons follow
-// ARCHITECTURE.md's card decision.
+// Each card's buttons, and those of its asks, follow ARCHITECTURE.md's card
+// decision.
 func TestButtons(t *testing.T) {
 	blocked := agent("t1", StateBlocked, 3, nil)
 	blocked.Status.App = "pi"
@@ -168,82 +172,83 @@ func TestButtons(t *testing.T) {
 		agent("t3", StateDone, 3, nil),
 		agent("t4", StateDone, 3, map[string]string{AskLabelKey: writerLabel(t, 3, true)}),
 	)
-	want := map[string][]string{
-		"t1": {ActJump, ActSnooze, ActSnoozeAgent},
-		"t2": {ActJump, ActDismiss, ActSnooze, ActSnoozeAgent},
-		"t3": {ActJump, ActDismiss, ActSnooze, ActSnoozeAgent},
-		"t4": {ActReply, ActJump, ActDismiss, ActSnooze, ActSnoozeAgent},
+	its, _, err := mergeInbox(f, &fakePerformer{}).Items(t.Context())
+	if err != nil || len(its) != 4 {
+		t.Fatalf("ids = %v, %v", ids(its), err)
 	}
-	got := items(t, f, now)
-	if len(got) != 5 {
-		t.Fatalf("ids = %v", ids(got))
-	}
-	for _, it := range got {
-		if a := actionIDs(it.Actions); !reflect.DeepEqual(a, want[it.Agent.Address]) {
-			t.Errorf("%s (%s): actions = %v, want %v", it.ID, it.Ask.Kind, a, want[it.Agent.Address])
+	for i, want := range []struct {
+		card []string
+		asks [][]string
+	}{
+		{[]string{ActJump}, [][]string{{}}},
+		{[]string{ActJump, ActDismiss}, [][]string{{}}},
+		{[]string{ActJump, ActDismiss}, [][]string{{}}},
+		{[]string{ActReply, ActJump, ActDismiss}, [][]string{{ActMerge}, {}}},
+	} {
+		it := its[i]
+		var asks [][]string
+		for _, a := range it.Asks {
+			asks = append(asks, actionIDs(a.Actions))
+		}
+		if got := actionIDs(it.Actions); !reflect.DeepEqual(got, want.card) || !reflect.DeepEqual(asks, want.asks) {
+			t.Errorf("%s: actions = %v, asks' %v, want %v and %v", it.ID, got, asks, want.card, want.asks)
 		}
 	}
 }
 
-func TestAgentActionsAreTheSameOnEveryItem(t *testing.T) {
-	f := newFakeHC(agent("t1", StateIdle, 7, map[string]string{AskLabelKey: labelJSON(t, twoAsks(7))}))
-	its := items(t, f, now)
-	agentActions := func(it Item) []Action {
-		var out []Action
-		for _, a := range it.Actions {
-			if a.Scope == ScopeAgent {
-				out = append(out, a)
-			}
-		}
-		return out
-	}
-	first := agentActions(its[0])
-	if got, want := actionIDs(first), []string{ActJump, ActSnoozeAgent}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("agent-scope actions = %v, want %v", got, want)
-	}
-	for _, it := range its[1:] {
-		if !reflect.DeepEqual(agentActions(it), first) {
-			t.Errorf("%s agent actions %+v differ from %+v", it.ID, agentActions(it), first)
-		}
-	}
-}
-
-func TestAskCards(t *testing.T) {
+// A turn that ends with several asks makes one card with all of them, which
+// the blocked card takes the place of while the agent is blocked.
+func TestAskCard(t *testing.T) {
 	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{AskLabelKey: labelJSON(t, twoAsks(7))}))
-	its := items(t, f, now)
-	if want := []string{id("t1", "w7", "m"), id("t1", "w7", "q")}; !reflect.DeepEqual(ids(its), want) {
+	its := items(t, f)
+	if want := []string{"t1:100:w7:turn"}; !reflect.DeepEqual(ids(its), want) {
 		t.Fatalf("ids = %v, want %v", ids(its), want)
 	}
-	if !reflect.DeepEqual(its[0].Ask, Ask{Kind: KindMerge, Text: "Merge it", Command: "gh pr merge 1"}) {
-		t.Errorf("ask 0 = %+v", its[0].Ask)
+	it := its[0]
+	want := []Ask{
+		{Key: "m", Kind: KindMerge, Text: "Merge it", Command: "gh pr merge 1", Subject: &Subject{URL: "https://github.com/o/r/pull/1"}, Actions: []Action{}},
+		{Key: "q", Kind: KindQuestion, Text: "Which?", Options: []string{"a", "b"}, Actions: []Action{}},
 	}
-	if its[0].Subject == nil || its[0].Subject.URL != "https://github.com/o/r/pull/1" {
-		t.Errorf("subject 0 = %+v", its[0].Subject)
+	if !reflect.DeepEqual(it.Asks, want) || it.Source != SourceLabel {
+		t.Errorf("source %s, asks = %+v, want %+v", it.Source, it.Asks, want)
 	}
-	if !reflect.DeepEqual(its[1].Ask.Options, []string{"a", "b"}) || its[1].Subject != nil {
-		t.Errorf("item 1 = %+v", its[1])
+
+	f.terms["t1"].Status.State = StateBlocked
+	if got := items(t, f); len(got) != 1 || !reflect.DeepEqual(kinds(got), []string{KindBlocked}) || got[0].ID == it.ID {
+		t.Errorf("blocked: items = %+v, want the blocked card alone", got)
 	}
-	for _, it := range its {
-		if it.Source != SourceLabel {
-			t.Errorf("source = %q, want %s", it.Source, SourceLabel)
-		}
+	f.terms["t1"].Status.State = StateDone
+	if got := ids(items(t, f)); !reflect.DeepEqual(got, []string{it.ID}) {
+		t.Errorf("no longer blocked: ids = %v, want %s", got, it.ID)
+	}
+	f.terms["t1"].Labels[AskLabelKey] = writerLabel(t, 8, true)
+	if got := ids(items(t, f)); !reflect.DeepEqual(got, []string{"t1:100:w8:turn"}) {
+		t.Errorf("next turn: ids = %v", got)
 	}
 }
 
-// A card's key comes from what it shows, never where it sits in the label.
-func TestCardKeys(t *testing.T) {
-	cardsOf := func(t *testing.T, asks ...LabelAsk) []Item {
+// An ask's key comes from what it asks, never where it sits in the label.
+func TestAskKeys(t *testing.T) {
+	asksOf := func(t *testing.T, asks ...LabelAsk) []string {
 		t.Helper()
 		l := AskLabel{Version: 1, Writer: "test", Pid: agentPid, Turn: 7, Ended: true, Asks: asks}
-		return items(t, newFakeHC(agent("t1", StateDone, 7, map[string]string{AskLabelKey: labelJSON(t, l)})), now)
+		its := items(t, newFakeHC(agent("t1", StateDone, 7, map[string]string{AskLabelKey: labelJSON(t, l)})))
+		if len(its) != 1 || its[0].ID != id("t1", "w7", askCardKey) {
+			t.Fatalf("ids = %v, want the turn's card", ids(its))
+		}
+		var keys []string
+		for _, a := range its[0].Asks {
+			keys = append(keys, a.Key)
+		}
+		return keys
 	}
 	a := LabelAsk{Kind: KindCheck, Text: "Try it", Subject: "https://x.y/1"}
 	b := LabelAsk{Kind: KindQuestion, Text: "Which?"}
 
-	t.Run("reordered asks keep their ids", func(t *testing.T) {
-		ab, ba := cardsOf(t, a, b), cardsOf(t, b, a)
-		if ab[0].ID != ba[1].ID || ab[1].ID != ba[0].ID || ab[0].ID == ab[1].ID {
-			t.Errorf("ids %v and %v", ids(ab), ids(ba))
+	t.Run("reordered asks keep their keys", func(t *testing.T) {
+		ab, ba := asksOf(t, a, b), asksOf(t, b, a)
+		if ab[0] != ba[1] || ab[1] != ba[0] || ab[0] == ab[1] {
+			t.Errorf("keys %v and %v", ab, ba)
 		}
 	})
 
@@ -252,72 +257,43 @@ func TestCardKeys(t *testing.T) {
 		withID.ID = "try"
 		changed := withID
 		changed.Text = "Try it again"
-		before, after := cardsOf(t, withID), cardsOf(t, changed)
-		if before[0].ID != id("t1", "w7", "try") || after[0].ID != before[0].ID {
-			t.Errorf("ids %v then %v", ids(before), ids(after))
+		if before, after := asksOf(t, withID), asksOf(t, changed); before[0] != "try" || after[0] != "try" {
+			t.Errorf("keys %v then %v", before, after)
 		}
 		other := a
 		other.Text = "Try it again"
-		if cardsOf(t, a)[0].ID == cardsOf(t, other)[0].ID {
-			t.Error("an ask without an id kept its id through a change of text")
+		if asksOf(t, a)[0] == asksOf(t, other)[0] {
+			t.Error("an ask without an id kept its key through a change of text")
 		}
 	})
 
-	t.Run("an ask reusing an earlier ask's id gets a card of its own", func(t *testing.T) {
+	t.Run("an ask reusing an earlier ask's id gets a key of its own", func(t *testing.T) {
 		first, second := a, b
 		first.ID, second.ID = "x", "x"
-		got := cardsOf(t, first, second)
-		if len(got) != 2 || got[0].ID != id("t1", "w7", "x") || got[1].ID == got[0].ID || got[1].Ask.Text != "Which?" {
-			t.Errorf("items = %+v, want both asks, the second keyed on its content", got)
+		if got := asksOf(t, first, second); len(got) != 2 || got[0] != "x" || got[1] != asksOf(t, b)[0] {
+			t.Errorf("keys = %v, want both asks, the second keyed on its content", got)
 		}
 	})
 
-	t.Run("identical asks are one card", func(t *testing.T) {
-		if got := cardsOf(t, a, b, a); len(got) != 2 {
-			t.Errorf("ids = %v, want two", ids(got))
+	t.Run("identical asks are one ask", func(t *testing.T) {
+		if got := asksOf(t, a, b, a); len(got) != 2 {
+			t.Errorf("keys = %v, want two", got)
 		}
 		x, y := b, b
 		x.ID, y.ID = "x", "y"
 		for _, pair := range [][2]LabelAsk{{x, x}, {x, y}} {
-			if got := cardsOf(t, pair[0], pair[1]); len(got) != 1 || got[0].ID != id("t1", "w7", "x") {
-				t.Errorf("ids %q, %q: ids = %v, want one keyed on x", pair[0].ID, pair[1].ID, ids(got))
+			if got := asksOf(t, pair[0], pair[1]); !reflect.DeepEqual(got, []string{"x"}) {
+				t.Errorf("ids %q, %q: keys = %v, want x alone", pair[0].ID, pair[1].ID, got)
 			}
 		}
 	})
-
-	t.Run("card ids carry the foreground pid", func(t *testing.T) {
-		if got := cardsOf(t, b)[0].ID; !strings.HasPrefix(got, "t1:100:w7:") {
-			t.Errorf("id = %s", got)
-		}
-	})
-}
-
-// On one turn, a status card of another kind is another card: dismissing the
-// first leaves the second shown.
-func TestStatusCardKinds(t *testing.T) {
-	f := newFakeHC(agent("t1", StateDone, 4, nil))
-	stopped := items(t, f, now)
-	if len(stopped) != 1 || stopped[0].Ask.Kind != KindStopped {
-		t.Fatalf("items = %+v", stopped)
-	}
-	if res := f.inbox().Act(t.Context(), Press{ItemID: stopped[0].ID, ActionID: ActDismiss}, time.UnixMilli(now)); res.Result != ResultOK {
-		t.Fatalf("dismiss = %+v", res)
-	}
-	if got := items(t, f, now); len(got) != 0 {
-		t.Fatalf("after dismissing: ids = %v", ids(got))
-	}
-	f.terms["t1"].Status.State = StateError
-	got := items(t, f, now)
-	if len(got) != 1 || got[0].Ask.Kind != KindError || got[0].ID == stopped[0].ID {
-		t.Errorf("error card = %+v, want one shown with another id than %s", got, stopped[0].ID)
-	}
 }
 
 func TestOneTerminalDoesNotHideTheRest(t *testing.T) {
 	f := newFakeHC(agent("t1", StateBlocked, 1, nil), agent("t2", StateIdle, 1, nil), agent("t3", StateBlocked, 1, nil))
 	f.listed = []string{"t0"}
 	f.fail["t2"] = true
-	its, errs, err := f.inbox().Items(t.Context(), now)
+	its, errs, err := f.inbox().Items(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,7 +308,7 @@ func TestOneTerminalDoesNotHideTheRest(t *testing.T) {
 func TestAddedMachinesTerminalsAreLeftToThatMachine(t *testing.T) {
 	f := newFakeHC(agent("t1", StateBlocked, 1, nil), agent("cremini/t1m", StateBlocked, 3, nil))
 	f.machines = []string{"cremini"}
-	if got := items(t, f, now); len(got) != 1 || got[0].Agent.Address != "t1" {
+	if got := items(t, f); len(got) != 1 || got[0].Agent.Address != "t1" {
 		t.Errorf("ids = %v, want the local terminal's alone", ids(got))
 	}
 	for _, c := range f.calls {
@@ -342,123 +318,72 @@ func TestAddedMachinesTerminalsAreLeftToThatMachine(t *testing.T) {
 	}
 }
 
-func hiddenLabel(t *testing.T, f *fakeHC) Hidden {
-	t.Helper()
-	var h Hidden
-	if err := json.Unmarshal([]byte(f.terms["t1"].Labels[HiddenKey]), &h); err != nil {
-		t.Fatalf("%s = %q: %v", HiddenKey, f.terms["t1"].Labels[HiddenKey], err)
-	}
-	return h
-}
-
-func TestHiding(t *testing.T) {
-	start := time.UnixMilli(now)
-	hour := now + time.Hour.Milliseconds()
-	press := func(t *testing.T, f *fakeHC, item, action string, d time.Duration, at time.Time) {
+func TestDismiss(t *testing.T) {
+	dismiss := func(t *testing.T, f *fakeHC, item string) ActResult {
 		t.Helper()
-		if d == 0 {
-			d = DefaultSnooze
-		}
-		res := f.inbox().Act(t.Context(), Press{ItemID: item, ActionID: action, For: d}, at)
-		if res.Result != ResultOK {
-			t.Fatalf("act %s %s = %+v", item, action, res)
-		}
+		return f.inbox().Act(t.Context(), Press{ItemID: item, ActionID: ActDismiss})
 	}
-	atTurn := func(n uint64) map[string]string {
-		return map[string]string{AskLabelKey: writerLabel(t, n, true)}
+	asking := func(t *testing.T, turn uint64) *fakeHC {
+		return newFakeHC(agent("t1", StateDone, turn, map[string]string{AskLabelKey: writerLabel(t, turn, true)}))
 	}
 
-	t.Run("a dismissal hides its card for its turn, and the same ask shows again on the next", func(t *testing.T) {
-		f := newFakeHC(agent("t1", StateDone, 7, atTurn(7)))
-		press(t, f, id("t1", "w7", "m"), ActDismiss, 0, start)
-		if got, want := ids(items(t, f, now)), []string{id("t1", "w7", "q")}; !reflect.DeepEqual(got, want) {
-			t.Errorf("ids = %v, want %v", got, want)
+	t.Run("a dismissal hides its card for its turn, and the next turn's shows", func(t *testing.T) {
+		f := asking(t, 7)
+		card := id("t1", "w7", askCardKey)
+		if res := dismiss(t, f, card); res.Result != ResultOK {
+			t.Fatalf("dismiss = %+v", res)
 		}
-		if h := hiddenLabel(t, f); !reflect.DeepEqual(h, Hidden{Pid: agentPid, Dismissed: map[string]string{"m": "w7"}}) {
-			t.Errorf("hidden = %+v", h)
+		if got := f.terms["t1"].Labels[HiddenKey]; got != card {
+			t.Errorf("%s = %q, want the card's id", HiddenKey, got)
+		}
+		if got := items(t, f); len(got) != 0 {
+			t.Errorf("ids = %v, want none", ids(got))
+		}
+		if res := dismiss(t, f, card); res.Result != ResultStale {
+			t.Errorf("dismissing it again = %+v, want stale", res)
 		}
 		f.terms["t1"].Labels[AskLabelKey] = writerLabel(t, 8, true)
-		if got, want := ids(items(t, f, now)), []string{id("t1", "w8", "m"), id("t1", "w8", "q")}; !reflect.DeepEqual(got, want) {
+		if got, want := ids(items(t, f)), []string{id("t1", "w8", askCardKey)}; !reflect.DeepEqual(got, want) {
 			t.Errorf("next turn: ids = %v, want %v", got, want)
 		}
 	})
 
-	t.Run("a snooze hides its card across turns until its deadline", func(t *testing.T) {
-		f := newFakeHC(agent("t1", StateDone, 7, atTurn(7)))
-		press(t, f, id("t1", "w7", "m"), ActSnooze, 15*time.Minute, start)
-		until := now + 15*time.Minute.Milliseconds()
-		if h := hiddenLabel(t, f); h.Snoozed["m"] != until {
-			t.Errorf("hidden = %+v, want m snoozed until %d", h, until)
-		}
-		f.terms["t1"].Labels[AskLabelKey] = writerLabel(t, 8, true)
-		if got, want := ids(items(t, f, until-1)), []string{id("t1", "w8", "q")}; !reflect.DeepEqual(got, want) {
-			t.Errorf("next turn, before the deadline: ids = %v, want %v", got, want)
-		}
-		if got := items(t, f, until); len(got) != 2 {
-			t.Errorf("at the deadline: ids = %v, want both", ids(got))
+	t.Run("another agent in the terminal, at the same turn, shows its card", func(t *testing.T) {
+		f := asking(t, 7)
+		dismiss(t, f, id("t1", "w7", askCardKey))
+		l := twoAsks(7)
+		l.Pid = agentPid + 1
+		f.terms["t1"].Foreground.Pid = l.Pid
+		f.terms["t1"].Labels[AskLabelKey] = labelJSON(t, l)
+		if got := items(t, f); len(got) != 1 {
+			t.Errorf("ids = %v, want its card", ids(got))
 		}
 	})
 
-	t.Run("an agent snooze hides every card across turns until its deadline", func(t *testing.T) {
-		f := newFakeHC(agent("t1", StateDone, 7, atTurn(7)))
-		press(t, f, id("t1", "w7", "q"), ActSnoozeAgent, 0, start)
-		if h := hiddenLabel(t, f); h.Agent != hour {
-			t.Errorf("hidden = %+v, want the agent snoozed until %d", h, hour)
+	t.Run("a status card of another kind shows on the same turn", func(t *testing.T) {
+		f := newFakeHC(agent("t1", StateDone, 4, nil))
+		stopped := items(t, f)[0]
+		dismiss(t, f, stopped.ID)
+		if got := items(t, f); len(got) != 0 {
+			t.Fatalf("after dismissing: ids = %v", ids(got))
 		}
-		f.terms["t1"].Labels[AskLabelKey] = writerLabel(t, 8, true)
-		if got := items(t, f, hour-1); len(got) != 0 {
-			t.Errorf("before the deadline: ids = %v, want none", ids(got))
-		}
-		if got := items(t, f, hour); len(got) != 2 {
-			t.Errorf("at the deadline: ids = %v, want both", ids(got))
+		f.terms["t1"].Status.State = StateError
+		if got := items(t, f); len(got) != 1 || got[0].Asks[0].Kind != KindError {
+			t.Errorf("items = %+v, want the error card", got)
 		}
 	})
 
-	t.Run("a write drops dismissals from other turns and ended snoozes", func(t *testing.T) {
-		f := newFakeHC(agent("t1", StateDone, 8, atTurn(8)))
-		f.terms["t1"].Labels[HiddenKey] = `{"pid":100,"dismissed":{"old":"w7","m":"w8"},"snoozed":{"gone":` +
-			strconv.FormatInt(now-1, 10) + `,"kept":` + strconv.FormatInt(hour, 10) + `},"agent":` + strconv.FormatInt(now-1, 10) + `}`
-		press(t, f, id("t1", "w8", "q"), ActDismiss, 0, start)
-		want := Hidden{Pid: agentPid, Dismissed: map[string]string{"m": "w8", "q": "w8"}, Snoozed: map[string]int64{"kept": hour}}
-		if h := hiddenLabel(t, f); !reflect.DeepEqual(h, want) {
-			t.Errorf("hidden = %+v, want %+v", h, want)
-		}
-	})
-
-	t.Run("hiding written for another pid hides nothing and is dropped on write", func(t *testing.T) {
-		f := newFakeHC(agent("t1", StateDone, 7, atTurn(7)))
-		f.terms["t1"].Labels[HiddenKey] = `{"pid":99,"dismissed":{"m":"w7"},"agent":` + strconv.FormatInt(hour, 10) + `}`
-		if got := items(t, f, now); len(got) != 2 {
-			t.Errorf("ids = %v, want both", ids(got))
-		}
-		press(t, f, id("t1", "w7", "q"), ActDismiss, 0, start)
-		if h := hiddenLabel(t, f); !reflect.DeepEqual(h, Hidden{Pid: agentPid, Dismissed: map[string]string{"q": "w7"}}) {
-			t.Errorf("hidden = %+v", h)
-		}
-	})
-
-	t.Run("a dismissal under one counter does not hide a turn of the other", func(t *testing.T) {
-		f := newFakeHC(agent("t1", StateDone, 5, nil))
-		stopped := items(t, f, now)[0]
-		f.terms["t1"].Labels[HiddenKey] = `{"pid":100,"dismissed":{"` + stopped.key + `":"w5"}}`
-		if got := items(t, f, now); len(got) != 1 {
-			t.Errorf("ids = %v, want the fallback card", ids(got))
-		}
-	})
-
-	t.Run("a hidden label that does not parse hides nothing", func(t *testing.T) {
-		f := newFakeHC(agent("t1", StateDone, 7, atTurn(7)))
-		f.terms["t1"].Labels[HiddenKey] = `{"pid":100,"dismissed":{"m":7}}`
-		if got := items(t, f, now); len(got) != 2 {
-			t.Errorf("ids = %v, want both", ids(got))
+	t.Run("a label of the version before hides nothing", func(t *testing.T) {
+		f := asking(t, 7)
+		f.terms["t1"].Labels[HiddenKey] = `{"pid":100,"dismissed":{"m":"w7","q":"w7","turn":"w7"},"agent":9007199254740991}`
+		if got := items(t, f); len(got) != 1 {
+			t.Errorf("ids = %v, want the card", ids(got))
 		}
 	})
 
 	t.Run("a blocked card has no dismiss", func(t *testing.T) {
 		f := newFakeHC(agent("t1", StateBlocked, 7, nil))
-		it := items(t, f, now)[0]
-		res := f.inbox().Act(t.Context(), Press{ItemID: it.ID, ActionID: ActDismiss}, start)
-		if res.Result != ResultStale || len(f.writes()) != 0 {
+		if res := dismiss(t, f, items(t, f)[0].ID); res.Result != ResultStale || len(f.writes()) != 0 {
 			t.Errorf("dismiss on blocked = %+v, writes %v", res, f.writes())
 		}
 	})

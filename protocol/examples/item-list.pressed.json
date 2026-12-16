@@ -1,19 +1,25 @@
 {
-  "version": 1,
+  "version": 2,
   "items": [
     {
-      "id": "t12:48810:w9:old-flag",
+      "id": "t12:48810:w9:turn",
       "agent": { "address": "t12", "where": "dnbg-plugins / 1", "title": "dnbg-plugins issue 214", "harness": "claude-code", "status": "idle" },
-      "ask": { "kind": "question", "text": "Keep the old flag?", "options": ["Keep it", "Drop it"] },
+      "asks": [
+        {
+          "key": "old-flag",
+          "kind": "question",
+          "text": "Keep the old flag?",
+          "options": ["Keep it", "Drop it"],
+          "actions": []
+        }
+      ],
       "actions": [
-        { "id": "reply", "label": "Reply", "kind": "effect", "scope": "item", "input": "text" },
-        { "id": "jump", "label": "Jump", "kind": "navigate", "scope": "agent", "target": { "terminal": "t12" } },
-        { "id": "dismiss", "label": "Dismiss", "kind": "effect", "scope": "item" },
-        { "id": "snooze", "label": "Snooze", "kind": "effect", "scope": "item", "input": "duration" },
-        { "id": "snooze-agent", "label": "Snooze agent", "kind": "effect", "scope": "agent", "input": "duration" }
+        { "id": "reply", "label": "Reply", "kind": "effect", "input": "answers" },
+        { "id": "jump", "label": "Jump", "kind": "navigate", "target": { "terminal": "t12" } },
+        { "id": "dismiss", "label": "Dismiss", "kind": "effect" }
       ],
       "source": "label"
     }
   ],
-  "pressed": ["t12:48810:w9:old-flag"]
+  "pressed": ["t12:48810:w9:turn"]
 }

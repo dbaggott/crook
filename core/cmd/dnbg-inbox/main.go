@@ -2,7 +2,7 @@
 // and carries out the operator's presses on those asks.
 //
 //	dnbg-inbox ls [--json]
-//	dnbg-inbox act <item-id> <action-id> [--text <text>] [--for <duration>]
+//	dnbg-inbox act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]...
 //	dnbg-inbox serve
 package main
 
@@ -17,7 +17,6 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/config"
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/github"
@@ -29,13 +28,13 @@ import (
 
 const usage = `usage:
   dnbg-inbox ls [--json]
-  dnbg-inbox act <item-id> <action-id> [--text <text>] [--for <duration>]
+  dnbg-inbox act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]...
   dnbg-inbox serve
 `
 
 func main() {
 	in := newInbox(herdr.ExecRunner{}, github.ExecRunner{}, workflow.NewPerformer(workflow.ExecRunner{}))
-	os.Exit(run(context.Background(), in, os.Args[1:], time.Now, os.Stdout, os.Stderr))
+	os.Exit(run(context.Background(), in, os.Args[1:], os.Stdout, os.Stderr))
 }
 
 // newInbox is the inbox with every subject provider registered.
@@ -49,18 +48,18 @@ func newInbox(hc herdr.Runner, gh github.Runner, performer inbox.Performer) *inb
 // run is the command with its dependencies passed in; it returns the exit
 // code: 0 when it did what was asked, or found the item stale; 1 on an
 // error; 2 on a usage error.
-func run(ctx context.Context, in *inbox.Inbox, args []string, now func() time.Time, stdout, stderr io.Writer) int {
+func run(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprint(stderr, usage)
 		return 2
 	}
 	switch args[0] {
 	case "ls":
-		return ls(ctx, in, args[1:], now, stdout, stderr)
+		return ls(ctx, in, args[1:], stdout, stderr)
 	case "act":
-		return act(ctx, in, args[1:], now, stdout, stderr)
+		return act(ctx, in, args[1:], stdout, stderr)
 	case "serve":
-		return serveCards(ctx, in, args[1:], now, stderr)
+		return serveCards(ctx, in, args[1:], stderr)
 	case "-h", "--help", "help":
 		fmt.Fprint(stdout, usage)
 		return 0
@@ -69,14 +68,14 @@ func run(ctx context.Context, in *inbox.Inbox, args []string, now func() time.Ti
 	return 2
 }
 
-func ls(ctx context.Context, in *inbox.Inbox, args []string, now func() time.Time, stdout, stderr io.Writer) int {
+func ls(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("ls", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	asJSON := fs.Bool("json", false, "print the item list as JSON")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return 2
 	}
-	items, errs, err := in.Items(ctx, now().UnixMilli())
+	items, errs, err := in.Items(ctx)
 	if err != nil {
 		fmt.Fprintf(stderr, "dnbg-inbox ls: %v\n", err)
 		return 1
@@ -85,20 +84,38 @@ func ls(ctx context.Context, in *inbox.Inbox, args []string, now func() time.Tim
 		fmt.Fprintf(stderr, "dnbg-inbox ls: skipped a terminal: %v\n", e)
 	}
 	if *asJSON {
+		items = inbox.WithReadings(items, in.Read(ctx, inbox.Subjects(items)))
 		return writeJSON(stdout, stderr, inbox.ItemList{Version: inbox.ProtocolVersion, Items: items})
 	}
 	for _, it := range items {
-		first, _, _ := strings.Cut(it.Ask.Text, "\n")
-		fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\n", it.ID, it.Agent.Where, it.Ask.Kind, first)
+		for _, a := range it.Asks {
+			first, _, _ := strings.Cut(a.Text, "\n")
+			fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\t%s\n", it.ID, it.Agent.Where, a.Key, a.Kind, first)
+		}
 	}
 	return 0
 }
 
-func act(ctx context.Context, in *inbox.Inbox, args []string, now func() time.Time, stdout, stderr io.Writer) int {
+func act(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("act", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	text := fs.String("text", "", "the text to send, for a button that takes text, such as Reply")
-	dur := fs.Duration("for", inbox.DefaultSnooze, "how long a snooze lasts, in Go duration syntax (15m, 1h, 4h)")
+	ask := fs.String("ask", "", "the key of the ask whose button it is, for a button of one ask")
+	text := fs.String("text", "", "the text to send, for a button that takes text, such as a picker's typed option")
+	var answers []inbox.Answer
+	each := func(answer func(key, value string) inbox.Answer) func(string) error {
+		return func(v string) error {
+			key, value, ok := strings.Cut(v, "=")
+			if !ok || key == "" {
+				return errors.New("want <ask key>=<answer>")
+			}
+			answers = append(answers, answer(key, value))
+			return nil
+		}
+	}
+	fs.Func("answer", "the answer to one ask, as <ask key>=<text>, for Reply and Answer; give it once for each ask to answer",
+		each(func(key, text string) inbox.Answer { return inbox.Answer{Ask: key, Text: text} }))
+	fs.Func("choose", "the option that answers one ask, as <ask key>=<option>, for Answer; give it once for each ask to answer so",
+		each(func(key, option string) inbox.Answer { return inbox.Answer{Ask: key, Option: option} }))
 	// The flags may follow the two positional arguments, which the flag
 	// package alone would not parse.
 	var pos []string
@@ -116,7 +133,7 @@ func act(ctx context.Context, in *inbox.Inbox, args []string, now func() time.Ti
 		fmt.Fprint(stderr, usage)
 		return 2
 	}
-	res := in.Act(ctx, inbox.Press{ItemID: pos[0], ActionID: pos[1], Text: *text, For: *dur}, now())
+	res := in.Act(ctx, inbox.Press{ItemID: pos[0], ActionID: pos[1], Ask: *ask, Text: *text, Answers: answers})
 	if code := writeJSON(stdout, stderr, res); code != 0 {
 		return code
 	}
@@ -127,7 +144,7 @@ func act(ctx context.Context, in *inbox.Inbox, args []string, now func() time.Ti
 }
 
 // serveCards runs the server until the process is told to stop.
-func serveCards(ctx context.Context, in *inbox.Inbox, args []string, now func() time.Time, stderr io.Writer) int {
+func serveCards(ctx context.Context, in *inbox.Inbox, args []string, stderr io.Writer) int {
 	if len(args) != 0 {
 		fmt.Fprint(stderr, usage)
 		return 2
@@ -144,7 +161,7 @@ func serveCards(ctx context.Context, in *inbox.Inbox, args []string, now func() 
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return failed(err)
 	}
-	srv, err := serve.New(in, herdr.ExecRunner{}, c.Server, now, slog.New(slog.NewTextHandler(stderr, nil)))
+	srv, err := serve.New(in, herdr.ExecRunner{}, c.Server, slog.New(slog.NewTextHandler(stderr, nil)))
 	if err != nil {
 		return failed(err)
 	}

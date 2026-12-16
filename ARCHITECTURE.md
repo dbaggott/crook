@@ -1,13 +1,79 @@
 # Architecture
 
 The inbox shows the operator every place an agent under Herdr needs them, as a
-queue of cards with buttons, and nothing else. This document is its design:
-who owns each decision, how cards are decided, named, hidden and pressed, and
-the principles a change follows. Where the code does not yet follow a
+queue of cards with buttons, one card for each agent at most, and nothing
+else. This document is its design: how the parts fit together, who owns each
+decision, how cards are decided, named, hidden and pressed, and the principles
+a change follows. Where the code does not yet follow a
 principle, Departures says so, with the issue that removes it. How to install
 and use the inbox is in `README.md`. A `D<n>` cited as a reason is a decision
 of the inbox-contract project,
 https://github.com/dbaggott/dnbg-plugins/issues/266.
+
+## The system
+
+**What runs where.** Every machine with agents runs Herdr, its agents, and the
+inbox core. The core is one command used in two ways: *inbox-cli*, `dnbg-inbox
+ls` and `dnbg-inbox act`, run for one call, and *inbox-server*, `dnbg-inbox
+serve`, always running. Each machine's server serves that machine's agents
+alone (D1). The operator's laptop runs Herdr's app with the Herdr mod, which
+shows the cards of every machine its Herdr has added. The phone runs the
+Android app, which shows the cards of every machine whose server it was given.
+Neither surface needs the other, and the mod does not need the server, so a
+laptop needs a server only for its own agents to show on the phone.
+
+```mermaid
+sequenceDiagram
+    participant A as Agent (Claude Code + dnbg hooks)
+    participant H as Herdr (machine M)
+    participant S as inbox-server on M
+    participant P as Android app
+    participant D as Herdr mod (laptop)
+    participant C as inbox-cli on M
+    A->>H: turn end: hc label inbox.ask (asks)
+    H-->>S: hc events: labels changed
+    S->>H: read terminals, labels, screens
+    Note over S: recompute the cards, read their facts
+    P->>S: GET /v2/cards (every 2 s while open)
+    S-->>P: item list
+    P->>S: POST /v2/act (Send, the answers)
+    S->>H: recompute that card, then hc send to the agent
+    S-->>P: result
+    H-->>D: terminal status or labels changed
+    D->>C: ls --json (over Herdr's exec on M)
+    C->>H: read terminals, labels, screens
+    C-->>D: item list
+    D->>C: act (Send, the answers)
+    C->>H: recompute that card, then hc send to the agent
+    C-->>D: result
+```
+
+**How each part learns of a change.** The server follows `hc events` and reads
+Herdr again when an agent's status, turn or labels change, or a terminal ends.
+The mod watches Herdr's terminals and runs `ls` on each machine that has an
+agent when they change, and once a minute for GitHub's facts. The app asks each server every two seconds while it
+is open.
+
+| Seam | What crosses it | When it fails |
+| --- | --- | --- |
+| Agent → Herdr | `inbox.ask` at each turn start and end, `inbox.prompt` before a question prompt (`protocol/contract.md`) | No label: the fallback card, or a prompt's card made from the screen |
+| Core → Herdr | `hc` reads of terminals, labels and screens; keys, text and labels written | `ls` and a recompute fail; `act` fails and sends nothing more |
+| Core → GitHub | `gh` reads of a pull request's facts; the performer's merge | A fact says what could not be read; Merge's result says why nothing merged |
+| Server → app | The item list and a press's result, over Tailscale | The app keeps the last list, its buttons off, and says why |
+| Mod → core | `ls` and `act` run on each machine | The mod says which machine failed, above its cards |
+
+| Part | What it stores |
+| --- | --- |
+| Herdr's labels | `inbox.ask`, `inbox.prompt`, and `inbox.hidden`, the dismissed card's id |
+| Server | The last list, the facts read, and which cards have a press the list does not reflect yet; all of it a copy it can lose |
+| Herdr mod | Its snoozes, in a value Herdr keeps for it |
+| Android app | Its machines, their last lists, its snoozes, and what the operator did not get through, in its saved file |
+
+**What the agents are given**, by dnbg-workflow: the closing line its skills
+end a turn on, which says what the turn asks of the operator; the turn hooks
+that write `inbox.ask` from it; the hook that writes `inbox.prompt` before
+Claude Code shows a question prompt; and the merge scripts, which are the merge
+performer. Any other workflow that writes the contract gets the same cards.
 
 ## Parts
 
@@ -29,16 +95,18 @@ https://github.com/dbaggott/dnbg-plugins/issues/266.
   label on its terminal. dnbg-workflow's turn hooks are the reference writer.
   It owns when a turn starts and ends, the turn's number, and what the turn
   asks of the operator, an empty list included. Each write carries the pid it
-  was written for.
+  was written for. It may also write `inbox.prompt`, a prompt's questions,
+  before its harness shows them.
 - **Herdr** runs the agents' terminals. It owns each agent's status
   (`working`, `blocked`, `done`, `idle`, `error`) and its message, its own turn
   count, the terminal's foreground pid, which is the agent's process, the
   terminal's labels, its screen, and the keys and text sent to it.
 - **The core**, `core/`, is the `dnbg-inbox` command on the machine the agents
-  run on. It owns whether an agent gets cards and which, each card's id and
-  buttons, the facts about a card's subject, hiding, the stale check, and every
-  effect a press has. It keeps no state of its own: what it needs between runs
-  is in Herdr's labels.
+  run on. It owns whether an agent has a card and what it holds, each card's id
+  and buttons, the facts about a card's subject, dismissal, the stale check,
+  and every effect a press has. It keeps no state of its own: what it needs
+  between runs is in Herdr's labels. What differs between harnesses is in each
+  harness's definition ("Harnesses" below).
 - **The server**, `dnbg-inbox serve` (`core/serve/`), gives a surface on
   another device what `ls` and `act` give one on this machine, over HTTP. It
   is the core's own functions behind two requests, so it decides nothing about
@@ -52,8 +120,8 @@ https://github.com/dbaggott/dnbg-plugins/issues/266.
 - **The surfaces** draw the cards: `surfaces/herdr-mod/` in Herdr, and
   `surfaces/android/` on a phone, from the server of each machine.
   A surface owns the drawing, the badge, the notifications that a card
-  arrived, when to list again, and the navigate actions, such as Jump and
-  Open. It decides no card and runs no effect.
+  arrived, when to list again, the navigate actions, such as Jump and Open,
+  and snoozes, which reach no core. It decides no card and runs no effect.
   For half a second after a button appears or moves other than by scrolling, a
   surface ignores presses on it, so that a list change does not put another
   button under a press.
@@ -64,20 +132,22 @@ An agent declares its next steps for the operator by writing the `inbox.ask`
 label: it marks each turn started, then ended with its asks, and an empty list
 means nothing is owed. The contract is the only thing the core reads about an
 agent's intent, so any agent that writes it works with the inbox, and the core
-knows nothing of any writer. Its rules, and the schema the core validates the
-label against, are in [`protocol/`](protocol/).
+knows nothing of any writer. Beside it, a writer may write the `inbox.prompt`
+label, the questions of a prompt its harness is about to show, which the core
+reads to draw that prompt as one card. Their rules, and the schemas the core
+validates the labels against, are in [`protocol/`](protocol/).
 
 ## The card decision
 
-One function decides an agent's cards from its Herdr status and the state of
+One function decides an agent's card from its Herdr status and the state of
 its label for the current turn. `ls` and `act` both use it, and its test has one
-case per row.
+case per row. An agent has one card at most.
 
-| Herdr status | Label | Cards |
+| Herdr status | Label | Card |
 | --- | --- | --- |
 | `blocked` | any | the blocked card |
 | `error` | any | the error card |
-| any other | ended, with asks | one card per ask |
+| any other | ended, with asks | one card with all of them |
 | any other | ended, no asks | none |
 | `done` or `idle` | started, or invalid | the fallback card |
 | `done` or `idle` | missing, at a Herdr turn above 0 | the fallback card |
@@ -93,11 +163,12 @@ ran a turn in. So an agent without the contract, just started in such a
 terminal, gets the fallback card before its first turn ends, which dismissing
 it hides until then. In a new terminal it gets none.
 
-The cards, with the ask kind each carries:
+A card holds one ask or more. The cards, with the ask kind each carries:
 
-- **An ask's card**, `question`, `check` or `merge` as the ask says, shows the
-  ask. A subject a provider claims, such as a GitHub PR, adds its facts.
-- **The blocked card**, `blocked`, shows Herdr's status message. When the harness has a
+- **A turn's card** holds the turn's asks, in the label's order, each
+  `question`, `check` or `merge` as it says. A subject a provider claims, such
+  as a GitHub PR, adds its facts to its ask.
+- **The blocked card**, `blocked`, has one ask, which shows Herdr's status message. When the harness has a
   picker reader and the screen shows a picker, it carries the picker's question
   and one button per option that answers it. An option that types an answer,
   such as Claude Code's "Type something else", is one whose button takes text,
@@ -106,101 +177,116 @@ The cards, with the ask kind each carries:
   holds a draft. One that leaves the picker unanswered, "Chat about this", has none.
   When the question says in how long the harness will answer it, the card says
   "soon" for the time, which would be out of date.
+- **A prompt's card**, the blocked card of an agent at a prompt with several
+  questions that one Send can fill in, has one `blocked` ask for each question,
+  with its options, from the agent's `inbox.prompt` label. The label counts
+  only while it is the prompt on the screen: written for the agent's pid, with
+  one of its pages on the screen as the harness's definition reads it. Send can
+  fill in the prompt when the label has two questions or more, with different
+  texts, and the definition can fill in each. Otherwise the card is made from
+  the screen, as above.
 - **The error card**, `error`, shows Herdr's status message, or "The agent reported an
   error" when there is none. It replaces any asks the label has.
 - **The fallback card**, `stopped`, says the agent stopped without declaring next steps,
   plus the label's validation error when the label was invalid. It shows no
   screen text.
 
-One function builds every card's buttons, from its source, its ask kind, its
-subject, and whether a merge performer is installed:
+One function builds every card's buttons, from its source, its asks' kinds and
+subjects, and whether a merge performer is installed. A card has its own
+buttons, and each ask the buttons of that ask alone:
 
-- every card: Jump and Snooze agent;
-- an ask's card: Reply, Dismiss and Snooze, plus Open for a subject a provider
-  claims, plus Merge for a `merge` ask whose subject is a GitHub PR when a
-  merge performer is installed;
-- the blocked card: Snooze, plus its picker's options. It has no Dismiss, since
-  hiding it would leave the agent stuck unseen;
-- the error and fallback cards: Dismiss and Snooze.
+- a turn's card: Reply, which sends an answer to each ask given, Jump and
+  Dismiss. Each ask has Open for a subject a provider claims, and a `merge` ask
+  whose subject is a GitHub PR has Merge whenever a merge performer is
+  installed;
+- the blocked card: Jump, and on its ask its picker's options. It has no
+  Dismiss, since hiding it would leave the agent stuck unseen;
+- a prompt's card: Answer, which fills in the whole prompt, and Jump;
+- the error and fallback cards: Jump and Dismiss.
+
+Snooze is no core button: each surface keeps its own ("Card identity and
+hiding").
 
 ## Card identity and hiding
 
 A card's id is `<address>:<pid>:<turn>:<key>`.
 
 - The pid is the terminal's foreground pid, so a new agent in the terminal
-  starts with new cards (D14).
+  starts with a new card (D14).
 - The turn is the label's turn when the agent has a valid label of its own pid,
   and Herdr's turn otherwise. The label's turn carries a `w` prefix, so the two never
   match.
-- An ask's key is the `id` its writer gave it, or otherwise a short hash of its
-  kind, subject, text and command. An ask that repeats an earlier ask's `id`
-  keys on the hash, so every ask gets a card. Identical asks are one card.
-- A status card's key is its kind and a short hash of what it shows: its text,
-  and for a blocked card with a picker, the picker's digest. A countdown on the
-  screen counts for neither, so the card and its buttons stay the same while the
-  number changes, and once it stops.
+- A turn's card has the key `turn`. A writer gives every turn end a number of
+  its own, so the turn names the card, and the next turn end makes a new one.
+- A status card's key is its kind, then what names what it shows. For a blocked
+  card whose `inbox.prompt` label is the prompt on the screen, that is the
+  label's `id`, the harness's id of the tool call, whatever the card shows, so
+  the same prompt asked again is a new card. Otherwise it is a short hash of
+  what the card shows: its text, and for a blocked card with a picker, the
+  picker's digest. A countdown on the screen counts for neither, nor does a
+  draft in a picker's text box, so the card and its buttons stay the same while
+  the number changes and the operator types, and once it stops.
 
-A key names what the card is, never where it sits in the label, so a writer
-that rewrites or reorders its label within a turn moves no dismissal onto a card
-the operator has not seen (D6). A writer's `id` takes the hash's place, so a
-card keeps its dismissal through an edit of its text for as long as its writer
-keeps the `id` on that ask. The turn stays in the id because the writer
-re-raises an outstanding ask at every turn end, and a re-raise means it is still
-needed (D7).
+An ask's key names it on its card: the `id` its writer gave it, or otherwise a
+short hash of its kind, subject, text and command. An ask that repeats an
+earlier ask's `id` keys on the hash, so no ask is lost. Identical asks are one
+ask. A picker option's id carries its picker's digest, so that an answer never
+reaches the question after the one it was meant for.
 
-Hiding lives in one label per agent, `inbox.hidden`, as JSON:
+Dismissal lives in one label per agent, `inbox.hidden`, which holds the id of
+the dismissed card and nothing else. A card is hidden while its id is that.
+The id carries the pid and the turn, so a dismissal ends with its turn, with
+nothing to prune, and two presses at once cannot lose one (D7). A value an
+older version wrote matches no id, so it hides nothing.
 
-```json
-{"pid": 48810, "dismissed": {"<key>": "<turn>"}, "snoozed": {"<key>": 1800000000000}, "blocked": 1800000000000, "agent": 1800000000000}
-```
-
-It holds:
-
-- the foreground pid it was written for. Entries written for another pid hide
-  nothing, and the next write drops them (D14). While the agent hands the
-  terminal to a child in a process group of its own, Herdr reports the child's
-  pid, so a press then drops the agent's entries. An editor the agent opens runs
-  in the agent's own group and changes nothing;
-- the dismissed cards' keys, each with the turn it was dismissed in. A
-  dismissal hides its card for that turn only (D7);
-- the snoozed cards' keys, each with its deadline in Unix milliseconds, and an
-  agent snooze with its deadline. A snooze hides its card, or every card of the
-  agent, until its deadline, across turns, since an agent waiting on its
-  subagents ends a turn at every notification (D12);
-- the latest deadline of the snoozes of the agent's blocked cards. A blocked card
-  whose screen could not be read has another key than the prompt's, and is hidden
-  until then. The deadline is kept apart because a key does not say what kind of
-  card it is: a writer's `id` can look like a status card's key.
-
-Each write drops dismissals from turns other than the agent's current one, and
-snoozes past their deadline, so the label stays bounded although keys are not
-(D8).
+A snooze is the surface's own. A surface keeps the card's id, its agent,
+whether it is a blocked card, and when the snooze ends, and leaves the card
+out of its queue and its count until then. A snooze ends when its time is up,
+or when a list has another card for that agent. A card that is only missing
+ends nothing, because `ls` leaves out a terminal it could not read. While a
+blocked card is snoozed, a blocked card of the same agent whose screen could
+not be read, which the list marks `unread`, is hidden too and ends nothing,
+since it may be the same prompt. The Herdr mod keeps its snoozes in a value
+Herdr keeps for it, and the app in its saved file.
 
 ## The press model
 
 ```bash
 dnbg-inbox ls [--json]
-dnbg-inbox act <item-id> <action-id> [--text <text>] [--for <duration>]
+dnbg-inbox act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]...
 dnbg-inbox serve
 ```
 
 - **`ls`** computes every card from Herdr's terminals each time it runs. It
-  reads the facts about each subject, and composes each merge card's command,
+  reads the facts about each subject, and composes each merge ask's command,
   all at the same time and within `FactsTimeout` (10 s). A subject it could not
   read in time gets a fact saying so, and `ls` still succeeds.
 - **Each button is an action**, either navigate or effect. A surface runs a
   navigate action, such as Jump to a terminal or Open of a URL, itself. An
-  effect action goes to `act`: Reply, a picker option, Dismiss, Snooze, Snooze
-  agent and Merge.
+  effect action goes to `act`: Reply, Answer, a picker option, Dismiss and
+  Merge. A press names the card, the action, and for an ask's button, that
+  ask's `key`.
 - **`act`** recomputes the pressed card first (`core/inbox/act.go`), and prints
-  `"result":"stale"` without acting when the card or the action is gone. A
+  `"result":"stale"` without acting when the card, the ask, an answer's ask or
+  the action is gone. A
   picker option's id carries its picker's digest, so a press on a picker the
   agent has since replaced is stale. `act` reads no facts, so only a Merge
   press waits on GitHub, in the performer.
+- **Reply sends one message for all the answers given.** With one ask on the
+  card, it is the text as typed. With several, it starts with a line saying
+  these are the operator's answers, then gives, for each answer, the whole text
+  of its ask, quoted and marked as the agent's own, and the answer beneath it.
+  An ask's subject and command are quoted with it when another ask on the card
+  has the same text. Asks without an answer are left out, and a Reply with no
+  answer is refused. Numbering the answers instead would need the agent to count
+  its asks as the card does, which it may not: identical asks are one on the
+  card.
 - **No command runs agent-written text.** Text an agent wrote reaches a command
   only as a merge ask's PR URL, which is checked against the PR URL pattern
-  before either performer script runs. Text typed into a terminal is the
-  operator's own, and a picker option's key is its number.
+  before either performer script runs, and as the asks that a Reply to several
+  quotes back to the agent that wrote them, without the control characters but
+  a new line and a tab. Other text typed into a terminal is the operator's own,
+  and a picker option's key is its number.
 - **A picker option's press goes by whether a text box is open on the screen**,
   since an open box takes a number as text. With none open, it presses the
   option's number. With one open, a plain option's press first leaves it, with
@@ -212,18 +298,51 @@ dnbg-inbox serve
   left for `hc` to refuse there, since it would answer the agent's dialog. Two
   option presses in one process take turns, so the second goes by the screen
   the first left. Two `act` commands at once do not.
-- **`serve`** answers `GET /v1/cards` with the last list it computed, without
-  waiting on GitHub, and runs the press in a `POST /v1/act` as `act` does. It
+- **Answer fills in a prompt with several questions, and submits it.** It
+  carries an answer for every ask, either one of its options or a text, and is
+  refused, with no key pressed, while one has neither or both. It first goes
+  back to the first question, then answers each page: it empties a draft in
+  the page's text box, which the harness would otherwise send beside a chosen
+  option, and then presses the option's number or types the text in that box.
+  On the page that submits the prompt it submits. It reads the screen before
+  each key, presses it only when the page is the one expected, and waits for
+  the redraw within `redrawTimeout`. Any other page stops it with an error that
+  names the questions answered and those not, and says the prompt was not
+  submitted. The card stays, and another Answer starts again from the first
+  question. Someone at the terminal can still move the prompt between a check
+  and its key.
+- **`serve`** answers `GET /v2/cards` with the last list it computed, without
+  waiting on GitHub, and runs the press in a `POST /v2/act` as `act` does. It
   recomputes the list when Herdr reports a change to an agent's status, turn
-  or labels or the end of a terminal, after every press, soon after a
-  recompute that failed, and once a minute for GitHub's facts. When the last
-  recompute failed, it answers an error rather than an old list.
+  or labels or the end of a terminal, after every press, and soon after a
+  recompute that failed, and at no other time: Herdr reports nothing when a
+  prompt moves to its next question, and a prompt's card does not need it.
+  When the last recompute failed, it answers an error rather than an old list.
+- **`serve` reads facts apart from the cards**: for a card that has just
+  appeared, for every card when a request for the cards carries `fresh`, and
+  after a Merge press for its pull request. A recompute keeps the facts it has,
+  and a card is served without its facts until they are read, so GitHub never
+  holds up a card. A `fresh` request is answered at once from what is known,
+  and the next one has what was read. The app sends it on its first request
+  after it comes to the front.
 - **The list `serve` answers names the cards whose press it does not reflect
   yet**, as `pressed`: from a press's start until a recompute that began after
   the press ended has succeeded. The second after a Reply or a picker option
   counts as part of the press, since the agent takes a moment to start its
-  turn. An agent action's press names every card of the agent. A surface keeps
-  those cards' buttons disabled.
+  turn. A surface keeps those cards' buttons disabled.
+- **A press that settles its card takes it off the surface it was made on**
+  once the press is known to have gone through, without waiting for the next
+  list. Reply, Answer, a picker option and Dismiss settle the card; Merge does
+  not, since the agent has not been answered. The card stays off until a list
+  that reflects the press, and that list decides, also when it still has the
+  card, since a prompt named by a digest has the same id when it is asked
+  again. An older list does not bring the card back, since its buttons would
+  send the answer twice. In the app, a list reflects the press when it was
+  asked for after the press ended and does not name the card in `pressed`. In
+  the mod, which has no `pressed`, it is a fetch begun after the press ended
+  and after the second the server also allows the agent to start its turn,
+  which the mod asks for itself. A press that was stale or failed leaves the
+  card, with the reason and what was filled in.
 - **A press on `serve` runs to its end**, whether or not its client is still
   there, unless it hangs for minutes. Told to stop, the server takes no new press and finishes the running
   ones first.
@@ -247,15 +366,40 @@ A merge performer is a directory holding two executable scripts. Anything that
 provides it is a performer; the core reads only these parts of their output:
 
 - `merge-command.sh --pr=<URL>`: the `pr=` line's `form=` and `reason=`, and
-  the lines under `── command ──`. A merge card shows that command, composed
+  the lines under `── command ──`. A merge ask shows that command, composed
   when `ls` runs, in place of the ask's own `command`. A `none` form shows its
-  reason as a `merge` fact, with no command and no Merge, and so does a
-  composition that fails or runs out of time, with its error, or that finds
-  no performer installed.
+  reason as a `merge` fact, with no command, and so does a composition that
+  fails or runs out of time, with its error. Merge stays on the ask either way,
+  since the merge script refuses then and says why. Without a performer
+  installed there is no Merge, and a fact says to install one.
 - `merge-pr.sh --pr=<URL>`: the `result=` line, and on `result=NOT-READY` the
   `pr=` line's `form=` and `reason=`, which say why nothing merged. Pressing
   Merge runs it, under the operator's own `gh` login. It merges only when the
   composed merge works now, and otherwise merges nothing.
+
+## Harnesses
+
+A harness is an interface with a definition for each harness the core knows
+(`core/inbox/harness.go`). Shared code is written once and asks the definition
+for what differs; a definition that gives no answer of its own gets the
+default, and no shared code compares a harness's name. One function chooses
+the definition by the app that the agent's status names.
+
+- **A definition holds** how the harness draws a picker, if the core reads it;
+  whether Send can fill in each question of a prompt; how it reads a page of a
+  prompt with several questions; and the keys that fill one in. The default
+  reads no picker and fills in no question. Claude Code's
+  (`core/inbox/claude_code.go`) fills in a question with one answer and no
+  `preview`: a question that takes several answers ticks its options one by
+  one, and previews are drawn beside the options.
+- **Shared code holds** the card decision, when an `inbox.prompt` label counts,
+  the card made from it, and the order of the steps that fill a prompt in.
+- **Adding a harness** to the core takes a definition, whose picker reader is
+  tested against screens recorded from it, and its entry in the function that
+  chooses one. Adding it to dnbg-workflow's hooks takes an adapter that turns
+  its hook input into the common `DNBG_HOOK_*` variables, and its tool for
+  each capability the hook list names, such as `fillable-question` for the
+  hook that writes `inbox.prompt`. The checks and the surfaces know no harness.
 
 ## Principles
 
@@ -277,22 +421,29 @@ retired one leaves a gap.
   or workflow.** Any agent that writes the contract works with the inbox, and
   what a press does depends on the subject, not on who asked (D2, D10).
 - **P5. Card text never comes from parsing the screen. The screen is read only
-  for picker buttons.** A per-harness screen grammar breaks whenever its harness
+  for picker buttons, and to tell which labelled prompt it shows.** A per-harness screen grammar breaks whenever its harness
   changes its look, and the agent's own declaration is exact (D5).
 - **P6. One function decides an agent's cards, and one builds every card's
   buttons.** "Does this agent get a card" decided in several places is how the
   card logic grew by patches (D13); one table can be tested row by row.
-- **P7. A card's key comes from its content, not its position.** A dismissal
-  must never land on a card the operator has not seen (D6).
-- **P8. A dismissal lasts its turn, and a snooze lasts until its deadline,
-  across turns.** A re-raised ask is still needed, and a snooze is the operator
-  choosing a time (D7, D12).
-- **P9. Hiding lives in one label per agent, pruned on each write.** Content
-  keys are unbounded, so a label per key would pile up on the terminal (D8).
+- **P7. A card made from a turn's asks is named by its turn, and any other card
+  by what it shows, never by its position.** A writer numbers every turn end,
+  and a dismissal must never land on a card the operator has not seen (D6,
+  [304-D20](https://github.com/dbaggott/dnbg-plugins/issues/304#issuecomment-7754546998)).
+- **P8. A dismissal lasts its turn, and a snooze lasts until its time is up or
+  its agent moves on.** A re-raised ask is still needed, and a snooze is the
+  operator choosing a time on the surface where they pressed it (D7, D12,
+  [304-D22](https://github.com/dbaggott/dnbg-plugins/issues/304#issuecomment-7754786423)).
+- **P9. Dismissal lives in one label per agent, holding one card's id; a snooze
+  lives on its surface.** The id carries its turn, so nothing piles up on the
+  terminal (D8,
+  [304-D22](https://github.com/dbaggott/dnbg-plugins/issues/304#issuecomment-7754786423)).
 - **P10. Merge runs no agent-written text: the core runs the installed performer
-  with the PR URL, and the card shows the command composed when it is listed.**
-  An agent's command can be hours stale or carry injected content, and what the
-  operator reads should be what runs (D9).
+  with the PR URL, the card shows the command composed when it is listed, and
+  Merge is offered whatever the state of the pull request.** An agent's command
+  can be hours stale or carry injected content, what the operator reads should
+  be what runs, and the performer refuses a merge that does not work now (D9,
+  [304-D18](https://github.com/dbaggott/dnbg-plugins/issues/304#issuecomment-7754532613)).
 - **P11. Each fact has one home, and every other document links to it.** The
   contract's rules live in `protocol/`; the decision table, card identity and
   hiding, the press model and the performer's interface live here. A copy that

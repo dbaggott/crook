@@ -1,0 +1,30 @@
+{
+  "version": 2,
+  "items": [
+    {
+      "id": "t12:48810:w9:blocked-toolu_01Ji5ffsJxUe6PiJp8jKwGQg",
+      "agent": { "address": "t12", "where": "orchard / 2", "title": "orchard", "harness": "claude-code", "status": "blocked" },
+      "asks": [
+        {
+          "key": "c4b76bbd",
+          "kind": "blocked",
+          "text": "Which colour should the new settings page header have, given that the rest of the application is mostly grey?",
+          "options": ["Red", "A quiet green that stays readable on a dark background and in print"],
+          "actions": []
+        },
+        {
+          "key": "4afd92ac",
+          "kind": "blocked",
+          "text": "Which size?",
+          "options": ["Small", "Large"],
+          "actions": []
+        }
+      ],
+      "actions": [
+        { "id": "answer", "label": "Answer", "kind": "effect", "input": "choices" },
+        { "id": "jump", "label": "Jump", "kind": "navigate", "target": { "terminal": "t12" } }
+      ],
+      "source": "status"
+    }
+  ]
+}

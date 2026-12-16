@@ -89,7 +89,7 @@ func (PRProvider) Claim(url string) (string, []inbox.Action, bool) {
 		return "", nil, false
 	}
 	open := inbox.Action{
-		ID: ActOpen, Label: "Open", Kind: inbox.ActionNavigate, Scope: inbox.ScopeItem,
+		ID: ActOpen, Label: "Open", Kind: inbox.ActionNavigate,
 		Target: &inbox.Target{URL: url},
 	}
 	return PRKind, []inbox.Action{open}, true

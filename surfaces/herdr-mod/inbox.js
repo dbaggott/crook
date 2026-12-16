@@ -1,11 +1,11 @@
 // What the mod makes of the core's output, kept free of `herdr` imports so
-// `node --test` can load it: the item list's parsing and grouping, the argv of
-// a press, what an `act` result means for the view, an agent's status color,
+// `node --test` can load it: the item list's parsing, the snoozes, the cards a
+// press settled, the answers on a card, the argv of a press, what an `act` result means for the view, an agent's status color,
 // and the badge's text.
 // The protocol is dnbg-inbox/protocol/; nothing here decides what an agent
 // needs.
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 // Herdr names a terminal on another machine `<machine>/<id>`; null is this
 // computer, which is how `exec`'s `on` names it too.
@@ -29,51 +29,133 @@ export function agentMachines(terminals) {
 }
 
 // What, in Herdr's terminals, a fresh `ls` could answer differently: each
-// agent's status and turn, and its labels, where dismiss and snooze are kept,
+// agent's status and turn, and its labels, where a dismissal is kept,
 // when the terminal carries them (`hc ls --json` does not). This surface's
 // own presses fetch again on their result regardless.
 export function agentsKey(terminals) {
   return JSON.stringify(terminals.filter((t) => t.status).map((t) => [t.address, t.status, t.turn ?? null, t.labels ?? null]));
 }
 
+// The items of an `ls --json`. Its error says which side to update when the
+// versions differ.
 export function parseItemList(stdout) {
   const list = JSON.parse(stdout);
-  if (list?.version !== PROTOCOL_VERSION || !Array.isArray(list.items)) {
-    throw new Error(`not a version ${PROTOCOL_VERSION} item list`);
-  }
+  const version = list?.version;
+  if (!Number.isInteger(version)) throw new Error("not an item list");
+  if (version > PROTOCOL_VERSION) throw new Error("its dnbg-inbox is newer than this mod. Update the mod, as dnbg-inbox/README.md says.");
+  if (version < PROTOCOL_VERSION) throw new Error("its dnbg-inbox is older than this mod. Update dnbg-inbox there, as dnbg-inbox/README.md says.");
+  if (!Array.isArray(list.items)) throw new Error("not an item list");
   return list.items;
 }
 
-// One group per agent, in the order the machines and then their items came:
-// the agent's `scope: agent` actions once on the group, taken from its first
-// item since every item of an agent carries the same ones, and each item a
-// card with its `scope: item` actions. Keys are machine-qualified, since two
-// machines' cores can both have a `t2`.
-export function groupByAgent(results) {
-  const groups = new Map();
-  for (const { machine, items } of results) {
-    for (const item of items) {
-      const key = qualify(machine, item.agent.address);
-      let group = groups.get(key);
-      if (!group) {
-        group = {
-          key,
-          machine,
-          agent: item.agent,
-          actions: item.actions.filter((a) => a.scope === "agent"),
-          actionItem: item.id,
-          cards: [],
-        };
-        groups.set(key, group);
-      }
-      group.cards.push({
-        key: qualify(machine, item.id),
-        item,
-        actions: item.actions.filter((a) => a.scope === "item"),
-      });
-    }
-  }
-  return [...groups.values()];
+// The machines' items as cards, in the order the machines and then their items
+// came. Keys are machine-qualified, since two machines' cores can both have a
+// `t2`.
+export function toCards(results) {
+  return results.flatMap(({ machine, items }) => items.map((item) => (
+    { key: qualify(machine, item.id), agentKey: qualify(machine, item.agent.address), machine, item })));
+}
+
+// The key of one ask of a card.
+export const askKey = (card, ask) => `${card.key}/${ask.key}`;
+
+const isBlocked = (card) => card.item.asks[0].kind === "blocked";
+
+export const SNOOZE_LENGTHS = { "15m": 15 * 60000, "1h": 60 * 60000, "4h": 240 * 60000 };
+
+// A card's snooze, for length, one of SNOOZE_LENGTHS.
+export function snoozeFor(card, length, now) {
+  return { key: card.key, agentKey: card.agentKey, blocked: isBlocked(card), until: now + SNOOZE_LENGTHS[length] };
+}
+
+// Whether a snooze keeps a card away: its own, and, for a blocked card's, one
+// whose screen could not be read, since that may be the snoozed prompt.
+const covers = (snooze, card) => card.key === snooze.key
+  || (snooze.blocked && card.item.unread === true && card.agentKey === snooze.agentKey);
+
+// The snoozes that go on: those whose time is not up and whose agent has no
+// other card. A card that is only missing ends none, because the core leaves
+// out a terminal it could not read.
+export function liveSnoozes(snoozes, cards, now) {
+  return snoozes.filter((s) => s.until > now && !cards.some((c) => c.agentKey === s.agentKey && !covers(s, c)));
+}
+
+// The cards no snooze keeps away.
+export function awake(cards, snoozes) {
+  return cards.filter((c) => !snoozes.some((s) => covers(s, c)));
+}
+
+// How long after a press the agent may take to start its turn, the server's
+// turnDelay: until then a list can still have the card as it was.
+export const TURN_DELAY_MS = 1000;
+
+// Whether a press that went through settles its card. Merge does not, since the
+// agent has not been answered.
+export const settles = (action) => action.id !== "merge";
+
+// The name of a machine in `read`, the time the last good fetch of each began.
+export const machineKey = (machine) => machine ?? "";
+
+// A card that a press which ended at `now` settled, with the time from which a
+// fetch that begins reflects the press.
+export function settledBy(card, now) {
+  return { key: card.key, machine: machineKey(card.machine), from: now + TURN_DELAY_MS };
+}
+
+// The settled cards that no fetch reflects yet. Once one does, its list decides
+// about the card, also when it still has it.
+export function liveSettled(settled, read) {
+  return settled.filter((s) => !(read[s.machine] >= s.from));
+}
+
+// The cards that no press has settled.
+export function unsettled(cards, settled, read) {
+  const away = new Set(liveSettled(settled, read).map((s) => s.key));
+  return cards.filter((c) => !away.has(c.key));
+}
+
+// Whether a settled card waits for a fetch that can begin now: none has since
+// the press could show, `last` being when the last one began.
+export function settledDue(settled, last, now) {
+  return settled.some((s) => s.from <= now && last < s.from);
+}
+
+// The card's button that sends what the operator filled in, or undefined.
+export const sendOf = (card) => card.item.actions.find((a) => a.input === "answers" || a.input === "choices");
+
+// Whether the card's asks have options to choose from, and need an answer each.
+export const takesChoices = (card) => sendOf(card)?.input === "choices";
+
+// What is filled in on a card, an answer for each ask that has one, from the
+// options chosen and the texts typed, by askKey.
+export function filledIn(card, choices, texts) {
+  return card.item.asks.flatMap((ask) => {
+    const key = askKey(card, ask), option = choices.get(key), text = texts.get(key) ?? "";
+    if (option !== undefined) return [{ ask: ask.key, option }];
+    return text.trim() ? [{ ask: ask.key, text }] : [];
+  });
+}
+
+// Whether Send can send these answers: a prompt takes all of them at once.
+export function canSend(card, answers) {
+  return answers.length >= (takesChoices(card) ? card.item.asks.length : 1);
+}
+
+// Which answer boxes to make, and which of those there are, `have` by askKey,
+// to free: there is one for each ask that Send answers, for as long as the ask
+// is in the list, so that what is typed in it outlives any other change.
+export function boxPlan(have, cards) {
+  const asks = cards.filter(sendOf).flatMap((card) => card.item.asks.map((ask) => ({ key: askKey(card, ask), card, ask })));
+  const now = new Set(asks.map((a) => a.key));
+  return { make: asks.filter((a) => !have.has(a.key)), free: [...have.keys()].filter((key) => !now.has(key)) };
+}
+
+// The ask whose box Enter goes to from that of ask `from`: the first one after
+// it without an answer, round to the start, or undefined when every ask has one
+// and Enter sends them.
+export function nextAsk(card, answers, from) {
+  const asks = card.item.asks, at = asks.findIndex((a) => a.key === from);
+  return [...asks.slice(at + 1), ...asks.slice(0, at + 1)].find((a) => !answers.some((b) => b.ask === a.key));
 }
 
 // Where a navigate action goes, as Herdr here names it.
@@ -90,12 +172,17 @@ export function showCommand(terminal, panes) {
   return panes.some((p) => p.terminal === terminal) ? "agent.focus" : "terminal.peek";
 }
 
-// The argv for `dnbg-inbox act`: the operator's text as --text, a duration as
-// --for.
-export function actArgs(itemId, action, input) {
+// The argv for `dnbg-inbox act`. A press is { ask?, action, text?, answers? }:
+// the key of the ask whose button it is, what the operator typed for a button
+// that takes text, and the answers Send delivers, as filledIn has them.
+export function actArgs(itemId, { ask, action, text, answers }) {
   const args = ["act", itemId, action.id];
-  if (action.input === "text") args.push("--text", input);
-  if (action.input === "duration") args.push("--for", input);
+  if (ask !== undefined) args.push("--ask", ask);
+  if (text !== undefined) args.push("--text", text);
+  for (const { ask: key, text: answer, option } of answers ?? []) {
+    if (option !== undefined) args.push("--choose", `${key}=${option}`);
+    else args.push("--answer", `${key}=${answer}`);
+  }
   return args;
 }
 
@@ -114,7 +201,7 @@ export function actOutcome({ code, stdout, stderr }) {
   if (typeof result !== "object" || result === null) {
     return { result: "error", refetch: false, message: stderr.trim() || `dnbg-inbox act exited ${code}` };
   }
-  if (result.result === "stale") return { result: "stale", refetch: true, message: null };
+  if (result.result === "stale") return { result: "stale", refetch: true, message: result.message ?? null };
   const ok = result.result === "ok";
   return { result: ok ? "ok" : "error", refetch: ok, message: result.message ?? null };
 }
@@ -200,14 +287,14 @@ export function showShellCommand(herdrApp, command, terminal) {
 }
 
 // The terminal-notifier argv for a card's banner: the agent as title, where
-// it runs as subtitle, the ask's first line as message. `click` is the shell
-// command a click runs, or null when there is none; a click activates Herdr
-// either way.
-export function bannerArgs(group, card, click) {
-  const { agent } = group;
+// it runs as subtitle, and as message the first line of its first ask and how
+// many more there are. `click` is the shell command a click runs, or null when
+// there is none; a click activates Herdr either way.
+export function bannerArgs(card, click) {
+  const { agent, asks: [ask, ...more] } = card.item;
   const args = [
     "-title", agent.title || agent.address,
-    "-message", card.item.ask.text.split("\n")[0] || card.item.ask.kind,
+    "-message", (ask.text.split("\n")[0] || ask.kind) + (more.length ? ` (+${more.length} more)` : ""),
     "-group", bannerGroup(card.key),
     "-activate", "dev.herdr.app",
   ];
@@ -255,11 +342,6 @@ export function part(props) {
   return props?.part === "button" || props?.part === "panel" ? props.part : "whole";
 }
 
-// The keys of a published inbox's agent groups and cards.
-export function liveKeys(groups) {
-  return new Set(groups.flatMap((g) => [g.key, ...g.cards.map((c) => c.key)]));
-}
-
 // Brings a drawing copy's marks in line with a newly published inbox: a
 // mark's settling, the refresh request its press made, ends once a fetch
 // that started after that request is published (asked), and a mark goes once
@@ -287,23 +369,15 @@ export function subjectRef(url) {
   return m ? `${m[1]} #${m[2]}` : url;
 }
 
-// The actions that only put the card away, in the order the card's corner
-// draws them: Dismiss at the far right, as a close button is.
-const QUIET = ["snooze", "dismiss"];
-
 // How a card's button is drawn: Merge, the one press that changes the world,
-// solid; the quiet ones bare, in the corner; the rest plain.
+// solid; the rest plain.
 export function actionWeight(action) {
-  if (action.id === "merge") return "primary";
-  return QUIET.includes(action.id) ? "quiet" : "plain";
+  return action.id === "merge" ? "primary" : "plain";
 }
 
-// Merge first, then the other plain buttons in the core's order, then the
-// quiet ones in QUIET's order.
+// Merge first, then the others in the core's order.
 export function orderActions(actions) {
-  const rank = { primary: 0, plain: 1, quiet: 2 };
-  const key = (a) => rank[actionWeight(a)] * QUIET.length + Math.max(QUIET.indexOf(a.id), 0);
-  return [...actions].sort((a, b) => key(a) - key(b));
+  return [...actions].sort((a, b) => (b.id === "merge") - (a.id === "merge"));
 }
 
 // The line under a subject's title: its short reference, and the issues it
@@ -330,7 +404,7 @@ export function whereLine(where, title) {
   return /^\d+$/.test(tab) ? `tab ${tab}` : tab;
 }
 
-// A card's Open, which the card draws as its subject's reference rather than
+// An ask's Open, which the card draws as its subject's reference rather than
 // as a button, or undefined.
 export function openAction(actions) {
   return actions.find((a) => a.id === "open" && a.kind === "navigate");
@@ -342,8 +416,8 @@ export const SETTLE_MS = 500;
 // The key a block's part above its buttons is measured under.
 export const aboveKey = (key) => `${key}-above`;
 
-// A block of the list, an agent's header or a card, with its buttons, in the
-// order they are drawn, and the gap above it.
+// A block of the list, a card's header or one of its asks, with its buttons, in
+// the order they are drawn, and the gap above it.
 export function buttonBlock(key, gap, actions) {
   return { key, gap, buttons: JSON.stringify(orderActions(actions).map((a) => [a.id, a.label])) };
 }

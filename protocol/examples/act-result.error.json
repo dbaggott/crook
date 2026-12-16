@@ -1,1 +1,1 @@
-{ "version": 1, "result": "error", "message": "reply needs --text" }
+{ "version": 2, "result": "error", "message": "Reply needs an answer" }

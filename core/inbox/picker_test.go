@@ -91,6 +91,16 @@ func TestReadPicker(t *testing.T) {
 			[]string{"Red", "Green"}, 0, 3,
 		},
 		{
+			"claude-code", "screen-claude-code-form-draft-left.txt",
+			"Ask  Colour   Size   Submit\nWhich colour?",
+			[]string{"Red", "Green"}, 0, 0,
+		},
+		{
+			"claude-code", "screen-claude-code-form-submit.txt",
+			"Ask  Colour ✔   Size ✔   Submit\nColour:  Red\nNote: teal\nSize:    Large",
+			[]string{"Submit answers", "Cancel"}, 0, 0,
+		},
+		{
 			"antigravity", "screen-antigravity-question-write-in-closed.txt",
 			"Question 1/1: Which colour?",
 			[]string{"Red", "Green", "Write-in..."}, 3, 0,
@@ -179,13 +189,13 @@ func TestPickerDigest(t *testing.T) {
 		}
 		return p
 	}
-	const screen = "────\nWhich?\n❯ 1. a\n  2. b\n  3. Type something.\nEsc to cancel"
+	const screen = "────\nWhich?\n❯ 1. a\n  2. b\n  3. Type something.\nEnter to select · Esc to cancel"
 	p := read(screen)
 	changed := map[string]string{
 		"question":                 strings.Replace(screen, "Which?", "Which one?", 1),
 		"order":                    strings.Replace(strings.Replace(screen, "1. a", "1. x", 1), "2. b", "2. a", 1),
 		"an option added":          strings.Replace(screen, "3. Type something.", "3. c\n  4. Type something.", 1),
-		"an option with no button": "────\nWhich?\n❯ 1. Type something.\n  2. a\n  3. b\nEsc to cancel",
+		"an option with no button": strings.Replace(screen, "\nEnter", "\n  4. Chat about this\nEnter", 1),
 	}
 	for name, c := range changed {
 		if read(c).Digest == p.Digest {
@@ -194,19 +204,43 @@ func TestPickerDigest(t *testing.T) {
 	}
 }
 
-// A digest names the picker wherever its cursor is, so that a press that moved
-// it, or opened a text box, can still be told to be on the same picker. These
-// are the digests cards had before a typed option got a button.
+// A digest names the picker wherever its cursor is and whatever its text box
+// holds, so that a card stays the same one while the operator types, and a press
+// that moved the cursor can still be told to be on the same picker.
 func TestPickerDigestIsThePickersAlone(t *testing.T) {
-	for _, c := range []struct{ name, app, screen, digest string }{
-		{"Claude Code", "claude-code", readScreen(t, "screen-claude-code-ask.txt"), "ecd9ce7a"},
-		{"Claude Code, text box open", "claude-code", strings.NewReplacer("❯ 1.", "  1.", "  4. Type", "❯ 4. Type", "enter to select", "enter to submit").
-			Replace(readScreen(t, "screen-claude-code-ask.txt")), "ecd9ce7a"},
-		{"Antigravity", "antigravity", readScreen(t, "screen-antigravity-question-write-in-closed.txt"), "8ffc31a4"},
-		{"Antigravity, text box open", "antigravity", readScreen(t, "screen-antigravity-question-typing.txt"), "8ffc31a4"},
-	} {
-		if p, ok := ReadPicker(c.app, c.screen); !ok || p.Digest != c.digest {
-			t.Errorf("%s: digest = %q, want %q", c.name, p.Digest, c.digest)
+	ask, left := readScreen(t, "screen-claude-code-ask.txt"), readScreen(t, "screen-claude-code-form-draft-left.txt")
+	typing := strings.NewReplacer("❯ 1.", "  1.", "  4. Type", "❯ 4. Type", "enter to select", "enter to submit").Replace(ask)
+	cases := map[string]struct {
+		app     string
+		screens []string
+	}{
+		"Claude Code": {"claude-code", []string{ask, typing,
+			strings.Replace(typing, "Type something else", "a pear", 1),
+			strings.Replace(ask, "Type something else", "a pear", 1)}},
+		"Claude Code, recorded with a draft and the cursor elsewhere": {"claude-code", []string{left,
+			strings.Replace(left, "3. teal", "3. Type something else", 1),
+			strings.Replace(left, "3. teal", "3. tea", 1)}},
+		"Claude Code, before 2.1.345": {"claude-code", []string{
+			readScreen(t, "screen-claude-code-question.txt"),
+			strings.Replace(readScreen(t, "screen-claude-code-question.txt"), "Type something.", "a pear", 1)}},
+		"Antigravity": {"antigravity", []string{
+			readScreen(t, "screen-antigravity-question-write-in-closed.txt"),
+			readScreen(t, "screen-antigravity-question-typing.txt"),
+			readScreen(t, "screen-antigravity-question-draft.txt")}},
+	}
+	for name, c := range cases {
+		var first string
+		for i, screen := range c.screens {
+			p, ok := ReadPicker(c.app, screen)
+			if !ok {
+				t.Fatalf("%s: screen %d: no picker read", name, i)
+			}
+			if i == 0 {
+				first = p.Digest
+			}
+			if p.Digest != first {
+				t.Errorf("%s: screen %d: digest = %q, want %q", name, i, p.Digest, first)
+			}
 		}
 	}
 }

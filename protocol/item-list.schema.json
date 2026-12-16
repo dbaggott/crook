@@ -2,12 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dbaggott/dnbg-plugins/dnbg-inbox/protocol/item-list.schema.json",
   "title": "dnbg-inbox item list",
-  "description": "What `dnbg-inbox ls --json` prints and `dnbg-inbox serve` answers to GET /v1/cards: one item per ask of each agent's current turn.",
+  "description": "What `dnbg-inbox ls --json` prints and `dnbg-inbox serve` answers to GET /v2/cards: one item, a card, for each agent that needs the operator.",
   "type": "object",
   "required": ["version", "items"],
   "additionalProperties": false,
   "properties": {
-    "version": { "const": 1 },
+    "version": { "const": 2 },
     "items": { "type": "array", "items": { "$ref": "#/$defs/item" } },
     "pressed": {
       "description": "The ids of the cards with a press this list does not reflect yet. A surface keeps their buttons disabled. Only the server sets it, and it may name a card that has left the list.",
@@ -17,21 +17,21 @@
   },
   "$defs": {
     "id": {
-      "description": "<address>:<pid>:<turn>:<key>; pid is the terminal's foreground pid; turn is w and the label's turn number when the agent has a valid label, or Herdr's turn otherwise; key names what the card shows (dnbg-inbox/ARCHITECTURE.md, \"Card identity and hiding\").",
+      "description": "<address>:<pid>:<turn>:<key>; pid is the terminal's foreground pid; turn is w and the label's turn number when the agent has a valid label, or Herdr's turn otherwise; key is turn for a card made from the asks of a turn end, and otherwise names the prompt, error or stop the card shows (dnbg-inbox/ARCHITECTURE.md, \"Card identity and hiding\").",
       "type": "string",
       "pattern": "^.+:[0-9]+:w?[0-9]+:[A-Za-z0-9._-]+$"
     },
     "item": {
       "type": "object",
-      "required": ["id", "agent", "ask", "actions", "source"],
+      "required": ["id", "agent", "asks", "actions", "source"],
       "additionalProperties": false,
       "properties": {
         "id": { "$ref": "#/$defs/id" },
         "agent": { "$ref": "#/$defs/agent" },
-        "ask": { "$ref": "#/$defs/ask" },
-        "subject": { "$ref": "#/$defs/subject" },
-        "actions": { "type": "array", "items": { "$ref": "#/$defs/action" } },
-        "source": { "description": "label for a card made from an ask in the agent's label, status for one made from Herdr's status.", "enum": ["label", "status"] }
+        "asks": { "description": "What the card asks. An error or stopped card has one ask, and so does a blocked one, but for a prompt whose questions are answered together, which has one for each.", "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/ask" } },
+        "actions": { "description": "The card's own buttons.", "type": "array", "items": { "$ref": "#/$defs/action" } },
+        "source": { "description": "label for a card made from the asks in the agent's label, status for one made from Herdr's status.", "enum": ["label", "status"] },
+        "unread": { "description": "True on a blocked card whose screen could not be read, which may be any prompt of its agent.", "type": "boolean" }
       }
     },
     "agent": {
@@ -48,13 +48,16 @@
     },
     "ask": {
       "type": "object",
-      "required": ["kind", "text"],
+      "required": ["key", "kind", "text", "actions"],
       "additionalProperties": false,
       "properties": {
+        "key": { "description": "Names the ask on its card.", "type": "string", "pattern": "^[A-Za-z0-9._-]+$" },
         "kind": { "description": "blocked, error and stopped are the cards Herdr's status makes; question, check and merge are an ask's.", "enum": ["blocked", "error", "stopped", "question", "check", "merge"] },
         "text": { "type": "string" },
-        "options": { "type": "array", "items": { "type": "string" } },
-        "command": { "description": "Shown to the operator, never run.", "type": "string" }
+        "options": { "description": "The answers to choose from. Under a card action whose input is choices, an answer can be one of them.", "type": "array", "items": { "type": "string" } },
+        "command": { "description": "Shown to the operator, never run.", "type": "string" },
+        "subject": { "$ref": "#/$defs/subject" },
+        "actions": { "description": "The buttons of this ask alone.", "type": "array", "items": { "$ref": "#/$defs/action" } }
       }
     },
     "subject": {
@@ -77,22 +80,18 @@
     },
     "action": {
       "type": "object",
-      "required": ["id", "label", "kind", "scope"],
+      "required": ["id", "label", "kind"],
       "additionalProperties": false,
       "properties": {
         "id": { "type": "string", "minLength": 1 },
         "label": { "type": "string" },
         "kind": {
-          "description": "navigate: the surface runs it. effect: the surface runs `dnbg-inbox act <item-id> <action-id>`.",
+          "description": "navigate: the surface runs it. effect: the surface runs `dnbg-inbox act <item-id> <action-id>`, with --ask <key> for an ask's action.",
           "enum": ["navigate", "effect"]
         },
-        "scope": {
-          "description": "item: acts on this card. agent: acts on every card of the agent, and is the same on each.",
-          "enum": ["item", "agent"]
-        },
         "input": {
-          "description": "What the press takes from the operator: text is passed to act as --text, duration as --for (Go duration syntax; act's default is 1h).",
-          "enum": ["text", "duration"]
+          "description": "What the press takes from the operator: text is one text, passed to act as --text; answers is a text for each ask they answer, passed as --answer <key>=<text>; choices is an answer to every ask, one of its options, passed as --choose <key>=<option>, or a text, passed as --answer.",
+          "enum": ["text", "answers", "choices"]
         },
         "target": {
           "description": "Where a navigate action goes.",

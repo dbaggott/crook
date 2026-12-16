@@ -2,6 +2,7 @@ package inbox
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -17,7 +18,8 @@ type Picker struct {
 	// Options are the options a button can answer, in order.
 	Options []PickerOption
 	// Digest names this exact picker: what it asks and every option it
-	// draws, those without a button included.
+	// draws, those without a button included. The option that types an answer
+	// counts as that alone, since a draft can take its label's place.
 	Digest string
 	// Typing is the number of the option whose text box is open, so that a
 	// key pressed goes into the box as text, or 0 when none is.
@@ -65,17 +67,18 @@ type pickerLayout struct {
 	top func(line string) bool
 	// labels turns the options' texts into their labels. Nil keeps them.
 	labels func(texts []string) []string
-	// typed reports whether an option types an answer.
-	typed func(label string) bool
+	// typed returns the number of the option that types an answer, or 0 when
+	// the picker with these labels and this footer has none.
+	typed func(labels []string, footer string) int
 	// leaves reports whether an option leaves the picker without answering
 	// it, which gets no button. Nil means none does.
 	leaves func(label string) bool
-	// box reports whether the option under the cursor, with the given label
-	// and the screen lines from below it through the footer, has its text box
-	// open, and whether it holds a draft. Nil means the screen does not tell,
-	// or that no live run has shown a typed answer to work, and then a typed
-	// option gets no button.
-	box func(label string, below []string) (open, draft bool)
+	// box reports whether the typed option, with the given label, the cursor on
+	// it or not, and the screen lines from below it through the footer, has its
+	// text box open, and whether the box holds a draft. Nil means the screen
+	// does not tell, or that no live run has shown a typed answer to work, and
+	// then a typed option gets no button.
+	box func(label string, selected bool, below []string) (open, draft bool)
 	// leaveBox is the key name that leaves an open text box for the options.
 	leaveBox string
 }
@@ -92,12 +95,27 @@ var optionLine = regexp.MustCompile(`^(\d+)\. (.+)$`)
 // option.
 var multiSelectBox = regexp.MustCompile(`^\[.\] `)
 
-// read finds the picker at the bottom of a screen: numbered options 1 to n
+// drawnPicker is a picker as a screen draws it.
+type drawnPicker struct {
+	// question are the lines above the options, without the blank ones.
+	question []string
+	// labels are the options' labels, and drawn each option's lines, from its
+	// own to the next one's.
+	labels []string
+	drawn  [][]string
+	// cursor is the number of the option the cursor is on, and typed that of
+	// the one that types an answer, or 0 for none.
+	cursor, typed int
+	// open is whether the typed option's text box is open, and draft whether
+	// the box holds a draft.
+	open, draft bool
+}
+
+// scan finds the picker at the bottom of a screen: numbered options 1 to n
 // above the footer, with the question above them. It reports false for any
 // other screen, including a multi-select picker, which one press cannot
-// answer. What counts down is not in the digest, so the picker stays the same
-// one while the number changes.
-func (l pickerLayout) read(screen string) (Picker, bool) {
+// answer.
+func (l pickerLayout) scan(screen string) (drawnPicker, bool) {
 	lines := strings.Split(screen, "\n")
 	for i, line := range lines {
 		if l.line != nil {
@@ -110,7 +128,7 @@ func (l pickerLayout) read(screen string) (Picker, bool) {
 		lines = trimBlankEnd(lines[:n-1])
 	}
 	if len(lines) == 0 || !l.footer(strings.TrimSpace(lines[len(lines)-1])) {
-		return Picker{}, false
+		return drawnPicker{}, false
 	}
 	footer := len(lines) - 1
 
@@ -122,32 +140,42 @@ func (l pickerLayout) read(screen string) (Picker, bool) {
 		}
 	}
 	if first < 0 {
-		return Picker{}, false
+		return drawnPicker{}, false
 	}
 
-	var labels []string
-	cursor, below := 0, 0
+	var d drawnPicker
+	var lineOf []int
 	for i, line := range lines[first:footer] {
 		n, text, selected, ok := l.option(line)
 		if !ok {
 			continue
 		}
-		if n != len(labels)+1 || n > 9 || multiSelectBox.MatchString(text) {
-			return Picker{}, false
+		if n != len(d.labels)+1 || n > 9 || multiSelectBox.MatchString(text) {
+			return drawnPicker{}, false
 		}
-		labels = append(labels, text)
+		d.labels = append(d.labels, text)
+		lineOf = append(lineOf, first+i)
 		if selected {
-			cursor, below = n, first+i+1
+			d.cursor = n
 		}
 	}
-	if len(labels) < 2 {
-		return Picker{}, false
+	if len(d.labels) < 2 {
+		return drawnPicker{}, false
+	}
+	for i, from := range lineOf {
+		to := footer
+		if i+1 < len(lineOf) {
+			to = lineOf[i+1]
+		}
+		d.drawn = append(d.drawn, lines[from:to])
 	}
 	if l.labels != nil {
-		labels = l.labels(labels)
+		d.labels = l.labels(d.labels)
+	}
+	if d.typed = l.typed(d.labels, lines[footer]); d.typed > 0 && l.box != nil {
+		d.open, d.draft = l.box(d.labels[d.typed-1], d.cursor == d.typed, lines[lineOf[d.typed-1]+1:footer+1])
 	}
 
-	var question []string
 	blank := 0
 	for i := first - 1; i >= 0; i-- {
 		line := strings.TrimSpace(lines[i])
@@ -164,30 +192,39 @@ func (l pickerLayout) read(screen string) (Picker, bool) {
 		if isRule(line) || strings.Trim(line, "╌") == "" {
 			continue
 		}
-		question = append([]string{line}, question...)
+		d.question = append([]string{line}, d.question...)
 	}
+	return d, true
+}
 
-	p := Picker{Question: strings.Join(question, "\n")}
+// read finds the picker at the bottom of a screen, as scan does. What counts
+// down is not in the digest, so the picker stays the same one while the number
+// changes.
+func (l pickerLayout) read(screen string) (Picker, bool) {
+	d, ok := l.scan(screen)
+	if !ok {
+		return Picker{}, false
+	}
+	p := Picker{Question: strings.Join(d.question, "\n")}
 	p.asked = p.Question
 	if l.countdown != nil {
 		p.asked = strings.Trim(l.countdown.ReplaceAllString(p.Question, "\n"), "\n")
 		p.Question = strings.TrimSpace(l.countdown.ReplaceAllString(p.Question, "${1}soon${2}"))
 	}
-	p.Digest = digest(append([]string{p.asked}, labels...)...)
-	draft := false
-	if l.box != nil && cursor > 0 {
-		var open bool
-		if open, draft = l.box(labels[cursor-1], lines[below:footer+1]); open {
-			p.Typing, p.leaveBox = cursor, l.leaveBox
-		}
+	if d.open {
+		p.Typing, p.leaveBox = d.typed, l.leaveBox
 	}
-	for i, label := range labels {
-		o := PickerOption{Number: i + 1, Label: label}
-		o.Typed = l.typed(label) || o.Number == p.Typing
+	named := slices.Clone(d.labels)
+	if d.typed > 0 {
+		// No option's own label is empty.
+		named[d.typed-1] = ""
+	}
+	p.Digest = digest(append([]string{p.asked}, named...)...)
+	for i, label := range d.labels {
+		o := PickerOption{Number: i + 1, Label: label, Typed: i+1 == d.typed}
 		switch {
 		case l.leaves != nil && l.leaves(label):
-		case o.Typed && l.box == nil:
-		case o.Number == p.Typing && draft:
+		case o.Typed && (l.box == nil || d.draft):
 			// New text would join the draft.
 		default:
 			p.Options = append(p.Options, o)
@@ -238,14 +275,20 @@ func isLabel(labels ...string) func(string) bool {
 	}
 }
 
+// typedLabel finds the typed option of a harness that keeps one of these
+// labels on it while it holds a draft.
+func typedLabel(own ...string) func([]string, string) int {
+	is := isLabel(own...)
+	return func(labels []string, _ string) int { return slices.IndexFunc(labels, is) + 1 }
+}
+
 const timeUnit = `(?:h|m|s|hours?|min(?:ute)?s?|sec(?:ond)?s?)`
 
 // claudeCodePicker is the picker Claude Code draws in place of its input
 // box, under a rule, for a question and for a permission prompt alike. Its
 // footer says "Esc to cancel", or from 2.1.345 "esc to cancel". From 2.1.345
-// it may draw a "│" bar before a question's lines. "Type something." and,
-// from 2.1.345, "Type something else" type an answer, and "Chat about this"
-// leaves the picker. It can count down to blocking a permission prompt or,
+// it may draw a "│" bar before a question's lines. "Chat about this" leaves
+// the picker. It can count down to blocking a permission prompt or,
 // with its askUserQuestionTimeout setting, to ending a question.
 var claudeCodePicker = pickerLayout{
 	line:   claudeCodeLine,
@@ -259,22 +302,40 @@ var claudeCodePicker = pickerLayout{
 	cursor:   "❯",
 	top:      isRule,
 	typed:    claudeCodeTyped,
-	leaves:   isLabel("Chat about this"),
+	leaves:   claudeCodeLeaves,
 	box:      claudeCodeBox,
 	leaveBox: "up",
 }
 
-var claudeCodeTyped = isLabel("Type something.", "Type something else")
+var claudeCodeLeaves = isLabel("Chat about this")
+
+// claudeCodeQuestion matches the footer of a question, which a permission
+// prompt does not have.
+var claudeCodeQuestion = regexp.MustCompile(`(?i)enter to (?:select|submit)`)
+
+// claudeCodeTyped finds the typed option by its place, since a draft takes the
+// place of its label: a question's last, after the two or more options its
+// author gave. The page that submits a form has a question's footer and only
+// two options, neither of them typed.
+func claudeCodeTyped(labels []string, footer string) int {
+	n := len(labels)
+	if claudeCodeLeaves(labels[n-1]) {
+		n--
+	}
+	if n < 3 || !claudeCodeQuestion.MatchString(footer) {
+		return 0
+	}
+	return n
+}
+
+// claudeCodeEmpty are the typed option's labels while it holds no draft, the
+// second from 2.1.345.
+var claudeCodeEmpty = isLabel("Type something.", "Type something else")
 
 // claudeCodeBox reads Claude Code's text box, which is the typed option
-// itself, open whenever the cursor is on it. A draft takes the place of the
-// label, and the footer, "enter to submit" from 2.1.345, still tells.
-func claudeCodeBox(label string, below []string) (open, draft bool) {
-	if claudeCodeTyped(label) {
-		return true, false
-	}
-	open = strings.Contains(below[len(below)-1], "enter to submit")
-	return open, open
+// itself, open whenever the cursor is on it.
+func claudeCodeBox(label string, selected bool, _ []string) (open, draft bool) {
+	return selected, !claudeCodeEmpty(label)
 }
 
 // claudeCodeLine returns a screen line without the "│" bar Claude Code draws
@@ -297,7 +358,7 @@ var codexPicker = pickerLayout{
 	cursor: "›",
 	top:    func(line string) bool { return strings.HasPrefix(line, "•") },
 	labels: codexLabels,
-	typed:  isLabel("Other"),
+	typed:  typedLabel("Other"),
 }
 
 var codexShortcut = regexp.MustCompile(` \((?:[a-z]|esc)\)$`)
@@ -324,7 +385,7 @@ var antigravityPicker = pickerLayout{
 	footer:   func(last string) bool { return strings.HasPrefix(last, "esc to cancel") },
 	cursor:   ">",
 	top:      isRule,
-	typed:    isLabel("Write-in..."),
+	typed:    typedLabel("Write-in..."),
 	box:      antigravityBox,
 	leaveBox: "esc",
 }
@@ -332,7 +393,10 @@ var antigravityPicker = pickerLayout{
 // antigravityBox reads Antigravity CLI's text box, which it draws under the
 // options once "Write-in..." is selected, between "Your answer:" and a line
 // of hints. The cursor alone does not open it.
-func antigravityBox(_ string, below []string) (open, draft bool) {
+func antigravityBox(_ string, selected bool, below []string) (open, draft bool) {
+	if !selected {
+		return false, false
+	}
 	for _, line := range below {
 		line = strings.TrimSpace(line)
 		switch {
@@ -353,7 +417,7 @@ var openCodePicker = pickerLayout{
 	line:   openCodePane,
 	footer: func(last string) bool { return strings.HasPrefix(last, "↑↓ select") },
 	top:    isLabel("Questions"),
-	typed:  isLabel("Type your own answer"),
+	typed:  typedLabel("Type your own answer"),
 }
 
 // openCodeSidebarGap is the run of spaces between OpenCode's session pane

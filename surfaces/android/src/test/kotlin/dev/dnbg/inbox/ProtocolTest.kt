@@ -30,19 +30,32 @@ class ProtocolTest {
 
     @Test
     fun `a press is written as the act request examples are`() {
-        val cards = Examples.list("item-list.json")
-        fun check(name: String, item: Item, action: String, input: String?) = assertEquals(
+        fun check(name: String, item: Item, ask: Ask?, action: Action, input: Input) = assertEquals(
             name,
             Json.parseToJsonElement(Examples.text(name)),
-            wire.encodeToJsonElement(ActRequest.serializer(), actRequest(item, item.action(action), input)),
+            wire.encodeToJsonElement(ActRequest.serializer(), actRequest(item, ask, action, input)),
         )
-        check("act-request.json", cards.item("90aecfa2"), "dismiss", null)
-        check("act-request.reply.json", cards.item("old-flag"), "reply", "Drop it, and say so in the changelog")
-        check("act-request.snooze.json", cards.item("blocked-b8140e27"), "snooze", "15m")
+        val turn = Examples.list("item-list.json").item("turn")
+        check("act-request.json", turn, null, turn.action("dismiss"), Input())
+        check(
+            "act-request.reply.json", turn, null, turn.action("reply"),
+            Input(answers = listOf(Answer("90aecfa2", "Not yet, the tests are red"), Answer("old-flag", "Drop it, and say so in the changelog"))),
+        )
+        val prompt = Examples.list("item-list.prompt.json").items.single()
+        check(
+            "act-request.answer.json", prompt, null, prompt.action("answer"),
+            Input(answers = listOf(Answer(prompt.asks[0].key, "Teal, if it stays readable"), Answer(prompt.asks[1].key, option = "Large"))),
+        )
+        val picker = Examples.list("item-list.picker.json").items.single()
+        val ask = picker.asks.single()
+        check("act-request.option.json", picker, ask, ask.actions.last(), Input(text = "A pear"))
     }
 
     @Test
-    fun `another version of the protocol is refused`() {
-        assertThrows(SerializationException::class.java) { parseItemList("""{"version": 2, "items": []}""") }
+    fun `another version of the protocol is refused, saying which side to update`() {
+        val older = assertThrows(SerializationException::class.java) { parseItemList("""{"version": 1, "items": []}""") }
+        assertTrue(older.message!!.contains("Update dnbg-inbox"))
+        val newer = assertThrows(SerializationException::class.java) { parseItemList("""{"version": 3, "items": []}""") }
+        assertTrue(newer.message!!.contains("Update the app"))
     }
 }

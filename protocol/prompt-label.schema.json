@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dbaggott/dnbg-plugins/dnbg-inbox/protocol/prompt-label.schema.json",
+  "title": "inbox.prompt label",
+  "description": "The value an agent's writer puts in the inbox.prompt label on the agent's terminal (`hc label <t> inbox.prompt=<json>`) just before the agent's harness shows a prompt: the prompt's questions. When to write it is the contract, contract.md beside this file.",
+  "type": "object",
+  "required": ["version", "writer", "pid", "id", "questions"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "writer": { "description": "The workflow that wrote the label, such as dnbg.", "type": "string", "minLength": 1 },
+    "pid": { "description": "The terminal's foreground pid when the label was written, as in the inbox.ask label.", "type": "integer", "minimum": 1, "maximum": 2147483647 },
+    "id": { "description": "The harness's id of the tool call that shows the prompt, which names the prompt's card. It holds no `:`, which separates the parts of a card's id.", "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+    "questions": {
+      "description": "The prompt's questions, in order.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["text", "header", "options", "multiSelect", "preview"],
+        "additionalProperties": false,
+        "properties": {
+          "text": { "type": "string", "minLength": 1 },
+          "header": { "description": "The short name the harness draws for the question.", "type": "string" },
+          "options": { "description": "The labels of the options its author gave, in order, without any the harness adds.", "type": "array", "items": { "type": "string", "minLength": 1 } },
+          "multiSelect": { "description": "Whether the question takes several answers.", "type": "boolean" },
+          "preview": { "description": "Whether any of its options has a preview, which the harness draws beside the options.", "type": "boolean" }
+        }
+      }
+    }
+  }
+}

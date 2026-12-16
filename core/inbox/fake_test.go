@@ -21,6 +21,13 @@ type fakeHC struct {
 	screens map[string]string
 	// redraws are the screens the agents show once a key is pressed, by key.
 	redraws map[string]string
+	// react, when set, is what the agent's screen shows once it gets a key
+	// or a text, by the call's command and that key or text.
+	react func(cmd, input string) string
+	// afterReads are screens that replace the agent's once it was read that many
+	// times.
+	afterReads map[int]string
+	reads      int
 	// delay is how long each call takes.
 	delay time.Duration
 	calls [][]string
@@ -92,7 +99,12 @@ func (f *fakeHC) Run(_ context.Context, args ...string) ([]byte, error) {
 		if kind, ok := f.unreadable[t.Address]; ok {
 			return nil, &herdr.Error{Command: args[0], Kind: kind, Message: "fake read failure"}
 		}
-		return json.Marshal(map[string]any{"complete": true, "how": "screen", "text": f.screens[t.Address]})
+		text := f.screens[t.Address]
+		f.reads++
+		if next, ok := f.afterReads[f.reads]; ok {
+			f.screens[t.Address] = next
+		}
+		return json.Marshal(map[string]any{"complete": true, "how": "screen", "text": text})
 	case "label":
 		for _, kv := range args[4:] {
 			k, v, _ := strings.Cut(kv, "=")
@@ -106,6 +118,9 @@ func (f *fakeHC) Run(_ context.Context, args ...string) ([]byte, error) {
 	case "send", "keys":
 		if next, ok := f.redraws[args[4]]; ok && args[0] == "keys" {
 			f.screens[t.Address] = next
+		}
+		if f.react != nil {
+			f.screens[t.Address] = f.react(args[0], args[4])
 		}
 		return []byte(`{"started":null,"status":null,"turn":0}`), nil
 	}
@@ -140,13 +155,23 @@ func agent(address, state string, turn uint64, labels map[string]string) herdr.T
 	}
 }
 
-func items(t *testing.T, f *fakeHC, nowMs int64) []Item {
+func items(t *testing.T, f *fakeHC) []Item {
 	t.Helper()
-	its, errs, err := f.inbox().Items(context.Background(), nowMs)
+	its, errs, err := f.inbox().Items(context.Background())
 	if err != nil || len(errs) != 0 {
 		t.Fatalf("Items: %v %v", err, errs)
 	}
 	return its
+}
+
+// withFacts lists the cards of in as `ls --json` does, with their facts.
+func withFacts(t *testing.T, in *Inbox) []Item {
+	t.Helper()
+	its, errs, err := in.Items(t.Context())
+	if err != nil || len(errs) != 0 {
+		t.Fatalf("Items: %v %v", err, errs)
+	}
+	return WithReadings(its, in.Read(t.Context(), Subjects(its)))
 }
 
 func ids(its []Item) []string {

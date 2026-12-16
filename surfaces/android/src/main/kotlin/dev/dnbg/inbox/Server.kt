@@ -29,8 +29,11 @@ sealed interface Outcome {
 
 /** One machine's inbox server. */
 interface Server {
-    /** The machine's cards. Throws [IOException], whose message is for the operator, when they can't be read. */
-    suspend fun cards(): ItemList
+    /**
+     * The machine's cards, with their facts read again when [fresh]. Throws
+     * [IOException], whose message is for the operator, when they can't be read.
+     */
+    suspend fun cards(fresh: Boolean = false): ItemList
 
     /** Sends [request] once. */
     suspend fun press(request: ActRequest): Outcome
@@ -58,8 +61,8 @@ class HttpServer(private val base: HttpUrl, client: OkHttpClient = OkHttpClient(
         .callTimeout(PRESS_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .build()
 
-    override suspend fun cards(): ItemList {
-        val (status, body) = listClient.newCall(request("v1/cards").build()).answer()
+    override suspend fun cards(fresh: Boolean): ItemList {
+        val (status, body) = listClient.newCall(request("v2/cards", fresh).build()).answer()
         if (status != 200) throw IOException(errorMessage(status, body))
         return try {
             parseItemList(body)
@@ -71,7 +74,7 @@ class HttpServer(private val base: HttpUrl, client: OkHttpClient = OkHttpClient(
     override suspend fun press(request: ActRequest): Outcome {
         val body = OnceBody(wire.encodeToString(ActRequest.serializer(), request))
         val (status, answer) = try {
-            pressClient.newCall(request("v1/act").post(body).build()).answer()
+            pressClient.newCall(request("v2/act").post(body).build()).answer()
         } catch (e: IOException) {
             return Outcome.Lost(e.text())
         }
@@ -89,12 +92,14 @@ class HttpServer(private val base: HttpUrl, client: OkHttpClient = OkHttpClient(
         }
     }
 
-    private fun request(path: String) = Request.Builder()
-        .url(base.newBuilder().addPathSegments(path).build())
+    private fun request(path: String, fresh: Boolean = false) = Request.Builder()
+        .url(base.newBuilder().addPathSegments(path).apply { if (fresh) addQueryParameter("fresh", null) }.build())
         .header("Dnbg-Inbox-Client", "android")
 
+    // An inbox of another version answers an error in its own version, which
+    // says which side to update.
     private fun errorMessage(status: Int, body: String) = try {
-        parseActResult(body).message
+        wire.decodeFromString<ActResult>(body).let { versionProblem(it.version) ?: it.message }
     } catch (_: SerializationException) {
         null
     } ?: "HTTP $status"

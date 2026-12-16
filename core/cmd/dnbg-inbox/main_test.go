@@ -56,8 +56,6 @@ func (s *stubHC) Run(_ context.Context, args ...string) ([]byte, error) {
 	return nil, fmt.Errorf("unexpected %q", args)
 }
 
-var clock = func() time.Time { return time.UnixMilli(1_800_000_000_000) }
-
 // stubGH answers every gh call with out, or fails when out is empty.
 type stubGH struct {
 	out   string
@@ -80,7 +78,7 @@ func runCmd(t *testing.T, hc *stubHC, args ...string) (int, string, string) {
 func runWith(t *testing.T, hc *stubHC, gh *stubGH, args ...string) (int, string, string) {
 	t.Helper()
 	var out, errOut strings.Builder
-	code := run(t.Context(), newInbox(hc, gh, workflow.Performer{Runner: &stubScript{}, Scripts: noScripts}), args, clock, &out, &errOut)
+	code := run(t.Context(), newInbox(hc, gh, workflow.Performer{Runner: &stubScript{}, Scripts: noScripts}), args, &out, &errOut)
 	return code, out.String(), errOut.String()
 }
 
@@ -118,31 +116,37 @@ func TestLsExitsZeroOnBadLabel(t *testing.T) {
 }
 
 func TestActFlags(t *testing.T) {
+	last := func(hc *stubHC) string {
+		c := hc.calls[len(hc.calls)-1]
+		return c[0] + " " + c[len(c)-1]
+	}
 	hc := &stubHC{}
 	stopped := lsOne(t, hc)
-	code, out, errOut := runCmd(t, hc, "act", stopped.ID, "snooze", "--for", "15m")
+	code, out, errOut := runCmd(t, hc, "act", stopped.ID, "dismiss")
 	if code != 0 || !strings.Contains(out, `"result":"ok"`) {
 		t.Fatalf("exit %d, out %s, stderr %s", code, out, errOut)
 	}
-	last := hc.calls[len(hc.calls)-1]
-	_, _, _, key, _ := inbox.ParseItemID(stopped.ID)
-	want := fmt.Sprintf(`inbox.hidden={"pid":4242,"snoozed":{%q:%d}}`, key, clock().Add(15*time.Minute).UnixMilli())
-	if last[len(last)-1] != want {
-		t.Errorf("label argv %q, want %s", last, want)
+	if got, want := last(hc), "label inbox.hidden="+stopped.ID; got != want {
+		t.Errorf("dismiss ran %q, want %q", got, want)
 	}
 
 	hc = &stubHC{label: prLabel}
-	runCmd(t, hc, "act", "--text", "hello there", "t1:4242:w4:m", "reply")
-	last = hc.calls[len(hc.calls)-1]
-	if last[0] != "send" || last[len(last)-1] != "hello there" {
-		t.Errorf("reply argv %q", last)
+	runCmd(t, hc, "act", "--answer", "m=a=b, hello there", "t1:4242:w4:turn", "reply")
+	if got, want := last(hc), "send a=b, hello there"; got != want {
+		t.Errorf("reply ran %q, want %q", got, want)
 	}
 
-	hc = &stubHC{}
-	runCmd(t, hc, "act", stopped.ID, "snooze-agent")
-	last = hc.calls[len(hc.calls)-1]
-	if want := fmt.Sprintf(`inbox.hidden={"pid":4242,"agent":%d}`, clock().Add(time.Hour).UnixMilli()); last[len(last)-1] != want {
-		t.Errorf("default snooze argv %q, want %s", last, want)
+	hc = &stubHC{label: `{"version":1,"writer":"test","pid":4242,"turn":4,"ended":true,"asks":[{"kind":"question","text":"One?","id":"1"},{"kind":"question","text":"Two?","id":"2"}]}`}
+	runCmd(t, hc, "act", "t1:4242:w4:turn", "reply", "--answer", "1=first", "--answer", "2=second")
+	if got := last(hc); !strings.Contains(got, "first") || !strings.Contains(got, "second") {
+		t.Errorf("reply to two ran %q, want both answers", got)
+	}
+}
+
+func TestLsPrintsALineForEachAsk(t *testing.T) {
+	_, out, _ := runCmd(t, &stubHC{label: prLabel}, "ls")
+	if want := "t1:4242:w4:turn\t\tm\tcheck\tLook at it\n"; out != want {
+		t.Errorf("ls = %q, want %q", out, want)
 	}
 }
 
@@ -160,7 +164,7 @@ func TestActStalePrintsStale(t *testing.T) {
 }
 
 func TestUsage(t *testing.T) {
-	for _, args := range [][]string{{}, {"nope"}, {"act", "t1:4242:w4:m"}, {"act", "t1:4242:w4:m", "reply", "extra"}, {"ls", "x"}, {"act", "a", "b", "--for", "soon"}, {"serve", "x"}} {
+	for _, args := range [][]string{{}, {"nope"}, {"act", "t1:4242:w4:m"}, {"act", "t1:4242:w4:m", "reply", "extra"}, {"ls", "x"}, {"act", "a", "b", "--for", "1h"}, {"act", "a", "b", "--answer", "no key"}, {"act", "a", "b", "--choose", "no key"}, {"serve", "x"}} {
 		if code, _, _ := runCmd(t, &stubHC{}, args...); code != 2 {
 			t.Errorf("%q: exit %d, want 2", args, code)
 		}
@@ -181,17 +185,17 @@ func lsPRItem(t *testing.T, gh *stubGH) inbox.Item {
 		t.Fatalf("exit %d, stderr %s", code, errOut)
 	}
 	it := checkedItem(t, out)
-	if it.Subject == nil || it.Subject.URL != prSubject || it.Subject.Kind != github.PRKind {
-		t.Errorf("subject = %+v, want %s of kind %s", it.Subject, prSubject, github.PRKind)
+	if len(it.Asks) != 1 || it.Asks[0].Subject == nil || it.Asks[0].Subject.URL != prSubject || it.Asks[0].Subject.Kind != github.PRKind {
+		t.Fatalf("asks = %+v, want one about %s of kind %s", it.Asks, prSubject, github.PRKind)
 	}
 	var open *inbox.Action
-	for i := range it.Actions {
-		if it.Actions[i].ID == github.ActOpen {
-			open = &it.Actions[i]
+	for i, a := range it.Asks[0].Actions {
+		if a.ID == github.ActOpen {
+			open = &it.Asks[0].Actions[i]
 		}
 	}
-	if open == nil || open.Scope != inbox.ScopeItem || open.Target == nil || open.Target.URL != prSubject {
-		t.Errorf("open action = %+v in %+v", open, it.Actions)
+	if open == nil || open.Target == nil || open.Target.URL != prSubject {
+		t.Errorf("open action = %+v in %+v", open, it.Asks[0].Actions)
 	}
 	return it
 }
@@ -226,7 +230,7 @@ func TestLsGitHubPRFacts(t *testing.T) {
 	gh := &stubGH{out: `{"title":"Add it","state":"OPEN","reviewDecision":"APPROVED","statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS"}],"mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","additions":3,"deletions":1,"closingIssuesReferences":[{"url":"https://github.com/o/r/issues/2"}]}`}
 	it := lsPRItem(t, gh)
 	var names []string
-	for _, f := range it.Subject.Facts {
+	for _, f := range it.Asks[0].Subject.Facts {
 		names = append(names, f.Name)
 	}
 	want := []string{github.FactTitle, github.FactState, github.FactReview, github.FactChecks, github.FactMergeable, github.FactDiff, github.FactCloses}
@@ -240,7 +244,7 @@ func TestLsGitHubPRFacts(t *testing.T) {
 
 func TestLsGitHubUnreachable(t *testing.T) {
 	it := lsPRItem(t, &stubGH{})
-	if f := it.Subject.Facts; len(f) != 1 || f[0].Name != github.FactError || !strings.Contains(f[0].Value, "could not resolve host") {
+	if f := it.Asks[0].Subject.Facts; len(f) != 1 || f[0].Name != github.FactError || !strings.Contains(f[0].Value, "could not resolve host") {
 		t.Errorf("facts = %+v, want one error fact carrying gh's error", f)
 	}
 }
@@ -259,7 +263,7 @@ func TestLsNonPRSubjectRunsNoGH(t *testing.T) {
 
 func TestActRunsNoGH(t *testing.T) {
 	gh := &stubGH{}
-	code, out, errOut := runWith(t, &stubHC{label: prLabel}, gh, "act", "t1:4242:w4:m", "dismiss")
+	code, out, errOut := runWith(t, &stubHC{label: prLabel}, gh, "act", "t1:4242:w4:turn", "dismiss")
 	if code != 0 || !strings.Contains(out, `"result":"ok"`) {
 		t.Fatalf("exit %d, out %s, stderr %s", code, out, errOut)
 	}
@@ -280,17 +284,17 @@ func TestLsOffersNoMergeWithoutAPerformer(t *testing.T) {
 		return workflow.FindScripts(func(string) string { return "" }, home)
 	}}
 	var out, errOut strings.Builder
-	if code := run(t.Context(), newInbox(&stubHC{label: mergeLabel}, &stubGH{}, absent), []string{"ls", "--json"}, clock, &out, &errOut); code != 0 {
+	if code := run(t.Context(), newInbox(&stubHC{label: mergeLabel}, &stubGH{}, absent), []string{"ls", "--json"}, &out, &errOut); code != 0 {
 		t.Fatalf("exit %d, stderr %s", code, errOut.String())
 	}
 	it := checkedItem(t, out.String())
-	if hasAction(it, inbox.ActMerge) || it.Ask.Command != "" {
-		t.Errorf("merge offered %v, command %q, want neither", hasAction(it, inbox.ActMerge), it.Ask.Command)
+	if hasAction(it, inbox.ActMerge) || it.Asks[0].Command != "" {
+		t.Errorf("merge offered %v, command %q, want neither", hasAction(it, inbox.ActMerge), it.Asks[0].Command)
 	}
 	if f := mergeFact(it); !strings.Contains(f, "no merge performer is installed") || !strings.Contains(f, "run dnbg-workflow's setup") {
 		t.Errorf("merge fact = %q, want why, naming setup", f)
 	}
-	code, out2, _ := runWith(t, &stubHC{label: mergeLabel}, &stubGH{}, "act", "t1:4242:w4:m", "merge")
+	code, out2, _ := runWith(t, &stubHC{label: mergeLabel}, &stubGH{}, "act", "t1:4242:w4:turn", "merge", "--ask", "m")
 	if code != 0 || !strings.Contains(out2, `"result":"stale"`) {
 		t.Errorf("act without a performer: exit %d, out %s", code, out2)
 	}
@@ -321,14 +325,14 @@ func lsMerge(t *testing.T, dir string, timeout time.Duration) inbox.Item {
 	in := newInbox(&stubHC{label: mergeLabel}, &stubGH{}, workflow.Performer{Runner: workflow.ExecRunner{}, Scripts: func() (string, error) { return dir, nil }})
 	in.ReadTimeout = timeout
 	var out, errOut strings.Builder
-	if code := run(t.Context(), in, []string{"ls", "--json"}, clock, &out, &errOut); code != 0 {
+	if code := run(t.Context(), in, []string{"ls", "--json"}, &out, &errOut); code != 0 {
 		t.Fatalf("exit %d, stderr %s", code, errOut.String())
 	}
 	return checkedItem(t, out.String())
 }
 
 func hasAction(it inbox.Item, id string) bool {
-	for _, a := range it.Actions {
+	for _, a := range it.Asks[0].Actions {
 		if a.ID == id {
 			return true
 		}
@@ -337,7 +341,7 @@ func hasAction(it inbox.Item, id string) bool {
 }
 
 func mergeFact(it inbox.Item) string {
-	for _, f := range it.Subject.Facts {
+	for _, f := range it.Asks[0].Subject.Facts {
 		if f.Name == inbox.FactMerge {
 			return f.Value
 		}
@@ -346,7 +350,7 @@ func mergeFact(it inbox.Item) string {
 }
 
 // The card shows the command merge-command.sh composes, never the ask's, and
-// offers Merge only when there is one.
+// offers Merge whether or not there is one.
 func TestLsComposesTheMergeCommand(t *testing.T) {
 	line := "pr=" + prSubject + " form=%s reason=%s head=abc decided_by=" + prSubject + " ready=now"
 	stack := "s=; r=$(gh api -X PUT repos/o/r/pulls/5/merge-async) && u=1\nfor i in $(seq 40); do break; done; echo \"${s:-$r}\""
@@ -369,14 +373,14 @@ func TestLsComposesTheMergeCommand(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			it := lsMerge(t, performerDir(t, c.body), 0)
-			if it.Ask.Command != c.command {
-				t.Errorf("command = %q, want %q", it.Ask.Command, c.command)
+			if it.Asks[0].Command != c.command {
+				t.Errorf("command = %q, want %q", it.Asks[0].Command, c.command)
 			}
 			if got := mergeFact(it); got != c.fact {
 				t.Errorf("merge fact = %q, want %q", got, c.fact)
 			}
-			if hasAction(it, inbox.ActMerge) != (c.fact == "") {
-				t.Errorf("merge offered = %v, want %v", hasAction(it, inbox.ActMerge), c.fact == "")
+			if !hasAction(it, inbox.ActMerge) {
+				t.Error("no Merge")
 			}
 			if !hasAction(it, github.ActOpen) {
 				t.Error("no Open")
@@ -391,8 +395,8 @@ func TestLsComposeOutOfTime(t *testing.T) {
 	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("ls took %s", d)
 	}
-	if f := mergeFact(it); !strings.Contains(f, "did not answer in time") || hasAction(it, inbox.ActMerge) || it.Ask.Command != "" {
-		t.Errorf("merge fact %q, command %q, actions %+v", f, it.Ask.Command, it.Actions)
+	if f := mergeFact(it); !strings.Contains(f, "did not answer in time") || !hasAction(it, inbox.ActMerge) || it.Asks[0].Command != "" {
+		t.Errorf("merge fact %q, command %q, actions %+v", f, it.Asks[0].Command, it.Asks[0].Actions)
 	}
 }
 
@@ -419,7 +423,7 @@ func TestActMerge(t *testing.T) {
 		hc := &stubHC{label: mergeLabel}
 		in := newInbox(hc, &stubGH{}, workflow.Performer{Runner: sc, Scripts: func() (string, error) { return dir, nil }})
 		var out, errOut strings.Builder
-		code := run(t.Context(), in, []string{"act", "t1:4242:w4:m", "merge"}, clock, &out, &errOut)
+		code := run(t.Context(), in, []string{"act", "t1:4242:w4:turn", "merge", "--ask", "m"}, &out, &errOut)
 		var res inbox.ActResult
 		if err := json.Unmarshal([]byte(out.String()), &res); err != nil || code != c.code || res.Result != c.result || !strings.Contains(res.Message, c.has) {
 			t.Errorf("%q: exit %d, out %s, stderr %s", c.out, code, out.String(), errOut.String())
@@ -447,7 +451,7 @@ func (quiet) Stream(ctx context.Context, _ func([]byte), _ ...string) error {
 func TestServeAnswersWhatTheCommandsPrint(t *testing.T) {
 	hc := &stubHC{label: prLabel}
 	in := newInbox(hc, &stubGH{}, workflow.Performer{Runner: &stubScript{}, Scripts: noScripts})
-	srv, err := serve.New(in, quiet{}, config.Server{Login: "me@example.com", Host: "mac.example.ts.net"}, clock, slog.New(slog.DiscardHandler))
+	srv, err := serve.New(in, quiet{}, config.Server{Login: "me@example.com", Host: "mac.example.ts.net"}, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -489,7 +493,8 @@ func TestServeAnswersWhatTheCommandsPrint(t *testing.T) {
 	var code int
 	var got string
 	for range 500 {
-		if code, got = ask("GET", "/v1/cards", ""); code == 200 {
+		// The list is served before its facts are read.
+		if code, got = ask("GET", "/v2/cards", ""); code == 200 && strings.Contains(got, `"facts"`) {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -504,12 +509,14 @@ func TestServeAnswersWhatTheCommandsPrint(t *testing.T) {
 		code int
 		has  string
 	}{
-		{`{"item":"t1:4242:w4:m","action":"snooze","for":"15m"}`, []string{"t1:4242:w4:m", "snooze", "--for", "15m"}, 200, `"result":"ok"`},
-		{`{"item":"t1:4242:w3:m","action":"dismiss"}`, []string{"t1:4242:w3:m", "dismiss"}, 200, `"result":"stale"`},
-		{`{"item":"t1:4242:w4:m","action":"reply"}`, []string{"t1:4242:w4:m", "reply"}, 500, `"result":"error"`},
+		{`{"item":"t1:4242:w4:turn","action":"dismiss"}`, []string{"t1:4242:w4:turn", "dismiss"}, 200, `"result":"ok"`},
+		{`{"item":"t1:4242:w4:turn","action":"reply","answers":[{"ask":"m","text":"yes"}]}`, []string{"t1:4242:w4:turn", "reply", "--answer", "m=yes"}, 200, `"result":"ok"`},
+		{`{"item":"t1:4242:w4:turn","action":"reply","answers":[{"ask":"m","option":"yes"}]}`, []string{"t1:4242:w4:turn", "reply", "--choose", "m=yes"}, 500, `not an option`},
+		{`{"item":"t1:4242:w3:turn","action":"dismiss"}`, []string{"t1:4242:w3:turn", "dismiss"}, 200, `"result":"stale"`},
+		{`{"item":"t1:4242:w4:turn","action":"reply"}`, []string{"t1:4242:w4:turn", "reply"}, 500, `"result":"error"`},
 	} {
 		_, want, _ := runCmd(t, hc, append([]string{"act"}, c.args...)...)
-		code, got := ask("POST", "/v1/act", c.body)
+		code, got := ask("POST", "/v2/act", c.body)
 		if code != c.code || got != want || !strings.Contains(got, c.has) {
 			t.Errorf("%s: %d %s\nact prints %s", c.body, code, got, want)
 		}

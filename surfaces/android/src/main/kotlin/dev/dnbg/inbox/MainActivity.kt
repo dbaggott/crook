@@ -22,7 +22,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val machines by inbox.machines.collectAsStateWithLifecycle()
             InboxTheme {
-                InboxScreen(machines, inbox::add, inbox::remove, inbox::press, inbox::draft, inbox::dismiss)
+                InboxScreen(machines, inbox::add, inbox::remove, Handlers(inbox::press, inbox::draft, inbox::fill, inbox::snooze, inbox::dismiss))
             }
         }
     }

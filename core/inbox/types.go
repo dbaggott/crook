@@ -10,8 +10,15 @@ import (
 	"io"
 )
 
-// ProtocolVersion is the version of every JSON shape in dnbg-inbox/protocol/.
-const ProtocolVersion = 1
+// ProtocolVersion is the version of the JSON shapes in dnbg-inbox/protocol/
+// that the core and its surfaces exchange.
+const ProtocolVersion = 2
+
+// AskLabelVersion is the version of the `inbox.ask` label.
+const AskLabelVersion = 1
+
+// PromptLabelVersion is the version of the `inbox.prompt` label.
+const PromptLabelVersion = 1
 
 // ItemList is what `dnbg-inbox ls --json` prints and the server answers.
 type ItemList struct {
@@ -22,27 +29,26 @@ type ItemList struct {
 	Pressed []string `json:"pressed,omitempty"`
 }
 
-// Item is one ask of one agent's current turn.
+// Item is one agent's card.
 type Item struct {
 	// ID is ItemID's "<address>:<pid>:<turn>:<key>".
-	ID      string   `json:"id"`
-	Agent   Agent    `json:"agent"`
-	Ask     Ask      `json:"ask"`
-	Subject *Subject `json:"subject,omitempty"`
+	ID    string `json:"id"`
+	Agent Agent  `json:"agent"`
+	// Asks are what the card asks, at least one.
+	Asks []Ask `json:"asks"`
+	// Actions are the card's own buttons.
 	Actions []Action `json:"actions"`
 	// Source is SourceLabel or SourceStatus.
 	Source string `json:"source"`
+	// Unread marks a blocked agent's card whose screen could not be read, so it
+	// may be any of the agent's prompts.
+	Unread bool `json:"unread,omitempty"`
 
-	// turn is the item's turn key, HerdrTurn or WriterTurn, a part of ID.
-	turn string
-	// key names what the item shows, the last part of ID.
-	key string
-	// provider is the subject provider that claimed Subject, if any.
-	provider SubjectProvider
-	// picker is the picker whose options are among Actions, if any.
+	// picker is the picker whose options are the ask's actions, if any.
 	picker *Picker
-	// screenErr is why the agent's screen could not be read, if it could not.
-	screenErr error
+	// prompt are the questions of the prompt the card answers as a whole, in
+	// the order of its asks, if it does.
+	prompt []PromptQuestion
 }
 
 // Agent is the terminal an item belongs to.
@@ -54,8 +60,8 @@ type Agent struct {
 	Status  string `json:"status"`
 }
 
-// Item sources: an ask from the agent's label, or a card made from Herdr's
-// status.
+// Item sources: a card made from the asks of the agent's label, or from
+// Herdr's status.
 const (
 	SourceLabel  = "label"
 	SourceStatus = "status"
@@ -72,13 +78,18 @@ const (
 	KindMerge    = "merge"
 )
 
-// Ask is what the operator is asked.
+// Ask is one thing the operator is asked.
 type Ask struct {
+	// Key names the ask on its card.
+	Key     string   `json:"key"`
 	Kind    string   `json:"kind"`
 	Text    string   `json:"text"`
 	Options []string `json:"options,omitempty"`
 	// Command is shown to the operator, never run.
-	Command string `json:"command,omitempty"`
+	Command string   `json:"command,omitempty"`
+	Subject *Subject `json:"subject,omitempty"`
+	// Actions are the buttons of this ask alone.
+	Actions []Action `json:"actions"`
 }
 
 // SubjectGitHubPR is the subject kind of a GitHub pull request.
@@ -105,26 +116,23 @@ const (
 	ActionEffect   = "effect"
 )
 
-// Action scopes: an item action acts on its own card, an agent action on
-// every card of the agent and is the same on each of them.
+// Inputs an effect takes from the operator at the press.
 const (
-	ScopeItem  = "item"
-	ScopeAgent = "agent"
+	// InputText is one text, passed to `act` as --text.
+	InputText = "text"
+	// InputAnswers is a text for each ask the operator answers, passed to `act`
+	// as --answer.
+	InputAnswers = "answers"
+	// InputChoices is an answer to every ask, one of its options, passed to
+	// `act` as --choose, or a text, passed as --answer.
+	InputChoices = "choices"
 )
 
-// Inputs an effect takes from the operator at the press, passed to `act` as
-// --text or --for.
-const (
-	InputText     = "text"
-	InputDuration = "duration"
-)
-
-// Action is a button on a card.
+// Action is a button of a card or of one of its asks.
 type Action struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
 	Kind  string `json:"kind"`
-	Scope string `json:"scope"`
 	// Input names what the press needs from the operator, if anything.
 	Input string `json:"input,omitempty"`
 	// Target is where a navigate action goes.
@@ -162,6 +170,31 @@ type LabelAsk struct {
 	ID string `json:"id,omitempty"`
 }
 
+// PromptLabel is the JSON an agent's workflow writes to the `inbox.prompt`
+// label just before its harness shows a prompt.
+type PromptLabel struct {
+	Version int    `json:"version"`
+	Writer  string `json:"writer"`
+	// Pid is as in AskLabel.
+	Pid int `json:"pid"`
+	// ID is the harness's id of the tool call that shows the prompt.
+	ID        string           `json:"id"`
+	Questions []PromptQuestion `json:"questions"`
+}
+
+// PromptQuestion is one question of a prompt.
+type PromptQuestion struct {
+	Text string `json:"text"`
+	// Header is the short name the harness draws for the question.
+	Header string `json:"header"`
+	// Options are the labels of the options its author gave.
+	Options []string `json:"options"`
+	// MultiSelect is whether it takes several answers.
+	MultiSelect bool `json:"multiSelect"`
+	// Preview is whether any of its options has a preview beside it.
+	Preview bool `json:"preview"`
+}
+
 // Results of `act`.
 const (
 	ResultOK    = "ok"
@@ -173,11 +206,23 @@ const (
 type ActRequest struct {
 	Item   string `json:"item"`
 	Action string `json:"action"`
+	// Ask is the key of the ask whose button it is, empty for a button of the
+	// card.
+	Ask string `json:"ask,omitempty"`
 	// Text is the text of an action whose input is InputText.
 	Text string `json:"text,omitempty"`
-	// For is a snooze's length in Go duration syntax; empty means
-	// DefaultSnooze.
-	For string `json:"for,omitempty"`
+	// Answers are those of an action whose input is InputAnswers or
+	// InputChoices.
+	Answers []Answer `json:"answers,omitempty"`
+}
+
+// Answer is the operator's answer to one ask of a card: a text or, where the
+// input is InputChoices, one of the ask's options.
+type Answer struct {
+	// Ask is the ask's key.
+	Ask    string `json:"ask"`
+	Text   string `json:"text,omitempty"`
+	Option string `json:"option,omitempty"`
 }
 
 // ActResult is what `dnbg-inbox act` prints and the server answers a press

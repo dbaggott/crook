@@ -11,17 +11,18 @@ import (
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/herdr"
 )
 
-// DefaultSnooze is how long a snooze lasts when the press names no length.
-const DefaultSnooze = time.Hour
-
 // Press is one button press: an action on an item, with the operator's input.
 type Press struct {
 	ItemID   string
 	ActionID string
+	// Ask is the key of the ask whose button it is, empty for a button of the
+	// card.
+	Ask string
 	// Text is the text of an action whose input is InputText.
 	Text string
-	// For is a snooze's length.
-	For time.Duration
+	// Answers are those of an action whose input is InputAnswers or
+	// InputChoices.
+	Answers []Answer
 }
 
 // Press checks a request and returns the press it asks for.
@@ -32,36 +33,18 @@ func (r ActRequest) Press() (Press, error) {
 	if r.Action == "" {
 		return Press{}, errors.New("the press names no action")
 	}
-	p := Press{ItemID: r.Item, ActionID: r.Action, Text: r.Text, For: DefaultSnooze}
-	if r.For != "" {
-		var err error
-		if p.For, err = time.ParseDuration(r.For); err != nil {
-			return Press{}, err
-		}
-	}
-	return p, nil
-}
-
-// Covers reports whether the press acts on item it: the pressed card, or for
-// an agent action every card of the agent.
-func (p Press) Covers(it Item) bool {
-	if it.ID == p.ItemID {
-		return true
-	}
-	address, pid, _, _, err := ParseItemID(p.ItemID)
-	if err != nil {
-		return false
-	}
-	a, d, _, _, err := ParseItemID(it.ID)
-	return err == nil && a == address && d == pid && slices.ContainsFunc(it.Actions, func(act Action) bool {
-		return act.ID == p.ActionID && act.Scope == ScopeAgent
-	})
+	return Press{ItemID: r.Item, ActionID: r.Action, Ask: r.Ask, Text: r.Text, Answers: r.Answers}, nil
 }
 
 // StartsTurn reports whether the press types into the agent's terminal, so
 // that its card goes only once the agent has started on what was typed.
 func (p Press) StartsTurn() bool {
-	return p.ActionID == ActReply || strings.HasPrefix(p.ActionID, optionPrefix)
+	return p.ActionID == ActReply || p.drivesPicker()
+}
+
+// drivesPicker reports whether the press works a picker on the agent's screen.
+func (p Press) drivesPicker() bool {
+	return p.ActionID == ActAnswer || strings.HasPrefix(p.ActionID, optionPrefix)
 }
 
 // Failed is the result of a press that could not run or failed.
@@ -72,23 +55,18 @@ func Failed(err error) ActResult {
 // Act recomputes the pressed item and, if it and the action still exist,
 // carries out the action's effect. Every command it runs is built from typed
 // fields. Text an agent wrote reaches a command only as Merge's PR URL, which
-// the performer checks against the PR URL pattern. Text typed into a terminal
-// is the operator's own, and a picker option's key is the number its
-// harness's reader read.
-func (in *Inbox) Act(ctx context.Context, p Press, now time.Time) ActResult {
+// the performer checks against the PR URL pattern, and as the asks that a
+// Reply to several quotes back to the agent that wrote them. Other text typed
+// into a terminal is the operator's own, and a picker option's key is the
+// number its harness's reader read.
+func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 	address, _, _, _, err := ParseItemID(p.ItemID)
 	if err != nil {
 		return Failed(err)
 	}
-	switch p.ActionID {
-	case ActDismiss, ActSnooze, ActSnoozeAgent:
-		in.hiding.Lock()
-		defer in.hiding.Unlock()
-	default:
-		if strings.HasPrefix(p.ActionID, optionPrefix) {
-			in.picking.Lock()
-			defer in.picking.Unlock()
-		}
+	if p.drivesPicker() {
+		in.picking.Lock()
+		defer in.picking.Unlock()
 	}
 	t, err := in.Herdr.Get(ctx, address)
 	if herdr.IsNotFound(err) {
@@ -97,39 +75,40 @@ func (in *Inbox) Act(ctx context.Context, p Press, now time.Time) ActResult {
 	if err != nil {
 		return Failed(err)
 	}
-	items := in.TerminalItems(ctx, t)
-	var item *Item
-	var action *Action
-	visible := Visible(items, t, now.UnixMilli())
-	for i := range visible {
-		if visible[i].ID != p.ItemID {
-			continue
-		}
-		for j := range visible[i].Actions {
-			if visible[i].Actions[j].ID == p.ActionID {
-				item, action = &visible[i], &visible[i].Actions[j]
-			}
-		}
+	item, ok := in.TerminalItem(ctx, t)
+	if !ok || item.ID != p.ItemID || hidden(t, item) {
+		return stale()
 	}
+	ask, action := item.button(p.Ask, p.ActionID)
 	if action == nil {
 		return stale()
 	}
 	if action.Kind != ActionEffect {
 		return Failed(fmt.Errorf("%s is a navigate action, which the surface runs", action.ID))
 	}
-	if (action.ID == ActSnooze || action.ID == ActSnoozeAgent) && p.For <= 0 {
-		return Failed(fmt.Errorf("snooze length %s is not positive", p.For))
-	}
 	if action.Input == InputText && p.Text == "" {
 		return Failed(fmt.Errorf("%s needs --text", action.Label))
 	}
+	for _, a := range p.Answers {
+		if item.ask(a.Ask) == nil {
+			return stale()
+		}
+	}
 	switch action.ID {
+	case ActAnswer:
+		var answers []promptAnswer
+		if answers, err = promptAnswers(item, p.Answers); err == nil {
+			err = in.fillPrompt(ctx, t, item.prompt, answers)
+		}
 	case ActReply:
-		err = in.Herdr.Send(ctx, address, p.Text)
-	case ActDismiss, ActSnooze, ActSnoozeAgent:
-		err = in.hide(ctx, t, *item, action.ID, now.UnixMilli(), now.Add(p.For).UnixMilli())
+		var text string
+		if text, err = replyText(item.Asks, p.Answers); err == nil {
+			err = in.Herdr.Send(ctx, address, text)
+		}
+	case ActDismiss:
+		err = in.Herdr.Label(ctx, address, HiddenKey, item.ID)
 	case ActMerge:
-		return in.Performer.Merge(ctx, item.Subject.URL)
+		return in.Performer.Merge(ctx, ask.Subject.URL)
 	default:
 		o, ok := item.option(action.ID)
 		if !ok {
@@ -141,6 +120,36 @@ func (in *Inbox) Act(ctx context.Context, p Press, now time.Time) ActResult {
 		return Failed(err)
 	}
 	return ActResult{Version: ProtocolVersion, Result: ResultOK}
+}
+
+// ask returns the item's ask with key, or nil.
+func (it *Item) ask(key string) *Ask {
+	for i := range it.Asks {
+		if it.Asks[i].Key == key {
+			return &it.Asks[i]
+		}
+	}
+	return nil
+}
+
+// button returns the item's action id: the card's own when askKey is empty,
+// and otherwise the one of that ask, with the ask. The action is nil when there
+// is none.
+func (it *Item) button(askKey, id string) (*Ask, *Action) {
+	var ask *Ask
+	actions := it.Actions
+	if askKey != "" {
+		if ask = it.ask(askKey); ask == nil {
+			return nil, nil
+		}
+		actions = ask.Actions
+	}
+	for i := range actions {
+		if actions[i].ID == id {
+			return ask, &actions[i]
+		}
+	}
+	return nil, nil
 }
 
 // option returns the option of the item's picker whose action is id.
@@ -195,13 +204,22 @@ const (
 // awaitPicker reads t's screen until it shows the picker digest names in the
 // state ready wants, or fails once redrawTimeout has passed.
 func (in *Inbox) awaitPicker(ctx context.Context, t herdr.Terminal, digest string, ready func(Picker) bool) error {
+	return in.awaitScreen(ctx, t, func(screen string) bool {
+		p, ok := ReadPicker(t.Status.App, screen)
+		return ok && p.Digest == digest && ready(p)
+	})
+}
+
+// awaitScreen reads t's screen until ready accepts it, or fails once
+// redrawTimeout has passed.
+func (in *Inbox) awaitScreen(ctx context.Context, t herdr.Terminal, ready func(screen string) bool) error {
 	deadline := time.Now().Add(redrawTimeout)
 	for {
 		screen, err := in.Herdr.Read(ctx, t.Address)
 		if err != nil {
 			return err
 		}
-		if p, ok := ReadPicker(t.Status.App, screen); ok && p.Digest == digest && ready(p) {
+		if ready(screen) {
 			return nil
 		}
 		if !time.Now().Before(deadline) {
@@ -216,5 +234,5 @@ func (in *Inbox) awaitPicker(ctx context.Context, t herdr.Terminal, digest strin
 }
 
 func stale() ActResult {
-	return ActResult{Version: ProtocolVersion, Result: ResultStale, Message: "the item or the action no longer exists"}
+	return ActResult{Version: ProtocolVersion, Result: ResultStale, Message: "the card, the ask or the button no longer exists"}
 }

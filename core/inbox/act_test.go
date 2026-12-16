@@ -4,19 +4,24 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestActStale(t *testing.T) {
-	start := time.UnixMilli(now)
-	cases := []struct{ name, item, action string }{
-		{"turn moved on", id("t1", "w6", "m"), ActDismiss},
-		{"no such key", id("t1", "w7", "zz"), ActDismiss},
-		{"another agent in the terminal", ItemID("t1", agentPid+1, "w7", "m"), ActDismiss},
-		{"no such action", id("t1", "w7", "m"), "merge"},
-		{"agent working now", id("t2", "7", "stopped-00000000"), ActDismiss},
-		{"terminal not an agent", id("t3", "7", "stopped-00000000"), ActDismiss},
-		{"terminal gone", id("t9", "7", "stopped-00000000"), ActDismiss},
+	cases := []struct {
+		name  string
+		press Press
+	}{
+		{"turn moved on", Press{ItemID: id("t1", "w6", askCardKey), ActionID: ActDismiss}},
+		{"no such card", Press{ItemID: id("t1", "w7", "zz"), ActionID: ActDismiss}},
+		{"another agent in the terminal", Press{ItemID: ItemID("t1", agentPid+1, "w7", askCardKey), ActionID: ActDismiss}},
+		{"no such action", Press{ItemID: id("t1", "w7", askCardKey), ActionID: "nope"}},
+		{"an ask's action pressed on the card", Press{ItemID: id("t1", "w7", askCardKey), ActionID: ActMerge}},
+		{"the card's action pressed on an ask", Press{ItemID: id("t1", "w7", askCardKey), Ask: "m", ActionID: ActDismiss}},
+		{"no such ask", Press{ItemID: id("t1", "w7", askCardKey), Ask: "gone", ActionID: ActMerge}},
+		{"an answer to an ask that is gone", Press{ItemID: id("t1", "w7", askCardKey), ActionID: ActReply, Answers: []Answer{{Ask: "q", Text: "a"}, {Ask: "gone", Text: "b"}}}},
+		{"agent working now", Press{ItemID: id("t2", "7", "stopped-00000000"), ActionID: ActDismiss}},
+		{"terminal not an agent", Press{ItemID: id("t3", "7", "stopped-00000000"), ActionID: ActDismiss}},
+		{"terminal gone", Press{ItemID: id("t9", "7", "stopped-00000000"), ActionID: ActDismiss}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -27,7 +32,7 @@ func TestActStale(t *testing.T) {
 			plain := agent("t3", StateIdle, 7, map[string]string{})
 			plain.Status = nil
 			f.terms["t3"] = &plain
-			res := f.inbox().Act(t.Context(), Press{ItemID: c.item, ActionID: c.action, Text: "hi", For: time.Hour}, start)
+			res := mergeInbox(f, &fakePerformer{}).Act(t.Context(), c.press)
 			if res.Result != ResultStale {
 				t.Errorf("result = %+v, want stale", res)
 			}
@@ -40,27 +45,63 @@ func TestActStale(t *testing.T) {
 
 func TestActRefusesNavigate(t *testing.T) {
 	f := newFakeHC(agent("t1", StateIdle, 7, nil))
-	res := f.inbox().Act(t.Context(), Press{ItemID: items(t, f, now)[0].ID, ActionID: ActJump}, time.UnixMilli(now))
+	res := f.inbox().Act(t.Context(), Press{ItemID: items(t, f)[0].ID, ActionID: ActJump})
 	if res.Result != ResultError || len(f.writes()) != 0 {
 		t.Errorf("jump = %+v, writes %q", res, f.writes())
 	}
 }
 
-func TestReply(t *testing.T) {
-	label := map[string]string{AskLabelKey: labelJSON(t, twoAsks(7))}
-	f := newFakeHC(agent("t1", StateDone, 7, label))
-	res := f.inbox().Act(t.Context(), Press{ItemID: id("t1", "w7", "q"), ActionID: ActReply, Text: "go ahead"}, time.UnixMilli(now))
-	if res.Result != ResultOK {
-		t.Fatalf("reply = %+v", res)
+// replyTo presses Reply with answers on a card with asks, and returns the
+// result and the text it sent, if any.
+func replyTo(t *testing.T, asks []LabelAsk, answers ...Answer) (ActResult, string) {
+	t.Helper()
+	l := AskLabel{Version: 1, Writer: "test", Pid: agentPid, Turn: 7, Ended: true, Asks: asks}
+	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{AskLabelKey: labelJSON(t, l)}))
+	res := f.inbox().Act(t.Context(), Press{ItemID: id("t1", "w7", askCardKey), ActionID: ActReply, Answers: answers})
+	w := f.writes()
+	if len(w) == 0 {
+		return res, ""
 	}
-	want := [][]string{{"send", "--json", "--", "t1", "go ahead"}}
-	if got := f.writes(); !reflect.DeepEqual(got, want) {
-		t.Errorf("writes = %q, want %q", got, want)
+	if text := w[0][len(w[0])-1]; len(w) != 1 || !reflect.DeepEqual(w[0], []string{"send", "--json", "--", "t1", text}) {
+		t.Errorf("writes = %q, want one send", w)
 	}
+	return res, w[0][len(w[0])-1]
+}
 
-	empty := newFakeHC(agent("t1", StateDone, 7, label))
-	if res := empty.inbox().Act(t.Context(), Press{ItemID: id("t1", "w7", "q"), ActionID: ActReply}, time.UnixMilli(now)); res.Result != ResultError || len(empty.writes()) != 0 {
-		t.Errorf("reply with no text = %+v, writes %q", res, empty.writes())
+func TestReply(t *testing.T) {
+	a, b, c := LabelAsk{ID: "a", Kind: KindQuestion, Text: "Which colour?\nRed or green"}, LabelAsk{ID: "b", Kind: KindQuestion, Text: "Which size?"}, LabelAsk{ID: "c", Kind: KindCheck, Text: "Try it"}
+	const intro = "These are the operator's answers to what you asked. Each one is beneath your own words, which are quoted with \">\"."
+	const pr = "https://github.com/o/r/pull/"
+	cases := []struct {
+		name    string
+		asks    []LabelAsk
+		answers []Answer
+		want    string
+	}{
+		{"one ask, as typed", []LabelAsk{a}, []Answer{{Ask: "a", Text: " go\nahead "}}, " go\nahead "},
+		{"several, in the card's order, without the one that has no answer", []LabelAsk{a, b, c}, []Answer{{Ask: "c", Text: "Works"}, {Ask: "b", Text: " "}, {Ask: "a", Text: "Red,\nplease"}},
+			intro + "\n\nYou asked:\n> Which colour?\n> Red or green\n\nThe operator's answer:\nRed,\nplease" +
+				"\n\nYou asked:\n> Try it\n\nThe operator's answer:\nWorks"},
+		{"several, one answered", []LabelAsk{a, b}, []Answer{{Ask: "b", Text: "Small"}},
+			intro + "\n\nYou asked:\n> Which size?\n\nThe operator's answer:\nSmall"},
+		{"asks that differ in their subject", []LabelAsk{{ID: "a", Kind: KindCheck, Text: "Try it", Subject: pr + "1"}, {ID: "b", Kind: KindCheck, Text: "Try it", Subject: pr + "2"}}, []Answer{{Ask: "b", Text: "Works"}},
+			intro + "\n\nYou asked (check):\n> Try it\n> " + pr + "2\n\nThe operator's answer:\nWorks"},
+		{"asks that differ in their kind and command", []LabelAsk{{ID: "a", Kind: KindQuestion, Text: "Try it"}, {ID: "b", Kind: KindCheck, Text: "Try it", Command: "make"}}, []Answer{{Ask: "b", Text: "Works"}},
+			intro + "\n\nYou asked (check):\n> Try it\n> make\n\nThe operator's answer:\nWorks"},
+		{"control characters in an ask", []LabelAsk{{ID: "a", Kind: KindQuestion, Text: "Wh\x1b[201~ich\r?\n\tthis\u009b"}, b}, []Answer{{Ask: "a", Text: "Yes"}},
+			intro + "\n\nYou asked:\n> Wh[201~ich?\n> \tthis\n\nThe operator's answer:\nYes"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if res, got := replyTo(t, c.asks, c.answers...); res.Result != ResultOK || got != c.want {
+				t.Errorf("reply = %+v, sent\n%q\nwant\n%q", res, got, c.want)
+			}
+		})
+	}
+	for name, answers := range map[string][]Answer{"none": nil, "a blank one": {{Ask: "a", Text: " \n"}}, "two to one ask": {{Ask: "a", Text: "Red"}, {Ask: "a", Text: "Green"}}} {
+		if res, got := replyTo(t, []LabelAsk{a, b}, answers...); res.Result != ResultError || got != "" {
+			t.Errorf("%s: reply = %+v, sent %q, want an error and nothing", name, res, got)
+		}
 	}
 }
 
@@ -70,7 +111,7 @@ func TestReply(t *testing.T) {
 func TestReplyToABlockedAgent(t *testing.T) {
 	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{AskLabelKey: labelJSON(t, twoAsks(7))}))
 	f.terms["t1"].Status.State = StateBlocked
-	res := f.inbox().Act(t.Context(), Press{ItemID: id("t1", "w7", "q"), ActionID: ActReply, Text: "go ahead"}, time.UnixMilli(now))
+	res := f.inbox().Act(t.Context(), Press{ItemID: id("t1", "w7", askCardKey), ActionID: ActReply, Answers: []Answer{{Ask: "q", Text: "go ahead"}}})
 	if res.Result != ResultStale || len(f.writes()) != 0 {
 		t.Errorf("reply = %+v, writes %q, want stale and none", res, f.writes())
 	}
@@ -83,7 +124,7 @@ func TestReplyToABlockedAgent(t *testing.T) {
 }
 
 // Label and screen text is agent-written. Pressing every action of every
-// item must pass it to no command, except as Reply's own text argument.
+// card must pass it to no command, except as the operator's own answer.
 func TestAgentTextNeverReachesACommand(t *testing.T) {
 	const evil = "$(touch /tmp/pwned); `id` | rm -rf ~ && echo"
 	label := labelJSON(t, AskLabel{Version: 1, Writer: "test", Pid: agentPid, Turn: 7, Ended: true, Asks: []LabelAsk{{
@@ -95,10 +136,11 @@ func TestAgentTextNeverReachesACommand(t *testing.T) {
 	}}})
 	const reply = "operator's reply"
 	var all [][]string
-	for _, action := range []string{ActReply, ActDismiss, ActSnooze, ActSnoozeAgent, ActJump} {
+	for _, action := range []string{ActReply, ActDismiss, ActJump} {
 		f := newFakeHC(agent("t1", StateDone, 7, map[string]string{AskLabelKey: label}))
 		f.screens["t1"] = evil
-		f.inbox().Act(t.Context(), Press{ItemID: items(t, f, now)[0].ID, ActionID: action, Text: reply, For: time.Hour}, time.UnixMilli(now))
+		it := items(t, f)[0]
+		f.inbox().Act(t.Context(), Press{ItemID: it.ID, ActionID: action, Answers: []Answer{{Ask: it.Asks[0].Key, Text: reply}}})
 		all = append(all, f.calls...)
 	}
 	sent := false

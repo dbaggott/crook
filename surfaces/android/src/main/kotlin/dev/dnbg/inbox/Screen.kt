@@ -4,6 +4,7 @@ import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -45,9 +47,9 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -66,14 +68,25 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
-typealias OnPress = (host: String, item: Item, action: Action, input: String?) -> Unit
-typealias OnDraft = (host: String, item: Item, action: Action, text: String) -> Unit
+/** What the cards do with the operator's presses and input. */
+class Handlers(
+    /** Presses [action] of [ask], or of the card when that is null. */
+    val press: (host: String, item: Item, ask: Ask?, action: Action, input: Input) -> Unit,
+    /** Keeps what was typed so far for a button that takes one text. */
+    val draft: (host: String, item: Item, ask: Ask?, action: Action, text: String) -> Unit,
+    /** Keeps the answers given so far on a card, which its Send sends. */
+    val fill: (host: String, item: Item, action: Action, answers: List<Answer>) -> Unit,
+    val snooze: (host: String, item: Item, millis: Long) -> Unit,
+    /** Dismisses what was not sent. */
+    val dismiss: (host: String, unsent: Unsent) -> Unit,
+)
 
 @Composable
 fun InboxTheme(content: @Composable () -> Unit) {
@@ -90,21 +103,17 @@ fun InboxScreen(
     machines: List<Machine>,
     onAdd: (host: String) -> Unit,
     onRemove: (host: String) -> Unit,
-    onPress: OnPress,
-    onDraft: OnDraft,
-    onDismiss: (host: String, unsent: Unsent) -> Unit,
+    on: Handlers,
+    now: () -> Long = System::currentTimeMillis,
 ) {
     var editing by rememberSaveable { mutableStateOf(false) }
     val showMachines = editing || machines.isEmpty()
-    val groups = queue(machines)
+    val cards = queue(machines, now())
     BackHandler(enabled = editing) { editing = false }
     Scaffold(
         topBar = {
             TopAppBar(
-                title = {
-                    val count = groups.sumOf { it.cards.size }
-                    Text(if (showMachines) "Machines" else if (count > 0) "Inbox ($count)" else "Inbox")
-                },
+                title = { Text(if (showMachines) "Machines" else if (cards.isNotEmpty()) "Inbox (${cards.size})" else "Inbox") },
                 actions = {
                     if (machines.isNotEmpty()) {
                         TextButton(onClick = { editing = !editing }) { Text(if (editing) "Done" else "Machines") }
@@ -114,7 +123,7 @@ fun InboxScreen(
         },
     ) { insets ->
         Box(Modifier.padding(insets).imePadding().fillMaxSize()) {
-            if (showMachines) MachineList(machines, onAdd, onRemove) else Queue(machines, groups, onPress, onDraft, onDismiss)
+            if (showMachines) MachineList(machines, onAdd, onRemove) else Queue(machines, cards, on)
         }
     }
 }
@@ -162,44 +171,39 @@ private fun MachineList(machines: List<Machine>, onAdd: (String) -> Unit, onRemo
 }
 
 @Composable
-private fun Queue(machines: List<Machine>, groups: List<Group>, onPress: OnPress, onDraft: OnDraft, onDismiss: (String, Unsent) -> Unit) {
+private fun Queue(machines: List<Machine>, cards: List<Card>, on: Handlers) {
     val list = rememberLazyListState()
     val away = machines.filter { it.link != Link.Reachable }
     val unsent = machines.flatMap { machine -> machine.left.map { machine.host to it } }
-    val keys = unsent.map(::unsentKey) + away.map(::itemKey) + groups.flatMap { group -> listOf(itemKey(group)) + group.cards.map(::itemKey) }
+    val keys = unsent.map(::unsentKey) + away.map(::itemKey) + cards.map(::itemKey)
     val moves = rememberMoves(list, keys.toSet())
     StayAtTop(list, keys.firstOrNull())
     LazyColumn(
         Modifier.fillMaxSize().nestedScroll(moves.scrolling),
         list,
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         items(unsent, key = ::unsentKey) { of ->
             val (host, what) = of
-            UnsentLine(host, what, rememberButtonMoves(moves, unsentKey(of), setOf("dismiss"))) { onDismiss(host, what) }
+            UnsentLine(host, what, rememberButtonMoves(moves, unsentKey(of), setOf("dismiss"))) { on.dismiss(host, what) }
         }
         items(away, key = ::itemKey) { machine ->
             val failed = machine.link is Link.Failed
             Text(
                 "${machineName(machine.host)}: ${linkText(machine)}",
-                Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+                Modifier.padding(horizontal = 8.dp),
                 style = MaterialTheme.typography.bodySmall,
                 color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (groups.isEmpty() && unsent.isEmpty() && machines.all { it.link == Link.Reachable }) {
+        if (cards.isEmpty() && unsent.isEmpty() && machines.all { it.link == Link.Reachable }) {
             item {
                 Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) { Muted("Nothing waiting") }
             }
         }
-        for (group in groups) {
-            val machine = machines.first { it.host == group.key.host }
-            item(key = itemKey(group)) {
-                AgentBox(top = true) { GroupHeader(group, machine, moves, onPress, onDraft) }
-            }
-            items(group.cards, key = ::itemKey) {
-                AgentBox(bottom = it == group.cards.last()) { ItemCard(it, moves, onPress, onDraft) }
-            }
+        items(cards, key = ::itemKey) { card ->
+            AgentCard(card, machines.first { it.host == card.key.host }, moves, on)
         }
     }
 }
@@ -215,21 +219,30 @@ private fun StayAtTop(list: LazyListState, first: Any?) {
 
 private fun unsentKey(of: Pair<String, Unsent>) = "unsent ${of.first} ${of.second.number}"
 private fun itemKey(machine: Machine) = "machine ${machine.host}"
-private fun itemKey(group: Group) = "agent ${group.key}"
 private fun itemKey(card: Card) = "card ${card.key}"
 
-/** What was not sent, or did nothing, on a card that has left the list, with its text to copy. */
+/** What was not sent, or did nothing, on a card that has left the list, with what was filled in, to copy. */
 @Composable
 private fun UnsentLine(host: String, unsent: Unsent, moves: ButtonMoves, onDismiss: () -> Unit) {
     Card(
-        moves.itself.fillMaxWidth().padding(bottom = 12.dp),
+        moves.itself.fillMaxWidth(),
         colors = CardDefaults.cardColors(MaterialTheme.colorScheme.errorContainer),
     ) {
         Row(Modifier.padding(start = 16.dp)) {
             Column(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("${unsent.agent} · ${machineName(host)}", style = MaterialTheme.typography.titleSmall)
                 Text("${unsent.label}: ${unsent.reason ?: "not sent before the card left the list"}", style = MaterialTheme.typography.bodySmall)
-                if (unsent.text != null) SelectionContainer { Text(unsent.text, style = MaterialTheme.typography.bodyMedium) }
+                SelectionContainer {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (unsent.text != null) Text(unsent.text, style = MaterialTheme.typography.bodyMedium)
+                        for (given in unsent.answers) {
+                            Column {
+                                Text(given.question, style = MaterialTheme.typography.bodySmall)
+                                Text(given.option ?: given.text.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
             }
             IconButton(onDismiss, moves.button("dismiss")) {
                 Icon(painterResource(R.drawable.dismiss), "Dismiss", Modifier.size(20.dp))
@@ -238,130 +251,262 @@ private fun UnsentLine(host: String, unsent: Unsent, moves: ButtonMoves, onDismi
     }
 }
 
-/**
- * A part of the box that holds an agent's header and its cards. The header and
- * each card are items of the list of their own, so each draws its part: the
- * first the box's [top], the last its [bottom] and the space to the next agent.
- */
-@Composable
-private fun AgentBox(top: Boolean = false, bottom: Boolean = false, content: @Composable () -> Unit) {
-    val fill = MaterialTheme.colorScheme.surfaceContainerHigh
-    val line = MaterialTheme.colorScheme.outline
-    Box(
-        Modifier
-            .padding(bottom = if (bottom) 20.dp else 0.dp)
-            .fillMaxWidth()
-            .drawBehind {
-                // The whole box's outline, of which only this part is in view.
-                val round = 20.dp.toPx()
-                val width = 1.dp.toPx()
-                val above = if (top) width / 2 else -2 * round
-                val below = if (bottom) size.height - width / 2 else size.height + 2 * round
-                val box = Size(size.width - width, below - above)
-                clipRect {
-                    drawRoundRect(fill, Offset(width / 2, above), box, CornerRadius(round))
-                    drawRoundRect(line, Offset(width / 2, above), box, CornerRadius(round), Stroke(width))
-                }
-            }
-            .padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
-    ) { content() }
-}
+/** The id under which a button of [ask], or of the card when that is null, moves. */
+private fun buttonId(ask: Ask?, action: Action) = if (ask == null) action.id else "${ask.key}/${action.id}"
 
-/** An agent: its status, title and place, with its own buttons beside them, lighter than its cards'. */
-@Composable
-private fun GroupHeader(group: Group, machine: Machine, moves: Moves, onPress: OnPress, onDraft: OnDraft) {
-    val buttons = rememberButtons(group.key.host, group.agent, group.actionItem, group.actions, group.enabled, group.press, group.drafts, rememberButtonMoves(moves, itemKey(group), group.actions.ids()), onPress, onDraft)
-    Column(buttons.moves.itself.padding(start = 8.dp, top = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(8.dp).background(statusColor(group.agent.status), CircleShape))
-            Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                Text(agentTitle(group.agent), style = MaterialTheme.typography.titleMedium)
-                Muted(placeLine(group.key.host, group.agent))
-                if (machine.link != Link.Reachable && machine.readAt != null) Muted("As of ${timeText(machine.readAt)}")
-            }
-            for (action in buttons.actions) {
-                key(action.id) {
-                    TextButton(
-                        { buttons.run(action) },
-                        buttons.moves.button(action.id),
-                        enabled = buttons.enabled,
-                        contentPadding = PaddingValues(horizontal = 8.dp),
-                    ) { Text(action.label) }
-                }
-            }
-        }
-        Pending(buttons)
-    }
+/** What the operator is filling in on a card: the options chosen and the texts typed, by ask key, and the button whose text they are typing. */
+private class Filling(start: List<Answer>, typing: String?) {
+    val chosen = mutableStateMapOf<String, String>().apply { start.forEach { a -> a.option?.let { put(a.ask, it) } } }
+    val texts = mutableStateMapOf<String, String>().apply { start.forEach { a -> a.text?.let { put(a.ask, it) } } }
+    var typing by mutableStateOf(typing)
 }
 
 /**
- * A card, laid out as herdr-mod/main.js's: a stripe in the color of how much it
- * needs; its subject's title, when it has one, over the subject's reference,
- * which opens it, then the ask, with Snooze and Dismiss in the top-right
- * corner; the subject's other facts; the buttons.
+ * An agent's card, laid out as herdr-mod/main.js's: a stripe in the color of
+ * how much it needs; the agent's status, title and place, with Jump, and Snooze
+ * and Dismiss in the top-right corner; each ask, numbered when there are
+ * several; and Send, for all the answers given.
  */
 @Composable
-private fun ItemCard(card: Card, moves: Moves, onPress: OnPress, onDraft: OnDraft) {
+private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) {
     val item = card.item
-    val facts = item.subject?.facts.orEmpty()
-    val title = facts.find { it.name == "title" }
-    val open = openAction(card.actions)
-    val buttons = rememberButtons(card.key.host, item.agent, item, card.actions.filter { it != open }, card.enabled, card.press, card.drafts, rememberButtonMoves(moves, itemKey(card), card.actions.ids()), onPress, onDraft)
-    val stripe = kindColor(item.ask.kind)
-    Card(buttons.moves.itself.fillMaxWidth(), colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceBright)) {
+    val host = card.key.host
+    val context = LocalContext.current
+    val send = sendOf(item)
+    val ids = buildSet {
+        item.actions.forEach { add(it.id) }
+        add("snooze")
+        item.asks.forEach { ask -> ask.actions.forEach { add(buttonId(ask, it)) } }
+    }
+    val buttons = rememberButtonMoves(moves, itemKey(card), ids)
+    val filling = remember(card.key) {
+        // What was filled in comes back, also when its press did nothing or its answer was lost.
+        val lost = card.press?.takeIf { it.outcome is Outcome.Lost }
+        val draft = card.drafts.find { it.ask == null && it.action == send?.id }
+        Filling(
+            draft?.answers?.map { it.answer } ?: lost?.takeIf { it.action == send }?.input?.answers.orEmpty(),
+            card.drafts.find { it.text != null }?.let { "${it.ask}/${it.action}" },
+        )
+    }
+    var snoozing by rememberSaveable(card.key.toString()) { mutableStateOf(false) }
+    val answers = filledIn(item, filling.chosen, filling.texts)
+    fun filled() {
+        if (send != null) on.fill(host, item, send, filledIn(item, filling.chosen, filling.texts))
+    }
+    val stripe = kindColor(item.asks.first().kind)
+    Card(buttons.itself.fillMaxWidth(), colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceBright)) {
         Column(
             Modifier
                 .fillMaxWidth()
                 .drawBehind { drawRect(stripe, size = Size(4.dp.toPx(), size.height)) }
                 .padding(start = 16.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row {
-                Column(Modifier.weight(1f).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (item.subject != null) {
-                        Column {
-                            if (title != null) Text(title.value, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                            Reference(item.subject, open, buttons)
-                        }
-                    }
-                    SelectionContainer {
-                        Text(
-                            item.ask.text,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (title != null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                        )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).background(statusColor(item.agent.status), CircleShape))
+                Column(Modifier.weight(1f).padding(start = 8.dp, top = 12.dp)) {
+                    Text(agentTitle(item.agent), style = MaterialTheme.typography.titleMedium)
+                    Muted(placeLine(host, item.agent))
+                    if (machine.link != Link.Reachable && machine.readAt != null) Muted("As of ${timeText(machine.readAt)}")
+                }
+                for (action in item.actions.filter { it.target != null }) {
+                    key(action.id) {
+                        TextButton(
+                            { navigate(context, host, item.agent, action.target!!) },
+                            buttons.button(action.id),
+                            enabled = card.enabled,
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                        ) { Text(action.label) }
                     }
                 }
-                Corner(buttons)
+                IconButton({ snoozing = !snoozing }, buttons.button("snooze")) {
+                    Icon(painterResource(R.drawable.snooze), "Snooze", Modifier.size(20.dp))
+                }
+                item.actions.find { it.id == "dismiss" }?.let { dismiss ->
+                    IconButton({ on.press(host, item, null, dismiss, Input()) }, buttons.button(dismiss.id), enabled = card.enabled) {
+                        Icon(painterResource(R.drawable.dismiss), dismiss.label, Modifier.size(20.dp))
+                    }
+                }
             }
-            Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (item.ask.options.isNotEmpty()) {
+            Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (snoozing) {
+                    FlowRow(
+                        buttons.button("input"),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Muted("Snooze for")
+                        SNOOZE_LENGTHS.forEach { (label, millis) ->
+                            FilledTonalButton({
+                                snoozing = false
+                                on.snooze(host, item, millis)
+                            }) { Text(label) }
+                        }
+                        TextButton({ snoozing = false }) { Text("Cancel") }
+                    }
+                }
+                item.asks.forEachIndexed { i, ask ->
+                    key(ask.key) {
+                        AskBlock(card, ask, if (item.asks.size > 1) i + 1 else null, buttons, filling, on, ::filled)
+                    }
+                }
+                if (send != null) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        Button(
+                            { on.press(host, item, null, send, Input(answers = answers)) },
+                            buttons.button(send.id),
+                            enabled = card.enabled && canSend(item, answers),
+                        ) { Text("Send") }
+                    }
+                }
+                card.press?.let { PressText(it) }
+            }
+        }
+    }
+}
+
+/**
+ * One ask of a card: its number when it has one, its subject's title over
+ * the subject's reference, which opens it, and what it asks; its options; its
+ * command; the subject's other facts; its own buttons; and its answer box,
+ * when the card's Send answers it.
+ */
+@Composable
+private fun AskBlock(card: Card, ask: Ask, number: Int?, buttons: ButtonMoves, filling: Filling, on: Handlers, filled: () -> Unit) {
+    val item = card.item
+    val host = card.key.host
+    val context = LocalContext.current
+    val facts = ask.subject?.facts.orEmpty()
+    val title = facts.find { it.name == "title" }
+    val open = openAction(ask.actions)
+    val choices = takesChoices(item)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (number != null) {
+                Box(Modifier.size(20.dp).background(MaterialTheme.colorScheme.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+                    Text("$number", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (ask.subject != null) {
                     Column {
-                        item.ask.options.forEachIndexed { i, option ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Muted("${i + 1}.")
-                                Muted(option)
-                            }
+                        if (title != null) Text(title.value, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                        Reference(ask.subject, open, buttons.button("${ask.key}/open")) {
+                            open?.target?.let { navigate(context, host, item.agent, it) }
                         }
                     }
                 }
-                if (item.ask.command != null) {
-                    Inset { SelectionContainer { Muted(item.ask.command, fontFamily = FontFamily.Monospace) } }
+                SelectionContainer {
+                    Text(
+                        ask.text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (title != null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    )
                 }
-                val shown = facts.filter { it != title && it.name != "closes" }
-                if (shown.isNotEmpty()) {
-                    Inset {
-                        shown.forEach { fact ->
-                            Row {
-                                Muted(fact.name, Modifier.width(88.dp))
-                                Muted(subjectRef(fact.value), Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-                ButtonRow(buttons)
-                Pending(buttons)
             }
+        }
+        if (ask.options.isNotEmpty() && choices) {
+            Column {
+                ask.options.forEachIndexed { i, option ->
+                    val chosen = filling.chosen[ask.key] == option
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .then(buttons.button("${ask.key}/choice-$i"))
+                            .selectable(chosen, enabled = card.enabled, role = Role.RadioButton) {
+                                if (chosen) {
+                                    filling.chosen.remove(ask.key)
+                                } else {
+                                    filling.chosen[ask.key] = option
+                                    filling.texts.remove(ask.key)
+                                }
+                                filled()
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(chosen, onClick = null, enabled = card.enabled)
+                        Text(option, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        } else if (ask.options.isNotEmpty()) {
+            Column {
+                ask.options.forEachIndexed { i, option ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Muted("${i + 1}.")
+                        Muted(option)
+                    }
+                }
+            }
+        }
+        if (ask.command != null) {
+            Inset { SelectionContainer { Muted(ask.command, fontFamily = FontFamily.Monospace) } }
+        }
+        val shown = facts.filter { it != title && it.name != "closes" }
+        if (shown.isNotEmpty()) {
+            Inset {
+                shown.forEach { fact ->
+                    Row {
+                        Muted(fact.name, Modifier.width(88.dp))
+                        Muted(subjectRef(fact.value), Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+        val own = orderActions(ask.actions.filter { it != open })
+        if (own.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (action in own) {
+                    key(action.id) {
+                        val onClick = {
+                            when {
+                                action.target != null -> navigate(context, host, item.agent, action.target)
+                                action.input == "text" -> filling.typing = buttonId(ask, action)
+                                else -> on.press(host, item, ask, action, Input())
+                            }
+                        }
+                        val modifier = buttons.button(buttonId(ask, action))
+                        if (actionWeight(action) == Weight.PRIMARY) {
+                            Button(onClick, modifier, card.enabled) { Text(action.label) }
+                        } else {
+                            FilledTonalButton(onClick, modifier, card.enabled) { Text(action.label) }
+                        }
+                    }
+                }
+            }
+        }
+        own.find { it.input == "text" && filling.typing == buttonId(ask, it) }?.let { typed ->
+            Column(buttons.button("${buttonId(ask, typed)}/input")) {
+                TextInput(
+                    initial = card.drafts.find { it.ask == ask.key && it.action == typed.id }?.text
+                        ?: card.press?.takeIf { it.action == typed && it.outcome is Outcome.Lost }?.input?.text.orEmpty(),
+                    label = typed.label,
+                    enabled = card.enabled,
+                    onType = { on.draft(host, item, ask, typed, it) },
+                    onSend = {
+                        filling.typing = null
+                        on.press(host, item, ask, typed, Input(text = it))
+                    },
+                    onCancel = {
+                        on.draft(host, item, ask, typed, "")
+                        filling.typing = null
+                    },
+                )
+            }
+        }
+        if (sendOf(item) != null) {
+            OutlinedTextField(
+                value = filling.texts[ask.key].orEmpty(),
+                onValueChange = {
+                    filling.texts[ask.key] = it
+                    if (it.isNotBlank()) filling.chosen.remove(ask.key)
+                    filled()
+                },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(if (choices) "Another answer" else "Answer") },
+                maxLines = 8,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            )
         }
     }
 }
@@ -371,10 +516,10 @@ private fun ItemCard(card: Card, moves: Moves, onPress: OnPress, onDraft: OnDraf
  * so it works whether or not the card's buttons do.
  */
 @Composable
-private fun Reference(subject: Subject, open: Action?, buttons: Buttons) {
+private fun Reference(subject: Subject, open: Action?, modifier: Modifier, onOpen: () -> Unit) {
     Row(
-        buttons.moves.button("open")
-            .clickable(enabled = open != null, onClickLabel = open?.label) { if (open != null) buttons.run(open) }
+        modifier
+            .clickable(enabled = open != null, onClickLabel = open?.label, onClick = onOpen)
             .padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -384,137 +529,6 @@ private fun Reference(subject: Subject, open: Action?, buttons: Buttons) {
             Icon(painterResource(R.drawable.open), contentDescription = null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-}
-
-// How long a snooze can be, in Go's duration syntax.
-private val SNOOZES = listOf("15m", "1h", "4h")
-
-/** The buttons of one card or agent, with the input a pressed one waits for and the last press. */
-private class Buttons(
-    val actions: List<Action>,
-    val enabled: Boolean,
-    val last: Press?,
-    val drafts: List<Unsent>,
-    val moves: ButtonMoves,
-    asking: MutableState<String?>,
-    private val navigate: (Target) -> Unit,
-    private val press: (Action, input: String?) -> Unit,
-    private val keep: (Action, text: String) -> Unit,
-) {
-    private var askingId by asking
-
-    /** The action waiting for its input, if one is. */
-    val asking: Action? get() = actions.find { it.id == askingId }
-
-    fun run(action: Action) = when {
-        action.target != null -> navigate(action.target)
-        action.input != null -> askingId = action.id
-        else -> press(action, null)
-    }
-
-    fun typed(text: String) {
-        asking?.let { keep(it, text) }
-    }
-
-    fun send(input: String) {
-        asking?.let { press(it, input) }
-        askingId = null
-    }
-
-    fun cancel() {
-        typed("")
-        askingId = null
-    }
-}
-
-@Composable
-private fun rememberButtons(
-    host: String,
-    agent: Agent,
-    item: Item,
-    actions: List<Action>,
-    enabled: Boolean,
-    last: Press?,
-    drafts: List<Unsent>,
-    moves: ButtonMoves,
-    onPress: OnPress,
-    onDraft: OnDraft,
-): Buttons {
-    val context = LocalContext.current
-    return Buttons(
-        actions, enabled, last, drafts, moves,
-        asking = rememberSaveable { mutableStateOf(drafts.firstOrNull()?.action) },
-        navigate = { navigate(context, host, agent, it) },
-        press = { action, input -> onPress(host, item, action, input) },
-        keep = { action, text -> onDraft(host, item, action, text) },
-    )
-}
-
-private fun List<Action>.ids() = map { it.id }.toSet()
-
-/** The buttons that are not quiet. */
-@Composable
-private fun ButtonRow(buttons: Buttons) {
-    val shown = buttons.actions.filter { actionWeight(it) != Weight.QUIET }
-    if (shown.isEmpty()) return
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        for (action in shown) {
-            key(action.id) {
-                val onClick = { buttons.run(action) }
-                val modifier = buttons.moves.button(action.id)
-                if (actionWeight(action) == Weight.PRIMARY) {
-                    Button(onClick, modifier, buttons.enabled) { Text(action.label) }
-                } else {
-                    FilledTonalButton(onClick, modifier, buttons.enabled) { Text(action.label) }
-                }
-            }
-        }
-    }
-}
-
-/** The quiet buttons, as an icon each, for the card's top-right corner, away from the answers. */
-@Composable
-private fun Corner(buttons: Buttons) {
-    Row {
-        for (action in buttons.actions.filter { actionWeight(it) == Weight.QUIET }) {
-            key(action.id) {
-                IconButton({ buttons.run(action) }, buttons.moves.button(action.id), enabled = buttons.enabled) {
-                    Icon(painterResource(if (action.id == "dismiss") R.drawable.dismiss else R.drawable.snooze), action.label, Modifier.size(20.dp))
-                }
-            }
-        }
-    }
-}
-
-/** The input a pressed button asks for, then what the last press came to. */
-@Composable
-private fun Pending(buttons: Buttons) {
-    val asking = buttons.asking
-    val last = buttons.last
-    when (asking?.input) {
-        // What was typed comes back, also when its press did nothing or its answer was lost.
-        "text" -> Column(buttons.moves.button("input")) {
-            TextInput(
-                initial = buttons.drafts.find { it.action == asking.id }?.text
-                    ?: last?.takeIf { it.action.id == asking.id && it.outcome is Outcome.Lost }?.input.orEmpty(),
-                label = asking.label,
-                enabled = buttons.enabled,
-                onType = buttons::typed,
-                onSend = buttons::send,
-                onCancel = buttons::cancel,
-            )
-        }
-        "duration" -> FlowRow(
-            buttons.moves.button("input"),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            Muted("${asking.label} for")
-            SNOOZES.forEach { length -> FilledTonalButton({ buttons.send(length) }, enabled = buttons.enabled) { Text(length) } }
-            TextButton(buttons::cancel) { Text("Cancel") }
-        }
-    }
-    if (last != null) PressText(last)
 }
 
 @Composable

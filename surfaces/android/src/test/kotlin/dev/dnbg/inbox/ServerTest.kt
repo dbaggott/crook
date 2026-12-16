@@ -40,8 +40,16 @@ class ServerTest {
         web.enqueue(answer(200, Examples.text("item-list.json")))
         assertEquals(Examples.list("item-list.json"), server.cards())
         val sent = web.takeRequest()
-        assertEquals("GET /v1/cards", "${sent.method} ${sent.url.encodedPath}")
+        assertEquals("GET /v2/cards", "${sent.method} ${sent.url.encodedPath}")
+        assertEquals(null, sent.url.queryParameterNames.singleOrNull())
         assertTrue(sent.headers["Dnbg-Inbox-Client"] != null)
+    }
+
+    @Test
+    fun `cards asked for fresh have their facts read again`() = runBlocking {
+        web.enqueue(answer(200, Examples.text("item-list.json")))
+        server.cards(fresh = true)
+        assertEquals(setOf("fresh"), web.takeRequest().url.queryParameterNames)
     }
 
     @Test
@@ -49,7 +57,7 @@ class ServerTest {
         web.enqueue(answer(200, Examples.text("act-result.json")))
         assertEquals(Outcome.Done(null), server.press(request))
         val sent = web.takeRequest()
-        assertEquals("POST /v1/act", "${sent.method} ${sent.url.encodedPath}")
+        assertEquals("POST /v2/act", "${sent.method} ${sent.url.encodedPath}")
         assertTrue(sent.headers["Dnbg-Inbox-Client"] != null)
         assertTrue(sent.headers["Content-Type"]!!.startsWith("application/json"))
         assertEquals(Json.parseToJsonElement("""{"item": "t1:2:w3:k", "action": "reply", "text": "yes"}"""), Json.parseToJsonElement(sent.body!!.utf8()))
@@ -60,7 +68,7 @@ class ServerTest {
         web.enqueue(answer(200, Examples.text("act-result.stale.json")))
         assertEquals(Outcome.Stale, server.press(request))
         web.enqueue(answer(500, Examples.text("act-result.error.json")))
-        assertEquals(Outcome.Failed("reply needs --text"), server.press(request))
+        assertEquals(Outcome.Failed("Reply needs an answer"), server.press(request))
     }
 
     @Test
@@ -69,7 +77,9 @@ class ServerTest {
             web.enqueue(response)
             return assertThrows(IOException::class.java) { runBlocking { server.cards() } }.message
         }
-        assertEquals("refused: not the operator's Tailscale login", reason(answer(403, """{"version":1,"result":"error","message":"refused: not the operator's Tailscale login"}""")))
+        assertEquals("refused: not the operator's Tailscale login", reason(answer(403, """{"version":2,"result":"error","message":"refused: not the operator's Tailscale login"}""")))
+        assertTrue(reason(answer(404, """{"version":1,"result":"error","message":"no request GET /v2/cards"}"""))!!.contains("Update dnbg-inbox"))
+        assertTrue(reason(answer(200, """{"version":3,"items":[]}"""))!!.contains("Update the app"))
         assertEquals("HTTP 502", reason(answer(502, "")))
         assertTrue(reason(answer(200, "<html>"))!!.startsWith("Unreadable answer"))
     }
@@ -82,7 +92,7 @@ class ServerTest {
             MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build(),
             MockResponse.Builder().code(503).addHeader("Retry-After", "0").build(),
             MockResponse.Builder().code(408).build(),
-            MockResponse.Builder().code(307).addHeader("Location", "/v1/act").build(),
+            MockResponse.Builder().code(307).addHeader("Location", "/v2/act").build(),
         )
         for ((i, loss) in losses.withIndex()) {
             web.enqueue(loss)

@@ -31,7 +31,7 @@ func (*fakeProvider) Claim(url string) (string, []Action, bool) {
 	if !strings.HasPrefix(url, "https://p/") {
 		return "", nil, false
 	}
-	return "fake", []Action{{ID: "open", Label: "Open", Kind: ActionNavigate, Scope: ScopeItem, Target: &Target{URL: url}}}, true
+	return "fake", []Action{{ID: "open", Label: "Open", Kind: ActionNavigate, Target: &Target{URL: url}}}, true
 }
 
 func (p *fakeProvider) Facts(ctx context.Context, url string) []Fact {
@@ -64,11 +64,11 @@ func subjectLabel(t *testing.T, turn uint64, subjects ...string) string {
 }
 
 // ls reads each distinct claimed URL's facts once, all at the same time,
-// under one deadline, and none for an unclaimed URL or a hidden item.
+// under one deadline, and none for an unclaimed URL or a hidden card.
 func TestItemsFetchFactsOncePerURL(t *testing.T) {
 	hidden := map[string]string{
-		AskLabelKey: subjectLabel(t, 4, "https://p/a", "https://p/hidden"),
-		HiddenKey:   `{"pid":100,"dismissed":{"s1":"w4"}}`,
+		AskLabelKey: subjectLabel(t, 4, "https://p/hidden"),
+		HiddenKey:   id("t2", "w4", askCardKey),
 	}
 	f := newFakeHC(
 		agent("t1", StateDone, 7, map[string]string{AskLabelKey: subjectLabel(t, 7, "https://p/a", "https://p/b", "https://other/c")}),
@@ -77,9 +77,9 @@ func TestItemsFetchFactsOncePerURL(t *testing.T) {
 	p := newFakeProvider(2)
 	in := f.inbox()
 	in.Providers = []SubjectProvider{p}
-	its, errs, err := in.Items(t.Context(), now)
-	if err != nil || len(errs) != 0 {
-		t.Fatalf("Items: %v %v", err, errs)
+	its := withFacts(t, in)
+	if len(its) != 1 || len(its[0].Asks) != 3 {
+		t.Fatalf("items = %+v, want t1's with three asks", its)
 	}
 	sort.Strings(p.urls)
 	if want := []string{"https://p/a", "https://p/b"}; !reflect.DeepEqual(p.urls, want) {
@@ -88,19 +88,38 @@ func TestItemsFetchFactsOncePerURL(t *testing.T) {
 	if p.timedOut {
 		t.Error("Facts calls ran one after another")
 	}
-	for _, it := range its {
-		url := it.Subject.URL
+	for _, a := range its[0].Asks {
+		url := a.Subject.URL
 		if strings.HasPrefix(url, "https://p/") {
 			want := []Fact{{Name: "url", Value: url}}
-			if it.Subject.Kind != "fake" || !reflect.DeepEqual(it.Subject.Facts, want) {
-				t.Errorf("%s: subject = %+v, want kind fake and facts %v", it.ID, it.Subject, want)
+			if a.Subject.Kind != "fake" || !reflect.DeepEqual(a.Subject.Facts, want) {
+				t.Errorf("%s: subject = %+v, want kind fake and facts %v", a.Key, a.Subject, want)
 			}
-			if last := it.Actions[len(it.Actions)-1]; last.ID != "open" {
-				t.Errorf("%s: actions = %+v, want the provider's open last", it.ID, it.Actions)
+			if got := actionIDs(a.Actions); !reflect.DeepEqual(got, []string{"open"}) {
+				t.Errorf("%s: actions = %v, want the provider's open", a.Key, got)
 			}
-		} else if it.Subject.Kind != "" || it.Subject.Facts != nil {
-			t.Errorf("%s: unclaimed subject = %+v", it.ID, it.Subject)
+		} else if a.Subject.Kind != "" || a.Subject.Facts != nil || len(a.Actions) != 0 {
+			t.Errorf("%s: unclaimed subject = %+v, actions %+v", a.Key, a.Subject, a.Actions)
 		}
+	}
+}
+
+// Facts are put on a copy, so that a server can keep the cards without them.
+func TestWithReadingsLeavesItsItems(t *testing.T) {
+	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{AskLabelKey: subjectLabel(t, 7, "https://p/a", "https://p/b")}))
+	in := f.inbox()
+	in.Providers = []SubjectProvider{newFakeProvider(1)}
+	its, _, _ := in.Items(t.Context())
+	refs := Subjects(its)
+	if len(refs) != 2 {
+		t.Fatalf("subjects = %+v, want two", refs)
+	}
+	got := WithReadings(its, in.Read(t.Context(), refs[:1]))
+	if got[0].Asks[0].Subject.Facts == nil || got[0].Asks[1].Subject.Facts != nil {
+		t.Errorf("asks = %+v, want facts on the first alone", got[0].Asks)
+	}
+	if its[0].Asks[0].Subject.Facts != nil {
+		t.Error("the items given were changed")
 	}
 }
 
@@ -111,10 +130,10 @@ func TestActReadsNoFacts(t *testing.T) {
 	p := newFakeProvider(1)
 	in := f.inbox()
 	in.Providers = []SubjectProvider{p}
-	if res := in.Act(t.Context(), Press{ItemID: id("t1", "w7", "s0"), ActionID: "open"}, time.UnixMilli(now)); res.Result != ResultError || !strings.Contains(res.Message, "navigate") {
+	if res := in.Act(t.Context(), Press{ItemID: id("t1", "w7", askCardKey), Ask: "s0", ActionID: "open"}); res.Result != ResultError || !strings.Contains(res.Message, "navigate") {
 		t.Errorf("open = %+v, want the navigate refusal, which means the press saw the provider's action", res)
 	}
-	if res := in.Act(t.Context(), Press{ItemID: id("t1", "w7", "s0"), ActionID: ActDismiss}, time.UnixMilli(now)); res.Result != ResultOK {
+	if res := in.Act(t.Context(), Press{ItemID: id("t1", "w7", askCardKey), ActionID: ActDismiss}); res.Result != ResultOK {
 		t.Fatalf("dismiss = %+v", res)
 	}
 	if len(p.urls) != 0 {

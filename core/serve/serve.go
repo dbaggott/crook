@@ -1,6 +1,6 @@
 // Package serve answers the inbox's cards and runs its presses over HTTP, for
 // a surface on another device. It decides nothing about cards: the list is
-// Inbox.Items' and a press is Inbox.Act's.
+// Inbox.Items' with Inbox.Read's facts, and a press is Inbox.Act's.
 package serve
 
 import (
@@ -34,13 +34,13 @@ const (
 	ClientHeader = "Dnbg-Inbox-Client"
 )
 
+// FreshParam is the query parameter of a request for the cards that has their
+// facts read again.
+const FreshParam = "fresh"
+
 const (
-	// listInterval is how often the list is recomputed when nothing asks for
-	// it: nothing announces a change in GitHub's facts.
-	listInterval = time.Minute
 	// listTimeout bounds one recompute, so that a Herdr that hangs fails the
-	// list instead of leaving an old one served as current. It is well past
-	// inbox.FactsTimeout.
+	// list instead of leaving an old one served as current.
 	listTimeout = 30 * time.Second
 	// turnDelay is how long an agent may take to start its turn after a press
 	// that types into its terminal.
@@ -63,15 +63,20 @@ type Server struct {
 	inbox  *inbox.Inbox
 	events herdr.Streamer
 	access config.Server
-	now    func() time.Time
 	log    *slog.Logger
 
-	// wake holds at most one pending recompute.
-	wake chan struct{}
+	// wake holds at most one pending recompute, and read at most one pending
+	// reading of the subjects in due.
+	wake, read chan struct{}
 
-	mu      sync.Mutex
+	mu sync.Mutex
+	// items are the cards as last listed, without facts.
 	items   []inbox.Item
 	listErr error
+	// subjects are what the last good list has to read about its cards, and
+	// whether the next reading covers each. readings are what was read of them.
+	subjects map[inbox.SubjectRef]bool
+	readings map[inbox.SubjectRef]inbox.Reading
 	// presses are the ones the list does not reflect yet.
 	presses  map[*press]bool
 	stopping bool
@@ -85,15 +90,17 @@ type press struct {
 
 // New returns the server for in, which follows events and answers only the
 // requests access allows. It refuses an access with a part missing.
-func New(in *inbox.Inbox, events herdr.Streamer, access config.Server, now func() time.Time, log *slog.Logger) (*Server, error) {
+func New(in *inbox.Inbox, events herdr.Streamer, access config.Server, log *slog.Logger) (*Server, error) {
 	if access.Login == "" || access.Host == "" {
 		return nil, errors.New("no operator's Tailscale login and machine name are recorded; run dnbg-inbox/install-inbox.sh --serve")
 	}
 	return &Server{
-		inbox: in, events: events, access: access, now: now, log: log,
-		wake:    make(chan struct{}, 1),
-		listErr: errors.New("the first list is not ready yet"),
-		presses: map[*press]bool{},
+		inbox: in, events: events, access: access, log: log,
+		wake:     make(chan struct{}, 1),
+		read:     make(chan struct{}, 1),
+		readings: map[inbox.SubjectRef]inbox.Reading{},
+		listErr:  errors.New("the first list is not ready yet"),
+		presses:  map[*press]bool{},
 	}, nil
 }
 
@@ -111,6 +118,7 @@ func (s *Server) Run(ctx context.Context, l net.Listener) error {
 	defer wg.Wait()
 	defer cancel()
 	wg.Go(func() { s.keepList(work) })
+	wg.Go(func() { s.keepFacts(work) })
 	wg.Go(func() { s.follow(work) })
 
 	srv := &http.Server{Handler: s, ReadTimeout: readTimeout, ErrorLog: slog.NewLogLogger(s.log.Handler(), slog.LevelInfo)}
@@ -127,11 +135,10 @@ func (s *Server) Run(ctx context.Context, l net.Listener) error {
 	return srv.Shutdown(context.WithoutCancel(ctx))
 }
 
-// keepList recomputes the list at start, at each wake, every listInterval, and
-// soon after a recompute that failed, until ctx ends. A wake during a recompute causes one more after it.
+// keepList recomputes the list at start, at each wake, and soon after a
+// recompute that failed, until ctx ends. A wake during a recompute causes one
+// more after it.
 func (s *Server) keepList(ctx context.Context) {
-	tick := time.NewTicker(listInterval)
-	defer tick.Stop()
 	for {
 		var retry <-chan time.Time
 		if !s.recompute(ctx) {
@@ -141,18 +148,98 @@ func (s *Server) keepList(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-s.wake:
-		case <-tick.C:
 		case <-retry:
 		}
 	}
 }
 
 // changed asks for a recompute.
-func (s *Server) changed() {
+func (s *Server) changed() { wake(s.wake) }
+
+func wake(c chan struct{}) {
 	select {
-	case s.wake <- struct{}{}:
+	case c <- struct{}{}:
 	default:
 	}
+}
+
+// keepFacts reads what is due whenever something is, apart from the list, until
+// ctx ends. What becomes due during a reading is read after it, also when that
+// reading covers it.
+func (s *Server) keepFacts(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.read:
+		}
+		s.mu.Lock()
+		var due []inbox.SubjectRef
+		for ref, is := range s.subjects {
+			if is {
+				due = append(due, ref)
+				s.subjects[ref] = false
+			}
+		}
+		s.mu.Unlock()
+		if len(due) == 0 {
+			continue
+		}
+		got := s.inbox.Read(ctx, due)
+		if ctx.Err() != nil {
+			return
+		}
+		s.mu.Lock()
+		for ref, r := range got {
+			if _, listed := s.subjects[ref]; listed {
+				s.readings[ref] = r
+			}
+		}
+		s.mu.Unlock()
+	}
+}
+
+// readAgain has the subjects that which picks read again.
+func (s *Server) readAgain(which func(inbox.SubjectRef) bool) {
+	s.mu.Lock()
+	for ref := range s.subjects {
+		if which(ref) {
+			s.subjects[ref] = true
+		}
+	}
+	s.mu.Unlock()
+	wake(s.read)
+}
+
+// readMergeAgain has every card about a pull request that card itemID asks to
+// merge read again.
+func (s *Server) readMergeAgain(itemID string) {
+	urls := map[string]bool{}
+	s.mu.Lock()
+	for ref := range s.subjects {
+		if ref.ItemID == itemID && ref.Merge {
+			urls[ref.URL] = true
+		}
+	}
+	s.mu.Unlock()
+	s.readAgain(func(ref inbox.SubjectRef) bool { return urls[ref.URL] })
+}
+
+// list takes items as the cards, and has what is new about them read. What was
+// read of the others stays. The caller holds mu.
+func (s *Server) list(items []inbox.Item) {
+	s.items = items
+	before := s.subjects
+	s.subjects = map[inbox.SubjectRef]bool{}
+	for _, ref := range inbox.Subjects(items) {
+		due, listed := before[ref]
+		s.subjects[ref] = due || !listed
+	}
+	maps.DeleteFunc(s.readings, func(ref inbox.SubjectRef, _ inbox.Reading) bool {
+		_, listed := s.subjects[ref]
+		return !listed
+	})
+	wake(s.read)
 }
 
 // follow asks for a recompute at every change Herdr reports, starting its
@@ -189,7 +276,7 @@ func (s *Server) recompute(ctx context.Context) bool {
 
 	list, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
-	items, skipped, err := s.inbox.Items(list, s.now().UnixMilli())
+	items, skipped, err := s.inbox.Items(list)
 	// Out of time, Items skips the terminals it did not reach.
 	if err == nil {
 		err = list.Err()
@@ -206,13 +293,15 @@ func (s *Server) recompute(ctx context.Context) bool {
 	if err != nil && (s.listErr == nil || s.listErr.Error() != err.Error()) {
 		s.log.Warn("could not list the cards", "error", err)
 	}
-	s.items, s.listErr = items, err
-	if err == nil {
-		for _, p := range reflected {
-			delete(s.presses, p)
-		}
+	s.listErr = err
+	if err != nil {
+		return false
 	}
-	return err == nil
+	s.list(items)
+	for _, p := range reflected {
+		delete(s.presses, p)
+	}
+	return true
 }
 
 // ServeHTTP answers a request from the operator's own app, and refuses any
@@ -223,9 +312,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.Method + " " + r.URL.Path {
-	case "GET /v1/cards":
+	case "GET /v2/cards":
+		// The answer is what is known now. The client's next request has what
+		// this one had read.
+		if r.URL.Query().Has(FreshParam) {
+			s.readAgain(func(inbox.SubjectRef) bool { return true })
+		}
 		s.cards(w)
-	case "POST /v1/act":
+	case "POST /v2/act":
 		s.act(w, r)
 	default:
 		fail(w, http.StatusNotFound, fmt.Errorf("no request %s %s", r.Method, r.URL.Path))
@@ -254,7 +348,7 @@ func (s *Server) allowed(r *http.Request) error {
 
 func (s *Server) cards(w http.ResponseWriter) {
 	s.mu.Lock()
-	list := inbox.ItemList{Version: inbox.ProtocolVersion, Items: s.items, Pressed: s.pressed()}
+	list := inbox.ItemList{Version: inbox.ProtocolVersion, Items: inbox.WithReadings(s.items, s.readings), Pressed: s.pressed()}
 	err := s.listErr
 	s.mu.Unlock()
 	if err != nil {
@@ -265,17 +359,11 @@ func (s *Server) cards(w http.ResponseWriter) {
 }
 
 // pressed returns the ids of the cards with a press the list does not reflect
-// yet, the pressed card's own even when the list no longer has it. The caller
-// holds mu.
+// yet, also one the list no longer has. The caller holds mu.
 func (s *Server) pressed() []string {
 	ids := map[string]bool{}
 	for p := range s.presses {
 		ids[p.ItemID] = true
-		for _, it := range s.items {
-			if p.Covers(it) {
-				ids[it.ID] = true
-			}
-		}
 	}
 	return slices.Sorted(maps.Keys(ids))
 }
@@ -295,7 +383,10 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request) {
 	// A phone that loses signal must not stop a press halfway.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), pressTimeout)
 	defer cancel()
-	res := s.inbox.Act(ctx, p, s.now())
+	res := s.inbox.Act(ctx, p)
+	if p.ActionID == inbox.ActMerge {
+		s.readMergeAgain(p.ItemID)
+	}
 	status := http.StatusOK
 	if res.Result == inbox.ResultError {
 		status = http.StatusInternalServerError

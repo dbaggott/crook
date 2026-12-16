@@ -2,12 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dbaggott/dnbg-plugins/dnbg-inbox/protocol/act-result.schema.json",
   "title": "dnbg-inbox act result",
-  "description": "What `dnbg-inbox act` prints, and what `dnbg-inbox serve` answers to POST /v1/act and to any request it refuses or fails. ok: the effect ran. stale: the item or the action no longer exists, and nothing ran. error: the effect could not run or failed; message says why. act exits 0 on ok and stale, 1 on error; the server answers 200 on ok and stale, and an HTTP error status on error.",
+  "description": "What `dnbg-inbox act` prints, and what `dnbg-inbox serve` answers to POST /v2/act and to any request it refuses or fails. ok: the effect ran. stale: the card, the ask or the button no longer exists, and nothing ran. error: the effect could not run or failed; message says why. act exits 0 on ok and stale, 1 on error; the server answers 200 on ok and stale, and an HTTP error status on error.",
   "type": "object",
   "required": ["version", "result"],
   "additionalProperties": false,
   "properties": {
-    "version": { "const": 1 },
+    "version": { "const": 2 },
     "result": { "enum": ["ok", "stale", "error"] },
     "message": { "type": "string" }
   }

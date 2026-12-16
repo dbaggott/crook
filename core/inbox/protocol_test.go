@@ -42,10 +42,11 @@ func validate(t *testing.T, s *jsonschema.Schema, data []byte) error {
 // its Go type with no field left over.
 func TestExamples(t *testing.T) {
 	types := map[string]func() any{
-		"item-list":   func() any { return &ItemList{} },
-		"ask-label":   func() any { return &AskLabel{} },
-		"act-result":  func() any { return &ActResult{} },
-		"act-request": func() any { return &ActRequest{} },
+		"item-list":    func() any { return &ItemList{} },
+		"ask-label":    func() any { return &AskLabel{} },
+		"prompt-label": func() any { return &PromptLabel{} },
+		"act-result":   func() any { return &ActResult{} },
+		"act-request":  func() any { return &ActRequest{} },
 	}
 	files, err := filepath.Glob(filepath.Join(protocolDir, "examples", "*.json"))
 	if err != nil || len(files) == 0 {
@@ -77,6 +78,11 @@ func TestExamples(t *testing.T) {
 					t.Errorf("ParseAskLabel: %v", err)
 				}
 			}
+			if name == "prompt-label" {
+				if _, err := ParsePromptLabel(string(data)); err != nil {
+					t.Errorf("ParsePromptLabel: %v", err)
+				}
+			}
 			if name == "act-request" {
 				var r ActRequest
 				if err := json.Unmarshal(data, &r); err != nil {
@@ -95,20 +101,34 @@ func TestExamples(t *testing.T) {
 	}
 }
 
-// item-list.picker.json is the card of the picker it was made from, so that
-// the example shows what the core answers.
-func TestPickerExample(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join(protocolDir, "examples", "item-list.picker.json"))
+func example(t *testing.T, name string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(protocolDir, "examples", name))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var example ItemList
-	if err := json.Unmarshal(data, &example); err != nil {
-		t.Fatal(err)
-	}
-	it := items(t, blockedOn(readScreen(t, "screen-claude-code-ask.txt")), now)[0]
-	if got := example.Items[0]; !reflect.DeepEqual(got.Ask, it.Ask) || !reflect.DeepEqual(got.Actions[:4], it.Actions[:4]) {
-		t.Errorf("the example has\n%+v\nand the core answers\n%+v", got, it)
+	return data
+}
+
+// The examples of a blocked card are the cards of the prompts they were made
+// from, so that they show what the core answers.
+func TestPickerExamples(t *testing.T) {
+	prompt := blockedOn(readScreen(t, "screen-claude-code-prompt-first.txt"))
+	prompt.terms["t1"].Foreground.Pid = 48810
+	prompt.terms["t1"].Labels[PromptLabelKey] = string(example(t, "prompt-label.json"))
+	for name, f := range map[string]*fakeHC{
+		"item-list.picker.json": blockedOn(readScreen(t, "screen-claude-code-ask.txt")),
+		"item-list.prompt.json": prompt,
+	} {
+		var list ItemList
+		if err := json.Unmarshal(example(t, name), &list); err != nil {
+			t.Fatal(err)
+		}
+		it := items(t, f)[0]
+		it.Actions[len(it.Actions)-1].Target.Terminal = list.Items[0].Agent.Address
+		if got := list.Items[0]; !reflect.DeepEqual(got.Asks, it.Asks) || !reflect.DeepEqual(got.Actions, it.Actions) {
+			t.Errorf("%s has\n%+v\nand the core answers\n%+v", name, got, it)
+		}
 	}
 }
 
@@ -124,15 +144,16 @@ func TestLsOutputValidates(t *testing.T) {
 		agent("t6", StateBlocked, 4, nil),
 		agent("t7", StateWorking, 4, map[string]string{AskLabelKey: writerLabel(t, 9, true)}),
 	)
+	f.unreadable["t4"] = "unavailable"
 	f.screens["t2"] = "done\n"
 	f.screens["t5"] = "failed\n"
 	f.screens["t6"] = readScreen(t, "screen-claude-code-question.txt")
-	its := items(t, f, now)
-	if len(its) != 9 {
-		t.Fatalf("got %d items, want 9", len(its))
+	its := items(t, f)
+	if len(its) != 7 {
+		t.Fatalf("got %d items, want 7", len(its))
 	}
 	options, typed := 0, 0
-	for _, a := range its[6].Actions {
+	for _, a := range its[5].Asks[0].Actions {
 		if strings.HasPrefix(a.ID, "option-") {
 			options++
 			if a.Input == InputText {
@@ -221,6 +242,52 @@ func TestAskLabelAgreesWithSchema(t *testing.T) {
 	}
 }
 
+// ParsePromptLabel and the schema accept and refuse the same labels.
+func TestPromptLabelAgreesWithSchema(t *testing.T) {
+	s := schema(t, "prompt-label")
+	const question = `{"text":"t","header":"h","options":["a","b"],"multiSelect":false,"preview":false}`
+	label := func(questions string) string {
+		return `{"version":1,"writer":"w","pid":7,"id":"toolu_1","questions":` + questions + `}`
+	}
+	accepted := []string{
+		label(`[` + question + `]`),
+		label(`[` + question + `,` + question + `]`),
+		label(`[{"text":"t","header":"","options":[],"multiSelect":true,"preview":true}]`),
+	}
+	refused := []string{
+		label(`[]`),
+		label(`null`),
+		label(`[` + question + `],"extra":1`),
+		label(`[{"text":"","header":"h","options":["a"],"multiSelect":false,"preview":false}]`),
+		label(`[{"header":"h","options":["a"],"multiSelect":false,"preview":false}]`),
+		label(`[{"text":"t","options":["a"],"multiSelect":false,"preview":false}]`),
+		label(`[{"text":"t","header":"h","multiSelect":false,"preview":false}]`),
+		label(`[{"text":"t","header":"h","options":null,"multiSelect":false,"preview":false}]`),
+		label(`[{"text":"t","header":"h","options":["a",""],"multiSelect":false,"preview":false}]`),
+		label(`[{"text":"t","header":"h","options":["a",null],"multiSelect":false,"preview":false}]`),
+		label(`[{"text":"t","header":"h","options":["a"],"preview":false}]`),
+		label(`[{"text":"t","header":"h","options":["a"],"multiSelect":false}]`),
+		label(`[{"text":"t","header":"h","options":["a"],"multiSelect":1,"preview":false}]`),
+		label(`[{"text":"t","header":"h","options":["a"],"multiSelect":false,"preview":false,"more":1}]`),
+		`{"version":1,"writer":"w","pid":7,"id":"toolu_1"}`,
+		`{"version":2,"writer":"w","pid":7,"id":"toolu_1","questions":[` + question + `]}`,
+		`{"version":1,"writer":"","pid":7,"id":"toolu_1","questions":[` + question + `]}`,
+		`{"version":1,"writer":"w","pid":0,"id":"toolu_1","questions":[` + question + `]}`,
+		`{"version":1,"writer":"w","id":"toolu_1","questions":[` + question + `]}`,
+		`{"version":1,"writer":"w","pid":7,"questions":[` + question + `]}`,
+		`{"version":1,"writer":"w","pid":7,"id":"","questions":[` + question + `]}`,
+		`{"version":1,"writer":"w","pid":7,"id":"a:b","questions":[` + question + `]}`,
+	}
+	for want, cases := range map[bool][]string{true: accepted, false: refused} {
+		for _, c := range cases {
+			_, err := ParsePromptLabel(c)
+			if schemaOK := validate(t, s, []byte(c)) == nil; schemaOK != want || (err == nil) != want {
+				t.Errorf("%s: schema accepts=%v, ParsePromptLabel err=%v, want accepted=%v", c, schemaOK, err, want)
+			}
+		}
+	}
+}
+
 // A label must say whether its turn has ended, and an ask's id holds no `:`,
 // which separates the parts of an item id.
 func TestAskLabelEndedAndID(t *testing.T) {
@@ -269,5 +336,20 @@ func TestDnbgTurnEndLabels(t *testing.T) {
 				t.Errorf("ParseAskLabel: %v", err)
 			}
 		})
+	}
+}
+
+// The label dnbg-workflow's question hook is tested to write, in
+// tests/hooks.bats.
+func TestDnbgPromptLabel(t *testing.T) {
+	data, err := os.ReadFile("../../../tests/fixtures/inbox-prompt/label.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validate(t, schema(t, "prompt-label"), data); err != nil {
+		t.Errorf("schema: %v", err)
+	}
+	if _, err := ParsePromptLabel(string(data)); err != nil {
+		t.Errorf("ParsePromptLabel: %v", err)
 	}
 }

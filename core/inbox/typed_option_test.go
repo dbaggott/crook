@@ -31,13 +31,13 @@ func answer(text string) []string {
 // pressLabel presses the button label of t1's only card.
 func pressLabel(t *testing.T, f *fakeHC, label, text string) ActResult {
 	t.Helper()
-	it := items(t, f, now)[0]
-	for _, a := range it.Actions {
+	it := items(t, f)[0]
+	for _, a := range it.Asks[0].Actions {
 		if a.Label == label {
-			return f.inbox().Act(t.Context(), Press{ItemID: it.ID, ActionID: a.ID, Text: text}, time.UnixMilli(now))
+			return f.inbox().Act(t.Context(), Press{ItemID: it.ID, Ask: it.Asks[0].Key, ActionID: a.ID, Text: text})
 		}
 	}
-	t.Fatalf("no button %q among %+v", label, it.Actions)
+	t.Fatalf("no button %q among %+v", label, it.Asks[0].Actions)
 	return ActResult{}
 }
 
@@ -67,6 +67,7 @@ func TestPressPickerOptions(t *testing.T) {
 			[][]string{keyPress("up"), keyPress("1")}, ""},
 		{"plain, draft in the text box", onDraft, map[string]string{"up": offDraft}, "Red", "",
 			[][]string{keyPress("up"), keyPress("1")}, ""},
+		{"plain, draft left in the text box", offDraft, nil, "Red", "", [][]string{keyPress("1")}, ""},
 		{"plain, cursor stays", onTyped, nil, "Red", "", [][]string{keyPress("up")}, "not pressed"},
 		{"plain, picker gone", onTyped, map[string]string{"up": answered}, "Red", "",
 			[][]string{keyPress("up")}, "not pressed"},
@@ -125,13 +126,13 @@ func TestPressesOfOnePickerTakeTurns(t *testing.T) {
 	f := blockedOn(readScreen(t, "screen-antigravity-question-typing.txt"))
 	f.terms["t1"].Status.App = "antigravity"
 	f.redraws = map[string]string{"esc": readScreen(t, "screen-antigravity-question-write-in-closed.txt"), "1": answered}
-	it := items(t, f, now)[0]
+	it := items(t, f)[0]
 	f.delay = time.Millisecond
 	in := f.inbox()
 	results := make(chan string, 2)
 	for range 2 {
 		go func() {
-			results <- in.Act(t.Context(), Press{ItemID: it.ID, ActionID: it.Actions[0].ID}, time.UnixMilli(now)).Result
+			results <- in.Act(t.Context(), Press{ItemID: it.ID, Ask: it.Asks[0].Key, ActionID: it.Asks[0].Actions[0].ID}).Result
 		}()
 	}
 	if a, b := <-results, <-results; a != ResultOK || b != ResultStale {
@@ -144,9 +145,9 @@ func TestPressesOfOnePickerTakeTurns(t *testing.T) {
 
 func TestPressTypedOptionOfReplacedPicker(t *testing.T) {
 	f := blockedOn(onRed)
-	it := items(t, f, now)[0]
+	it := items(t, f)[0]
 	f.screens["t1"] = strings.Replace(onTyped, "Which?", "Which one?", 1)
-	res := f.inbox().Act(t.Context(), Press{ItemID: it.ID, ActionID: it.Actions[2].ID, Text: typedText}, time.UnixMilli(now))
+	res := f.inbox().Act(t.Context(), Press{ItemID: it.ID, Ask: it.Asks[0].Key, ActionID: it.Asks[0].Actions[2].ID, Text: typedText})
 	if res.Result != ResultStale || len(f.writes()) != 0 {
 		t.Errorf("press = %+v, writes %q, want stale and none", res, f.writes())
 	}

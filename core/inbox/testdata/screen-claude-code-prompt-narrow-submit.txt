@@ -1,0 +1,11 @@
+──────────────────────────────────────────────────
+  Ask  Colour ✔   Size ✔   Submit
+
+  Colour:  Red
+           Note: teal
+  Size:    Large
+
+  ❯ 1. Submit answers
+    2. Cancel
+
+  enter to select · esc to cancel

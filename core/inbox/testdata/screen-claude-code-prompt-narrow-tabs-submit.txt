@@ -1,0 +1,15 @@
+──────────────────────────────────
+  Ask  First long h ✔
+   Second one x ✔
+   Third header ✔
+   Fourth heads ✔   Submit
+
+  First long h:  **Bold** option
+  Second one x:  A
+  Third header:  A
+  Fourth heads:  D
+
+  ❯ 1. Submit answers
+    2. Cancel
+
+  esc to cancel

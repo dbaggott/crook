@@ -2,18 +2,29 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dbaggott/dnbg-plugins/dnbg-inbox/protocol/act-request.schema.json",
   "title": "dnbg-inbox act request",
-  "description": "The body of POST /v1/act on `dnbg-inbox serve`: one press, with what `dnbg-inbox act` takes.",
+  "description": "The body of POST /v2/act on `dnbg-inbox serve`: one press, with what `dnbg-inbox act` takes.",
   "type": "object",
   "required": ["item", "action"],
   "additionalProperties": false,
   "properties": {
     "item": { "description": "The pressed card's id, from the item list.", "type": "string", "pattern": "^.+:[0-9]+:w?[0-9]+:[A-Za-z0-9._-]+$" },
-    "action": { "description": "The id of one of the card's effect actions.", "type": "string", "minLength": 1 },
+    "action": { "description": "The id of an effect action of the card, or, with ask, of that ask.", "type": "string", "minLength": 1 },
+    "ask": { "description": "The key of the ask whose button it is. Missing for a button of the card.", "type": "string", "minLength": 1 },
     "text": { "description": "For an action whose input is text.", "type": "string" },
-    "for": {
-      "description": "For an action whose input is duration, in Go duration syntax, such as 15m or 4h. Missing means 1h.",
-      "type": "string",
-      "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+$"
+    "answers": {
+      "description": "For an action whose input is answers: the operator's answer to each ask they answered, as a text. For one whose input is choices: the answer to every ask, as one of its options or a text.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["ask"],
+        "oneOf": [{ "required": ["text"] }, { "required": ["option"] }],
+        "additionalProperties": false,
+        "properties": {
+          "ask": { "description": "The ask's key.", "type": "string", "minLength": 1 },
+          "text": { "type": "string" },
+          "option": { "description": "One of the ask's options, as the list has it.", "type": "string", "minLength": 1 }
+        }
+      }
     }
   }
 }

@@ -146,7 +146,7 @@ start_server() {
   launchctl bootstrap "$domain" "$serve_plist" || return 1
   # It refuses this request, having no login, and in refusing shows it is up.
   deadline=$((SECONDS + 10))
-  until [[ $(curl -s --noproxy '*' --max-time 2 "http://127.0.0.1:$serve_port/v1/cards") == *'"result":"error"'* ]]; do
+  until [[ $(curl -s --noproxy '*' --max-time 2 "http://127.0.0.1:$serve_port/v2/cards") == *'"result":"error"'* ]]; do
     [ "$SECONDS" -lt "$deadline" ] || return 1
     sleep 1
   done

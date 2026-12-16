@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "items": [
+    {
+      "id": "t8:51234:22:blocked-b8140e27",
+      "agent": { "address": "t8", "where": "orchard / 1", "title": "orchard", "harness": "claude-code", "status": "blocked" },
+      "asks": [
+        {
+          "key": "blocked-b8140e27",
+          "kind": "blocked",
+          "text": "answer: Which fruit do you prefer? (Apple · Banana · Cherry)",
+          "actions": []
+        }
+      ],
+      "actions": [
+        { "id": "jump", "label": "Jump", "kind": "navigate", "target": { "terminal": "t8" } }
+      ],
+      "source": "status",
+      "unread": true
+    }
+  ]
+}

@@ -1,74 +1,58 @@
 package dev.dnbg.inbox
 
-// How the cards are grouped and worded, following
+// How the cards are worded and answered, following
 // dnbg-inbox/surfaces/herdr-mod/inbox.js, so that a card reads the same on
 // both surfaces.
 
-/** Names a card or an agent across machines: two can both have a terminal `t2`. */
+/** Names a card across machines: two can both have a terminal `t2`. */
 data class Key(val host: String, val id: String)
 
-/** One agent's cards under its own buttons. */
-data class Group(
-    val key: Key,
-    val agent: Agent,
-    val cards: List<Card>,
-    val actions: List<Action>,
-    /** The card an agent action is pressed on: any of the agent's does. */
-    val actionItem: Item,
-    val enabled: Boolean,
-    val press: Press?,
-    val drafts: List<Unsent>,
-)
-
+/** One agent's card, as the queue shows it. */
 data class Card(
     val key: Key,
     val item: Item,
-    val actions: List<Action>,
     val enabled: Boolean,
+    /** The last press on the card. */
     val press: Press?,
+    /** What the operator filled in on it and has not sent. */
     val drafts: List<Unsent>,
 )
 
 /** Every machine's cards as one queue, in the machines' order and then their lists'. */
-fun queue(machines: List<Machine>): List<Group> = machines.flatMap { machine ->
-    machine.items.groupBy { it.agent.address }.map { (address, items) ->
-        val pressable = items.firstOrNull(machine::pressable)
-        Group(
-            key = Key(machine.host, address),
-            agent = items.first().agent,
-            cards = items.map { item ->
-                Card(
-                    key = Key(machine.host, item.id),
-                    item = item,
-                    actions = orderActions(item.actions.filter { it.scope == "item" }),
-                    enabled = machine.pressable(item),
-                    press = machine.presses[item.id],
-                    drafts = machine.drafts(item.id),
-                )
-            },
-            actions = orderActions(items.first().actions.filter { it.scope == "agent" }),
-            actionItem = pressable ?: items.first(),
-            enabled = pressable != null,
-            press = machine.presses[address],
-            drafts = machine.drafts(address),
-        )
+fun queue(machines: List<Machine>, now: Long): List<Card> = machines.flatMap { machine ->
+    machine.shown(now).map { item ->
+        Card(Key(machine.host, item.id), item, machine.pressable(item), machine.presses[item.id], machine.drafts(item.id))
     }
 }
 
-enum class Weight { PRIMARY, PLAIN, QUIET }
+/** The card's button that sends what the operator filled in, or null. */
+fun sendOf(item: Item): Action? = item.actions.find { it.input == "answers" || it.input == "choices" }
 
-// The actions that only put the card away, in the order they are drawn.
-private val QUIET = listOf("snooze", "dismiss")
+/** Whether the card's asks have options to choose from, and need an answer each. */
+fun takesChoices(item: Item): Boolean = sendOf(item)?.input == "choices"
 
-/** Merge, the one press that changes the world, is solid; those that only put the card away are quiet. */
-fun actionWeight(action: Action): Weight = when (action.id) {
-    "merge" -> Weight.PRIMARY
-    in QUIET -> Weight.QUIET
-    else -> Weight.PLAIN
+/** Whether Send can send [answers] on [item]: a prompt takes all of them at once. */
+fun canSend(item: Item, answers: List<Answer>): Boolean =
+    answers.size >= (if (takesChoices(item)) item.asks.size else 1)
+
+/** What is filled in on [item], an answer for each ask that has one, from the options [chosen] and the [texts] typed, by ask key. */
+fun filledIn(item: Item, chosen: Map<String, String>, texts: Map<String, String>): List<Answer> = item.asks.mapNotNull { ask ->
+    val option = chosen[ask.key]
+    val text = texts[ask.key].orEmpty()
+    when {
+        option != null -> Answer(ask.key, option = option)
+        text.isNotBlank() -> Answer(ask.key, text = text)
+        else -> null
+    }
 }
 
-fun orderActions(actions: List<Action>): List<Action> =
-    actions.sortedWith(compareBy({ actionWeight(it) }, { QUIET.indexOf(it.id) }))
+enum class Weight { PRIMARY, PLAIN }
+
+/** Merge, the one press that changes the world, is solid. */
+fun actionWeight(action: Action): Weight = if (action.id == "merge") Weight.PRIMARY else Weight.PLAIN
+
+/** Merge first, then the others in the server's order. */
+fun orderActions(actions: List<Action>): List<Action> = actions.sortedBy { actionWeight(it) }
 
 /** A card's Open, drawn as its subject's reference rather than as a button. */
 fun openAction(actions: List<Action>): Action? = actions.find { it.id == "open" && it.kind == "navigate" }

@@ -58,7 +58,7 @@ const viewJSON = `{
 }`
 
 func openAction(url string) []inbox.Action {
-	return []inbox.Action{{ID: ActOpen, Label: "Open", Kind: inbox.ActionNavigate, Scope: inbox.ScopeItem, Target: &inbox.Target{URL: url}}}
+	return []inbox.Action{{ID: ActOpen, Label: "Open", Kind: inbox.ActionNavigate, Target: &inbox.Target{URL: url}}}
 }
 
 func TestClaimPR(t *testing.T) {

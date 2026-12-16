@@ -1,6 +1,8 @@
 package dev.dnbg.inbox
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class QueueTest {
@@ -9,22 +11,63 @@ class QueueTest {
     private fun machine(host: String, list: ItemList) = Machine(host, list, readAt = 1, link = Link.Reachable)
 
     @Test
-    fun `two machines' cards are one queue, grouped by agent, with the same terminal on each kept apart`() {
-        val groups = queue(listOf(machine("enoki.ts.net", cards), machine("cremini.ts.net", Examples.list("item-list.pressed.json"))))
+    fun `two machines' cards are one queue, one for each agent, with the same terminal on each kept apart`() {
+        val queue = queue(listOf(machine("enoki.ts.net", cards), machine("cremini.ts.net", Examples.list("item-list.pressed.json"))), now = 0)
         assertEquals(
             listOf("enoki.ts.net" to "t8", "enoki.ts.net" to "cremini/t2", "enoki.ts.net" to "t12", "cremini.ts.net" to "t12"),
-            groups.map { it.key.host to it.key.id },
+            queue.map { it.key.host to it.item.agent.address },
         )
-        assertEquals(listOf(1, 1, 2, 1), groups.map { it.cards.size })
-        assertEquals(groups.size, groups.map { it.key }.toSet().size)
-        assertEquals(5, groups.flatMap { it.cards }.map { it.key }.toSet().size)
+        assertEquals(queue.size, queue.map { it.key }.toSet().size)
+        assertEquals(listOf(true, true, true, false), queue.map { it.enabled })
     }
 
     @Test
-    fun `an agent's actions are on its group once and an item's on its card, Merge first and Dismiss last`() {
-        val group = queue(listOf(machine("m", Examples.list("item-list.merge.json")))).first()
-        assertEquals(listOf("jump", "snooze-agent"), group.actions.map { it.id })
-        assertEquals(listOf("merge", "reply", "open", "snooze", "dismiss"), group.cards.single().actions.map { it.id })
+    fun `an ask's buttons have Merge first`() {
+        assertEquals(listOf("merge", "open"), orderActions(cards.ask("90aecfa2").actions).map { it.id })
+    }
+
+    @Test
+    fun `what is filled in is an answer for each ask that has one, a choice before a text`() {
+        val turn = cards.item("turn")
+        assertEquals(listOf(Answer("old-flag", "Drop it")), filledIn(turn, emptyMap(), mapOf("90aecfa2" to " ", "old-flag" to "Drop it")))
+        assertTrue(canSend(turn, filledIn(turn, emptyMap(), mapOf("old-flag" to "Drop it"))))
+        assertFalse(canSend(turn, emptyList()))
+        val prompt = Examples.list("item-list.prompt.json").items.single()
+        val (colour, size) = prompt.asks.map { it.key }
+        val one = filledIn(prompt, mapOf(size to "Large"), mapOf(size to "Huge"))
+        assertEquals(listOf(Answer(size, option = "Large")), one)
+        assertFalse("a prompt takes every answer at once", canSend(prompt, one))
+        assertTrue(canSend(prompt, filledIn(prompt, mapOf(size to "Large"), mapOf(colour to "Teal"))))
+    }
+
+    @Test
+    fun `a snoozed card is away until its time is up, or until its agent has another card`() {
+        val blocked = cards.item("blocked-b8140e27")
+        val snoozed = machine("m", cards).snooze(blocked, until = 100)
+        assertEquals(listOf("stopped-90686715", "turn"), snoozed.shown(50).map { it.id.substringAfterLast(":") })
+        assertEquals(3, snoozed.shown(100).size)
+
+        // A list without the agent, as when its terminal could not be read, ends no snooze.
+        val without = snoozed.read(cards.copy(items = cards.items - blocked), 60, emptySet())
+        assertEquals(1, without.snoozes.size)
+        assertEquals(2, without.read(cards, 70, emptySet()).shown(70).size)
+
+        val moved = snoozed.read(cards.copy(items = cards.items.map { if (it == blocked) it.copy(id = it.id + "0") else it }), 60, emptySet())
+        assertEquals(emptyList<Snooze>(), moved.snoozes)
+        assertEquals(3, moved.shown(60).size)
+    }
+
+    @Test
+    fun `a blocked card's snooze hides its agent's card whose screen could not be read, and outlasts it`() {
+        val blocked = cards.item("blocked-b8140e27")
+        val unread = Examples.list("item-list.unread.json").items.single()
+        val snoozed = machine("m", cards).snooze(blocked, until = 100)
+        val after = snoozed.read(cards.copy(items = cards.items.map { if (it == blocked) unread.copy(id = it.id.replace("22", "23")) else it }), 60, emptySet())
+        assertEquals(1, after.snoozes.size)
+        assertEquals(2, after.shown(60).size)
+        val turn = cards.item("turn")
+        val notBlocked = machine("m", cards).snooze(turn, until = 100).read(cards.copy(items = cards.items - turn + unread.copy(agent = turn.agent)), 60, emptySet())
+        assertEquals(emptyList<Snooze>(), notBlocked.snoozes)
     }
 
     @Test

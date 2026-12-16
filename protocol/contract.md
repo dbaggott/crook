@@ -8,7 +8,8 @@ hc label <terminal> inbox.ask=<json>
 ```
 
 The value is the JSON that [`ask-label.schema.json`](ask-label.schema.json)
-describes. This file says when to write it and what to put in it. Any agent can
+describes. This file says when to write it and what to put in it, and then
+what goes in the `inbox.prompt` label beside it. Any agent can
 be a writer. dnbg-workflow's Claude Code hooks are the reference writer.
 
 ## When to write
@@ -46,11 +47,34 @@ turn.
   - `merge`: merging a pull request, named by `subject`.
 - **`text`** says the ask in a line the operator can act on. `subject` is the
   URL the ask is about, and `command` is shown to the operator, never run.
-- **`id`** is optional: the writer's own key for the ask, so that its card
-  stays the same card when the writer rewrites the ask's text within a turn.
-  It is 1 to 64 letters, digits, `.`, `_` and `-`, and should be shared with
-  no other ask of the label: the inbox keys a later ask that repeats an `id` on
-  its content instead, so that card does not keep its identity through a
-  rewrite.
-- **Asks identical in kind, subject, text and command are one ask**, with one
-  card.
+- **A turn's asks are one card**, which shows them in the label's order and
+  sends the operator's answers to them back as one message.
+- **`id`** is optional: the writer's own key for the ask, which names it on its
+  card, so that an answer typed for it stays with it when the writer rewrites
+  the ask's text within a turn. It is 1 to 64 letters, digits, `.`, `_` and
+  `-`, and should be shared with no other ask of the label: the inbox keys a
+  later ask that repeats an `id` on its content instead.
+- **Asks identical in kind, subject, text and command are one ask.**
+
+## The prompt label
+
+A writer whose harness shows a prompt of questions one at a time may also
+write the `inbox.prompt` label, which
+[`prompt-label.schema.json`](prompt-label.schema.json) describes, so that the
+inbox can show all the questions on one card and fill the prompt in:
+
+- **Write it just before the harness shows each prompt**, one with a single
+  question included, so that the label is always the last prompt's. Nothing
+  clears it: the inbox uses it only while the agent is blocked, the label's
+  `pid` is the terminal's foreground pid, and the screen shows one of its
+  pages.
+- **`id`** is required: the harness's id of the tool call that shows the
+  prompt, different for every call, so that the same questions asked again are
+  a new card. It is 1 to 64 letters, digits, `.`, `_` and `-`. A label without
+  one counts as no label.
+- **`questions`** are the prompt's questions in order, each with its `text`,
+  its `header`, its options' labels, whether it takes several answers, and
+  whether any of its options has a preview.
+
+dnbg-workflow writes it from Claude Code's `PreToolUse` hook on
+`AskUserQuestion`.

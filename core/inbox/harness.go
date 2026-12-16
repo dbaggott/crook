@@ -1,0 +1,62 @@
+package inbox
+
+// harness is the definition of one agent harness: what the inbox reads of its
+// screen, and the keys it presses there. Shared code asks it for what differs
+// between harnesses, and never compares their names. A definition embeds
+// noHarness for every answer it does not give itself.
+type harness interface {
+	// picker is how the harness draws a picker, or nil when none is read.
+	picker() *pickerLayout
+	// fills reports whether Send can fill in question q of a prompt with
+	// several questions.
+	fills(q PromptQuestion) bool
+	// page returns the page of the prompt with questions qs that screen shows,
+	// or false when it shows none that the harness can tell.
+	page(screen string, qs []PromptQuestion) (promptPage, bool)
+	// keys are the keys that fill in a prompt.
+	keys() promptKeys
+}
+
+// promptKeys are the names of the keys, besides an option's number, that fill
+// in a prompt with several questions.
+type promptKeys struct {
+	// back goes to the page before. up and down move the cursor between
+	// options. clear takes a line out of an open text box, and leave leaves
+	// it for the options. submit submits the prompt from the page that does.
+	back, up, down, clear, leave, submit string
+}
+
+// noHarness is the default definition: it draws no picker that is read, and
+// Send fills in none of its prompts.
+type noHarness struct{}
+
+func (noHarness) picker() *pickerLayout                            { return nil }
+func (noHarness) fills(PromptQuestion) bool                        { return false }
+func (noHarness) page(string, []PromptQuestion) (promptPage, bool) { return promptPage{}, false }
+func (noHarness) keys() promptKeys                                 { return promptKeys{} }
+
+// pickerHarness is a harness of which the inbox reads pickers and no more.
+type pickerHarness struct {
+	noHarness
+	layout *pickerLayout
+}
+
+func (h pickerHarness) picker() *pickerLayout { return h.layout }
+
+// harnesses are the definitions of the harnesses the inbox knows, keyed by the
+// app an agent's status names.
+var harnesses = map[string]harness{
+	"claude-code": claudeCode{},
+	"codex":       pickerHarness{layout: &codexPicker},
+	"antigravity": pickerHarness{layout: &antigravityPicker},
+	"opencode":    pickerHarness{layout: &openCodePicker},
+}
+
+// harnessOf is the definition of the harness of an agent whose status names
+// app.
+func harnessOf(app string) harness {
+	if h, ok := harnesses[app]; ok {
+		return h
+	}
+	return noHarness{}
+}
