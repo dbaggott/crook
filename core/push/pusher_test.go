@@ -1,0 +1,560 @@
+package push
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+	"unicode/utf8"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+
+	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/inbox"
+)
+
+const machine = "enoki.tail1234.ts.net"
+
+// fakeFirebase keeps the messages it was handed. It fails each that refuse
+// returns an error for.
+type fakeFirebase struct {
+	mu     sync.Mutex
+	got    []Message
+	refuse func(m Message) error
+}
+
+func (f *fakeFirebase) Send(_ context.Context, m Message) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.refuse != nil {
+		if err := f.refuse(m); err != nil {
+			return err
+		}
+	}
+	f.got = append(f.got, m)
+	return nil
+}
+
+func (f *fakeFirebase) setRefuse(refuse func(m Message) error) {
+	f.mu.Lock()
+	f.refuse = refuse
+	f.mu.Unlock()
+}
+
+// take returns the messages handed since the last take.
+func (f *fakeFirebase) take() []Message {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	got := f.got
+	f.got = nil
+	return got
+}
+
+type harness struct {
+	*Pusher
+	fcm  *fakeFirebase
+	path string
+	ph   testPhone
+	time *int64
+}
+
+// start runs a pusher with ph registered until the test's bubble ends. Call
+// it inside synctest.Test.
+func start(t *testing.T, ph testPhone) harness {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "state", "phones.json")
+	phones, err := OpenPhones(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fcm := &fakeFirebase{}
+	p := NewPusher(phones, fcm, machine, slog.New(slog.DiscardHandler))
+	if err := p.Register(ph.RegisterRequest); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	var wg sync.WaitGroup
+	wg.Go(func() { p.Run(ctx) })
+	t.Cleanup(func() { cancel(); wg.Wait() })
+	clock := int64(1_800_000_000_000)
+	return harness{p, fcm, path, ph, &clock}
+}
+
+// list publishes items with the agents unread, as a list a second after the
+// last, and returns what each send that came of it told the phone.
+func (h harness) list(t *testing.T, items []inbox.Item, unread ...string) []string {
+	t.Helper()
+	*h.time += 1000
+	h.Listed(items, unread, *h.time)
+	synctest.Wait()
+	return h.told(t)
+}
+
+// told returns what the messages sent since the last call told the phone:
+// `card <id>`, with ` unread` when its card says so, ending in ! when sent at
+// high priority, `gone <agent>`, `facts
+// <agent>` or `current <agents> unread <agents>`.
+func (h harness) told(t *testing.T) []string {
+	t.Helper()
+	var out []string
+	for _, m := range h.fcm.take() {
+		if m.Token != h.ph.Token {
+			t.Errorf("sent to %q", m.Token)
+		}
+		e := h.ph.event(t, m.Data)
+		if e.Machine != machine || e.Time == 0 {
+			t.Errorf("event %+v", e)
+		}
+		var s string
+		switch e.Kind {
+		case inbox.EventCard:
+			s = "card " + e.Card.ID
+			if e.Card.Unread {
+				s += " unread"
+			}
+		case inbox.EventCurrent:
+			s = fmt.Sprintf("current %v unread %v", e.Agents, e.Unread)
+		default:
+			s = e.Kind + " " + e.Agent
+		}
+		if m.High {
+			s += "!"
+		}
+		out = append(out, s)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func want(t *testing.T, name string, got []string, want ...string) {
+	t.Helper()
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("%s: told %q, want %q", name, got, want)
+	}
+}
+
+// card returns the card of agent with this turn, changed.
+func card(agent, turn string, change ...func(*inbox.Item)) inbox.Item {
+	it := inbox.Item{
+		ID:    inbox.ItemID(agent, 7, turn, "card"),
+		Agent: inbox.Agent{Address: agent, Where: "orchard / 1", Title: "orchard", Harness: "claude-code", Status: "done"},
+		Asks: []inbox.Ask{{Key: "q", Kind: inbox.KindQuestion, Text: "Keep the old flag?\nIt is unused.", Actions: []inbox.Action{
+			{ID: "reply", Label: "Reply", Kind: inbox.ActionEffect, Input: inbox.InputText},
+		}}},
+		Actions: []inbox.Action{
+			{ID: "jump", Label: "Jump", Kind: inbox.ActionNavigate, Target: &inbox.Target{Terminal: agent}},
+			{ID: inbox.ActDismiss, Label: "Dismiss", Kind: inbox.ActionEffect},
+		},
+		Source: inbox.SourceLabel,
+	}
+	for _, c := range change {
+		c(&it)
+	}
+	return it
+}
+
+func withFacts(facts ...string) func(*inbox.Item) {
+	return func(it *inbox.Item) {
+		it.Asks[0].Subject = &inbox.Subject{URL: "https://github.com/o/r/pull/5", Kind: inbox.SubjectGitHubPR}
+		for _, f := range facts {
+			it.Asks[0].Subject.Facts = append(it.Asks[0].Subject.Facts, inbox.Fact{Name: "checks", Value: f})
+		}
+	}
+}
+
+func TestPublishesEachChange(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t, newPhone(t, "p"))
+		want(t, "the first list", h.list(t, []inbox.Item{card("t1", "w1"), card("t2", "w1")}),
+			"card t1:7:w1:card!", "card t2:7:w1:card!", "current [t1 t2] unread []")
+		want(t, "the same list", h.list(t, []inbox.Item{card("t1", "w1"), card("t2", "w1")}))
+		want(t, "another card of an agent", h.list(t, []inbox.Item{card("t1", "w2"), card("t2", "w1")}), "card t1:7:w2:card!")
+		want(t, "facts read", h.list(t, []inbox.Item{card("t1", "w2", withFacts("pending")), card("t2", "w1")}), "facts t1")
+		want(t, "facts that changed", h.list(t, []inbox.Item{card("t1", "w2", withFacts("passed")), card("t2", "w1")}), "facts t1")
+		cmd := func(it *inbox.Item) { it.Asks[0].Command = "gh pr merge 5" }
+		want(t, "a command that changed", h.list(t, []inbox.Item{card("t1", "w2", withFacts("passed"), cmd), card("t2", "w1")}), "facts t1")
+		want(t, "an agent with no card", h.list(t, []inbox.Item{card("t1", "w2", withFacts("passed"), cmd)}), "gone t2")
+		kept := card("t1", "w2", withFacts("passed"), cmd)
+		want(t, "an agent that could not be read, its card kept", h.list(t, []inbox.Item{kept}, "t1"))
+		unread := func(it *inbox.Item) { it.Unread = true }
+		want(t, "an unread card", h.list(t, []inbox.Item{kept, card("t2", "w3", unread)}, "t2"), "card t2:7:w3:card unread!")
+		want(t, "a new agent", h.list(t, []inbox.Item{card("t3", "w1")}), "card t3:7:w1:card!", "gone t1", "gone t2")
+	})
+}
+
+func TestAtTheStartCurrentNamesTheUnread(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t, newPhone(t, "p"))
+		want(t, "the first list", h.list(t, nil, "t4"), "current [] unread [t4]")
+	})
+}
+
+func TestAFailedSendIsTriedAgainAndHoldsUpNoOther(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t, newPhone(t, "p"))
+		h.list(t, nil)
+		down := errors.New("Firebase is down")
+		h.fcm.setRefuse(func(m Message) error {
+			if m.High && h.ph.event(t, m.Data).Card.Agent.Address == "t1" {
+				return down
+			}
+			return nil
+		})
+		want(t, "one send failing", h.list(t, []inbox.Item{card("t1", "w1"), card("t2", "w1")}), "card t2:7:w1:card!")
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		want(t, "still failing", h.told(t))
+		h.fcm.setRefuse(nil)
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		want(t, "once Firebase is back", h.told(t), "card t1:7:w1:card!")
+	})
+}
+
+func TestANewerEventOfItsAgentEndsARetry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t, newPhone(t, "p"))
+		h.list(t, []inbox.Item{card("t1", "w1")})
+		h.fcm.setRefuse(func(Message) error { return errors.New("Firebase is down") })
+		h.list(t, []inbox.Item{card("t1", "w2")})
+		h.list(t, nil)
+		h.fcm.setRefuse(nil)
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		want(t, "a card, then gone", h.told(t), "gone t1")
+	})
+}
+
+func TestOnlyAFactsEventEndsTheRetryOfAFactsEvent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t, newPhone(t, "p"))
+		h.list(t, []inbox.Item{card("t1", "w1")})
+		h.fcm.setRefuse(func(Message) error { return errors.New("Firebase is down") })
+		h.list(t, []inbox.Item{card("t1", "w1", withFacts("pending"))})
+		h.list(t, []inbox.Item{card("t1", "w2", withFacts("pending"))})
+		h.fcm.setRefuse(nil)
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		want(t, "facts, then a card", h.told(t), "facts t1", "card t1:7:w2:card!")
+
+		h.fcm.setRefuse(func(Message) error { return errors.New("Firebase is down") })
+		h.list(t, []inbox.Item{card("t1", "w2", withFacts("passed"))})
+		h.list(t, []inbox.Item{card("t1", "w2", withFacts("failed"))})
+		h.fcm.setRefuse(nil)
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		want(t, "facts, then facts", h.told(t), "facts t1")
+	})
+}
+
+func TestAnUnregisteredPhoneIsDropped(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t, newPhone(t, "p"))
+		h.fcm.setRefuse(func(Message) error { return ErrUnregistered })
+		h.list(t, []inbox.Item{card("t1", "w1")})
+		if kept := h.phones.list(); len(kept) != 0 {
+			t.Errorf("kept %+v", kept)
+		}
+	})
+}
+
+func TestARefusedSendOrADroppedPhoneEndsTheRetry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t, newPhone(t, "p"))
+		h.list(t, nil)
+		tries := 0
+		h.fcm.setRefuse(func(Message) error { tries++; return fmt.Errorf("%w: HTTP 400", ErrRefused) })
+		h.list(t, []inbox.Item{card("t1", "w1")})
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		if tries != 1 {
+			t.Errorf("a refused send was tried %d times", tries)
+		}
+
+		tries = 0
+		h.fcm.setRefuse(func(Message) error { tries++; return errors.New("Firebase is down") })
+		h.list(t, []inbox.Item{card("t1", "w2")})
+		if err := h.Unregister("p"); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		if tries != 1 {
+			t.Errorf("a dropped phone's send was tried %d times", tries)
+		}
+	})
+}
+
+func TestNoKeyNoSends(t *testing.T) {
+	p := NewPusher(&Phones{}, nil, machine, slog.New(slog.DiscardHandler))
+	p.Listed([]inbox.Item{card("t1", "w1")}, nil, 1)
+	p.Run(t.Context())
+}
+
+func TestRegistering(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t, newPhone(t, "p"))
+		renewed := h.ph.RegisterRequest
+		renewed.Token = "renewed"
+		if err := h.Register(renewed); err != nil {
+			t.Fatal(err)
+		}
+		if kept := h.phones.list(); len(kept) != 1 || kept[0].Token != "renewed" {
+			t.Errorf("after registering again, kept %+v", kept)
+		}
+		reopened, err := OpenPhones(h.path)
+		if err != nil || len(reopened.list()) != 1 {
+			t.Errorf("the file has %+v (%v)", reopened.list(), err)
+		}
+		if err := h.Unregister("p"); err != nil {
+			t.Fatal(err)
+		}
+		h.list(t, []inbox.Item{card("t1", "w1")})
+		if got := h.fcm.take(); len(got) != 0 {
+			t.Errorf("a phone that unregistered was sent %d", len(got))
+		}
+		if reopened, _ := OpenPhones(h.path); len(reopened.list()) != 0 {
+			t.Errorf("the file keeps %+v", reopened.list())
+		}
+	})
+}
+
+func TestAFailedSaveChangesNothing(t *testing.T) {
+	dir := t.TempDir()
+	phones, err := OpenPhones(filepath.Join(dir, "phones.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o700) })
+	if err := phones.Register(newPhone(t, "p").RegisterRequest); err == nil {
+		t.Fatal("saved into a folder it cannot write")
+	}
+	if kept := phones.list(); len(kept) != 0 {
+		t.Errorf("kept %+v after a failed save", kept)
+	}
+}
+
+func TestAnEarlierFormatIsRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "phones.json")
+	reg := newPhone(t, "p").RegisterRequest
+	old, _ := json.Marshal(map[string]any{"revision": 5, "phones": []any{map[string]any{
+		"phone": reg.Phone, "token": reg.Token, "public_key": reg.PublicKey, "cards": map[string]any{"t1:7:w1:card": map[string]any{"brought": true}},
+	}}})
+	if err := os.WriteFile(path, old, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	phones, err := OpenPhones(path)
+	if err != nil || len(phones.list()) != 1 || phones.list()[0].Token != reg.Token {
+		t.Errorf("read %+v (%v)", phones.list(), err)
+	}
+}
+
+func TestThePhonesFileIsTheUsersAlone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t, newPhone(t, "p"))
+		info, err := os.Stat(h.path)
+		if err != nil || info.Mode().Perm() != 0o600 {
+			t.Errorf("mode %v (%v), want 0600", info.Mode(), err)
+		}
+		left, _ := os.ReadDir(filepath.Dir(h.path))
+		if len(left) != 1 {
+			t.Errorf("%d files left beside it", len(left)-1)
+		}
+	})
+}
+
+// size is what Firebase counts of a message.
+func size(m Message) int { return len(DataKey) + len(m.Data) }
+
+func TestAnEventFits(t *testing.T) {
+	ask := strings.Repeat("Keep the old flag?\n", 53) + "Or drop it?"
+	length := utf8.RuneCountInString
+	asks := func(it *inbox.Item) string {
+		var b strings.Builder
+		for _, a := range it.Asks {
+			b.WriteString(a.Text)
+		}
+		return b.String()
+	}
+	buttons := func(it *inbox.Item) int {
+		n := len(it.Actions)
+		for _, a := range it.Asks {
+			n += len(a.Actions)
+		}
+		return n
+	}
+	for name, c := range map[string]struct {
+		change func(*inbox.Item)
+		check  func(c *inbox.Item) bool
+	}{
+		"an ask within the limit is whole, without what the app alone shows": {
+			func(it *inbox.Item) {
+				it.Asks[0].Text = ask
+				withFacts("passed")(it)
+				it.Asks[0].Command = "gh pr merge 5"
+			},
+			func(c *inbox.Item) bool {
+				return c.Asks[0].Text == ask && c.Asks[0].Subject == nil && c.Asks[0].Command == "" && buttons(c) == 2
+			},
+		},
+		"long texts are cut": {
+			func(it *inbox.Item) {
+				long := strings.Repeat("long text ", 500)
+				it.Agent.Title, it.Agent.Where, it.Asks[0].Text, it.Actions[1].Label = long, long, long, long
+			},
+			func(c *inbox.Item) bool {
+				return length(c.Agent.Title) == 40 && length(c.Agent.Where) == 40 && length(c.Actions[0].Label) == 40 &&
+					length(c.Asks[0].Text) == 1024 && strings.HasSuffix(c.Asks[0].Text, "…")
+			},
+		},
+		"many long asks are cut together": {
+			func(it *inbox.Item) {
+				for i := range 8 {
+					it.Asks = append(it.Asks, inbox.Ask{Key: fmt.Sprint("q", i), Kind: inbox.KindQuestion, Text: strings.Repeat("Which one? ", 40), Actions: []inbox.Action{}})
+				}
+			},
+			func(c *inbox.Item) bool { return len(c.Asks) == 9 && length(asks(c)) <= 1024 && buttons(c) == 2 },
+		},
+		"a long ask in a three-byte script is cut further": {
+			func(it *inbox.Item) { it.Asks[0].Text = strings.Repeat("旗", 1500) },
+			func(c *inbox.Item) bool {
+				n := length(c.Asks[0].Text)
+				return n > 500 && n < 1024 && buttons(c) == 2
+			},
+		},
+		"an unread card cut to fit stays unread": {
+			func(it *inbox.Item) {
+				it.Unread = true
+				for i := range 100 {
+					it.Asks[0].Actions = append(it.Asks[0].Actions, inbox.Action{ID: fmt.Sprintf("option-%d-ecd9ce7a", i), Label: strings.Repeat("An option ", 4), Kind: inbox.ActionEffect})
+				}
+			},
+			func(c *inbox.Item) bool { return c.Unread && buttons(c) == 0 },
+		},
+		"buttons that do not fit go": {
+			func(it *inbox.Item) {
+				for i := range 100 {
+					it.Asks[0].Actions = append(it.Asks[0].Actions, inbox.Action{ID: fmt.Sprintf("option-%d-ecd9ce7a", i), Label: strings.Repeat("An option ", 4), Kind: inbox.ActionEffect})
+				}
+			},
+			func(c *inbox.Item) bool {
+				return c.Asks[0].Text == "Keep the old flag?\nIt is unused." && buttons(c) == 0
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := start(t, newPhone(t, "p"))
+				h.list(t, nil)
+				*h.time += 1000
+				h.Listed([]inbox.Item{card("t1", "w1", c.change)}, nil, *h.time)
+				synctest.Wait()
+				got := h.fcm.take()
+				if len(got) != 1 || size(got[0]) > maxPayload {
+					t.Fatalf("%d messages, the first of %d bytes", len(got), size(got[0]))
+				}
+				if e := h.ph.event(t, got[0].Data); !c.check(e.Card) {
+					t.Errorf("sent %+v", *e.Card)
+				}
+			})
+		})
+	}
+}
+
+func TestThePayloadShowsNothingInTheClear(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		other := newPhone(t, "other")
+		h := start(t, newPhone(t, "p"))
+		h.Listed([]inbox.Item{card("t1", "w1")}, nil, 1)
+		synctest.Wait()
+		for _, m := range h.fcm.take() {
+			sealed, err := base64.StdEncoding.DecodeString(m.Data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, secret := range []string{"Keep the old flag?", "orchard", machine, "t1:7:w1:card"} {
+				if bytes.Contains(sealed, []byte(secret)) || strings.Contains(m.Data, secret) {
+					t.Errorf("the payload shows %q", secret)
+				}
+			}
+			if _, err := other.open(t, sealed); err == nil {
+				t.Error("another phone's key opens it")
+			}
+		}
+	})
+}
+
+// eventSchema compiles protocol/event.schema.json, with the schema it refers
+// to.
+func eventSchema(t *testing.T) *jsonschema.Schema {
+	t.Helper()
+	c := jsonschema.NewCompiler()
+	var id string
+	for _, name := range []string{"event", "item-list"} {
+		data, err := os.ReadFile("../../protocol/" + name + ".schema.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		fid, _ := doc.(map[string]any)["$id"].(string)
+		if err := c.AddResource(fid, doc); err != nil {
+			t.Fatal(err)
+		}
+		if name == "event" {
+			id = fid
+		}
+	}
+	s, err := c.Compile(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestEventsFollowTheSchema(t *testing.T) {
+	schema := eventSchema(t)
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t, newPhone(t, "p"))
+		var events []inbox.Event
+		for _, items := range [][]inbox.Item{
+			{card("t1", "w1"), card("t2", "w1")},
+			{card("t1", "w1", withFacts("passed"))},
+		} {
+			*h.time += 1000
+			h.Listed(items, nil, *h.time)
+			synctest.Wait()
+			for _, m := range h.fcm.take() {
+				events = append(events, h.ph.event(t, m.Data))
+			}
+		}
+		kinds := map[string]bool{}
+		for _, e := range events {
+			kinds[e.Kind] = true
+			data, _ := json.Marshal(e)
+			v, _ := jsonschema.UnmarshalJSON(bytes.NewReader(data))
+			if err := schema.Validate(v); err != nil {
+				t.Errorf("%v\n%s", err, data)
+			}
+		}
+		if len(kinds) != 4 {
+			t.Errorf("only kinds %v", kinds)
+		}
+	})
+}

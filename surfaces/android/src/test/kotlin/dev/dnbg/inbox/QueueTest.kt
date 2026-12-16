@@ -84,10 +84,29 @@ class QueueTest {
 
     @Test
     fun `a place drops the space that repeats the agent's title`() {
-        fun place(where: String, title: String) = whereLine(Agent("t1", where, title, "codex", "done"))
+        fun place(where: String, title: String) = whereLine(title, where)
         assertEquals("tab 1", place("api / 1", "api"))
         assertEquals("tests", place("api / tests", "api"))
         assertEquals("plugins / 2", place("plugins / 2", "api"))
         assertEquals("", place("", "api"))
+    }
+
+    @Test
+    fun `a snooze ends for good only at a newer event that says its agent moved on`() {
+        val turn = cards.item("turn")
+        val snoozed = machine("m", cards).snooze(turn, until = 1_000, time = 100)
+        fun after(kind: String, at: Long, card: Item? = null, agent: String? = null, agents: List<String> = emptyList()) =
+            snoozed.heard(Event(PROTOCOL_VERSION, "m", at, kind, card, agent, agents)).snoozes.size
+        val other = turn.copy(id = turn.id + "0")
+        assertEquals("another card", 0, after(Event.CARD, 200, other))
+        assertEquals("gone", 0, after(Event.GONE, 200, agent = turn.agent.address))
+        assertEquals("current without it", 0, after(Event.CURRENT, 200))
+        assertEquals("the same card", 1, after(Event.CARD, 200, turn))
+        assertEquals("current with it", 1, after(Event.CURRENT, 200, agents = listOf(turn.agent.address)))
+        assertEquals("facts", 1, after(Event.FACTS, 200, agent = turn.agent.address))
+        assertEquals("an older card", 1, after(Event.CARD, 50, other))
+        assertEquals("an older gone", 1, after(Event.GONE, 100, agent = turn.agent.address))
+        assertEquals("another agent's", 1, after(Event.GONE, 200, agent = "elsewhere"))
+        assertEquals(turn, snoozed.snoozes.single().card)
     }
 }

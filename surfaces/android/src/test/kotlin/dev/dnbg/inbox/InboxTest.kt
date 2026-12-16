@@ -55,7 +55,7 @@ class InboxTest {
     private fun server(host: String) = servers.getOrPut(host) { FakeMachine() }
 
     private fun inbox(scope: CoroutineScope) =
-        Inbox(Store(folder.root.resolve("inbox.json")), scope, now = { clock }, interval = 50.milliseconds) { host ->
+        Inbox(Store(folder.root.resolve("inbox.json")), scope, now = { clock }) { host ->
             HttpServer(server(host).web.url("/"))
         }
 
@@ -93,16 +93,62 @@ class InboxTest {
     }
 
     @Test
-    fun `the first list after the app comes to the front has its facts read again`() = following("enoki") { inbox ->
+    fun `the first list after the app comes to the front, and one pulled to refresh, have their facts read again`() = following("enoki") { inbox ->
         inbox.read()
-        withTimeout(5.seconds) { while (server("enoki").reads.size < 2) delay(10) }
-        assertEquals(listOf("fresh", ""), server("enoki").reads.take(2))
+        assertTrue(inbox.readNow("enoki"))
+        inbox.refresh()
+        withTimeout(5.seconds) { while (server("enoki").reads.size < 3) delay(10) }
+        assertEquals(listOf("fresh", "", "fresh"), server("enoki").reads)
+    }
+
+    @Test
+    fun `the open app reads nothing while nothing happens`() = following("enoki") { inbox ->
+        inbox.read()
+        delay(3_000)
+        assertEquals(1, server("enoki").reads.size)
+    }
+
+    @Test
+    fun `a read that failed is tried again with growing pauses until one works, and only in front`() = runBlocking {
+        val running = Job(coroutineContext[Job])
+        val inbox = Inbox(Store(folder.root.resolve("inbox.json")), CoroutineScope(coroutineContext + running), now = { clock }, firstRetry = 100.milliseconds) { HttpServer(server(it).web.url("/")) }
+        inbox.add("enoki")
+        server("enoki").list = null
+        val front = launch { inbox.follow() }
+        withTimeout(10.seconds) { while (server("enoki").reads.size < 3) delay(10) }
+        // After 100 and 200 milliseconds, the next pause is 400.
+        delay(250)
+        assertEquals(3, server("enoki").reads.size)
+        server("enoki").list = Examples.list("item-list.json")
+        inbox.read()
+        val reads = server("enoki").reads.size
+        delay(3_000)
+        assertEquals(reads, server("enoki").reads.size)
+        front.cancelAndJoin()
+        server("enoki").list = null
+        delay(3_000)
+        assertEquals(reads, server("enoki").reads.size)
+        running.cancelAndJoin()
+    }
+
+    @Test
+    fun `the reads after a press end`() = following("enoki") { inbox ->
+        val turn = inbox.read().card("turn").item.id
+        // The server still names the card as pressed.
+        server("enoki").list = Examples.list("item-list.json").copy(pressed = listOf(turn))
+        inbox.pressOn("turn", "dismiss")
+        delay(9_000)
+        val reads = server("enoki").reads.size
+        assertTrue("read again after the press: $reads", reads > 2)
+        delay(3_000)
+        assertEquals(reads, server("enoki").reads.size)
     }
 
     @Test
     fun `a machine that fails keeps its last cards, off, and the other's stay on`() = following("enoki", "cremini") { inbox ->
         inbox.read()
         server("cremini").list = null
+        inbox.refresh()
         val failed = inbox.until { all -> all.any { it.link is Link.Failed } }
         val cremini = failed.first { it.host == "cremini" }
         assertEquals(Link.Failed("could not reach Herdr"), cremini.link)
@@ -112,6 +158,7 @@ class InboxTest {
 
         server("cremini").web.close()
         clock = 2_000L
+        inbox.refresh()
         val gone = inbox.until { all -> all.first { it.host == "enoki" }.readAt == 2_000L && all.first { it.host == "cremini" }.link != cremini.link }
         assertEquals(1_000L, gone.first { it.host == "cremini" }.readAt)
         assertTrue(gone.card("turn", "enoki").enabled)
@@ -150,13 +197,23 @@ class InboxTest {
         val scope = CoroutineScope(coroutineContext + running)
         val missing = folder.root.resolve("missing")
         val store = Store(missing.resolve("inbox.json"))
-        val inbox = Inbox(store, scope, now = { ++clock }, interval = 50.milliseconds) { HttpServer(server(it).web.url("/")) }
+        val inbox = Inbox(store, scope, now = { ++clock }) { HttpServer(server(it).web.url("/")) }
         inbox.add("enoki")
         scope.launch { inbox.follow() }
         val first = inbox.read().single().readAt!!
-        inbox.until { it.single().readAt!! > first + 2 }
+        withTimeout(5.seconds) {
+            while (inbox.machines.value.single().readAt!! <= first + 2) {
+                inbox.refresh()
+                delay(10)
+            }
+        }
         missing.mkdir()
-        withTimeout(5.seconds) { while (store.load().machines.isEmpty()) delay(10) }
+        withTimeout(5.seconds) {
+            while (store.load().machines.isEmpty()) {
+                inbox.refresh()
+                delay(10)
+            }
+        }
         running.cancelAndJoin()
     }
 
@@ -296,6 +353,7 @@ class InboxTest {
         inbox.until { it.card("turn").enabled }
         assertEquals("while the card stays", emptyList<Unsent>(), inbox.machines.value.single().left)
         server("enoki").drop("turn")
+        inbox.refresh()
         val left = inbox.until { it.single().left.isNotEmpty() }.single().left.single()
         assertEquals(Unsent(1, agent, null, "reply", "Reply", answers = given(), reason = reason), left)
         inbox.dismiss("enoki", left)
@@ -316,6 +374,7 @@ class InboxTest {
             assertEquals(emptyList<Unsent>(), machine.left)
             assertEquals(listOf(given()), machine.drafts(inbox.machines.value.card("turn").item.id).map { it.answers })
             server("enoki").drop("turn")
+            inbox.refresh()
             val left = inbox.until { it.single().left.isNotEmpty() }.single().left.single()
             assertEquals(listOf("reply", "Reply needs an answer"), listOf(left.action, left.reason))
         }
@@ -372,6 +431,7 @@ class InboxTest {
             withTimeout(5.seconds) { while (store.load().machines.singleOrNull()?.unsent.isNullOrEmpty()) delay(10) }
             assertEquals(listOf("Drop it, bec"), inbox.machines.value.card("turn").drafts.flatMap { it.answers }.map { it.text })
             server("enoki").drop("turn")
+            inbox.refresh()
             unsent = inbox.until { it.single().left.isNotEmpty() }.single().unsent.single()
             assertEquals("Drop it, bec", unsent.answers.single().text)
             withTimeout(5.seconds) { while (store.load().machines.single().unsent != listOf(unsent)) delay(10) }
@@ -397,19 +457,6 @@ class InboxTest {
         inbox.read()
         inbox.remove("cremini")
         assertEquals(listOf("enoki"), inbox.machines.value.map { it.host })
-    }
-
-    @Test
-    fun `at the app's own interval, a changed list shows within 5 seconds`() = runBlocking {
-        val running = Job(coroutineContext[Job])
-        val scope = CoroutineScope(coroutineContext + running)
-        val inbox = Inbox(Store(folder.root.resolve("inbox.json")), scope) { HttpServer(server(it).web.url("/")) }
-        inbox.add("enoki")
-        scope.launch { inbox.follow() }
-        inbox.read()
-        server("enoki").list = Examples.list("item-list.merge.json")
-        inbox.until { all -> queue(all, clock).map { it.item.agent.address } == listOf("t3", "t5") }
-        running.cancelAndJoin()
     }
 
     @Test

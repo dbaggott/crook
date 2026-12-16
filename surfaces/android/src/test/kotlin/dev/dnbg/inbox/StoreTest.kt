@@ -35,11 +35,28 @@ class StoreTest {
                 SavedMachine(
                     "enoki",
                     unsent = listOf(Unsent(1, "plugins", null, "answer", "Answer", answers = listOf(Given("k", "Which size?", option = "Large")), reason = "stale")),
-                    snoozes = listOf(Snooze("t1:2:w3:turn", "t1", blocked = false, until = 5)),
+                    snoozes = listOf(
+                        Snooze("t1:2:w3:turn", "t1", blocked = false, until = 5),
+                        Snooze("t2:2:w3:turn", "t2", blocked = false, until = 5, card = Examples.list("item-list.json").items.first(), time = 4),
+                    ),
                 ),
             ),
         )
         store.save(saved)
         assertEquals(saved, store.load())
+    }
+
+    @Test
+    fun `a snooze keeps its time when its card can't be read`() {
+        val file = folder.root.resolve("inbox.json")
+        file.writeText(
+            """
+            {"machines": [{"host": "enoki", "snoozes": [
+              {"id": "t1:2:w3:turn", "agent": "t1", "blocked": false, "until": 5, "card": {"id": "t1:2:w3:turn"}, "time": 4},
+              {"id": "t2:2:w3:turn"}
+            ]}]}
+            """,
+        )
+        assertEquals(listOf(Snooze("t1:2:w3:turn", "t1", blocked = false, until = 5, time = 4)), Store(file).load().machines.single().snoozes)
     }
 }

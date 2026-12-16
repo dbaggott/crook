@@ -24,6 +24,9 @@ It is not a Claude Code plugin, and the marketplace does not list it.
     on its terminal to say what its turn asks.
   - `prompt-label.schema.json`: the `inbox.prompt` label it writes before its
     harness shows a prompt, with the prompt's questions.
+  - `register-request.schema.json` and `unregister-request.schema.json`: a
+    phone asking the server for its events, and no longer wanting them.
+  - `event.schema.json`: what a push to a phone holds, once opened.
 
 ## Harnesses
 
@@ -258,9 +261,11 @@ herdr-app do layout.switch --name herdr-inbox
 
 `surfaces/android/` shows the cards of every machine that runs
 [the server](#the-server) as one queue, drawn as the mod draws them. A snooze
-there keeps the card away on the phone alone. While it is open, it asks each
-machine for its cards every two seconds, and has their facts read again when
-it comes to the front. It does not notify. The app and each machine's inbox
+there keeps the card away on the phone alone. It reads each machine's cards
+when it is opened, with their facts read again, when a machine says that
+something changed, after a press, and when you pull the queue down, which also
+has the facts read again. While it is closed, a card that arrives shows
+[a notification](#notifications). The app and each machine's inbox
 are updated together: when their versions differ, the app says which to
 update instead of showing that machine's cards.
 
@@ -272,7 +277,7 @@ To install it, on a phone with Android 12 or later, signed in to your tailnet:
    browser to install apps when Android asks.
 2. Open the app, type a machine's full Tailscale name, such as
    `mac.tail1234.ts.net`, and press Add. Machines, at the top, adds and
-   removes more.
+   removes more. Allow notifications when Android asks.
 
 To update it, install the newest release the same way. It installs over the
 old one and keeps your machines.
@@ -286,6 +291,62 @@ press did not settle it. A press that answered the agent takes its card away at
 once. When a card goes before your answers on it were sent, or after a press on
 it did nothing, a line at the top says so and keeps your answers to copy until
 you dismiss it.
+
+### Notifications
+
+Each agent has one notification at most, for its card. It shows the agent, its
+place and what it asks, which you expand to read beyond its start, with up to
+three of the card's buttons, which ask you to unlock the phone. A card with one
+question has a reply box. One with several has none, and tapping it opens the
+card. A question with more choices than fit has none of them as buttons. Snooze
+is for an hour, and the notification comes back with a sound when it is up,
+unless the agent has moved on. Tapping the notification opens the app. It goes
+away when the card is settled anywhere. While the app is in front, a card gets
+none, unless the app cannot read its machine's list. A reply typed on a
+notification that got no answer is kept in the app, which warns that it may
+already have reached the agent.
+
+Very little is stored, so a notification is now and then wrong: after a server
+restarts, one you swiped away comes back once, and a late message can leave the
+notification of a settled card, or alert twice. Opening the app puts it right.
+After a long time offline, Google can throw waiting messages away, and a
+notification then says that some cards may have been missed.
+
+Notifications go through Google's Firebase Cloud Messaging, encrypted so that
+only your phone can read them. Each machine that runs the server needs a key to
+your Firebase project, in `~/.config/dnbg-inbox/firebase-key.json` (under
+`$XDG_CONFIG_HOME` when that is set):
+
+```bash
+gcloud auth login
+(umask 077 && gcloud iam service-accounts keys create ~/.config/dnbg-inbox/firebase-key.json --iam-account=<email>)
+gcloud auth revoke <Google account>
+dnbg-inbox/install-inbox.sh
+```
+
+`<email>` is the project's service account that may send messages. The last
+line restarts the server, which reads the key as it starts, and refuses one that
+other users of the machine can read. The key is a secret: make each machine its
+own rather than copy one, so that a lost machine's can be deleted alone. Without
+a key, the server serves the cards, sends nothing, and says so in its log, and
+its cards change in the open app only when it is opened, after a press, and
+when you pull to refresh. It
+keeps the phones that registered in `~/.local/state/dnbg-inbox/phones.json`.
+
+The released app belongs to this repo's Firebase project, whose keys only its
+owner can make. To get notifications from your own machines, build the app with
+a project of your own:
+
+1. Make a project in the [Firebase console](https://console.firebase.google.com),
+   on the free plan, and add two Android apps to it, `dev.dnbg.inbox` and
+   `dev.dnbg.inbox.debug`.
+2. Download its `google-services.json` over
+   `surfaces/android/google-services.json`. It is not a secret.
+3. In the same Google Cloud project, make a service account whose only right is
+   `cloudmessaging.messages.create`, through a custom role, and make each
+   machine a key as above.
+4. Build and install the app as below. Android installs no update signed with
+   another key, so remove a released app first.
 
 ## Develop
 

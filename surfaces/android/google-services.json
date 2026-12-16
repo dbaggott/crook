@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "745177429620",
+    "project_id": "dnbg-inbox",
+    "storage_bucket": "dnbg-inbox.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:745177429620:android:b3ac0674576c1332d1c321",
+        "android_client_info": {
+          "package_name": "dev.dnbg.inbox"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDNHmY-K3S4zGs4uAdlniXBR7iqWLMXWqs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:745177429620:android:91025fa0b9a8d1b9d1c321",
+        "android_client_info": {
+          "package_name": "dev.dnbg.inbox.debug"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDNHmY-K3S4zGs4uAdlniXBR7iqWLMXWqs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

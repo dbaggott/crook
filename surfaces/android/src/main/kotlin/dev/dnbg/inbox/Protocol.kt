@@ -2,6 +2,7 @@ package dev.dnbg.inbox
 
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -21,6 +22,8 @@ data class ItemList(
     @OptIn(ExperimentalSerializationApi::class) @EncodeDefault val version: Int = PROTOCOL_VERSION,
     val items: List<Item>,
     val pressed: List<String> = emptyList(),
+    /** When the server began to compute it, in Unix milliseconds on the clock of its events, or 0 from `ls`. */
+    val time: Long = 0,
 )
 
 /** One agent's card. */
@@ -35,6 +38,9 @@ data class Item(
     /** A blocked card whose screen could not be read, which may be any prompt of its agent. */
     val unread: Boolean = false,
 )
+
+/** Whether it is a blocked agent's card, which answers a prompt on its screen. */
+val Item.isBlocked: Boolean get() = asks.firstOrNull()?.kind == "blocked"
 
 @Serializable
 data class Agent(
@@ -94,6 +100,47 @@ data class ActRequest(
 
 @Serializable
 data class ActResult(val version: Int, val result: String, val message: String? = null)
+
+/** What a push holds: one change to one machine's cards. */
+@Serializable
+data class Event(
+    val version: Int,
+    val machine: String,
+    /** When the server began to compute the list it came from, in Unix milliseconds. */
+    val time: Long,
+    val kind: String,
+    /** For a [CARD]: the agent's card, cut short to fit. */
+    val card: Item? = null,
+    /** For [GONE] and [FACTS]: the agent's address. */
+    val agent: String? = null,
+    /** For [CURRENT]: the agents that have a card, and those that could not be read. */
+    val agents: List<String> = emptyList(),
+    val unread: List<String> = emptyList(),
+) {
+    /** The agent it is about, or null for a [CURRENT]. */
+    val about: String? get() = card?.agent?.address ?: agent
+
+    companion object {
+        const val CARD = "card"
+        const val GONE = "gone"
+        const val CURRENT = "current"
+        const val FACTS = "facts"
+    }
+}
+
+@Serializable
+data class RegisterRequest(
+    val phone: String,
+    val token: String,
+    /** A Tink public keyset, in base64 as JSON has it. */
+    @SerialName("public_key") val publicKey: String,
+)
+
+@Serializable
+data class UnregisterRequest(val phone: String)
+
+fun parseEvent(json: String): Event =
+    wire.decodeFromString<Event>(json).also { requireVersion(it.version) }
 
 fun parseItemList(json: String): ItemList =
     wire.decodeFromString<ItemList>(json).also { requireVersion(it.version) }

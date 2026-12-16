@@ -21,6 +21,7 @@ import (
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/config"
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/herdr"
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/inbox"
+	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/push"
 )
 
 // Port is the localhost port the server listens on. install-inbox.sh
@@ -54,7 +55,7 @@ const (
 	pressTimeout = 4 * time.Minute
 	// readTimeout bounds how long a client may take to send a request.
 	readTimeout = 10 * time.Second
-	// maxBody bounds a press's JSON body.
+	// maxBody bounds a request's JSON body.
 	maxBody = 256 << 10
 )
 
@@ -63,16 +64,24 @@ type Server struct {
 	inbox  *inbox.Inbox
 	events herdr.Streamer
 	access config.Server
+	now    func() time.Time
 	log    *slog.Logger
+	// pusher publishes each change of the cards to the registered phones.
+	pusher *push.Pusher
 
 	// wake holds at most one pending recompute, and read at most one pending
 	// reading of the subjects in due.
 	wake, read chan struct{}
 
 	mu sync.Mutex
-	// items are the cards as last listed, without facts.
+	// items are the cards as last listed, without facts, as of time on the
+	// clock of stamp, and unread the agents that list could not read.
 	items   []inbox.Item
+	time    int64
+	unread  []string
 	listErr error
+	// stamped is the last time stamp returned.
+	stamped int64
 	// subjects are what the last good list has to read about its cards, and
 	// whether the next reading covers each. readings are what was read of them.
 	subjects map[inbox.SubjectRef]bool
@@ -89,13 +98,14 @@ type press struct {
 }
 
 // New returns the server for in, which follows events and answers only the
-// requests access allows. It refuses an access with a part missing.
-func New(in *inbox.Inbox, events herdr.Streamer, access config.Server, log *slog.Logger) (*Server, error) {
+// requests access allows. It refuses an access with a part missing. Run runs
+// pusher too.
+func New(in *inbox.Inbox, events herdr.Streamer, access config.Server, pusher *push.Pusher, now func() time.Time, log *slog.Logger) (*Server, error) {
 	if access.Login == "" || access.Host == "" {
 		return nil, errors.New("no operator's Tailscale login and machine name are recorded; run dnbg-inbox/install-inbox.sh --serve")
 	}
 	return &Server{
-		inbox: in, events: events, access: access, log: log,
+		inbox: in, events: events, access: access, pusher: pusher, now: now, log: log,
 		wake:     make(chan struct{}, 1),
 		read:     make(chan struct{}, 1),
 		readings: map[inbox.SubjectRef]inbox.Reading{},
@@ -120,6 +130,7 @@ func (s *Server) Run(ctx context.Context, l net.Listener) error {
 	wg.Go(func() { s.keepList(work) })
 	wg.Go(func() { s.keepFacts(work) })
 	wg.Go(func() { s.follow(work) })
+	wg.Go(func() { s.pusher.Run(work) })
 
 	srv := &http.Server{Handler: s, ReadTimeout: readTimeout, ErrorLog: slog.NewLogLogger(s.log.Handler(), slog.LevelInfo)}
 	served := make(chan error, 1)
@@ -195,6 +206,7 @@ func (s *Server) keepFacts(ctx context.Context) {
 				s.readings[ref] = r
 			}
 		}
+		s.publish(s.stamp())
 		s.mu.Unlock()
 	}
 }
@@ -263,7 +275,8 @@ func (s *Server) follow(ctx context.Context) {
 	}
 }
 
-// recompute lists the cards again, and reports whether it could.
+// recompute lists the cards again, and reports whether it could read every
+// agent.
 func (s *Server) recompute(ctx context.Context) bool {
 	s.mu.Lock()
 	var reflected []*press
@@ -272,11 +285,13 @@ func (s *Server) recompute(ctx context.Context) bool {
 			reflected = append(reflected, p)
 		}
 	}
+	// Before Herdr is read, so that a later change has a later time.
+	time := s.stamp()
 	s.mu.Unlock()
 
 	list, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
-	items, skipped, err := s.inbox.Items(list)
+	items, unread, err := s.inbox.Items(list)
 	// Out of time, Items skips the terminals it did not reach.
 	if err == nil {
 		err = list.Err()
@@ -284,12 +299,15 @@ func (s *Server) recompute(ctx context.Context) bool {
 	if ctx.Err() != nil {
 		return false
 	}
-	for _, e := range skipped {
-		s.log.Info("skipped a terminal", "error", e)
-	}
-
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// While a terminal stays unreadable, the list is made again every
+	// retryDelay; it is logged once.
+	for _, u := range unread {
+		if !slices.Contains(s.unread, u.Address) {
+			s.log.Info("could not read a terminal", "error", u)
+		}
+	}
 	if err != nil && (s.listErr == nil || s.listErr.Error() != err.Error()) {
 		s.log.Warn("could not list the cards", "error", err)
 	}
@@ -297,11 +315,62 @@ func (s *Server) recompute(ctx context.Context) bool {
 	if err != nil {
 		return false
 	}
+	var addrs []string
+	for _, u := range unread {
+		addrs = append(addrs, u.Address)
+	}
+	items, read := keepUnread(s.items, items, addrs)
+	s.time, s.unread = time, addrs
 	s.list(items)
+	s.publish(time)
 	for _, p := range reflected {
 		delete(s.presses, p)
 	}
-	return true
+	return read
+}
+
+// keepUnread returns items with the last card kept of each agent that could
+// not be read: one whose terminal is in unread, and a blocked one whose screen
+// could not be read and whose last card was a blocked one. A blocked agent
+// with no such card keeps its unread card, so that it is not missed. It also
+// reports whether every agent was read.
+func keepUnread(last, items []inbox.Item, unread []string) ([]inbox.Item, bool) {
+	lastOf := map[string]inbox.Item{}
+	for _, it := range last {
+		lastOf[it.Agent.Address] = it
+	}
+	read := len(unread) == 0
+	out := []inbox.Item{}
+	for _, it := range items {
+		if it.Unread {
+			read = false
+			if was, ok := lastOf[it.Agent.Address]; ok && inbox.IsBlocked(was) {
+				it = was
+			}
+		}
+		out = append(out, it)
+	}
+	for _, a := range unread {
+		if was, ok := lastOf[a]; ok {
+			out = append(out, was)
+		}
+	}
+	return out, read
+}
+
+// stamp returns the time now in Unix milliseconds, later than every time it
+// returned before. The caller holds mu.
+func (s *Server) stamp() int64 {
+	s.stamped = max(s.now().UnixMilli(), s.stamped+1)
+	return s.stamped
+}
+
+// publish has the pusher publish the cards, with their facts, as of time. The
+// caller holds mu.
+func (s *Server) publish(time int64) {
+	if s.listErr == nil {
+		s.pusher.Listed(inbox.WithReadings(s.items, s.readings), s.unread, time)
+	}
 }
 
 // ServeHTTP answers a request from the operator's own app, and refuses any
@@ -321,6 +390,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.cards(w)
 	case "POST /v2/act":
 		s.act(w, r)
+	case "POST /v2/register":
+		s.register(w, r)
+	case "POST /v2/unregister":
+		s.unregister(w, r)
 	default:
 		fail(w, http.StatusNotFound, fmt.Errorf("no request %s %s", r.Method, r.URL.Path))
 	}
@@ -348,7 +421,7 @@ func (s *Server) allowed(r *http.Request) error {
 
 func (s *Server) cards(w http.ResponseWriter) {
 	s.mu.Lock()
-	list := inbox.ItemList{Version: inbox.ProtocolVersion, Items: inbox.WithReadings(s.items, s.readings), Pressed: s.pressed()}
+	list := inbox.ItemList{Version: inbox.ProtocolVersion, Items: inbox.WithReadings(s.items, s.readings), Pressed: s.pressed(), Time: s.time}
 	err := s.listErr
 	s.mu.Unlock()
 	if err != nil {
@@ -369,7 +442,12 @@ func (s *Server) pressed() []string {
 }
 
 func (s *Server) act(w http.ResponseWriter, r *http.Request) {
-	p, err := readPress(http.MaxBytesReader(w, r.Body, maxBody))
+	var req inbox.ActRequest
+	var p inbox.Press
+	err := readBody(w, r, &req)
+	if err == nil {
+		p, err = req.Press()
+	}
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
@@ -422,17 +500,50 @@ func (s *Server) settle(p *press) {
 	s.changed()
 }
 
-func readPress(body io.Reader) (inbox.Press, error) {
-	var req inbox.ActRequest
-	dec := json.NewDecoder(body)
+func (s *Server) register(w http.ResponseWriter, r *http.Request) {
+	var req inbox.RegisterRequest
+	err := readBody(w, r, &req)
+	if err == nil {
+		err = push.Check(req)
+	}
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.registered(w, s.pusher.Register(req))
+}
+
+func (s *Server) unregister(w http.ResponseWriter, r *http.Request) {
+	var req inbox.UnregisterRequest
+	if err := readBody(w, r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.registered(w, s.pusher.Unregister(req.Phone))
+}
+
+// registered answers a phone's registration or its end, which failed with err
+// if that is set.
+func (s *Server) registered(w http.ResponseWriter, err error) {
+	if err != nil {
+		s.log.Warn("could not save the registered phones", "error", err)
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	answer(w, http.StatusOK, inbox.ActResult{Version: inbox.ProtocolVersion, Result: inbox.ResultOK})
+}
+
+// readBody reads r's body, one JSON value, into v.
+func readBody(w http.ResponseWriter, r *http.Request, v any) error {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil {
-		return inbox.Press{}, fmt.Errorf("the press is not valid: %w", err)
+	if err := dec.Decode(v); err != nil {
+		return fmt.Errorf("the request is not valid: %w", err)
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return inbox.Press{}, errors.New("the press is not valid: more than one JSON value")
+		return errors.New("the request is not valid: more than one JSON value")
 	}
-	return req.Press()
+	return nil
 }
 
 // fail answers a request that was refused or failed, in the one form every

@@ -20,6 +20,7 @@ import (
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/config"
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/github"
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/inbox"
+	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/push"
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/serve"
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/workflow"
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -442,6 +443,13 @@ func TestActMerge(t *testing.T) {
 // quiet is an `hc events` that reports nothing.
 type quiet struct{}
 
+// timeOf returns the time a served list carries, as its JSON has it.
+func timeOf(list string) string {
+	var l struct{ Time json.Number }
+	_ = json.Unmarshal([]byte(list), &l)
+	return l.Time.String()
+}
+
 func (quiet) Stream(ctx context.Context, _ func([]byte), _ ...string) error {
 	<-ctx.Done()
 	return ctx.Err()
@@ -451,7 +459,8 @@ func (quiet) Stream(ctx context.Context, _ func([]byte), _ ...string) error {
 func TestServeAnswersWhatTheCommandsPrint(t *testing.T) {
 	hc := &stubHC{label: prLabel}
 	in := newInbox(hc, &stubGH{}, workflow.Performer{Runner: &stubScript{}, Scripts: noScripts})
-	srv, err := serve.New(in, quiet{}, config.Server{Login: "me@example.com", Host: "mac.example.ts.net"}, slog.New(slog.DiscardHandler))
+	log := slog.New(slog.DiscardHandler)
+	srv, err := serve.New(in, quiet{}, config.Server{Login: "me@example.com", Host: "mac.example.ts.net"}, push.NewPusher(&push.Phones{}, nil, "mac.example.ts.net", log), time.Now, log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -499,7 +508,12 @@ func TestServeAnswersWhatTheCommandsPrint(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if code != 200 || got != want {
+	// Only the server stamps its list with a time.
+	if strings.Contains(want, `"time"`) {
+		t.Errorf("ls --json prints a time: %s", want)
+	}
+	served, stamped := strings.CutSuffix(got, `,"time":`+timeOf(got)+"}\n")
+	if code != 200 || !stamped || served+"}\n" != want {
 		t.Errorf("cards: %d %s\nls --json prints %s", code, got, want)
 	}
 

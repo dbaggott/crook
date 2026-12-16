@@ -64,6 +64,29 @@ class ServerTest {
     }
 
     @Test
+    fun `a registration is refused or taken, and its end needs the server's ok or an older server's 404`() = runBlocking {
+        val registration = wire.decodeFromString(RegisterRequest.serializer(), Examples.text("register-request.json"))
+        web.enqueue(answer(200, Examples.text("act-result.json")))
+        server.register(registration)
+        val sent = web.takeRequest()
+        assertEquals("POST /v2/register", "${sent.method} ${sent.url.encodedPath}")
+        assertEquals(Json.parseToJsonElement(Examples.text("register-request.json")), Json.parseToJsonElement(sent.body!!.utf8()))
+        web.enqueue(answer(500, Examples.text("act-result.error.json")))
+        assertThrows(IOException::class.java) { runBlocking { server.register(registration) } }
+
+        val end = UnregisterRequest(registration.phone)
+        web.enqueue(answer(404, Examples.text("act-result.error.json")))
+        server.unregister(end)
+        web.takeRequest()
+        assertEquals("/v2/unregister", web.takeRequest().url.encodedPath)
+        web.enqueue(answer(502, "Tailscale could not reach the server"))
+        assertThrows(IOException::class.java) { runBlocking { server.unregister(end) } }
+        web.enqueue(answer(500, Examples.text("act-result.error.json")))
+        assertThrows(IOException::class.java) { runBlocking { server.unregister(end) } }
+        Unit
+    }
+
+    @Test
     fun `each act result is its outcome`() = runBlocking {
         web.enqueue(answer(200, Examples.text("act-result.stale.json")))
         assertEquals(Outcome.Stale, server.press(request))

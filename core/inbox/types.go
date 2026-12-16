@@ -27,6 +27,9 @@ type ItemList struct {
 	// Pressed are the ids of the cards with a press this list does not
 	// reflect yet. Only the server sets it.
 	Pressed []string `json:"pressed,omitempty"`
+	// Time is when the server began to compute the list, in Unix
+	// milliseconds, on the clock of its events. Only the server sets it.
+	Time int64 `json:"time,omitempty"`
 }
 
 // Item is one agent's card.
@@ -233,9 +236,60 @@ type ActResult struct {
 	Message string `json:"message,omitempty"`
 }
 
+// RegisterRequest is a phone asking the server for this machine's events.
+type RegisterRequest struct {
+	// Phone is the id the app made for itself.
+	Phone string `json:"phone"`
+	// Token is the phone's push token with Firebase.
+	Token string `json:"token"`
+	// PublicKey is what its events are sealed for, a Tink public keyset.
+	PublicKey []byte `json:"public_key"`
+}
+
+// UnregisterRequest is a phone that no longer wants this machine's events.
+type UnregisterRequest struct {
+	Phone string `json:"phone"`
+}
+
+// Event kinds.
+const (
+	// EventCard is an agent's card that is another one than before.
+	EventCard = "card"
+	// EventGone is an agent that has no card any more.
+	EventGone = "gone"
+	// EventCurrent names the agents that have a card, after the server starts.
+	EventCurrent = "current"
+	// EventFacts is a change in what was read from GitHub for an agent's card.
+	EventFacts = "facts"
+)
+
+// Event is what a push holds: one change to a machine's cards.
+type Event struct {
+	Version int `json:"version"`
+	// Machine is the machine's tailnet name.
+	Machine string `json:"machine"`
+	// Time is when the server began to compute the list the event came from,
+	// in Unix milliseconds. Within a run of the server it never goes back.
+	Time int64  `json:"time"`
+	Kind string `json:"kind"`
+	// Card is the agent's card, its texts cut short to fit a push, for
+	// EventCard.
+	Card *Item `json:"card,omitempty"`
+	// Agent is the agent's address, for EventGone and EventFacts.
+	Agent string `json:"agent,omitempty"`
+	// Agents are those with a card, and Unread those that could not be read,
+	// for EventCurrent.
+	Agents []string `json:"agents,omitempty"`
+	Unread []string `json:"unread,omitempty"`
+}
+
 // WriteJSON writes v as one line of JSON, as `ls --json` and `act` print it.
 func WriteJSON(w io.Writer, v any) error {
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
 	return enc.Encode(v)
 }
+
+// IsBlocked reports whether it is a blocked agent's card, which answers a
+// prompt on its screen.
+func IsBlocked(it Item) bool { return len(it.Asks) > 0 && it.Asks[0].Kind == KindBlocked }

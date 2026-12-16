@@ -1,15 +1,137 @@
 package dev.dnbg.inbox
 
 import android.app.Application
+import android.content.Context
+import android.util.Log
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import com.google.firebase.FirebaseApp
+import com.google.firebase.messaging.FirebaseMessaging
 import java.io.File
+import java.io.IOException
+import java.security.GeneralSecurityException
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlin.io.encoding.Base64
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.OkHttpClient
 
-/** Holds the inbox, so that a press outlives the screen it was made on. */
+/** Holds the inbox and its notifications, so that a press outlives the screen it was made on. */
 class InboxApp : Application(), CoroutineScope by MainScope() {
+    private val phone by lazy { Phone.load(File(filesDir, "phone.json")) }
+
+    val notifications by lazy { Notifications(this) }
+
     val inbox by lazy {
         val http = OkHttpClient()
-        Inbox(Store(File(filesDir, "inbox.json")), this) { host -> HttpServer.at(host, http) }
+        Inbox(Store(File(filesDir, "inbox.json")), this, pushes = pushes) { host -> HttpServer.at(host, http) }
     }
+
+    val presses by lazy { NotificationPresses(File(filesDir, "presses"), inbox, notifications) }
+
+    private val pushes = object : Pushes {
+        override val phone get() = this@InboxApp.phone.id
+
+        override suspend fun registration(): RegisterRequest? {
+            // A build without a Firebase config has no pushes.
+            if (FirebaseApp.getApps(this@InboxApp).isEmpty()) return null
+            return RegisterRequest(phone, pushToken(), Base64.encode(this@InboxApp.phone.publicKey))
+        }
+
+        override fun listed(host: String, list: ItemList) = notifications.listed(host, list)
+
+        override fun removed(host: String) = notifications.forget(host)
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        // Presses that Android ended the app in the middle of.
+        presses.waiting().forEach { PressWorker.start(this, it) }
+    }
+
+    /** Opens a push, the base64 of a sealed [Event], and applies it. */
+    fun receive(data: String) {
+        val event = try {
+            parseEvent(phone.open(Base64.decode(data)).decodeToString())
+        } catch (e: GeneralSecurityException) {
+            return unreadable(e)
+        } catch (e: IllegalArgumentException) {
+            // Not base64, not an event, or one of another version.
+            return unreadable(e)
+        }
+        receive(event, inbox, notifications, this)
+    }
+
+    /** Snoozes the card of [shown] for an hour, from its notification. It makes no request. */
+    fun snooze(shown: Shown) {
+        notifications.remove(shown.host, shown.card.id)
+        val until = inbox.snooze(shown.host, shown.card, SNOOZE_MILLIS, shown.time)
+        SnoozeWorker.start(this, shown.host, shown.card.id, until)
+    }
+
+    private fun unreadable(e: Exception) {
+        Log.w("Inbox", "a push could not be read", e)
+    }
+}
+
+/**
+ * Applies [event] to the machine it names, and ignores one from a machine the
+ * app does not have. With the app in front, an event makes it read that
+ * machine's list at once, in [scope], and a card notifies only if that read
+ * fails.
+ */
+fun receive(event: Event, inbox: Inbox, notifications: Notifications, scope: CoroutineScope) {
+    val host = inbox.machines.value.find { it.host.equals(event.machine, ignoreCase = true) }?.host ?: return
+    inbox.heard(host, event)
+    val snoozed = { inbox.machines.value.find { it.host == host }?.snoozes?.find { it.agent == event.about } }
+    if (!inbox.inFront(host)) return notifications.apply(host, event, snoozed())
+    scope.launch {
+        if (!inbox.readNow(host) && event.kind == Event.CARD) notifications.apply(host, event, snoozed())
+    }
+}
+
+/** Ends the snooze of the card [id] of [host] if its time is up: with the app in front, the card is back in the queue, and otherwise it notifies. */
+fun snoozeUp(host: String, id: String, inbox: Inbox, notifications: Notifications) {
+    val snooze = inbox.takeSnooze(host, id) ?: return
+    if (!inbox.inFront(host) && snooze.card != null) notifications.snoozeUp(host, snooze.card, snooze.time)
+}
+
+/** Ends a snooze whose time is up: with the app in front, its card is back in the queue, and otherwise it notifies. */
+class SnoozeWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+    override suspend fun doWork(): Result {
+        val app = applicationContext as InboxApp
+        snoozeUp(inputData.getString(HOST)!!, inputData.getString(CARD)!!, app.inbox, app.notifications)
+        return Result.success()
+    }
+
+    companion object {
+        private const val HOST = "host"
+        private const val CARD = "card"
+
+        /** Ends the snooze of [card] of [host] at [until], in Unix milliseconds, without the network. */
+        fun start(context: Context, host: String, card: String, until: Long) {
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                "snooze $host $card",
+                ExistingWorkPolicy.REPLACE,
+                OneTimeWorkRequestBuilder<SnoozeWorker>()
+                    .setInputData(workDataOf(HOST to host, CARD to card))
+                    .setInitialDelay(maxOf(0, until - System.currentTimeMillis()), TimeUnit.MILLISECONDS)
+                    .build(),
+            )
+        }
+    }
+}
+
+private suspend fun pushToken(): String = suspendCancellableCoroutine { waiting ->
+    FirebaseMessaging.getInstance().token
+        .addOnSuccessListener { waiting.resume(it) }
+        .addOnFailureListener { waiting.resumeWithException(IOException(it.message, it)) }
 }

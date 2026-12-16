@@ -10,7 +10,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +22,7 @@ import (
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/config"
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/herdr"
 	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/inbox"
+	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/push"
 )
 
 // fakeHC is agent t1, whose label has two asks, a and b, and agent t2, whose
@@ -152,7 +155,12 @@ func newServer(t *testing.T, hc *fakeHC, providers ...inbox.SubjectProvider) *Se
 	t.Helper()
 	in := inbox.New(herdr.Client{Runner: hc})
 	in.Providers = providers
-	s, err := New(in, hc, config.Server{Login: login, Host: host}, slog.New(slog.DiscardHandler))
+	log := slog.New(slog.DiscardHandler)
+	phones, err := push.OpenPhones(filepath.Join(t.TempDir(), "phones.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(in, hc, config.Server{Login: login, Host: host}, push.NewPusher(phones, nil, host, log), time.Now, log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -609,7 +617,7 @@ func TestRefusals(t *testing.T) {
 		{"localhost", func(r *http.Request) { r.Host = "127.0.0.1:8737" }, "name"},
 		{"no app header", func(r *http.Request) { r.Header.Del(ClientHeader) }, ClientHeader},
 	}
-	for _, req := range [][2]string{{"GET", "/v2/cards"}, {"POST", "/v2/act"}} {
+	for _, req := range [][2]string{{"GET", "/v2/cards"}, {"POST", "/v2/act"}, {"POST", "/v2/register"}, {"POST", "/v2/unregister"}} {
 		for _, c := range cases {
 			t.Run(req[1]+" "+c.name, func(t *testing.T) {
 				hc := newHC()
@@ -664,7 +672,7 @@ func TestBadRequestsFailInTheActResultForm(t *testing.T) {
 
 func TestNeedsALoginAndAHost(t *testing.T) {
 	for _, access := range []config.Server{{}, {Login: login}, {Host: host}} {
-		if _, err := New(nil, nil, access, nil); err == nil || !strings.Contains(err.Error(), "install-inbox.sh") {
+		if _, err := New(nil, nil, access, nil, time.Now, nil); err == nil || !strings.Contains(err.Error(), "install-inbox.sh") {
 			t.Errorf("%+v: err = %v, want one naming the installer", access, err)
 		}
 	}
@@ -782,5 +790,54 @@ func TestInstallerPublishesThePort(t *testing.T) {
 	}
 	if want := fmt.Sprintf("\nserve_port=%d\n", Port); !strings.Contains(string(data), want) {
 		t.Errorf("install-inbox.sh has no line %q", strings.TrimSpace(want))
+	}
+}
+
+func TestWhatCouldNotBeReadKeepsTheLastCard(t *testing.T) {
+	item := func(addr, id, kind string, unread bool) inbox.Item {
+		return inbox.Item{ID: id, Agent: inbox.Agent{Address: addr}, Asks: []inbox.Ask{{Kind: kind}}, Unread: unread}
+	}
+	blocked := item("t1", "t1:7:3:blocked-aa", inbox.KindBlocked, false)
+	question := item("t2", "t2:7:w1:q", inbox.KindQuestion, false)
+	ids := func(items []inbox.Item) []string {
+		var out []string
+		for _, it := range items {
+			out = append(out, it.ID)
+		}
+		slices.Sort(out)
+		return out
+	}
+	for _, c := range []struct {
+		name         string
+		last, items  []inbox.Item
+		unread       []string
+		want         []string
+		wantEveryone bool
+	}{
+		{"all read", []inbox.Item{blocked}, []inbox.Item{question}, nil, []string{"t2:7:w1:q"}, true},
+		{"a terminal unread", []inbox.Item{blocked, question}, []inbox.Item{question}, []string{"t1"}, []string{"t1:7:3:blocked-aa", "t2:7:w1:q"}, false},
+		{"a terminal unread with no card", nil, []inbox.Item{question}, []string{"t1"}, []string{"t2:7:w1:q"}, false},
+		{"a blocked screen unread", []inbox.Item{blocked}, []inbox.Item{item("t1", "t1:7:3:blocked-unread", inbox.KindBlocked, true)}, nil, []string{"t1:7:3:blocked-aa"}, false},
+		{"a blocked screen unread with no blocked card", []inbox.Item{question}, []inbox.Item{item("t2", "t2:7:3:blocked-unread", inbox.KindBlocked, true)}, nil, []string{"t2:7:3:blocked-unread"}, false},
+	} {
+		got, everyone := keepUnread(c.last, c.items, c.unread)
+		if !slices.Equal(ids(got), c.want) || everyone != c.wantEveryone {
+			t.Errorf("%s: %v, %v; want %v, %v", c.name, ids(got), everyone, c.want, c.wantEveryone)
+		}
+	}
+}
+
+func TestRegistering(t *testing.T) {
+	s := newServer(t, newHC())
+	key, err := os.ReadFile("../../protocol/examples/register-request.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := do(s, request("POST", "/v2/register", string(key))); w.Code != http.StatusOK {
+		t.Errorf("register: %d %s", w.Code, w.Body)
+	}
+	wantFailure(t, do(s, request("POST", "/v2/register", `{"phone":"p","token":"t","public_key":"AAAA"}`)), http.StatusBadRequest, "")
+	if w := do(s, request("POST", "/v2/unregister", `{"phone":"5b0f2c1e-8d0a-4a39-9a51-7f5a3c3d1e42"}`)); w.Code != http.StatusOK {
+		t.Errorf("unregister: %d %s", w.Code, w.Body)
 	}
 }

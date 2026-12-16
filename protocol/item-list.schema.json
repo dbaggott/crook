@@ -13,6 +13,11 @@
       "description": "The ids of the cards with a press this list does not reflect yet. A surface keeps their buttons disabled. Only the server sets it, and it may name a card that has left the list.",
       "type": "array",
       "items": { "$ref": "#/$defs/id" }
+    },
+    "time": {
+      "description": "When the server began to compute the list, in Unix milliseconds, on the clock of its events: a surface compares it with an event's time. Only the server sets it.",
+      "type": "integer",
+      "minimum": 1
     }
   },
   "$defs": {

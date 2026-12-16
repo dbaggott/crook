@@ -74,10 +74,10 @@ fun subjectLine(subject: Subject): String {
 }
 
 /** Herdr's `space / tab`, without the space when it only repeats the agent's title. */
-fun whereLine(agent: Agent): String {
-    val cut = agent.where.lastIndexOf(" / ")
-    if (cut < 0 || agent.where.substring(0, cut) != agent.title) return agent.where
-    val tab = agent.where.substring(cut + 3)
+fun whereLine(title: String, where: String): String {
+    val cut = where.lastIndexOf(" / ")
+    if (cut < 0 || where.substring(0, cut) != title) return where
+    val tab = where.substring(cut + 3)
     return if (tab.isNotEmpty() && tab.all { it in '0'..'9' }) "tab $tab" else tab
 }
 
@@ -87,12 +87,22 @@ fun agentTitle(agent: Agent): String = agent.title.ifEmpty { agent.address }
 fun machineName(host: String): String = host.substringBefore('.')
 
 /** Where an agent runs, its machine included. */
-fun placeLine(host: String, agent: Agent): String =
-    listOf(whereLine(agent), machineName(host)).filter { it.isNotEmpty() }.joinToString(" · ")
+fun placeLine(host: String, agent: Agent): String = placeLine(host, agent.title, agent.where)
+
+fun placeLine(host: String, title: String, where: String): String =
+    listOf(whereLine(title, where), machineName(host)).filter { it.isNotEmpty() }.joinToString(" · ")
 
 /** Why a press did nothing, or null when it did something, may have, or still runs. */
 fun undoneText(outcome: Outcome?): String? = when (outcome) {
     Outcome.Stale -> "nothing was done, because the card had changed"
     is Outcome.Failed -> outcome.message
     is Outcome.Done, is Outcome.Lost, null -> null
+}
+
+/** What came of a press of the button [label], or, without an [outcome], that it runs. */
+fun pressText(label: String, outcome: Outcome?): String = when (outcome) {
+    null -> "$label: running…"
+    is Outcome.Done -> outcome.message ?: "$label: done"
+    Outcome.Stale, is Outcome.Failed -> "$label: ${undoneText(outcome)}"
+    is Outcome.Lost -> "$label: no answer (${outcome.reason})."
 }

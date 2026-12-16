@@ -1,0 +1,288 @@
+package dev.dnbg.inbox
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.RemoteInput
+import android.content.Context
+import android.content.Intent
+import android.graphics.drawable.Icon
+import android.net.Uri
+import android.os.Bundle
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+
+private const val CHANNEL = "cards"
+private const val MAX_BUTTONS = 3
+
+/** Android keeps no more of a notification's text, in characters. */
+const val MAX_TEXT = 1024
+
+/** How long a button ignores presses after it appeared, so that one can't land on a button that took another's place. */
+private const val SETTLE_MILLIS = 500L
+
+// Each notification carries itself, so that it can be drawn again with a
+// change, and each of its buttons carries it for the press.
+private const val EXTRA_SHOWN = "dev.dnbg.inbox.shown"
+const val EXTRA_BUTTON = "dev.dnbg.inbox.button"
+const val EXTRA_HOST = "dev.dnbg.inbox.host"
+const val EXTRA_CARD = "dev.dnbg.inbox.card"
+const val INPUT_TEXT = "dev.dnbg.inbox.text"
+
+/** The notification that some cards may have been missed. */
+private const val MISSED_TAG = "missed"
+
+/** The id of a notification's own Snooze, which no server knows of. */
+const val SNOOZE = "snooze"
+
+/** How long a notification's Snooze lasts. */
+const val SNOOZE_MILLIS = 60 * 60_000L
+
+/**
+ * A button of a notification: [action] of the card, or of its ask [ask], with
+ * the [option] it answers, or with typed text when [typed].
+ */
+@Serializable
+data class Button(val label: String, val action: Action, val ask: String? = null, val option: String? = null, val typed: Boolean = false)
+
+/**
+ * The buttons a card's notification has room for: those that answer, then
+ * Dismiss, then Snooze. A card with several asks has none that answer, but
+ * keeps Merge when exactly one of them offers it. A picker whose plain options
+ * do not all fit gets none, since a part of the answers misleads. One that
+ * types an answer gets a button only in a place left over.
+ */
+fun notificationButtons(card: Item): List<Button> {
+    val answers = mutableListOf<Button>()
+    val merges = card.asks.flatMap { ask -> ask.actions.filter { it.id == "merge" }.map { Button(it.label, it, ask.key) } }
+    if (card.asks.size == 1) {
+        val ask = card.asks.single()
+        val answer = card.actions.find { it.id == "answer" }
+        val (typed, plain) = ask.actions.filter { it.id.startsWith("option-") }.partition { it.input == "text" }
+        val options = plain.map { Button(it.label, it, ask.key) } +
+            (answer?.let { a -> ask.options.map { Button(it, a, ask.key, option = it) } } ?: emptyList())
+        if (options.size <= MAX_BUTTONS) {
+            answers += merges + options
+            if (answers.size < MAX_BUTTONS) answers += typed.map { Button(it.label, it, ask.key, typed = true) }
+        }
+        val reply = answer ?: card.actions.find { it.id == "reply" }
+        if (reply != null && answers.none { it.typed }) answers += Button("Reply", reply, ask.key, typed = true)
+    } else if (merges.size == 1) {
+        answers += merges
+    }
+    val dismiss = card.actions.filter { it.id == "dismiss" }.map { Button(it.label, it) }
+    val snooze = Button("Snooze 1h", Action(SNOOZE, "Snooze", "effect"))
+    return (answers + dismiss + snooze).take(MAX_BUTTONS)
+}
+
+/** The text of [card]'s notification: its asks, numbered when there are several, cut at Android's limit. */
+fun notificationText(card: Item): String {
+    val asks = card.asks.map { it.text.trim() }
+    val text = if (asks.size == 1) asks.single() else asks.mapIndexed { i, t -> "${i + 1}. $t" }.joinToString("\n\n")
+    return if (text.length <= MAX_TEXT) text else text.take(MAX_TEXT - 1) + "…"
+}
+
+/** A card's notification as it shows. */
+@Serializable
+data class Shown(
+    val host: String,
+    val card: Item,
+    /** The time of the event or list the card came from, in Unix milliseconds. */
+    val time: Long,
+    /** When it was first posted. */
+    val posted: Long,
+    /** When its buttons last changed. */
+    val changed: Long = posted,
+    val press: State = State.NONE,
+    /** What came of the last press, or that it runs. */
+    val result: String? = null,
+) {
+    enum class State { NONE, RUNNING, ENDED }
+
+    /** None while a press runs, nor once it ended, until an event shows that the card is still there. */
+    val buttons: List<Button> get() = if (press == State.NONE) notificationButtons(card) else emptyList()
+}
+
+/**
+ * The cards' notifications, one at most for each agent. An event is applied
+ * only if it is newer than the notification of its agent, so events can come
+ * late, twice and in any order. Each notification keeps its card and the time
+ * of the event it came from, and nothing else is stored: reading the list puts
+ * right what an event got wrong.
+ */
+class Notifications(private val context: Context, private val now: () -> Long = System::currentTimeMillis) {
+    private val manager = context.getSystemService(NotificationManager::class.java).also {
+        it.createNotificationChannel(NotificationChannel(CHANNEL, "Cards", NotificationManager.IMPORTANCE_HIGH))
+    }
+
+    /** Whether Android shows them. */
+    val allowed: Boolean
+        get() = manager.areNotificationsEnabled() && manager.getNotificationChannel(CHANNEL).importance != NotificationManager.IMPORTANCE_NONE
+
+    /**
+     * Applies [event] of [host] to its notifications. [snoozed] is the snooze
+     * running for the event's agent, if any. A card that is new to the
+     * notification alerts.
+     */
+    @Synchronized
+    fun apply(host: String, event: Event, snoozed: Snooze?) {
+        val showing = showing(host)
+        when (event.kind) {
+            Event.CARD -> {
+                val card = event.card!!
+                val shown = showing[card.agent.address]
+                if (shown != null && event.time <= shown.time) return
+                if (shown?.card?.id == card.id) return
+                if (snoozed != null && snoozed.covers(card)) return
+                // An unread card may be any prompt of its agent, so a blocked one that shows stays.
+                if (card.unread && shown?.card?.isBlocked == true) return
+                post(Shown(host, card, event.time, now()), alert = true)
+            }
+            Event.GONE -> showing[event.agent]?.takeIf { event.time > it.time }?.let(::cancel)
+            Event.CURRENT -> showing.values
+                .filter { event.time > it.time && it.card.agent.address !in event.agents && it.card.agent.address !in event.unread }
+                .forEach(::cancel)
+        }
+    }
+
+    /**
+     * Brings [host]'s notifications in line with [list]: each older than the
+     * list whose card it does not have goes, unless the list has its agent as
+     * unread and the notification's card is a blocked one. It posts none: the
+     * app shows the cards itself.
+     */
+    @Synchronized
+    fun listed(host: String, list: ItemList) {
+        val ids = list.items.map { it.id }.toSet()
+        val unread = list.items.filter { it.unread }.map { it.agent.address }.toSet()
+        showing(host).values
+            .filter { it.time < list.time && it.card.id !in ids && !(it.card.isBlocked && it.card.agent.address in unread) }
+            .forEach(::cancel)
+    }
+
+    /** Posts [card] of [host], as of [time], with a sound: a snooze of it is up. */
+    @Synchronized
+    fun snoozeUp(host: String, card: Item, time: Long) {
+        post(Shown(host, card, time, now()), alert = true)
+    }
+
+    /** Takes away the notification of [card] of [host], as a snooze does. */
+    @Synchronized
+    fun remove(host: String, card: String) {
+        showing(host).values.filter { it.card.id == card }.forEach(::cancel)
+    }
+
+    /** Takes away everything of [host]. */
+    @Synchronized
+    fun forget(host: String) {
+        showing(host).values.forEach(::cancel)
+    }
+
+    /** Says that some cards may have been missed. Tapping it opens the app. */
+    fun missed() {
+        val built = Notification.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.notification)
+            .setContentTitle("Some cards may have been missed")
+            .setContentText("Open the inbox to see them all.")
+            .setContentIntent(PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+            .setAutoCancel(true)
+        manager.notify(MISSED_TAG, 0, built.build())
+    }
+
+    /** Takes away the notification that cards may have been missed: the open app reads every list. */
+    fun opened() = manager.cancel(MISSED_TAG, 0)
+
+    /**
+     * Shows that a press of [button] on [shown] runs, and reports whether it
+     * may: a second press of a notification does not, nor one on a button that
+     * has only just appeared.
+     */
+    @Synchronized
+    fun begin(shown: Shown, button: Button): Boolean {
+        // Gone while the operator unlocked the phone: the server says whether the card is too.
+        val current = showing(shown.host)[shown.card.agent.address]?.takeIf { it.card.id == shown.card.id } ?: return true
+        if (current.press != Shown.State.NONE) return false
+        // Typed text was meant for the button that took it.
+        if (!button.typed && now() - current.changed < SETTLE_MILLIS) return false
+        post(current.copy(press = Shown.State.RUNNING, result = pressText(button.label, null)))
+        return true
+    }
+
+    /** Shows what came of a press of the button [label] on [card], if its notification still shows. */
+    @Synchronized
+    fun end(host: String, card: Item, label: String, outcome: Outcome) {
+        val current = showing(host)[card.agent.address]?.takeIf { it.card.id == card.id } ?: return
+        val lost = if (outcome is Outcome.Lost) " Tap to see whether the card is still there." else ""
+        val press = if (outcome is Outcome.Failed) Shown.State.NONE else Shown.State.ENDED
+        post(current.copy(press = press, result = pressText(label, outcome) + lost, changed = now()))
+    }
+
+    /** The notifications of [host] that show, by agent. */
+    fun showing(host: String): Map<String, Shown> = manager.activeNotifications
+        .filter { it.tag?.startsWith(tag(host, "")) == true }
+        .mapNotNull { shownIn(it.notification.extras) }
+        .associateBy { it.card.agent.address }
+
+    // No host has a space in it.
+    private fun tag(host: String, agent: String) = "$host $agent"
+
+    private fun cancel(shown: Shown) = manager.cancel(tag(shown.host, shown.card.agent.address), 0)
+
+    /** Posts [shown], which makes a sound if [alert]: a change to one that shows makes none. */
+    private fun post(shown: Shown, alert: Boolean = false) {
+        val (host, card) = shown
+        val text = notificationText(card)
+        val extras = Bundle().apply { putString(EXTRA_SHOWN, wire.encodeToString(Shown.serializer(), shown)) }
+        val built = Notification.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.notification)
+            .setOnlyAlertOnce(!alert)
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    context,
+                    0,
+                    Intent(context, MainActivity::class.java).setData(uri(host, card.id)).putExtra(EXTRA_HOST, host).putExtra(EXTRA_CARD, card.id),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+            .setContentTitle(agentTitle(card.agent))
+            .setSubText(placeLine(host, card.agent))
+            .setContentText(shown.result ?: text)
+            .setStyle(Notification.BigTextStyle().bigText(listOfNotNull(shown.result, text).joinToString("\n\n")))
+            .setWhen(shown.posted)
+            .addExtras(extras)
+        shown.buttons.forEachIndexed { i, button -> built.addAction(action(shown, i, button)) }
+        manager.notify(tag(host, card.agent.address), 0, built.build())
+    }
+
+    private fun action(shown: Shown, index: Int, button: Button): Notification.Action {
+        val intent = Intent(context, PressReceiver::class.java)
+            .setData(uri(shown.host, shown.card.id, index.toString()))
+            .putExtra(EXTRA_BUTTON, index)
+            .putExtra(EXTRA_SHOWN, wire.encodeToString(Shown.serializer(), shown))
+        // Android writes the typed text into the intent.
+        val mutable = if (button.typed) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE
+        val action = Notification.Action.Builder(
+            null as Icon?,
+            button.label,
+            PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or mutable),
+        ).setAuthenticationRequired(true)
+        if (button.typed) action.addRemoteInput(RemoteInput.Builder(INPUT_TEXT).setLabel(button.label).build())
+        return action.build()
+    }
+
+    /** Tells one intent from another: Android takes two that differ only in their extras for the same. */
+    private fun uri(vararg parts: String): Uri =
+        Uri.Builder().scheme("inbox").apply { parts.forEach(::appendPath) }.build()
+
+    companion object {
+        /** The notification in [extras], or null for one an earlier version of the app posted that this one can't read. */
+        fun shownIn(extras: Bundle?): Shown? = extras?.getString(EXTRA_SHOWN)?.let {
+            try {
+                wire.decodeFromString(Shown.serializer(), it)
+            } catch (_: SerializationException) {
+                null
+            }
+        }
+    }
+}

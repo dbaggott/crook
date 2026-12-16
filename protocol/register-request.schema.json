@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dbaggott/dnbg-plugins/dnbg-inbox/protocol/register-request.schema.json",
+  "title": "dnbg-inbox register request",
+  "description": "The body of POST /v1/register on `dnbg-inbox serve`: a phone asks for pushes of this machine's cards. It replaces the phone's earlier registration.",
+  "type": "object",
+  "required": [
+    "phone",
+    "token",
+    "public_key"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "phone": {
+      "description": "The id the app made for itself at its first start.",
+      "type": "string",
+      "minLength": 1
+    },
+    "token": {
+      "description": "The phone's push token with Firebase.",
+      "type": "string",
+      "minLength": 1
+    },
+    "public_key": {
+      "description": "The key the phone's pushes are sealed for: a Tink public keyset for hybrid encryption, in its binary form, in base64.",
+      "type": "string",
+      "contentEncoding": "base64",
+      "minLength": 1
+    }
+  }
+}

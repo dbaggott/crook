@@ -14,6 +14,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okio.BufferedSink
 
@@ -37,6 +38,12 @@ interface Server {
 
     /** Sends [request] once. */
     suspend fun press(request: ActRequest): Outcome
+
+    /** Asks for the machine's events. Throws [IOException] unless the server took it. */
+    suspend fun register(request: RegisterRequest)
+
+    /** Ends them. Throws [IOException] unless the server took it. */
+    suspend fun unregister(request: UnregisterRequest)
 }
 
 /** The port install-inbox.sh publishes the server at. */
@@ -91,6 +98,20 @@ class HttpServer(private val base: HttpUrl, client: OkHttpClient = OkHttpClient(
             else -> Outcome.Failed(result.message ?: "HTTP $status")
         }
     }
+
+    override suspend fun register(request: RegisterRequest) {
+        val (status, body) = post("v2/register", wire.encodeToString(RegisterRequest.serializer(), request))
+        if (status != 200) throw IOException(errorMessage(status, body))
+    }
+
+    // A server too old to know the request never had the phone.
+    override suspend fun unregister(request: UnregisterRequest) {
+        val (status, body) = post("v2/unregister", wire.encodeToString(UnregisterRequest.serializer(), request))
+        if (status != 200 && status != 404) throw IOException(errorMessage(status, body))
+    }
+
+    private suspend fun post(path: String, json: String) =
+        listClient.newCall(request(path).post(json.toRequestBody("application/json".toMediaType())).build()).answer()
 
     private fun request(path: String, fresh: Boolean = false) = Request.Builder()
         .url(base.newBuilder().addPathSegments(path).apply { if (fresh) addQueryParameter("fresh", null) }.build())

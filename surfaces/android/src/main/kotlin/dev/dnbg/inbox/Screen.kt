@@ -38,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -86,6 +87,8 @@ class Handlers(
     val snooze: (host: String, item: Item, millis: Long) -> Unit,
     /** Dismisses what was not sent. */
     val dismiss: (host: String, unsent: Unsent) -> Unit,
+    /** Reads every machine's list again. */
+    val refresh: () -> Unit = {},
 )
 
 @Composable
@@ -105,6 +108,8 @@ fun InboxScreen(
     onRemove: (host: String) -> Unit,
     on: Handlers,
     now: () -> Long = System::currentTimeMillis,
+    /** Whether Android shows the app's notifications. */
+    notifying: Boolean = true,
 ) {
     var editing by rememberSaveable { mutableStateOf(false) }
     val showMachines = editing || machines.isEmpty()
@@ -123,7 +128,7 @@ fun InboxScreen(
         },
     ) { insets ->
         Box(Modifier.padding(insets).imePadding().fillMaxSize()) {
-            if (showMachines) MachineList(machines, onAdd, onRemove) else Queue(machines, cards, on)
+            if (showMachines) MachineList(machines, onAdd, onRemove) else Queue(machines, cards, on, notifying)
         }
     }
 }
@@ -170,8 +175,9 @@ private fun MachineList(machines: List<Machine>, onAdd: (String) -> Unit, onRemo
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Queue(machines: List<Machine>, cards: List<Card>, on: Handlers) {
+private fun Queue(machines: List<Machine>, cards: List<Card>, on: Handlers, notifying: Boolean) = PullToRefreshBox(false, on.refresh) {
     val list = rememberLazyListState()
     val away = machines.filter { it.link != Link.Reachable }
     val unsent = machines.flatMap { machine -> machine.left.map { machine.host to it } }
@@ -184,6 +190,16 @@ private fun Queue(machines: List<Machine>, cards: List<Card>, on: Handlers) {
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (!notifying) {
+            item(key = "notifying") {
+                Text(
+                    "Notifications are off, so no card is shown while the app is closed. Allow them in Android's settings for this app.",
+                    Modifier.padding(horizontal = 8.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
         items(unsent, key = ::unsentKey) { of ->
             val (host, what) = of
             UnsentLine(host, what, rememberButtonMoves(moves, unsentKey(of), setOf("dismiss"))) { on.dismiss(host, what) }
@@ -221,6 +237,9 @@ private fun unsentKey(of: Pair<String, Unsent>) = "unsent ${of.first} ${of.secon
 private fun itemKey(machine: Machine) = "machine ${machine.host}"
 private fun itemKey(card: Card) = "card ${card.key}"
 
+/** The warning on text whose press got no answer. */
+private const val MAY_HAVE_ARRIVED = ", so it may already have reached the agent"
+
 /** What was not sent, or did nothing, on a card that has left the list, with what was filled in, to copy. */
 @Composable
 private fun UnsentLine(host: String, unsent: Unsent, moves: ButtonMoves, onDismiss: () -> Unit) {
@@ -231,7 +250,7 @@ private fun UnsentLine(host: String, unsent: Unsent, moves: ButtonMoves, onDismi
         Row(Modifier.padding(start = 16.dp)) {
             Column(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("${unsent.agent} · ${machineName(host)}", style = MaterialTheme.typography.titleSmall)
-                Text("${unsent.label}: ${unsent.reason ?: "not sent before the card left the list"}", style = MaterialTheme.typography.bodySmall)
+                Text("${unsent.label}: ${unsent.reason ?: "not sent before the card left the list"}${MAY_HAVE_ARRIVED.takeIf { unsent.mayHaveArrived }.orEmpty()}", style = MaterialTheme.typography.bodySmall)
                 SelectionContainer {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (unsent.text != null) Text(unsent.text, style = MaterialTheme.typography.bodyMedium)
@@ -358,6 +377,13 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
                             enabled = card.enabled && canSend(item, answers),
                         ) { Text("Send") }
                     }
+                }
+                if (card.drafts.any { it.mayHaveArrived }) {
+                    Text(
+                        "A reply from a notification got no answer$MAY_HAVE_ARRIVED. It is filled in above.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
                 card.press?.let { PressText(it) }
             }

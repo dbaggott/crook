@@ -27,6 +27,7 @@ sequenceDiagram
     participant A as Agent (Claude Code + dnbg hooks)
     participant H as Herdr (machine M)
     participant S as inbox-server on M
+    participant G as Google's push service (Firebase)
     participant P as Android app
     participant D as Herdr mod (laptop)
     participant C as inbox-cli on M
@@ -34,7 +35,10 @@ sequenceDiagram
     H-->>S: hc events: labels changed
     S->>H: read terminals, labels, screens
     Note over S: recompute the cards, read their facts
-    P->>S: GET /v2/cards (every 2 s while open)
+    S->>G: sealed event: this agent's card is now this
+    G-->>P: event, kept until the phone can take it
+    Note over P: closed: notify; open: read the list
+    P->>S: GET /v2/cards (when opened, at an event, after a press, at a pull)
     S-->>P: item list
     P->>S: POST /v2/act (Send, the answers)
     S->>H: recompute that card, then hc send to the agent
@@ -51,8 +55,18 @@ sequenceDiagram
 **How each part learns of a change.** The server follows `hc events` and reads
 Herdr again when an agent's status, turn or labels change, or a terminal ends.
 The mod watches Herdr's terminals and runs `ls` on each machine that has an
-agent when they change, and once a minute for GitHub's facts. The app asks each server every two seconds while it
-is open.
+agent when they change, and once a minute for GitHub's facts. Each server
+publishes every change of an agent's card as an event: `card` when the agent's
+card is another one, `gone` when it has none, `facts` when what was read from
+GitHub for it changed, and, once after the server starts, `current`, which
+names the agents that have one. Each event is sealed for the phone's own key and
+goes through Google's push service, which can see that something changed and
+when, but not what. Each machine sends with a Firebase key of its own. The app
+reads a server's list when it is opened, at each event while it is in front,
+after a press, and when the operator pulls to refresh; a read that failed is
+tried again with growing pauses while it is in front. An event is applied only
+if it is newer than the notification of its agent, and reading the list puts
+right whatever an event got wrong.
 
 | Seam | What crosses it | When it fails |
 | --- | --- | --- |
@@ -60,14 +74,15 @@ is open.
 | Core → Herdr | `hc` reads of terminals, labels and screens; keys, text and labels written | `ls` and a recompute fail; `act` fails and sends nothing more |
 | Core → GitHub | `gh` reads of a pull request's facts; the performer's merge | A fact says what could not be read; Merge's result says why nothing merged |
 | Server → app | The item list and a press's result, over Tailscale | The app keeps the last list, its buttons off, and says why |
+| Server → Google → app | Sealed events, and the phone's registration with each server | No key on the machine: no events. Google keeps an event until the phone can take it, and if it discards some, the app says that cards may have been missed |
 | Mod → core | `ls` and `act` run on each machine | The mod says which machine failed, above its cards |
 
 | Part | What it stores |
 | --- | --- |
 | Herdr's labels | `inbox.ask`, `inbox.prompt`, and `inbox.hidden`, the dismissed card's id |
-| Server | The last list, the facts read, and which cards have a press the list does not reflect yet; all of it a copy it can lose |
+| Server | The registered phones, in a file of their own. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, and the cards last published, all of it a copy it can lose |
 | Herdr mod | Its snoozes, in a value Herdr keeps for it |
-| Android app | Its machines, their last lists, its snoozes, and what the operator did not get through, in its saved file |
+| Android app | Its machines, their last lists, its snoozes, each with its card, what the operator did not get through, and the machines removed that have yet to drop the phone, in its saved file; its key pair and id; each notification keeps its own card and the time of its event |
 
 **What the agents are given**, by dnbg-workflow: the closing line its skills
 end a turn on, which says what the turn asks of the operator; the turn hooks
@@ -104,23 +119,25 @@ performer. Any other workflow that writes the contract gets the same cards.
 - **The core**, `core/`, is the `dnbg-inbox` command on the machine the agents
   run on. It owns whether an agent has a card and what it holds, each card's id
   and buttons, the facts about a card's subject, dismissal, the stale check,
-  and every effect a press has. It keeps no state of its own: what it needs
-  between runs is in Herdr's labels. What differs between harnesses is in each
+  and every effect a press has. It keeps no state of its own, except that the
+  server stores the phones registered with it: what it needs between runs is
+  in Herdr's labels. What differs between harnesses is in each
   harness's definition ("Harnesses" below).
 - **The server**, `dnbg-inbox serve` (`core/serve/`), gives a surface on
   another device what `ls` and `act` give one on this machine, over HTTP. It
   is the core's own functions behind two requests, so it decides nothing about
-  cards. It owns who may ask, when the list it holds is recomputed, and which
-  cards have a press that list does not reflect yet. The list is a copy it can
-  lose.
+  cards. It owns who may ask, when the list it holds is recomputed, which
+  cards have a press that list does not reflect yet, and what to publish to the
+  phones and when. The list is a copy it can lose. While an agent cannot be
+  read, it keeps the agent's last card and publishes nothing for it.
 - **The merge performer** is a directory of two scripts the core runs for a
   pull request. It owns the merge command for the PR as GitHub's state stands,
   and making that merge. dnbg-workflow's `scripts/` is the one this project
   uses.
 - **The surfaces** draw the cards: `surfaces/herdr-mod/` in Herdr, and
   `surfaces/android/` on a phone, from the server of each machine.
-  A surface owns the drawing, the badge, the notifications that a card
-  arrived, when to list again, the navigate actions, such as Jump and Open,
+  A surface owns the drawing, the badge, which notifications show, when to
+  list again, the navigate actions, such as Jump and Open,
   and snoozes, which reach no core. It decides no card and runs no effect.
   For half a second after a button appears or moves other than by scrolling, a
   surface ignores presses on it, so that a list change does not put another

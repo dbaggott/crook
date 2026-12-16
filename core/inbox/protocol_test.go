@@ -14,16 +14,36 @@ import (
 
 const protocolDir = "../../protocol"
 
-// schema compiles protocol/<name>.schema.json.
+// schema compiles protocol/<name>.schema.json, which may refer to the other
+// schemas there by their $id.
 func schema(t *testing.T, name string) *jsonschema.Schema {
 	t.Helper()
-	path, err := filepath.Abs(filepath.Join(protocolDir, name+".schema.json"))
+	c := jsonschema.NewCompiler()
+	files, err := filepath.Glob(filepath.Join(protocolDir, "*.schema.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := jsonschema.NewCompiler().Compile(path)
+	var id string
+	for _, f := range files {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(data))
+		if err != nil {
+			t.Fatalf("%s: %v", f, err)
+		}
+		fid, _ := doc.(map[string]any)["$id"].(string)
+		if err := c.AddResource(fid, doc); err != nil {
+			t.Fatal(err)
+		}
+		if filepath.Base(f) == name+".schema.json" {
+			id = fid
+		}
+	}
+	s, err := c.Compile(id)
 	if err != nil {
-		t.Fatalf("compile %s: %v", path, err)
+		t.Fatalf("compile %s: %v", name, err)
 	}
 	return s
 }
@@ -47,6 +67,10 @@ func TestExamples(t *testing.T) {
 		"prompt-label": func() any { return &PromptLabel{} },
 		"act-result":   func() any { return &ActResult{} },
 		"act-request":  func() any { return &ActRequest{} },
+		"event":        func() any { return &Event{} },
+
+		"register-request":   func() any { return &RegisterRequest{} },
+		"unregister-request": func() any { return &UnregisterRequest{} },
 	}
 	files, err := filepath.Glob(filepath.Join(protocolDir, "examples", "*.json"))
 	if err != nil || len(files) == 0 {

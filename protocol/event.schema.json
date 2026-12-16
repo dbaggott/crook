@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dbaggott/dnbg-plugins/dnbg-inbox/protocol/event.schema.json",
+  "title": "dnbg-inbox event",
+  "description": "What a push to a phone holds: one change to one machine's cards. It is sealed for the phone's public key with Tink's hybrid encryption, under the context info `dnbg-inbox push`, and goes in base64 as `push`, the one entry of a Firebase message's data. examples/sealed/event.card.json is event.card.json sealed, with a key that opens it.",
+  "type": "object",
+  "required": ["version", "machine", "time", "kind"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 2 },
+    "machine": {
+      "description": "The machine's tailnet name.",
+      "type": "string",
+      "minLength": 1
+    },
+    "time": {
+      "description": "When the server began to compute the list the event came from, in Unix milliseconds. Within a run of the server it never goes back. Events can arrive late, twice and in any order, so a surface applies one only if it is newer than what it shows of the agent.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "kind": { "enum": ["card", "gone", "current", "facts"] },
+    "card": {
+      "description": "For `card`: the agent's card, which is another one than before. It is an item of the item list with its asks cut to fit, ending in … where cut, with no command, subject or navigate action, and with no actions at all when they do not fit.",
+      "$ref": "item-list.schema.json#/$defs/item"
+    },
+    "agent": {
+      "description": "For `gone`, the address of an agent that has no card any more, and for `facts`, of one whose card's facts from GitHub changed.",
+      "type": "string",
+      "minLength": 1
+    },
+    "agents": {
+      "description": "For `current`, which the server sends once after it starts: the addresses of the agents that have a card. A surface removes the notifications of every other agent of the machine, except those in `unread`.",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "unread": {
+      "description": "For `current`: the addresses of the agents that could not be read.",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    }
+  },
+  "allOf": [
+    { "if": { "properties": { "kind": { "const": "card" } } }, "then": { "required": ["card"], "properties": { "agent": false, "agents": false, "unread": false } } },
+    { "if": { "properties": { "kind": { "enum": ["gone", "facts"] } } }, "then": { "required": ["agent"], "properties": { "card": false, "agents": false, "unread": false } } },
+    { "if": { "properties": { "kind": { "const": "current" } } }, "then": { "properties": { "card": false, "agent": false } } }
+  ]
+}

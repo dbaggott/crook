@@ -1,0 +1,25 @@
+{
+  "version": 2,
+  "machine": "enoki.tail1234.ts.net",
+  "time": 1800000000000,
+  "kind": "card",
+  "card": {
+    "id": "t8:51234:22:blocked-b8140e27",
+    "agent": { "address": "t8", "where": "orchard / 1", "title": "orchard", "harness": "claude-code", "status": "blocked" },
+    "asks": [
+      {
+        "key": "blocked-b8140e27",
+        "kind": "blocked",
+        "text": "Which fruit do you prefer?",
+        "actions": [
+          { "id": "option-1-3f9a2c", "label": "Apple", "kind": "effect" },
+          { "id": "option-2-71be04", "label": "Banana", "kind": "effect" }
+        ]
+      }
+    ],
+    "actions": [
+      { "id": "dismiss", "label": "Dismiss", "kind": "effect" }
+    ],
+    "source": "status"
+  }
+}

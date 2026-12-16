@@ -1,0 +1,139 @@
+package push
+
+import (
+	"bytes"
+	"encoding/base64"
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/inbox"
+)
+
+const (
+	// maxPayload is Firebase's limit on a message's data, its keys included.
+	maxPayload = 4096
+	// maxLabel is the longest that an agent's title, its place and a button's
+	// label are sent, in characters.
+	maxLabel = 40
+	// maxText is the longest that a card's asks are sent, together, in
+	// characters. Android keeps no more of a notification's text.
+	maxText = 1024
+)
+
+// sealer makes the messages of one phone.
+type sealer struct {
+	publicKey []byte
+	// room is how many bytes an event can take before it is sealed.
+	room int
+}
+
+func newSealer(publicKey []byte) (sealer, error) {
+	// Sealing adds the same number of bytes to every text.
+	empty, err := Seal(publicKey, nil)
+	if err != nil {
+		return sealer{}, err
+	}
+	return sealer{publicKey, base64.StdEncoding.DecodedLen((maxPayload-len(DataKey))/4*4) - len(empty)}, nil
+}
+
+// data returns e sealed, as a message's data carries it.
+func (s sealer) data(e inbox.Event) (string, error) {
+	plain, err := plain(e)
+	if err != nil {
+		return "", err
+	}
+	if len(plain) > s.room {
+		return "", fmt.Errorf("a %s event takes %d bytes, and a push has room for %d", e.Kind, len(plain), s.room)
+	}
+	sealed, err := Seal(s.publicKey, plain)
+	if err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(sealed), nil
+}
+
+func (s sealer) fits(e inbox.Event) bool {
+	plain, err := plain(e)
+	return err == nil && len(plain) <= s.room
+}
+
+func plain(e inbox.Event) ([]byte, error) {
+	var b bytes.Buffer
+	err := inbox.WriteJSON(&b, e)
+	return b.Bytes(), err
+}
+
+// withCard returns e with it as its card. Its asks are cut as far as it takes
+// to fit, and it goes without its buttons when they alone do not.
+func (s sealer) withCard(e inbox.Event, it inbox.Item) inbox.Event {
+	for _, buttons := range []bool{true, false} {
+		less := sort.Search(maxText, func(less int) bool {
+			e.Card = eventCard(it, buttons, maxText-less)
+			return s.fits(e)
+		})
+		e.Card = eventCard(it, buttons, maxText-less)
+		if s.fits(e) {
+			break
+		}
+	}
+	return e
+}
+
+// eventCard returns what the notification of it needs: its asks at most limit
+// characters long together, and, if buttons is set, its buttons that take
+// effect and its asks' options. A command, a subject and its facts are left
+// out: the app's card shows them, and Merge needs none of them (D26).
+func eventCard(it inbox.Item, buttons bool, limit int) *inbox.Item {
+	c := &inbox.Item{
+		ID: it.ID,
+		Agent: inbox.Agent{
+			Address: it.Agent.Address,
+			Where:   cut(it.Agent.Where, maxLabel),
+			Title:   cut(it.Agent.Title, maxLabel),
+			Harness: it.Agent.Harness,
+			Status:  it.Agent.Status,
+		},
+		Asks:    []inbox.Ask{},
+		Actions: effects(it.Actions, buttons),
+		Source:  it.Source,
+		Unread:  it.Unread,
+	}
+	for _, a := range it.Asks {
+		text := cut(strings.TrimSpace(a.Text), limit)
+		limit -= len([]rune(text))
+		ask := inbox.Ask{Key: a.Key, Kind: a.Kind, Text: text, Actions: effects(a.Actions, buttons)}
+		// A prompt's options are what its answer names, so they go whole.
+		if buttons {
+			ask.Options = a.Options
+		}
+		c.Asks = append(c.Asks, ask)
+	}
+	return c
+}
+
+// effects returns the actions that take effect, their labels cut, or none
+// unless keep is set.
+func effects(actions []inbox.Action, keep bool) []inbox.Action {
+	out := []inbox.Action{}
+	for _, a := range actions {
+		if keep && a.Kind == inbox.ActionEffect {
+			a.Label = cut(a.Label, maxLabel)
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// cut returns s, or its start and an ellipsis when it is longer than limit
+// characters.
+func cut(s string, limit int) string {
+	r := []rune(s)
+	switch {
+	case len(r) <= limit:
+		return s
+	case limit <= 0:
+		return ""
+	}
+	return string(r[:limit-1]) + "…"
+}

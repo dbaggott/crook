@@ -43,11 +43,21 @@ func New(client herdr.Client) *Inbox {
 	return &Inbox{Herdr: client}
 }
 
+// UnreadTerminal is a terminal that could not be read, and why.
+type UnreadTerminal struct {
+	Address string
+	Err     error
+}
+
+func (u UnreadTerminal) Error() string { return u.Address + ": " + u.Err.Error() }
+
+func (u UnreadTerminal) Unwrap() error { return u.Err }
+
 // Items returns the card of every live terminal on this machine that has one,
 // leaving out hidden ones, with no facts. A terminal that fails is left out
-// too, with its error in errs, so it hides no other agent's card; a terminal
-// that ended since the list was read is left out silently.
-func (in *Inbox) Items(ctx context.Context) (items []Item, errs []error, err error) {
+// too, and is in unread, so it hides no other agent's card; a terminal that
+// ended since the list was read is left out silently.
+func (in *Inbox) Items(ctx context.Context) (items []Item, unread []UnreadTerminal, err error) {
 	addrs, err := in.Herdr.List(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -58,14 +68,14 @@ func (in *Inbox) Items(ctx context.Context) (items []Item, errs []error, err err
 		switch {
 		case herdr.IsNotFound(err):
 		case err != nil:
-			errs = append(errs, err)
+			unread = append(unread, UnreadTerminal{a, err})
 		default:
 			if it, ok := in.TerminalItem(ctx, t); ok && !hidden(t, it) {
 				items = append(items, it)
 			}
 		}
 	}
-	return items, errs, nil
+	return items, unread, nil
 }
 
 // labelState is the state of an agent's `inbox.ask` label, as the card
