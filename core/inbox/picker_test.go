@@ -33,6 +33,11 @@ func TestReadPicker(t *testing.T) {
 			[]string{"Send to review, and start the reviewer (Recommended)", "Send to review, you start the reviewer", "Not yet", "Type something else"}, 4, 0,
 		},
 		{
+			"claude-code", "screen-claude-code-ask-countdown.txt",
+			"Ask · Fruit\nWhich fruit should the sample use?",
+			[]string{"Apple", "Banana", "Type something else"}, 3, 0,
+		},
+		{
 			"claude-code", "screen-claude-code-ask-form.txt",
 			"Ask  Toppings   Color   Submit\nWhich color?",
 			[]string{"Red", "Green", "Type something else"}, 3, 0,

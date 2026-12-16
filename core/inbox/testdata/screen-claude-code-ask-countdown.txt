@@ -1,0 +1,19 @@
+ ▐▛███▛█   Claude Code v2.1.345
+▝▜██████▀  Haiku 5.5 · Claude Max
+ ▝▝   ▝▝   ~/project
+
+❯ Ask which fruit the sample should use
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Fruit
+
+  Which fruit should the sample use?
+  ❯ 1. Apple
+       Use Apple as the sample fruit.
+    2. Banana
+       Use Banana as the sample fruit.
+    3. Type something else
+
+  ↑/↓ to navigate · enter to select · esc to cancel
+                                                                                                                                                                auto-continue in 20s · any key to stay

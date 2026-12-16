@@ -41,6 +41,8 @@ type Item struct {
 	provider SubjectProvider
 	// picker is the picker whose options are among Actions, if any.
 	picker *Picker
+	// screenErr is why the agent's screen could not be read, if it could not.
+	screenErr error
 }
 
 // Agent is the terminal an item belongs to.

@@ -104,6 +104,8 @@ The cards, with the ask kind each carries:
   in each harness where a live run has shown that to work (the `box` readers in
   `core/inbox/picker.go`), and has no button elsewhere or while its open box
   holds a draft. One that leaves the picker unanswered, "Chat about this", has none.
+  When the question says in how long the harness will answer it, the card says
+  "soon" for the time, which would be out of date.
 - **The error card**, `error`, shows Herdr's status message, or "The agent reported an
   error" when there is none. It replaces any asks the label has.
 - **The fallback card**, `stopped`, says the agent stopped without declaring next steps,
@@ -134,7 +136,9 @@ A card's id is `<address>:<pid>:<turn>:<key>`.
   kind, subject, text and command. An ask that repeats an earlier ask's `id`
   keys on the hash, so every ask gets a card. Identical asks are one card.
 - A status card's key is its kind and a short hash of what it shows: its text,
-  and for a blocked card with a picker, the picker's digest.
+  and for a blocked card with a picker, the picker's digest. A countdown on the
+  screen counts for neither, so the card and its buttons stay the same while the
+  number changes, and once it stops.
 
 A key names what the card is, never where it sits in the label, so a writer
 that rewrites or reorders its label within a turn moves no dismissal onto a card
@@ -147,7 +151,7 @@ needed (D7).
 Hiding lives in one label per agent, `inbox.hidden`, as JSON:
 
 ```json
-{"pid": 48810, "dismissed": {"<key>": "<turn>"}, "snoozed": {"<key>": 1800000000000}, "agent": 1800000000000}
+{"pid": 48810, "dismissed": {"<key>": "<turn>"}, "snoozed": {"<key>": 1800000000000}, "blocked": 1800000000000, "agent": 1800000000000}
 ```
 
 It holds:
@@ -162,7 +166,11 @@ It holds:
 - the snoozed cards' keys, each with its deadline in Unix milliseconds, and an
   agent snooze with its deadline. A snooze hides its card, or every card of the
   agent, until its deadline, across turns, since an agent waiting on its
-  subagents ends a turn at every notification (D12).
+  subagents ends a turn at every notification (D12);
+- the latest deadline of the snoozes of the agent's blocked cards. A blocked card
+  whose screen could not be read has another key than the prompt's, and is hidden
+  until then. The deadline is kept apart because a key does not say what kind of
+  card it is: a writer's `id` can look like a status card's key.
 
 Each write drops dismissals from turns other than the agent's current one, and
 snoozes past their deadline, so the label stays bounded although keys are not

@@ -19,6 +19,9 @@ type Hidden struct {
 	// Snoozed maps a card's key to the Unix milliseconds its snooze lasts
 	// until.
 	Snoozed map[string]int64 `json:"snoozed,omitempty"`
+	// Blocked is the Unix milliseconds until which a snooze of any of the
+	// agent's blocked cards lasts, or 0.
+	Blocked int64 `json:"blocked,omitempty"`
 	// Agent is the Unix milliseconds the agent's snooze lasts until, or 0.
 	Agent int64 `json:"agent,omitempty"`
 }
@@ -34,8 +37,13 @@ func hidden(t herdr.Terminal) Hidden {
 }
 
 // hides reports whether h hides item it at nowMs: a dismissal on the item's
-// own turn, or a snooze of the item or the agent that has not ended.
+// own turn, or a snooze of the item or the agent that has not ended. A blocked
+// card whose screen could not be read may be any of the agent's prompts, so a
+// snooze of one of them hides it.
 func (h Hidden) hides(it Item, nowMs int64) bool {
+	if it.screenErr != nil && nowMs < h.Blocked {
+		return true
+	}
 	turn, dismissed := h.Dismissed[it.key]
 	return (dismissed && turn == it.turn) || nowMs < h.Snoozed[it.key] || nowMs < h.Agent
 }
@@ -53,6 +61,9 @@ func (h Hidden) pruned(turn string, nowMs int64) Hidden {
 		if nowMs < until {
 			out.Snoozed[k] = until
 		}
+	}
+	if nowMs < h.Blocked {
+		out.Blocked = h.Blocked
 	}
 	if nowMs < h.Agent {
 		out.Agent = h.Agent
@@ -82,6 +93,9 @@ func (in *Inbox) hide(ctx context.Context, t herdr.Terminal, it Item, action str
 		h.Dismissed[it.key] = it.turn
 	case ActSnooze:
 		h.Snoozed[it.key] = untilMs
+		if it.Ask.Kind == KindBlocked {
+			h.Blocked = max(h.Blocked, untilMs)
+		}
 	case ActSnoozeAgent:
 		h.Agent = untilMs
 	}

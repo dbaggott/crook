@@ -9,11 +9,14 @@ import (
 // Picker is a single-select picker a harness draws on a blocked agent's
 // screen.
 type Picker struct {
-	// Question is the text the harness draws above the options.
+	// Question is the text the harness draws above the options, with "soon" for
+	// the time left when it counts down to the harness answering the picker.
 	Question string
+	// asked is Question without the sentence that counts down.
+	asked string
 	// Options are the options a button can answer, in order.
 	Options []PickerOption
-	// Digest names this exact picker: its question and every option it
+	// Digest names this exact picker: what it asks and every option it
 	// draws, those without a button included.
 	Digest string
 	// Typing is the number of the option whose text box is open, so that a
@@ -44,9 +47,17 @@ type pickerLayout struct {
 	// line turns one screen line into the harness's own text, such as by
 	// dropping a frame drawn around it. Nil keeps the line.
 	line func(string) string
-	// footer reports whether the screen's last non-blank line is the hint
+	// footer reports whether the last non-blank line above any timer is the hint
 	// line the harness draws under a picker. A picker is only read there.
 	footer func(last string) bool
+	// timer matches the line the harness draws below the footer while it counts
+	// down to answering the picker itself. Nil means it draws none.
+	timer *regexp.Regexp
+	// countdown matches the sentence of a question that counts down to the same,
+	// with the text before and after the time as its groups. An agent can write
+	// that sentence into a command it asks to run, so it matches nothing but a
+	// time between them. Nil means the harness has no such sentence.
+	countdown *regexp.Regexp
 	// cursor is the glyph that marks the selected option.
 	cursor string
 	// top reports whether a line is the top of the picker's question. A run
@@ -84,7 +95,8 @@ var multiSelectBox = regexp.MustCompile(`^\[.\] `)
 // read finds the picker at the bottom of a screen: numbered options 1 to n
 // above the footer, with the question above them. It reports false for any
 // other screen, including a multi-select picker, which one press cannot
-// answer.
+// answer. What counts down is not in the digest, so the picker stays the same
+// one while the number changes.
 func (l pickerLayout) read(screen string) (Picker, bool) {
 	lines := strings.Split(screen, "\n")
 	for i, line := range lines {
@@ -93,8 +105,9 @@ func (l pickerLayout) read(screen string) (Picker, bool) {
 		}
 		lines[i] = strings.TrimRight(line, " \t")
 	}
-	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
-		lines = lines[:len(lines)-1]
+	lines = trimBlankEnd(lines)
+	if n := len(lines); n > 0 && l.timer != nil && l.timer.MatchString(strings.TrimSpace(lines[n-1])) {
+		lines = trimBlankEnd(lines[:n-1])
 	}
 	if len(lines) == 0 || !l.footer(strings.TrimSpace(lines[len(lines)-1])) {
 		return Picker{}, false
@@ -155,7 +168,12 @@ func (l pickerLayout) read(screen string) (Picker, bool) {
 	}
 
 	p := Picker{Question: strings.Join(question, "\n")}
-	p.Digest = digest(append([]string{p.Question}, labels...)...)
+	p.asked = p.Question
+	if l.countdown != nil {
+		p.asked = strings.Trim(l.countdown.ReplaceAllString(p.Question, "\n"), "\n")
+		p.Question = strings.TrimSpace(l.countdown.ReplaceAllString(p.Question, "${1}soon${2}"))
+	}
+	p.Digest = digest(append([]string{p.asked}, labels...)...)
 	draft := false
 	if l.box != nil && cursor > 0 {
 		var open bool
@@ -179,6 +197,13 @@ func (l pickerLayout) read(screen string) (Picker, bool) {
 		return Picker{}, false
 	}
 	return p, true
+}
+
+func trimBlankEnd(lines []string) []string {
+	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
+		lines = lines[:len(lines)-1]
+	}
+	return lines
 }
 
 // option parses an option line: its number and text, and whether the cursor
@@ -213,15 +238,24 @@ func isLabel(labels ...string) func(string) bool {
 	}
 }
 
+const timeUnit = `(?:h|m|s|hours?|min(?:ute)?s?|sec(?:ond)?s?)`
+
 // claudeCodePicker is the picker Claude Code draws in place of its input
 // box, under a rule, for a question and for a permission prompt alike. Its
 // footer says "Esc to cancel", or from 2.1.345 "esc to cancel". From 2.1.345
 // it may draw a "│" bar before a question's lines. "Type something." and,
 // from 2.1.345, "Type something else" type an answer, and "Chat about this"
-// leaves the picker.
+// leaves the picker. It can count down to blocking a permission prompt or,
+// with its askUserQuestionTimeout setting, to ending a question.
 var claudeCodePicker = pickerLayout{
-	line:     claudeCodeLine,
-	footer:   func(last string) bool { return strings.Contains(strings.ToLower(last), "esc to cancel") },
+	line:   claudeCodeLine,
+	footer: func(last string) bool { return strings.Contains(strings.ToLower(last), "esc to cancel") },
+	timer:  regexp.MustCompile(`^auto-continue in .+ · any key to stay$`),
+	// The sentence may wrap anywhere. Its time is "1:59" in Claude Code's docs.
+	countdown: regexp.MustCompile(
+		strings.ReplaceAll(`(\s*Claude Code will automatically block this request )in `, " ", `\s+`) +
+			`\d+(?::\d\d|\s?` + timeUnit + `(?:\s\d+\s?` + timeUnit + `)?)` +
+			strings.ReplaceAll(`(, to avoid holding up an unattended session\.?\s*)`, " ", `\s+`)),
 	cursor:   "❯",
 	top:      isRule,
 	typed:    claudeCodeTyped,

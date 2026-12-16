@@ -265,6 +265,9 @@ type card struct {
 	// picker is the picker a blocked agent's screen shows, if its harness's
 	// reader recognised one.
 	picker *Picker
+	// screenErr is why a blocked agent's screen could not be read, if it
+	// could not.
+	screenErr error
 }
 
 // TerminalItems is the card decision in ARCHITECTURE.md, "The card decision",
@@ -381,16 +384,21 @@ func (in *Inbox) blockedCard(ctx context.Context, t herdr.Terminal) card {
 	}
 	screen, err := in.Herdr.Read(ctx, t.Address)
 	if err != nil {
-		return statusCard(KindBlocked, text, nil)
+		c := statusCard(KindBlocked, text, nil)
+		c.screenErr = err
+		return c
 	}
 	p, ok := ReadPicker(s.App, screen)
 	if !ok {
 		return statusCard(KindBlocked, text, nil)
 	}
-	if p.Question != "" {
-		text = p.Question
+	if p.asked == "" {
+		return statusCard(KindBlocked, text, &p)
 	}
-	return statusCard(KindBlocked, text, &p)
+	// Keyed without the countdown, which can stop while the prompt stays.
+	c := statusCard(KindBlocked, p.asked, &p)
+	c.ask.Text = p.Question
+	return c
 }
 
 // item is card c of terminal t at turn, with its subject claimed and its
@@ -410,6 +418,8 @@ func (in *Inbox) item(t herdr.Terminal, turn string, c card, installed func() bo
 		turn:   turn,
 		key:    c.key,
 		picker: c.picker,
+
+		screenErr: c.screenErr,
 	}
 	var provided []Action
 	if c.subjectURL != "" {
