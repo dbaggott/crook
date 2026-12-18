@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/dbaggott/dnbg-plugins/dnbg-inbox/protocol/item-list.schema.json",
+  "$id": "https://github.com/dbaggott/crook/protocol/item-list.schema.json",
   "title": "dnbg-inbox item list",
   "description": "What `dnbg-inbox ls --json` prints and `dnbg-inbox serve` answers to GET /v2/cards: one item, a card, for each agent that needs the operator.",
   "type": "object",
@@ -22,7 +22,7 @@
   },
   "$defs": {
     "id": {
-      "description": "<address>:<pid>:<turn>:<key>; pid is the terminal's foreground pid; turn is w and the label's turn number when the agent has a valid label, or Herdr's turn otherwise; key is turn for a card made from the asks of a turn end, and otherwise names the prompt, error or stop the card shows (dnbg-inbox/ARCHITECTURE.md, \"Card identity and hiding\").",
+      "description": "<address>:<pid>:<turn>:<key>; pid is the terminal's foreground pid; turn is w and the label's turn number when the agent has a valid label, or Herdr's turn otherwise; key is turn for a card made from the asks of a turn end, and otherwise names the prompt, error or stop the card shows (ARCHITECTURE.md, \"Card identity and hiding\").",
       "type": "string",
       "pattern": "^.+:[0-9]+:w?[0-9]+:[A-Za-z0-9._-]+$"
     },

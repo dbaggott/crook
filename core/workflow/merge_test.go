@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/config"
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/inbox"
+	"github.com/dbaggott/crook/core/config"
+	"github.com/dbaggott/crook/core/inbox"
 )
 
 const pr = "https://github.com/o/r/pull/5"

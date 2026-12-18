@@ -1,7 +1,7 @@
 // Package inbox computes what each agent under Herdr asks of the operator,
 // and carries out the operator's presses on those asks.
 //
-// The JSON shapes here are the ones in dnbg-inbox/protocol/, and the tests
+// The JSON shapes here are the ones in protocol/, and the tests
 // decode every example file there into them.
 package inbox
 
@@ -10,7 +10,7 @@ import (
 	"io"
 )
 
-// ProtocolVersion is the version of the JSON shapes in dnbg-inbox/protocol/
+// ProtocolVersion is the version of the JSON shapes in protocol/
 // that the core and its surfaces exchange.
 const ProtocolVersion = 2
 

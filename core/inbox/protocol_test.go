@@ -339,10 +339,23 @@ func TestAskLabelEndedAndID(t *testing.T) {
 	}
 }
 
+// writerFixtures is the folder of labels dnbg-workflow's hooks are tested to
+// write, in dnbg-plugins' tests/fixtures/, named by DNBG_WRITER_FIXTURES. The
+// fixtures are dnbg-plugins', so its CI runs the tests that read them, against
+// the commit of this repo it pins; here they skip.
+func writerFixtures(t *testing.T) string {
+	t.Helper()
+	dir := os.Getenv("DNBG_WRITER_FIXTURES")
+	if dir == "" {
+		t.Skip("DNBG_WRITER_FIXTURES is unset: the writer's fixtures are dnbg-plugins', whose CI runs this test against a pinned commit of this repo")
+	}
+	return dir
+}
+
 // The labels dnbg-workflow's turn-end hook is tested to write, one per closing
-// line, in tests/hooks.bats: each validates and parses.
+// line, in dnbg-plugins' tests/hooks.bats: each validates and parses.
 func TestDnbgTurnEndLabels(t *testing.T) {
-	files, err := filepath.Glob("../../../tests/fixtures/inbox-ask/*.json")
+	files, err := filepath.Glob(filepath.Join(writerFixtures(t), "inbox-ask", "*.json"))
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no labels: %v", err)
 	}
@@ -364,9 +377,9 @@ func TestDnbgTurnEndLabels(t *testing.T) {
 }
 
 // The label dnbg-workflow's question hook is tested to write, in
-// tests/hooks.bats.
+// dnbg-plugins' tests/hooks.bats.
 func TestDnbgPromptLabel(t *testing.T) {
-	data, err := os.ReadFile("../../../tests/fixtures/inbox-prompt/label.json")
+	data, err := os.ReadFile(filepath.Join(writerFixtures(t), "inbox-prompt", "label.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

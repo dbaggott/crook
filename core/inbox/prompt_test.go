@@ -10,7 +10,7 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/herdr"
+	"github.com/dbaggott/crook/core/herdr"
 )
 
 // The prompt that the screen-claude-code-prompt-*.txt pages were recorded from.

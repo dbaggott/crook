@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/inbox"
+	"github.com/dbaggott/crook/core/inbox"
 )
 
 const (

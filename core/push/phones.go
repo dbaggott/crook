@@ -10,7 +10,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/inbox"
+	"github.com/dbaggott/crook/core/inbox"
 )
 
 // Check reports why r can't be registered, if it can't.

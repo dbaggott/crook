@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/inbox"
+	"github.com/dbaggott/crook/core/inbox"
 )
 
 // fakeGH answers every call with out, or err when set, and records the argv.

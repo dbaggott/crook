@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/dbaggott/dnbg-plugins/dnbg-inbox/protocol/ask-label.schema.json",
+  "$id": "https://github.com/dbaggott/crook/protocol/ask-label.schema.json",
   "title": "inbox.ask label",
   "description": "The value an agent's writer puts in the inbox.ask label on the agent's terminal (`hc label <t> inbox.ask=<json>`): whether the agent's turn has ended, and what it asks of the operator. When and what to write is the contract, contract.md beside this file.",
   "type": "object",

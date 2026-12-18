@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/dbaggott/dnbg-plugins/dnbg-inbox/protocol/prompt-label.schema.json",
+  "$id": "https://github.com/dbaggott/crook/protocol/prompt-label.schema.json",
   "title": "inbox.prompt label",
   "description": "The value an agent's writer puts in the inbox.prompt label on the agent's terminal (`hc label <t> inbox.prompt=<json>`) just before the agent's harness shows a prompt: the prompt's questions. When to write it is the contract, contract.md beside this file.",
   "type": "object",

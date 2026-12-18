@@ -18,10 +18,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/config"
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/herdr"
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/inbox"
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/push"
+	"github.com/dbaggott/crook/core/config"
+	"github.com/dbaggott/crook/core/herdr"
+	"github.com/dbaggott/crook/core/inbox"
+	"github.com/dbaggott/crook/core/push"
 )
 
 // Port is the localhost port the server listens on. install-inbox.sh
@@ -102,7 +102,7 @@ type press struct {
 // pusher too.
 func New(in *inbox.Inbox, events herdr.Streamer, access config.Server, pusher *push.Pusher, now func() time.Time, log *slog.Logger) (*Server, error) {
 	if access.Login == "" || access.Host == "" {
-		return nil, errors.New("no operator's Tailscale login and machine name are recorded; run dnbg-inbox/install-inbox.sh --serve")
+		return nil, errors.New("no operator's Tailscale login and machine name are recorded; run install-inbox.sh --serve from a checkout of crook")
 	}
 	return &Server{
 		inbox: in, events: events, access: access, pusher: pusher, now: now, log: log,

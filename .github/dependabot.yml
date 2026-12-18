@@ -1,0 +1,24 @@
+# Keeps the SHA-pinned actions in .github/workflows/ current, and the app's and
+# the core's dependencies, each of those two in one grouped pull request a
+# month. The pins it can't update are bumped by hand, and each says so where it
+# is set.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: gradle
+    directory: /surfaces/android
+    schedule:
+      interval: monthly
+    groups:
+      gradle:
+        patterns: ["*"]
+  - package-ecosystem: gomod
+    directory: /core
+    schedule:
+      interval: monthly
+    groups:
+      gomod:
+        patterns: ["*"]

@@ -2,7 +2,7 @@ package dev.dnbg.inbox
 
 import java.io.File
 
-/** The protocol's examples, read from dnbg-inbox/protocol/examples/ itself. */
+/** The protocol's examples, read from protocol/examples/ itself. */
 object Examples {
     private val dir = File(System.getProperty("protocol.examples")!!)
 

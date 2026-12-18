@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/dbaggott/dnbg-plugins/dnbg-inbox/protocol/register-request.schema.json",
+  "$id": "https://github.com/dbaggott/crook/protocol/register-request.schema.json",
   "title": "dnbg-inbox register request",
   "description": "The body of POST /v1/register on `dnbg-inbox serve`: a phone asks for pushes of this machine's cards. It replaces the phone's earlier registration.",
   "type": "object",

@@ -1,0 +1,120 @@
+name: CI
+
+# Working jobs and an aggregator. `lint` holds every quick check as a step; the
+# slower `bats` and `android` stand alone. `ci-required` aggregates them via
+# `needs:`, so branch protection only ever names the umbrella. A new quick check
+# is a step in `lint`; a new job also goes into `ci-required.needs`.
+#
+# Steps rather than jobs for the quick checks, because Actions bills each job
+# rounded up to the whole minute.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# One in-flight run per PR: a newer push supersedes the older run's verdict.
+# Push events get `run_id`, a group of one, because GitHub holds only one
+# pending entry per group, and each merge to main needs its own run.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Every step below is `!cancelled()` rather than the default, so one
+      # failure does not hide the next: a round of CI reports everything wrong
+      # at once, and the job still fails.
+      - name: Run shellcheck on all .sh files
+        if: ${{ !cancelled() }}
+        # Pinned to an exact shellcheck: the action downloads the `stable`
+        # release unless `version:` says otherwise, and Dependabot doesn't update
+        # that input, so it is bumped by hand.
+        uses: ludeeus/action-shellcheck@00cae500b08a931fb5698e11e79bfbd38e612a38 # 2.0.0
+        with:
+          scandir: '.'
+          version: v0.11.0
+
+      - name: Lint the workflow files
+        if: ${{ !cancelled() }}
+        # A broken workflow fails before any job exists, and the release
+        # workflow runs only after a merge, so static analysis is the only check
+        # before merge. actionlint also runs shellcheck over `run:` blocks.
+        # Dependabot does not update `docker://` references
+        # (https://github.com/dependabot/dependabot-core/issues/8362), so the
+        # digest is bumped by hand. `-verbose` prints the files it collected,
+        # so a pass shows it checked something.
+        uses: docker://rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 # 1.7.12, bumped by hand
+        with:
+          args: -verbose
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: ${{ !cancelled() }}
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+
+      - name: Vet and test the core
+        if: ${{ !cancelled() }}
+        working-directory: core
+        run: |
+          set -euo pipefail
+          go vet ./...
+          go test ./...
+
+      - name: Test the Herdr mod's item handling
+        if: ${{ !cancelled() }}
+        working-directory: surfaces/herdr-mod
+        run: node --test test/inbox.test.js
+
+  bats:
+    name: bats
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Test the installer
+        # `npx` rather than a global install, which fails on the runner with
+        # EACCES. Pinned so a bats release cannot flap the check independently
+        # of the diff.
+        run: npx --yes bats@1.13.0 tests/
+
+  android:
+    # The Android app: it builds, its tests pass, and Android's linter finds no
+    # error. The runner image ships the Android SDK.
+    name: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: gradle
+      - name: Build, test and lint the app
+        run: surfaces/android/gradlew -p surfaces/android assembleDebug testDebugUnitTest lintDebug
+
+  ci-required:
+    # Single umbrella job. New jobs above gate merges by being added to
+    # `needs:` here.
+    if: always()
+    needs: [lint, bats, android]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify all required jobs succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ',') }}
+        run: |
+          set -euo pipefail
+          echo "needs.*.result = $RESULTS"
+          for r in ${RESULTS//,/ }; do
+            case "$r" in
+              success|skipped) ;;
+              *) echo "::error::dependency reported '$r'"; exit 1 ;;
+            esac
+          done

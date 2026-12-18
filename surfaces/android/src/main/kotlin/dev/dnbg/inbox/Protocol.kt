@@ -7,7 +7,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
-// The server's messages, as dnbg-inbox/protocol/ describes them.
+// The server's messages, as protocol/ describes them.
 
 const val PROTOCOL_VERSION = 2
 
@@ -155,7 +155,7 @@ private fun requireVersion(version: Int) {
 /** Which side to update when a machine's inbox speaks [version] of the protocol, or null when it speaks this app's. */
 fun versionProblem(version: Int): String? = when {
     version > PROTOCOL_VERSION -> "the machine's inbox is newer than this app. Update the app."
-    version < PROTOCOL_VERSION -> "the machine's inbox is older than this app. Update dnbg-inbox on it, as dnbg-inbox/README.md says."
+    version < PROTOCOL_VERSION -> "the machine's inbox is older than this app. Update dnbg-inbox on it, as crook's README says."
     else -> null
 }
 

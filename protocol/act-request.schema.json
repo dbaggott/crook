@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/dbaggott/dnbg-plugins/dnbg-inbox/protocol/act-request.schema.json",
+  "$id": "https://github.com/dbaggott/crook/protocol/act-request.schema.json",
   "title": "dnbg-inbox act request",
   "description": "The body of POST /v2/act on `dnbg-inbox serve`: one press, with what `dnbg-inbox act` takes.",
   "type": "object",

@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/inbox"
+	"github.com/dbaggott/crook/core/inbox"
 )
 
 // Sender hands a message to Firebase.

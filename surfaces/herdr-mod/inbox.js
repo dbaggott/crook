@@ -2,7 +2,7 @@
 // `node --test` can load it: the item list's parsing, the snoozes, the cards a
 // press settled, the answers on a card, the argv of a press, what an `act` result means for the view, an agent's status color,
 // and the badge's text.
-// The protocol is dnbg-inbox/protocol/; nothing here decides what an agent
+// The protocol is protocol/; nothing here decides what an agent
 // needs.
 
 export const PROTOCOL_VERSION = 2;
@@ -42,8 +42,8 @@ export function parseItemList(stdout) {
   const list = JSON.parse(stdout);
   const version = list?.version;
   if (!Number.isInteger(version)) throw new Error("not an item list");
-  if (version > PROTOCOL_VERSION) throw new Error("its dnbg-inbox is newer than this mod. Update the mod, as dnbg-inbox/README.md says.");
-  if (version < PROTOCOL_VERSION) throw new Error("its dnbg-inbox is older than this mod. Update dnbg-inbox there, as dnbg-inbox/README.md says.");
+  if (version > PROTOCOL_VERSION) throw new Error("its dnbg-inbox is newer than this mod. Update the mod, as crook's README says.");
+  if (version < PROTOCOL_VERSION) throw new Error("its dnbg-inbox is older than this mod. Update dnbg-inbox there, as crook's README says.");
   if (!Array.isArray(list.items)) throw new Error("not an item list");
   return list.items;
 }

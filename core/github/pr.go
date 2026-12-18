@@ -16,14 +16,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/inbox"
+	"github.com/dbaggott/crook/core/inbox"
 )
 
 // PRKind is the subject kind of a GitHub pull request, which actions on a PR
 // key on.
 const PRKind = inbox.SubjectGitHubPR
 
-// prURL is the PR_URL pattern of dnbg-workflow/scripts/merge-command.sh. Its
+// prURL is the PR_URL pattern of
+// https://github.com/dbaggott/dnbg-plugins/blob/main/dnbg-workflow/scripts/merge-command.sh. Its
 // parts become `gh`'s argv, so only characters GitHub allows in a name get
 // through.
 var prURL = regexp.MustCompile(`^https://github\.com/([A-Za-z0-9_-]+/[A-Za-z0-9._-]+)/pull/([1-9][0-9]*)$`)
