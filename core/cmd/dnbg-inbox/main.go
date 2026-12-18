@@ -19,13 +19,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/config"
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/github"
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/herdr"
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/inbox"
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/push"
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/serve"
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/workflow"
+	"github.com/dbaggott/crook/core/config"
+	"github.com/dbaggott/crook/core/github"
+	"github.com/dbaggott/crook/core/herdr"
+	"github.com/dbaggott/crook/core/inbox"
+	"github.com/dbaggott/crook/core/push"
+	"github.com/dbaggott/crook/core/serve"
+	"github.com/dbaggott/crook/core/workflow"
 )
 
 const usage = `usage:

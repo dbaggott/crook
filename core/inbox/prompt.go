@@ -10,7 +10,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/herdr"
+	"github.com/dbaggott/crook/core/herdr"
 )
 
 // PromptLabelKey is the terminal label a workflow writes the questions of a

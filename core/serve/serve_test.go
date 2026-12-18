@@ -19,10 +19,10 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/config"
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/herdr"
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/inbox"
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/push"
+	"github.com/dbaggott/crook/core/config"
+	"github.com/dbaggott/crook/core/herdr"
+	"github.com/dbaggott/crook/core/inbox"
+	"github.com/dbaggott/crook/core/push"
 )
 
 // fakeHC is agent t1, whose label has two asks, a and b, and agent t2, whose

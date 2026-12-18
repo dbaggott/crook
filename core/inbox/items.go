@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/herdr"
+	"github.com/dbaggott/crook/core/herdr"
 )
 
 // Agent states, as Herdr reports them.

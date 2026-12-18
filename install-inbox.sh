@@ -48,10 +48,10 @@ if $from_main; then
   # The first entry of git worktree list is the main checkout, or the bare
   # repository when there is none.
   main=$(git -C "$here" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
-  if [ -n "$main" ] && [ -d "$main/dnbg-inbox/core" ]; then
-    src="$main/dnbg-inbox"
+  if [ -n "$main" ] && [ -d "$main/core" ]; then
+    src=$main
   else
-    echo "install-inbox.sh: found no main checkout with dnbg-inbox/core; pull it, or run with --here to install from $here" >&2
+    echo "install-inbox.sh: found no main checkout with core/; pull it, or run with --here to install from $here" >&2
     exit 1
   fi
 fi
@@ -91,7 +91,8 @@ serve_exit_timeout=300
 # record_access <login> <host>: records who may use the server and the name it
 # answers to, keeping the config file's other keys, its mode and a symlink to
 # it. A file that is not a JSON object is replaced, as
-# dnbg-workflow/scripts/record-merge-performer.sh does.
+# https://github.com/dbaggott/dnbg-plugins/blob/main/dnbg-workflow/scripts/record-merge-performer.sh
+# does.
 record_access() {
   local file current new
   file="${XDG_CONFIG_HOME:-$HOME/.config}/dnbg-inbox/config.json"

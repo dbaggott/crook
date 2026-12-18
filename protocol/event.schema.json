@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/dbaggott/dnbg-plugins/dnbg-inbox/protocol/event.schema.json",
+  "$id": "https://github.com/dbaggott/crook/protocol/event.schema.json",
   "title": "dnbg-inbox event",
   "description": "What a push to a phone holds: one change to one machine's cards. It is sealed for the phone's public key with Tink's hybrid encryption, under the context info `dnbg-inbox push`, and goes in base64 as `push`, the one entry of a Firebase message's data. examples/sealed/event.card.json is event.card.json sealed, with a key that opens it.",
   "type": "object",

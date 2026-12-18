@@ -1,4 +1,4 @@
-module github.com/dbaggott/dnbg-plugins/dnbg-inbox/core
+module github.com/dbaggott/crook/core
 
 go 1.25.0
 

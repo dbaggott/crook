@@ -1,7 +1,7 @@
 package dev.dnbg.inbox
 
 // How the cards are worded and answered, following
-// dnbg-inbox/surfaces/herdr-mod/inbox.js, so that a card reads the same on
+// surfaces/herdr-mod/inbox.js, so that a card reads the same on
 // both surfaces.
 
 /** Names a card across machines: two can both have a terminal `t2`. */

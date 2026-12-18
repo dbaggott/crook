@@ -24,8 +24,8 @@ const CARD_GAP = 12;
 const CARD_PAD = 10;
 // Herdr started from the Dock runs programs with the login shell's PATH, not
 // an interactive shell's.
-const NOT_STARTED_HINT = "If dnbg-inbox is not installed there, install it into a folder on that machine's login-shell PATH, as dnbg-inbox/README.md says.";
-const NOTIFIER_MISSING = "No banners: the notifier is not installed. Run dnbg-inbox/surfaces/herdr-mod/notifier.sh, as dnbg-inbox/README.md says.";
+const NOT_STARTED_HINT = "If dnbg-inbox is not installed there, install it into a folder on that machine's login-shell PATH, as crook's README says.";
+const NOTIFIER_MISSING = "No banners: the notifier is not installed. Run surfaces/herdr-mod/notifier.sh from a checkout of crook, as its README says.";
 const HERDR_APP_MISSING = "Banners can't show their agent: herdr-app is not on the login-shell PATH.";
 // The running copy's last fetch, for the drawing copies: { cards, failures,
 // notices, asked, read }, where asked is the refresh request the fetch started

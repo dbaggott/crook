@@ -1,6 +1,6 @@
 // Package config names dnbg-inbox's files on this machine, and reads the one
 // that says how it is set up. The core writes none of that one: dnbg-workflow's
-// scripts/record-merge-performer.sh and dnbg-inbox/install-inbox.sh each
+// scripts/record-merge-performer.sh and install-inbox.sh each
 // write their own keys and keep the rest.
 package config
 

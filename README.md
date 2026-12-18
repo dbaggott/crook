@@ -1,16 +1,19 @@
-# dnbg-inbox
+# crook
 
-An operator inbox for coding agents running under [Herdr](https://herdr.dev):
+Crook is an operator inbox for coding agents running under [Herdr](https://herdr.dev):
 a queue of cards, one for each agent that needs the operator, holding
 everything its current turn asks, with buttons that act on it and a box to
 answer each ask. Its design is
 [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
-It is not a Claude Code plugin, and the marketplace does not list it.
+The agents' side of it, the hooks that write what each turn asks, is
+dnbg-workflow in [dnbg-plugins](https://github.com/dbaggott/dnbg-plugins). Its
+command, its config folder and the Android app's package keep the name
+`dnbg-inbox` for now.
 
 ## Layout
 
-- `core/`: the Go module `github.com/dbaggott/dnbg-plugins/dnbg-inbox/core`,
+- `core/`: the Go module `github.com/dbaggott/crook/core`,
   whose `dnbg-inbox` command runs on the machine the agents run on.
 - `protocol/`: JSON Schemas, with example files under `protocol/examples/`,
   for what crosses the boundary between the core and the agents and surfaces
@@ -30,7 +33,7 @@ It is not a Claude Code plugin, and the marketplace does not list it.
 
 ## Harnesses
 
-dnbg-workflow writes the inbox contract
+[dnbg-workflow](https://github.com/dbaggott/dnbg-plugins) writes the inbox contract
 ([`protocol/contract.md`](protocol/contract.md)) for these harnesses. It writes
 the label on the Herdr terminal whose foreground process group ran the hook,
 and on no terminal when none did, as for a hook run by a server shared
@@ -77,7 +80,7 @@ between sessions in a process group of its own:
 On each machine, from a checkout of this repo, with Go on `PATH`:
 
 ```bash
-dnbg-inbox/install-inbox.sh
+./install-inbox.sh
 ```
 
 It builds the core into `~/.local/bin`, or the folder `DNBG_INBOX_BIN` names,
@@ -100,7 +103,7 @@ To reach this Mac's cards from another of your devices over
 [Tailscale](https://tailscale.com), add `--serve`:
 
 ```bash
-dnbg-inbox/install-inbox.sh --serve
+./install-inbox.sh --serve
 ```
 
 Tailscale must be signed in, and HTTPS certificates enabled for the tailnet
@@ -132,10 +135,10 @@ rm ~/Library/LaunchAgents/dev.dnbg.inbox-server.plist
 On a machine with agents and no checkout, install the core alone:
 
 ```bash
-GOBIN=<dir> go install github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/cmd/dnbg-inbox@<commit>
+GOBIN=<dir> go install github.com/dbaggott/crook/core/cmd/dnbg-inbox@<commit>
 ```
 
-`<commit>` is a commit of this repo: its tags name plugin releases, not Go
+`<commit>` is a commit of this repo: its tags name app releases, not Go
 module versions. `<dir>` is a folder on the login shell's `PATH`.
 
 ## Use
@@ -225,7 +228,7 @@ what those do, for running them by hand.
 
 Banners go through a notifier installed once per Mac, which needs Homebrew's
 `terminal-notifier` (`brew install terminal-notifier`).
-`dnbg-inbox/surfaces/herdr-mod/notifier.sh` installs
+`surfaces/herdr-mod/notifier.sh` installs
 `~/Applications/Herdr Inbox.app`, a copy of terminal-notifier with Herdr's
 icon, and posts a test banner, which makes macOS ask whether to allow
 notifications from Herdr Inbox. Allow them. They then have their own entry,
@@ -272,8 +275,10 @@ update instead of showing that machine's cards.
 To install it, on a phone with Android 12 or later, signed in to your tailnet:
 
 1. In the phone's browser, open
-   [the app's releases](https://github.com/dbaggott/dnbg-plugins/releases?q=inbox-android)
-   and download `dnbg-inbox.apk` from the newest. Open it, and allow the
+   [the app's releases](https://github.com/dbaggott/crook/releases)
+   and download `dnbg-inbox.apk` from the newest. Releases 1 to 5 were
+   published from [dnbg-plugins](https://github.com/dbaggott/dnbg-plugins/releases?q=inbox-android),
+   and each one since installs over them. Open it, and allow the
    browser to install apps when Android asks.
 2. Open the app, type a machine's full Tailscale name, such as
    `mac.tail1234.ts.net`, and press Add. Machines, at the top, adds and
@@ -321,7 +326,7 @@ your Firebase project, in `~/.config/dnbg-inbox/firebase-key.json` (under
 gcloud auth login
 (umask 077 && gcloud iam service-accounts keys create ~/.config/dnbg-inbox/firebase-key.json --iam-account=<email>)
 gcloud auth revoke <Google account>
-dnbg-inbox/install-inbox.sh
+./install-inbox.sh
 ```
 
 `<email>` is the project's service account that may send messages. The last
@@ -351,10 +356,10 @@ a project of your own:
 ## Develop
 
 ```bash
-(cd dnbg-inbox/core && go vet ./... && go test ./...)
-(cd dnbg-inbox/surfaces/herdr-mod && node --test test/inbox.test.js && herdr-app check .)
-dnbg-inbox/surfaces/android/gradlew -p dnbg-inbox/surfaces/android testDebugUnitTest lintDebug
-dnbg-inbox/surfaces/android/gradlew -p dnbg-inbox/surfaces/android installDebug
+(cd core && go vet ./... && go test ./...)
+(cd surfaces/herdr-mod && node --test test/inbox.test.js && herdr-app check .)
+surfaces/android/gradlew -p surfaces/android testDebugUnitTest lintDebug
+surfaces/android/gradlew -p surfaces/android installDebug
 ```
 
 The core's tests run against a fake `hc` and `gh` and validate the examples

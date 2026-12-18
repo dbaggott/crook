@@ -16,9 +16,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/config"
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/github"
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/inbox"
+	"github.com/dbaggott/crook/core/config"
+	"github.com/dbaggott/crook/core/github"
+	"github.com/dbaggott/crook/core/inbox"
 )
 
 // ScriptsEnv names a performer directory to use in place of the one setup

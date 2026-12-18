@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/herdr"
+	"github.com/dbaggott/crook/core/herdr"
 )
 
 // fakeHC answers `hc` calls from an in-memory set of terminals, applies

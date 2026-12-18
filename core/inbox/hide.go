@@ -1,6 +1,6 @@
 package inbox
 
-import "github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/herdr"
+import "github.com/dbaggott/crook/core/herdr"
 
 // HiddenKey is the label on an agent's terminal that holds the id of the card
 // the operator dismissed. The id holds the agent's pid and turn, so the

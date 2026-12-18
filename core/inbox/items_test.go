@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/herdr"
+	"github.com/dbaggott/crook/core/herdr"
 )
 
 // twoAsks is an ended label of two asks, each with an id, at turn.

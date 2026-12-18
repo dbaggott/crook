@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dbaggott/dnbg-plugins/dnbg-inbox/core/herdr"
+	"github.com/dbaggott/crook/core/herdr"
 )
 
 // Press is one button press: an action on an item, with the operator's input.
