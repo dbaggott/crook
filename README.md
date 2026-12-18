@@ -276,7 +276,7 @@ To install it, on a phone with Android 12 or later, signed in to your tailnet:
 
 1. In the phone's browser, open
    [the app's releases](https://github.com/dbaggott/crook/releases)
-   and download `dnbg-inbox.apk` from the newest. Releases 1 to 5 were
+   and download `crook.apk` from the newest. Releases 1 to 5 were
    published from [dnbg-plugins](https://github.com/dbaggott/dnbg-plugins/releases?q=inbox-android),
    and each one since installs over them. Open it, and allow the
    browser to install apps when Android asks.
