@@ -28,7 +28,7 @@ fun marks(fault: Fault, phone: Boolean?): Map<Need, Mark> {
         val reached = fault.reached
         when {
             need == Need.PHONE -> if (phoneUp) Mark.UP else if (phone == false) Mark.DOWN else Mark.UNKNOWN
-            need == fault.down -> if (phoneUp) Mark.DOWN else Mark.UNKNOWN
+            need == fault.down -> Mark.DOWN
             reached != null && need <= reached -> Mark.UP
             else -> Mark.UNKNOWN
         }
@@ -50,7 +50,9 @@ fun hintText(fault: Fault, phone: Boolean?): String? = when {
     else -> when (fault) {
         Fault.NAME -> "The name doesn't resolve. Check that it is the machine's full Tailscale name" +
             if (phone == true) "." else ", that this phone is connected to Tailscale, and that Tailscale's settings let crook use it."
-        Fault.SILENT -> null
+        Fault.SILENT -> "No connection to it was made in time. The machine may be asleep or off Tailscale, or up with nothing published at port $SERVER_PORT, behind a firewall that drops the connection instead of refusing it" +
+            (if (phone == true) "." else ", or this phone may not be reaching Tailscale.") +
+            " If Tailscale shows the machine connected, install.sh --serve on it publishes the server."
         Fault.UNPUBLISHED -> "The machine is up, but nothing is published at port $SERVER_PORT. install.sh --serve on it publishes the server."
         Fault.SERVER -> "Tailscale answered for crook's server, which isn't running. install.sh --serve on it starts it again, and its log says why it stopped."
         Fault.STUCK -> "crook's server took the request but didn't answer in time, so it may be stuck. Its log says what it was doing, and install.sh --serve on it restarts it."

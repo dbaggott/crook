@@ -189,14 +189,17 @@ enum class Need { PHONE, MACHINE, PUBLISHED, SERVER, HERDR }
  * Where a read of a machine's cards most likely broke, as far as how it failed
  * shows: [reached] is the last [Need] known to be up, and [down] the one that
  * is down, if any. A machine that answered is up. A failure with no answer
- * can't tell the phone's side from the machine's: [down] is the machine's,
- * when the phone is known to be fine.
+ * marks nothing down: it can't tell the phone's side from the machine's.
  */
 enum class Fault(val reached: Need?, val down: Need? = null) {
     /** Its name did not resolve: misspelt, or this phone is off the tailnet. Tailscale resolves a machine that is off too. */
     NAME(null),
-    /** Nothing took the connection in time. */
-    SILENT(null, Need.MACHINE),
+    /**
+     * No connection was made in time: the machine is asleep or off the
+     * tailnet, or up with nothing published at the port, behind a firewall
+     * that drops the connection rather than refusing it, as Windows' does.
+     */
+    SILENT(null),
     /** It refused the connection: up, with nothing published at the port. */
     UNPUBLISHED(Need.MACHINE, Need.PUBLISHED),
     /** Tailscale answered for the server, which is not running. */
@@ -215,6 +218,10 @@ enum class Fault(val reached: Need?, val down: Need? = null) {
     ;
 
     val answered: Boolean get() = reached != null
+
+    init {
+        require(down == null || answered) { "$name marks $down down without an answer" }
+    }
 }
 
 /** The machine answered, so it is up, but not with its cards, for [fault]. */
