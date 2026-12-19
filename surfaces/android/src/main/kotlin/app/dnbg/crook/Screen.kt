@@ -938,7 +938,7 @@ private fun SnoozeMenu(open: Boolean, onClose: () -> Unit, onSnooze: (millis: Lo
         for ((label, millis) in snoozeChoices(now)) {
             DropdownMenuItem(
                 text = { Text(label) },
-                trailingIcon = { Muted(timeText(now + millis)) },
+                trailingIcon = { Muted(DateUtils.formatDateTime(LocalContext.current, now + millis, DateUtils.FORMAT_SHOW_TIME)) },
                 onClick = {
                     onClose()
                     onSnooze(millis)
