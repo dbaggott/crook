@@ -2,7 +2,6 @@ package app.dnbg.crook
 
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.alpha
 import androidx.compose.runtime.rememberUpdatedState
@@ -10,6 +9,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.unit.Dp
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
@@ -163,7 +163,7 @@ fun InboxScreen(
                             // Room below it as below the Machines icon, so that the two line up.
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 BadgedBox(badge = { if (cards.isNotEmpty()) Badge { Text("${cards.size}") } }) { Icon(painterResource(R.drawable.inbox), "Inbox") }
-                                Box(Modifier.height(4.dp))
+                                Box(Modifier.height(3.dp))
                             }
                         },
                     )
@@ -207,16 +207,33 @@ val Machine.health: Health get() = when (link) {
     is Link.Failed -> Health.UNREACHABLE
 }
 
-/** The most machines [MachineBars] draws a bar for. */
-private const val MOST_BARS = 6
-
-/** A bar for each machine, in the color of how it is doing, up first: how many are up, read without a number. */
+/**
+ * A dash for each machine, in the color of how it is doing, up first, so that
+ * how many are up reads without a number. The dashes narrow as machines are
+ * added, and once too narrow to tell apart they become one bar, its colors in
+ * proportion.
+ */
 @Composable
 private fun MachineBars(machines: List<Machine>, modifier: Modifier = Modifier) {
     val healths = machines.map { it.health }.sortedBy { it.ordinal }
-    Row(modifier.height(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-        healths.take(MOST_BARS).forEach { Box(Modifier.size(7.dp, 3.dp).background(it.color, RoundedCornerShape(2.dp))) }
-        if (healths.size > MOST_BARS) Text("+", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val most = 7.dp
+    val total = (most + 2.dp) * 6
+    Canvas(modifier.size(total, 3.dp)) {
+        val count = healths.size
+        if (count == 0) return@Canvas
+        val gap = 2.dp.toPx()
+        val dash = minOf(most.toPx(), (size.width - gap * (count - 1)) / count)
+        val corner = CornerRadius(size.height / 2)
+        val tellApart = dash >= 2.dp.toPx()
+        val runs = if (tellApart) healths.map { it to 1 } else healths.groupBy { it }.map { (h, all) -> h to all.size }
+        val width = if (tellApart) dash * count + gap * (count - 1) else size.width
+        var x = (size.width - width) / 2
+        val each = if (tellApart) dash else (size.width - gap * (runs.size - 1)) / count
+        for ((health, n) in runs) {
+            val w = each * n
+            drawRoundRect(health.color, Offset(x, 0f), Size(w, size.height), corner)
+            x += w + gap
+        }
     }
 }
 
