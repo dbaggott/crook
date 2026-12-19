@@ -30,7 +30,8 @@
       ],
       "actions": [
         { "id": "jump", "label": "Jump", "kind": "navigate", "target": { "terminal": "cremini/t2" } },
-        { "id": "dismiss", "label": "Dismiss", "kind": "effect" }
+        { "id": "dismiss", "label": "Dismiss", "kind": "effect" },
+        { "id": "close", "label": "Close terminal", "kind": "effect" }
       ],
       "source": "status"
     },

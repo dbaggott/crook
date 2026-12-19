@@ -1,0 +1,45 @@
+{
+  "version": 3,
+  "items": [
+    {
+      "id": "t12:48810:w12:turn",
+      "agent": { "address": "t12", "where": "acme / 1", "title": "acme api issue 214", "harness": "claude-code", "status": "idle" },
+      "asks": [
+        {
+          "key": "fb92ce12",
+          "kind": "done",
+          "text": "nothing is running; this session can be closed",
+          "subject": { "url": "https://github.com/acme/api/pull/570", "kind": "github-pr" },
+          "actions": [
+            { "id": "open", "label": "Open", "kind": "navigate", "target": { "url": "https://github.com/acme/api/pull/570" } }
+          ]
+        }
+      ],
+      "actions": [
+        { "id": "reply", "label": "Reply", "kind": "effect", "input": "answers" },
+        { "id": "jump", "label": "Jump", "kind": "navigate", "target": { "terminal": "t12" } },
+        { "id": "dismiss", "label": "Dismiss", "kind": "effect" },
+        { "id": "close", "label": "Close terminal", "kind": "effect" }
+      ],
+      "source": "label"
+    },
+    {
+      "id": "t14:50112:w13:turn",
+      "agent": { "address": "t14", "where": "acme / 2", "title": "acme web", "harness": "claude-code", "status": "error" },
+      "asks": [
+        {
+          "key": "bd2fbd02",
+          "kind": "limited",
+          "text": "You've hit your limit · resets 3pm (America/Los_Angeles)",
+          "actions": []
+        }
+      ],
+      "actions": [
+        { "id": "reply", "label": "Reply", "kind": "effect", "input": "answers" },
+        { "id": "jump", "label": "Jump", "kind": "navigate", "target": { "terminal": "t14" } },
+        { "id": "dismiss", "label": "Dismiss", "kind": "effect" }
+      ],
+      "source": "label"
+    }
+  ]
+}

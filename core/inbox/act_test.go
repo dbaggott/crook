@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/dbaggott/crook/core/herdr"
 )
 
 func TestActStale(t *testing.T) {
@@ -164,5 +166,52 @@ func TestAgentTextNeverReachesACommand(t *testing.T) {
 	}
 	if !sent {
 		t.Error("reply sent nothing")
+	}
+}
+
+// Close ends and removes the terminal of a card that offers it, and is stale
+// on every other card.
+func TestClose(t *testing.T) {
+	limited := labelJSON(t, Label{Version: LabelVersion, Writer: "test", Pid: agentPid, Turn: 7, Ended: true, Asks: []LabelAsk{{Kind: KindLimited, Text: "limit"}}})
+	offers := []struct {
+		name string
+		term func() herdr.Terminal
+	}{
+		{"a done ask", func() herdr.Terminal { return agent("t1", StateDone, 7, map[string]string{LabelKey: doneLabel(t, 7)}) }},
+		{"a done ask of an idle agent", func() herdr.Terminal { return agent("t1", StateIdle, 7, map[string]string{LabelKey: doneLabel(t, 7)}) }},
+		{"the fallback card", func() herdr.Terminal { return agent("t1", StateDone, 7, nil) }},
+	}
+	for _, c := range offers {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFakeHC(c.term())
+			it := items(t, f)[0]
+			res := f.inbox().Act(t.Context(), Press{ItemID: it.ID, ActionID: ActClose})
+			want := [][]string{{"kill", "--json", "--", "t1"}, {"rm", "--json", "--", "t1"}}
+			if res.Result != ResultOK || !reflect.DeepEqual(f.writes(), want) {
+				t.Errorf("close = %+v, writes %q, want ok and %q", res, f.writes(), want)
+			}
+			if _, ok := f.terms["t1"]; ok {
+				t.Error("the terminal is still there")
+			}
+		})
+	}
+	refuses := []struct {
+		name string
+		term herdr.Terminal
+	}{
+		{"a done ask of a working agent", agent("t1", StateWorking, 7, map[string]string{LabelKey: doneLabel(t, 7)})},
+		{"a turn's card without a done ask", agent("t1", StateDone, 7, map[string]string{LabelKey: labelJSON(t, twoAsks(7))})},
+		{"the error card", agent("t1", StateError, 7, nil)},
+		{"a limited ask", agent("t1", StateError, 7, map[string]string{LabelKey: limited})},
+	}
+	for _, c := range refuses {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFakeHC(c.term)
+			it := items(t, f)[0]
+			res := f.inbox().Act(t.Context(), Press{ItemID: it.ID, ActionID: ActClose})
+			if res.Result != ResultStale || len(f.writes()) != 0 {
+				t.Errorf("close = %+v, writes %q, want stale and none", res, f.writes())
+			}
+		})
 	}
 }

@@ -20,7 +20,7 @@
         "required": ["kind", "text"],
         "additionalProperties": false,
         "properties": {
-          "kind": { "enum": ["question", "check", "merge"] },
+          "kind": { "enum": ["question", "check", "merge", "done", "limited"] },
           "text": { "type": "string", "minLength": 1 },
           "options": { "type": "array", "items": { "type": "string" } },
           "subject": { "description": "The URL the ask is about.", "type": "string", "pattern": "^https?://[^/]" },
