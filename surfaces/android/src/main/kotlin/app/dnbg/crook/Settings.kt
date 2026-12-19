@@ -17,14 +17,31 @@ enum class Alert(val label: String, val description: String) {
     OFF("Off", "No notifications: cards show only in the app"),
 }
 
-/** The operator's choices, with [machines] overriding [alert] for a machine. */
+/** What a machine changes of how all machines' cards notify: null keeps what all do. */
+@Serializable
+data class MachineSettings(val alert: Alert? = null, val sound: String? = null)
+
+/**
+ * The operator's choices, with [machines] overriding [alert] and [sound] for a
+ * machine. A sound is the URI of one Android can play, null for Android's
+ * default notification sound.
+ */
 @Serializable
 data class Settings(
     val theme: Theme = Theme.SYSTEM,
     val alert: Alert = Alert.SOUND,
-    val machines: Map<String, Alert> = emptyMap(),
+    val sound: String? = null,
+    val machines: Map<String, MachineSettings> = emptyMap(),
 ) {
-    fun alertOf(host: String): Alert = machines[host] ?: alert
+    fun alertOf(host: String): Alert = machines[host]?.alert ?: alert
+
+    fun soundOf(host: String): String? = machines[host]?.sound ?: sound
+
+    /** Changes [host]'s own settings by [to], and drops them once they change nothing. */
+    fun machine(host: String, to: (MachineSettings) -> MachineSettings): Settings {
+        val own = to(machines[host] ?: MachineSettings())
+        return copy(machines = if (own == MachineSettings()) machines - host else machines + (host to own))
+    }
 }
 
 /** The settings, kept in [file] as they change. */

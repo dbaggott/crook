@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
@@ -39,6 +40,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -55,7 +57,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -99,6 +101,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
@@ -136,8 +139,10 @@ class Handlers(
 class SettingsHandlers(
     val settings: Settings = Settings(),
     val change: ((Settings) -> Settings) -> Unit = {},
-    /** Opens Android's settings, where the sound and vibration of a card's notification are chosen. */
-    val chooseSound: () -> Unit = {},
+    /** Opens Android's settings of the app's notifications. */
+    val more: () -> Unit = {},
+    /** The name of a sound, as [Settings.sound] holds it. */
+    val soundTitle: (String?) -> String = { it ?: "Android default" },
 )
 
 private enum class Tab { INBOX, MACHINES, SETTINGS }
@@ -174,43 +179,44 @@ fun InboxScreen(
     Scaffold(
         bottomBar = {
             if (machines.isNotEmpty()) {
-                NavigationBar {
-                    NavigationBarItem(
-                        selected = tab == Tab.INBOX,
-                        onClick = { chosen = Tab.INBOX },
-                        modifier = Modifier.semantics { if (cards.isNotEmpty()) stateDescription = "${cards.size} waiting" },
-                        icon = {
-                            // Room below it as below the Machines icon, so that the two line up.
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // Shorter than Material's bar, to leave the inbox more room.
+                Surface(color = NavigationBarDefaults.containerColor, tonalElevation = NavigationBarDefaults.Elevation) {
+                    Row(Modifier.fillMaxWidth().navigationBarsPadding().height(56.dp).selectableGroup()) {
+                        NavigationBarItem(
+                            selected = tab == Tab.INBOX,
+                            onClick = { chosen = Tab.INBOX },
+                            modifier = Modifier.semantics {
+                                // An item with a label takes its name from the label, which here has none.
+                                contentDescription = "Inbox"
+                                if (cards.isNotEmpty()) stateDescription = "${cards.size} waiting"
+                            },
+                            icon = {
                                 BadgedBox(badge = { if (cards.isNotEmpty()) Badge(Modifier.clearAndSetSemantics {}) { Text("${cards.size}") } }) {
-                                    Icon(painterResource(R.drawable.inbox), "Inbox")
+                                    Icon(painterResource(R.drawable.inbox), null)
                                 }
-                                Box(Modifier.height(3.dp))
-                            }
-                        },
-                    )
-                    val counts = Health.entries.associateWith { health -> machines.count { it.health == health } }.filterValues { it > 0 }
-                    NavigationBarItem(
-                        selected = tab == Tab.MACHINES,
-                        onClick = { chosen = Tab.MACHINES },
-                        icon = {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Icon(painterResource(R.drawable.machines), "Machines")
-                                MachineBars(machines)
-                            }
-                        },
-                        modifier = Modifier.semantics { stateDescription = countsText(counts) },
-                    )
-                    NavigationBarItem(
-                        selected = tab == Tab.SETTINGS,
-                        onClick = { chosen = Tab.SETTINGS },
-                        icon = {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Icon(painterResource(R.drawable.settings), "Settings")
-                                Box(Modifier.height(3.dp))
-                            }
-                        },
-                    )
+                            },
+                            // Each tab has a line below its indicator as tall as the Machines tab's bars, so that the icons line up.
+                            label = { Box(Modifier.height(BARS_HEIGHT)) },
+                        )
+                        val counts = Health.entries.associateWith { health -> machines.count { it.health == health } }.filterValues { it > 0 }
+                        NavigationBarItem(
+                            selected = tab == Tab.MACHINES,
+                            onClick = { chosen = Tab.MACHINES },
+                            icon = { Icon(painterResource(R.drawable.machines), null) },
+                            label = { MachineBars(machines) },
+                            modifier = Modifier.semantics {
+                                contentDescription = "Machines"
+                                stateDescription = countsText(counts)
+                            },
+                        )
+                        NavigationBarItem(
+                            selected = tab == Tab.SETTINGS,
+                            onClick = { chosen = Tab.SETTINGS },
+                            icon = { Icon(painterResource(R.drawable.settings), null) },
+                            modifier = Modifier.semantics { contentDescription = "Settings" },
+                            label = { Box(Modifier.height(BARS_HEIGHT)) },
+                        )
+                    }
                 }
             }
         },
@@ -245,6 +251,8 @@ val Machine.health: Health get() = when (val link = link) {
     is Link.Failed -> if (link.answered) Health.NOT_SERVING else Health.UNREACHABLE
 }
 
+private val BARS_HEIGHT = 3.dp
+
 /**
  * A dash for each machine, in the color of how it is doing, up first, so that
  * how many are up reads without a number. The dashes narrow as machines are
@@ -256,7 +264,7 @@ private fun MachineBars(machines: List<Machine>, modifier: Modifier = Modifier) 
     val healths = machines.map { it.health }.sortedBy { it.ordinal }
     val most = 7.dp
     val total = (most + 2.dp) * 6
-    Canvas(modifier.size(total, 3.dp)) {
+    Canvas(modifier.size(total, BARS_HEIGHT)) {
         val count = healths.size
         if (count == 0) return@Canvas
         val gap = 2.dp.toPx()

@@ -8,14 +8,19 @@ import android.app.RemoteInput
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Bundle
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 
-/** The channel of cards that alert: its sound and vibration are chosen in Android's settings. */
-const val CHANNEL = "cards"
+/** The channel of cards that alert with Android's default sound. */
+private const val CHANNEL = "cards"
 private const val SILENT_CHANNEL = "cards-silent"
+
+/** Starts the id of the channel of cards that alert with a sound of the operator's choice: Android fixes a channel's sound once it exists. */
+private const val SOUND_CHANNEL = "cards-sound-"
 private const val MAX_BUTTONS = 3
 
 /** Android keeps no more of a notification's text, in characters. */
@@ -115,8 +120,8 @@ data class Shown(
  */
 class Notifications(
     private val context: Context,
-    /** How the cards of a machine alert. */
-    private val alertOf: (host: String) -> Alert = { Alert.SOUND },
+    /** How the cards of each machine notify. */
+    private val settings: () -> Settings = { Settings() },
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val manager = context.getSystemService(NotificationManager::class.java).also {
@@ -145,7 +150,7 @@ class Notifications(
                 if (snoozed != null && snoozed.covers(card)) return
                 // An unread card may be any prompt of its agent, so a blocked one that shows stays.
                 if (card.unread && shown?.card?.isBlocked == true) return
-                if (alertOf(host) == Alert.OFF) return
+                if (settings().alertOf(host) == Alert.OFF) return
                 post(Shown(host, card, event.time, now()), alert = true)
             }
             Event.GONE -> showing[event.agent]?.takeIf { event.time > it.time }?.let(::cancel)
@@ -173,7 +178,7 @@ class Notifications(
     /** Posts [card] of [host], as of [time], with a sound: a snooze of it is up. */
     @Synchronized
     fun snoozeUp(host: String, card: Item, time: Long) {
-        if (alertOf(host) == Alert.OFF) return
+        if (settings().alertOf(host) == Alert.OFF) return
         post(Shown(host, card, time, now()), alert = true)
     }
 
@@ -189,11 +194,34 @@ class Notifications(
         showing(host).values.forEach(::cancel)
     }
 
-    /** Takes away the notifications of every machine whose cards no longer notify. */
+    /**
+     * Brings the notifications in line with the settings: takes away those of
+     * every one of [hosts] whose cards no longer notify, and the channels of
+     * sounds no longer chosen.
+     */
     @Synchronized
-    fun silenced(hosts: Collection<String>) {
-        hosts.filter { alertOf(it) == Alert.OFF }.forEach(::forget)
+    fun settled(hosts: Collection<String>) {
+        val now = settings()
+        hosts.filter { now.alertOf(it) == Alert.OFF }.forEach(::forget)
+        val used = (listOf(now.sound) + now.machines.values.map { it.sound }).map(::soundChannel).toSet()
+        manager.notificationChannels.filter { it.id.startsWith(SOUND_CHANNEL) && it.id !in used }.forEach { manager.deleteNotificationChannel(it.id) }
     }
+
+    /** The channel of [host]'s cards, made when it is the first with its sound. */
+    private fun channelOf(host: String): String {
+        val now = settings()
+        if (now.alertOf(host) == Alert.SILENT) return SILENT_CHANNEL
+        val sound = now.soundOf(host)
+        val id = soundChannel(sound)
+        if (sound != null && manager.getNotificationChannel(id) == null) {
+            val channel = NotificationChannel(id, "Cards: ${soundTitle(context, sound)}", NotificationManager.IMPORTANCE_HIGH)
+            channel.setSound(Uri.parse(sound), AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build())
+            manager.createNotificationChannel(channel)
+        }
+        return id
+    }
+
+    private fun soundChannel(sound: String?) = if (sound == null) CHANNEL else SOUND_CHANNEL + sound.hashCode().toUInt().toString(16)
 
     /** Says that some cards may have been missed. Tapping it opens the app. */
     fun missed() {
@@ -250,8 +278,7 @@ class Notifications(
         val (host, card) = shown
         val text = notificationText(card)
         val extras = Bundle().apply { putString(EXTRA_SHOWN, wire.encodeToString(Shown.serializer(), shown)) }
-        val channel = if (alertOf(host) == Alert.SILENT) SILENT_CHANNEL else CHANNEL
-        val built = Notification.Builder(context, channel)
+        val built = Notification.Builder(context, channelOf(host))
             .setSmallIcon(R.drawable.notification)
             .setOnlyAlertOnce(!alert)
             .setContentIntent(
@@ -303,3 +330,7 @@ class Notifications(
         }
     }
 }
+
+/** The name of the sound [sound], as Android's settings show it. */
+fun soundTitle(context: Context, sound: String?): String =
+    if (sound == null) "Android default" else RingtoneManager.getRingtone(context, Uri.parse(sound))?.getTitle(context) ?: "Unknown"

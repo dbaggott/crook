@@ -41,9 +41,11 @@ class NotificationsTest {
     private var clock = 10_000L
     private lateinit var notifications: Notifications
 
+    private var settings = Settings()
+
     @Before
     fun start() {
-        notifications = Notifications(context, now = { clock })
+        notifications = Notifications(context, settings = { settings }, now = { clock })
     }
 
     private val reply = Action("reply", "Reply", "effect", "answers")
@@ -72,6 +74,31 @@ class NotificationsTest {
 
     /** Whether posting [n] over one that shows makes no sound. */
     private fun silent(n: Notification) = n.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0
+
+    @Test
+    fun `a machine's own sound has a channel of its own, which goes once no machine has that sound`() {
+        val gong = "content://media/internal/audio/media/7"
+        settings = Settings().machine(HOST) { it.copy(sound = gong) }
+        cardEvent(card("w1"))
+        val channel = manager.getNotificationChannel(showing().getValue("t1").channelId)
+        assertEquals(gong, channel.sound.toString())
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
+        settings = Settings()
+        notifications.settled(listOf(HOST))
+        assertNull(manager.getNotificationChannel(channel.id))
+    }
+
+    @Test
+    fun `a silent machine's cards show without a sound, and an off one's not at all`() {
+        settings = Settings().machine(HOST) { it.copy(alert = Alert.SILENT) }
+        cardEvent(card("w1"))
+        assertEquals(NotificationManager.IMPORTANCE_LOW, manager.getNotificationChannel(showing().getValue("t1").channelId).importance)
+        settings = settings.machine(HOST) { it.copy(alert = Alert.OFF) }
+        notifications.settled(listOf(HOST))
+        assertEquals(emptyMap<String, Notification>(), showing())
+        cardEvent(card("w2"))
+        assertEquals(emptyMap<String, Notification>(), showing())
+    }
 
     @Test
     fun `an agent has one notification, which its next card replaces with a sound`() {

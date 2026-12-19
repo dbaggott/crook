@@ -1,6 +1,7 @@
 package app.dnbg.crook
 
 import android.app.Application
+import android.app.UiModeManager
 import android.content.Context
 import android.util.Log
 import androidx.work.CoroutineWorker
@@ -30,7 +31,7 @@ class InboxApp : Application(), CoroutineScope by MainScope() {
 
     val settings by lazy { SettingsStore(File(filesDir, "settings.json")) }
 
-    val notifications by lazy { Notifications(this, alertOf = { settings.settings.value.alertOf(it) }) }
+    val notifications by lazy { Notifications(this, settings = { settings.settings.value }) }
 
     val inbox by lazy {
         val http = OkHttpClient()
@@ -55,8 +56,20 @@ class InboxApp : Application(), CoroutineScope by MainScope() {
 
     override fun onCreate() {
         super.onCreate()
+        // Android forgets it when the app is installed again.
+        applyTheme(settings.settings.value.theme)
         // Presses that Android ended the app in the middle of.
         presses.waiting().forEach { PressWorker.start(this, it) }
+    }
+
+    /** Has Android draw the app, its windows included, in [theme]. Android keeps it from then on. */
+    fun applyTheme(theme: Theme) {
+        val mode = when (theme) {
+            Theme.SYSTEM -> UiModeManager.MODE_NIGHT_AUTO
+            Theme.LIGHT -> UiModeManager.MODE_NIGHT_NO
+            Theme.DARK -> UiModeManager.MODE_NIGHT_YES
+        }
+        getSystemService(UiModeManager::class.java).setApplicationNightMode(mode)
     }
 
     /** Opens a push, the base64 of a sealed [Event], and applies it. */

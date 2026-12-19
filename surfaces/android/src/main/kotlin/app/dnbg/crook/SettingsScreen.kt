@@ -1,5 +1,12 @@
 package app.dnbg.crook
 
+import android.app.Activity
+import android.content.Intent
+import android.media.RingtoneManager
+import android.net.Uri
+import android.provider.Settings as AndroidSettings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,16 +34,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.core.content.IntentCompat
 
 /** The Settings tab: the theme, how cards notify, and how each machine's cards notify. */
 @Composable
 fun SettingsList(machines: List<Machine>, on: SettingsHandlers, notifying: Boolean) {
     val settings = on.settings
+    val pickSound = rememberSoundPicker { host, sound ->
+        on.change { s -> if (host == null) s.copy(sound = sound) else s.machine(host) { it.copy(sound = sound) } }
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Heading("Theme") }
         item {
@@ -77,10 +89,15 @@ fun SettingsList(machines: List<Machine>, on: SettingsHandlers, notifying: Boole
                 }
                 HorizontalDivider()
                 Column(
-                    Modifier.fillMaxWidth().clickable(onClick = on.chooseSound).padding(horizontal = 16.dp, vertical = 12.dp),
+                    Modifier.fillMaxWidth().clickable { pickSound(null, settings.sound, "Sound for cards") }.padding(horizontal = 16.dp, vertical = 12.dp),
                 ) {
-                    Text("Sound and vibration", style = MaterialTheme.typography.bodyLarge)
-                    Muted("Choose them in Android's settings")
+                    Text("Sound", style = MaterialTheme.typography.bodyLarge)
+                    Muted(on.soundTitle(settings.sound))
+                }
+                HorizontalDivider()
+                Column(Modifier.fillMaxWidth().clickable(onClick = on.more).padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text("Vibration and more", style = MaterialTheme.typography.bodyLarge)
+                    Muted("In Android's settings")
                 }
             }
         }
@@ -88,16 +105,21 @@ fun SettingsList(machines: List<Machine>, on: SettingsHandlers, notifying: Boole
             item {
                 Column {
                     Heading("Machines")
-                    Muted("A machine can notify differently from the rest, or be silenced.", Modifier.padding(horizontal = 8.dp))
+                    Muted("A machine can have a sound of its own, or be silenced.", Modifier.padding(horizontal = 8.dp))
                 }
             }
             item {
                 Card(Modifier.fillMaxWidth()) {
                     machines.sortedBy { it.host }.forEachIndexed { i, machine ->
                         if (i > 0) HorizontalDivider()
-                        MachineAlert(machine.host, settings) { alert ->
-                            on.change { s -> s.copy(machines = if (alert == null) s.machines - machine.host else s.machines + (machine.host to alert)) }
-                        }
+                        MachineSettingsRow(
+                            machine.host,
+                            settings,
+                            on.soundTitle,
+                            onAlert = { alert -> on.change { s -> s.machine(machine.host) { it.copy(alert = alert) } } },
+                            onSound = { sound -> on.change { s -> s.machine(machine.host) { it.copy(sound = sound) } } },
+                            onPickSound = { pickSound(machine.host, settings.soundOf(machine.host), "Sound for ${machineName(machine.host)}") },
+                        )
                     }
                 }
             }
@@ -109,24 +131,76 @@ fun SettingsList(machines: List<Machine>, on: SettingsHandlers, notifying: Boole
 private fun Heading(text: String) =
     Text(text, Modifier.padding(start = 8.dp, top = 12.dp, bottom = 4.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
 
-/** A machine and how its cards notify, which [onPick] changes: null is as all machines do. */
+/**
+ * A machine and how its cards notify: [onAlert] and [onSound] change that, and
+ * null is as all machines do.
+ */
 @Composable
-private fun MachineAlert(host: String, settings: Settings, onPick: (Alert?) -> Unit) {
-    val own = settings.machines[host]
-    var open by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(machineName(host), style = MaterialTheme.typography.bodyLarge)
-            Muted(host)
+private fun MachineSettingsRow(
+    host: String,
+    settings: Settings,
+    soundTitle: (String?) -> String,
+    onAlert: (Alert?) -> Unit,
+    onSound: (String?) -> Unit,
+    onPickSound: () -> Unit,
+) {
+    val own = settings.machines[host] ?: MachineSettings()
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)) {
+        Text(machineName(host), style = MaterialTheme.typography.bodyLarge)
+        Muted(host)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Muted("Notify", Modifier.weight(1f))
+            val all = "${settings.alert.label} (as all)"
+            Choice(own.alert?.label ?: all, listOf(all to { onAlert(null) }) + Alert.entries.map { alert -> alert.label to { onAlert(alert) } })
         }
-        Box {
-            TextButton({ open = true }) { Text(own?.label ?: "Default (${settings.alert.label})") }
-            DropdownMenu(open, { open = false }) {
-                DropdownMenuItem({ Text("Default (${settings.alert.label})") }, { onPick(null); open = false })
-                Alert.entries.forEach { alert ->
-                    DropdownMenuItem({ Text(alert.label) }, { onPick(alert); open = false })
-                }
+        if (settings.alertOf(host) == Alert.SOUND) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Muted("Sound", Modifier.weight(1f))
+                val all = "${soundTitle(settings.sound)} (as all)"
+                Choice(own.sound?.let(soundTitle) ?: all, listOf(all to { onSound(null) }, "Choose…" to onPickSound))
             }
         }
+    }
+}
+
+/** A button showing [current], which opens a menu of [options], each a label and what picking it does. */
+@Composable
+private fun Choice(current: String, options: List<Pair<String, () -> Unit>>) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton({ open = true }) { Text(current) }
+        DropdownMenu(open, { open = false }) {
+            options.forEach { (label, pick) -> DropdownMenuItem({ Text(label) }, { pick(); open = false }) }
+        }
+    }
+}
+
+/**
+ * Android's picker of notification sounds: calling the result with a host, or
+ * null for all machines, the sound it has now and the picker's title, has
+ * [onPicked] take the sound picked. Android's default sound is null.
+ */
+@Composable
+private fun rememberSoundPicker(onPicked: (host: String?, sound: String?) -> Unit): (String?, String?, String) -> Unit {
+    // Which machine the picker is open for: "" for all of them.
+    var picking by rememberSaveable { mutableStateOf<String?>(null) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val host = picking
+        picking = null
+        if (host == null || result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
+        val uri = result.data?.let { IntentCompat.getParcelableExtra(it, RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java) } ?: return@rememberLauncherForActivityResult
+        val sound = uri.toString().takeIf { uri != AndroidSettings.System.DEFAULT_NOTIFICATION_URI }
+        onPicked(host.ifEmpty { null }, sound)
+    }
+    return { host, sound, title ->
+        picking = host ?: ""
+        launcher.launch(
+            Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
+                .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_NOTIFICATION)
+                .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, sound?.let(Uri::parse) ?: AndroidSettings.System.DEFAULT_NOTIFICATION_URI)
+                .putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, title),
+        )
     }
 }
