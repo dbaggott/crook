@@ -2,6 +2,14 @@ package app.dnbg.crook
 
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.animation.animateColorAsState
@@ -275,15 +283,15 @@ private fun MachineList(
             if (!shown) continue
             items(group, key = { it.host }) { machine ->
                 if (editing == machine.host) {
-                    MachineForm(
-                        machine.host,
-                        "Save",
-                        onSave = { onReplace(machine.host, it); editing = null },
-                        onCancel = { editing = null },
+                    MachineForm(machine.host, "Save", onSave = { onReplace(machine.host, it); editing = null }, onCancel = { editing = null })
+                } else {
+                    MachineRow(
+                        machine,
+                        clock,
+                        onRetry = { onRetry(machine.host) },
+                        onEdit = { editing = machine.host; adding = false },
                         onRemove = { removing = machine.host },
                     )
-                } else {
-                    MachineRow(machine, clock, onRetry = { onRetry(machine.host) }, onEdit = { editing = machine.host; adding = false })
                 }
             }
         }
@@ -312,7 +320,7 @@ private fun MachineList(
  * so that a quick one is seen.
  */
 @Composable
-private fun MachineRow(machine: Machine, now: Long, onRetry: () -> Unit, onEdit: () -> Unit) {
+private fun MachineRow(machine: Machine, now: Long, onRetry: () -> Unit, onEdit: () -> Unit, onRemove: () -> Unit) {
     val resting = machine.offline
     val busy = rememberBusy(machine.reads, machine.reading)
     val stripe by animateColorAsState(if (busy) Health.CONNECTING.color else machine.health.color, label = "stripe")
@@ -325,7 +333,7 @@ private fun MachineRow(machine: Machine, now: Long, onRetry: () -> Unit, onEdit:
             Modifier
                 .fillMaxWidth()
                 .drawBehind { drawRect(stripe, size = Size(4.dp.toPx(), size.height)) }
-                .padding(start = 20.dp, top = 12.dp, bottom = 12.dp, end = 8.dp)
+                .padding(start = 20.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)
                 .alpha(if (resting) 0.7f else 1f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -342,7 +350,8 @@ private fun MachineRow(machine: Machine, now: Long, onRetry: () -> Unit, onEdit:
                 )
                 Muted(machineStatus(machine, now))
             }
-            TextButton(onClick = onEdit) { Text("Edit") }
+            IconButton(onEdit) { Icon(painterResource(R.drawable.edit), "Edit", Modifier.size(20.dp)) }
+            IconButton(onRemove) { Icon(painterResource(R.drawable.remove), "Remove", Modifier.size(20.dp)) }
         }
     }
 }
@@ -366,17 +375,23 @@ private fun rememberBusy(reads: Int, reading: Boolean): Boolean {
 
 /**
  * The field a machine's address is typed in, starting at [initial]. [onCancel]
- * is null when there is nothing to go back to, and [onRemove] when the machine
- * is not added yet.
+ * is null when there is nothing to go back to. It keeps itself in sight above
+ * the keyboard.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MachineForm(initial: String, save: String, onSave: (String) -> Unit, onCancel: (() -> Unit)?, onRemove: (() -> Unit)? = null) {
-    var typed by rememberSaveable { mutableStateOf(initial) }
-    val host = hostOf(typed)
+private fun MachineForm(initial: String, save: String, onSave: (String) -> Unit, onCancel: (() -> Unit)?) {
+    // The cursor starts at the end, where an address is changed.
+    var typed by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(initial, TextRange(initial.length))) }
+    val host = hostOf(typed.text)
     val done = { if (host != null) onSave(host) }
     val focus = remember { FocusRequester() }
     if (onCancel != null) LaunchedEffect(Unit) { focus.requestFocus() }
-    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    // The list shrinks as the keyboard rises, after the field took focus, so the form is brought back into sight then.
+    val inSight = remember { BringIntoViewRequester() }
+    val keyboard = WindowInsets.ime.getBottom(LocalDensity.current)
+    LaunchedEffect(keyboard) { if (keyboard > 0) inSight.bringIntoView() }
+    Column(Modifier.bringIntoViewRequester(inSight).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedTextField(
             value = typed,
             onValueChange = { typed = it },
@@ -396,10 +411,6 @@ private fun MachineForm(initial: String, save: String, onSave: (String) -> Unit,
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = done, enabled = host != null) { Text(save) }
             if (onCancel != null) TextButton(onCancel) { Text("Cancel") }
-            if (onRemove != null) {
-                Box(Modifier.weight(1f))
-                TextButton(onRemove) { Text("Remove", color = MaterialTheme.colorScheme.error) }
-            }
         }
     }
 }
