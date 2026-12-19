@@ -124,15 +124,22 @@ const val MORNING = 9
  * lasts: a few lengths, then until the next [MORNING] in [zone].
  */
 fun snoozeChoices(now: Long, zone: ZoneId = ZoneId.systemDefault()): List<Pair<String, Long>> {
-    val today = Instant.ofEpochMilli(now).atZone(zone)
-    val morning = today.toLocalDate().atTime(MORNING, 0).atZone(zone).let { if (it.isAfter(today)) it else it.plusDays(1) }
-    val label = if (morning.toLocalDate() == today.toLocalDate()) "This morning" else "Tomorrow morning"
+    val morning = untilNext(now, MORNING, 0, zone)
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val label = if (Instant.ofEpochMilli(now + morning).atZone(zone).toLocalDate() == today) "This morning" else "Tomorrow morning"
     return listOf(
         "15 minutes" to 15 * 60_000L,
         "1 hour" to 60 * 60_000L,
         "4 hours" to 240 * 60_000L,
-        label to morning.toInstant().toEpochMilli() - now,
+        label to morning,
     )
+}
+
+/** How long from [now] until the clock in [zone] next shows [hour]:[minute], today or else tomorrow. */
+fun untilNext(now: Long, hour: Int, minute: Int, zone: ZoneId = ZoneId.systemDefault()): Long {
+    val at = Instant.ofEpochMilli(now).atZone(zone)
+    val next = at.toLocalDate().atTime(hour, minute).atZone(zone).let { if (it.isAfter(at)) it else it.plusDays(1) }
+    return next.toInstant().toEpochMilli() - now
 }
 
 data class Machine(

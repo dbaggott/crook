@@ -1,5 +1,7 @@
 package app.dnbg.crook
 
+import android.app.TimePickerDialog
+import android.text.format.DateFormat
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
@@ -124,6 +126,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import java.time.LocalTime
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -600,7 +603,7 @@ private fun QueueList(machines: List<Machine>, cards: List<Card>, asleep: List<S
 private const val SNOOZED = "snoozed"
 private fun snoozedKey(one: Snoozed) = "snoozed ${one.card.key}"
 
-/** A snoozed card, folded to its agent and place and when it comes back, with Wake, which brings it back now. */
+/** A snoozed card, folded to its agent and place and when it comes back, with Wake, a struck-through Snooze, which brings it back now. */
 @Composable
 private fun SnoozedRow(one: Snoozed, machine: Machine, moves: ButtonMoves, onWake: () -> Unit) {
     val item = one.card.item
@@ -615,7 +618,9 @@ private fun SnoozedRow(one: Snoozed, machine: Machine, moves: ButtonMoves, onWak
                 PlaceLine(one.card.key.host, item.agent, machine)
                 Muted("Back at ${timeText(one.until)}")
             }
-            TextButton(onWake, moves.button("wake"), contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Wake") }
+            IconButton(onWake, moves.button("wake")) {
+                Icon(painterResource(R.drawable.wake), "Wake", Modifier.size(20.dp))
+            }
         }
     }
 }
@@ -971,9 +976,10 @@ private fun HerdrIcon(description: String, enabled: Boolean) {
     }
 }
 
-/** The snoozes a card offers, each with the time it ends, as a menu under the card's Snooze. */
+/** The snoozes a card offers, each with the time it ends, as a menu under the card's Snooze, ending on a time the operator picks. */
 @Composable
 private fun SnoozeMenu(open: Boolean, onClose: () -> Unit, onSnooze: (millis: Long) -> Unit) {
+    val context = LocalContext.current
     DropdownMenu(open, onClose) {
         val now = System.currentTimeMillis()
         Text("Snooze until", Modifier.padding(horizontal = 12.dp, vertical = 8.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
@@ -987,6 +993,20 @@ private fun SnoozeMenu(open: Boolean, onClose: () -> Unit, onSnooze: (millis: Lo
                 },
             )
         }
+        DropdownMenuItem(
+            text = { Text("Pick a time…") },
+            onClick = {
+                onClose()
+                val soon = LocalTime.now().plusHours(1)
+                TimePickerDialog(
+                    context,
+                    { _, hour, minute -> onSnooze(untilNext(System.currentTimeMillis(), hour, minute)) },
+                    soon.hour,
+                    0,
+                    DateFormat.is24HourFormat(context),
+                ).show()
+            },
+        )
     }
 }
 

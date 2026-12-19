@@ -276,8 +276,8 @@ herdr-app do layout.switch --name crook
 
 `surfaces/android/` shows the cards of every machine that runs
 [the server](#the-server) as one queue, drawn as the mod draws them. A snooze
-there keeps the card away on the phone alone, for a few lengths or until
-tomorrow morning, and folds it into Snoozed at the bottom of the queue, which
+there keeps the card away on the phone alone, for a few lengths, until
+tomorrow morning or until a time you pick, and folds it into Snoozed at the bottom of the queue, which
 says when it comes back and wakes it early. Each card's place ends on its
 machine, after a dot in the color of how that machine is doing. It reads each machine's cards
 when it is opened, with their facts read again, when a machine says that

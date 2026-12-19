@@ -253,8 +253,17 @@ class ScreenTest {
         click("Snoozed")
         screen.onNodeWithText(agentTitle(item.agent)).assertIsDisplayed()
         settle()
-        click("Wake")
+        screen.onNodeWithContentDescription("Wake").performClick()
         assertEquals(listOf(item.id), wakes)
+    }
+
+    @Test
+    fun `Pick a time asks for the time with Android's picker`() {
+        show("item-list.json", "turn")
+        screen.onNodeWithContentDescription("Snooze").performClick()
+        click("Pick a time…")
+        assertTrue(org.robolectric.shadows.ShadowDialog.getLatestDialog() is android.app.TimePickerDialog)
+        assertTrue(snoozes.isEmpty())
     }
 
     @Test

@@ -119,4 +119,12 @@ class QueueTest {
         assertEquals("This morning" to at(19, 9), morning(at(19, 2)))
         assertEquals("Tomorrow morning" to at(20, 9), morning(at(19, 9)))
     }
+
+    @Test
+    fun `a picked time is its next one, today or else tomorrow`() {
+        val zone = java.time.ZoneId.of("America/New_York")
+        fun at(day: Int, hour: Int, minute: Int = 0) = java.time.ZonedDateTime.of(2026, 12, day, hour, minute, 0, 0, zone).toInstant().toEpochMilli()
+        assertEquals(at(19, 17, 30) - at(19, 15), untilNext(at(19, 15), 17, 30, zone))
+        assertEquals(at(20, 14) - at(19, 15), untilNext(at(19, 15), 14, 0, zone))
+    }
 }
