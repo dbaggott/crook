@@ -239,16 +239,19 @@ func TestPromptCardByHarness(t *testing.T) {
 
 	harnesses["test-harness"] = noLongQuestions{}
 	t.Cleanup(func() { delete(harnesses, "test-harness") })
-	for long, want := range map[bool]int{false: 2, true: 1} {
-		qs := colourAndSize
-		if !long {
+	for _, c := range []struct {
+		long bool
+		want int
+	}{{false, 2}, {true, 1}} {
+		qs, s := colourAndSize, screen
+		if !c.long {
 			qs = changed(func(qs []PromptQuestion) { qs[0].Text = "Which colour?" })
-			screen = strings.Replace(screen, colourAndSize[0].Text, qs[0].Text, 1)
+			s = strings.Replace(s, colourAndSize[0].Text, qs[0].Text, 1)
 		}
-		f := promptOn(t, qs, screen)
+		f := promptOn(t, qs, s)
 		f.terms["t1"].Status.App = "test-harness"
-		if got := items(t, f)[0]; len(got.Asks) != want {
-			t.Errorf("long question %v: asks = %+v, want %d", long, got.Asks, want)
+		if got := items(t, f)[0]; len(got.Asks) != c.want {
+			t.Errorf("long question %v: asks = %+v, want %d", c.long, got.Asks, c.want)
 		}
 	}
 }
