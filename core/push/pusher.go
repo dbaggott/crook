@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/dbaggott/crook/core/inbox"
+	"github.com/dbaggott/crook/core/presence"
 )
 
 // Sender hands a message to Firebase.
@@ -23,14 +24,17 @@ const (
 	maxPause   = 5 * time.Minute
 )
 
-// Pusher publishes each change of an agent's card to every registered phone.
-// It keeps the cards last published in memory and stores nothing.
+// Pusher publishes each change of an agent's card, and whether someone is at
+// the machine, to every registered phone. It keeps the cards last published in
+// memory and stores nothing.
 type Pusher struct {
 	phones *Phones
 	// sender is nil on a machine with no usable key, which sends nothing.
 	sender  Sender
 	machine string
-	log     *slog.Logger
+	// presence is nil on a machine that can't tell whether someone is at it.
+	presence presence.Reader
+	log      *slog.Logger
 	// firstPause and maxPause are those of the package, but in tests.
 	firstPause, maxPause time.Duration
 
@@ -56,11 +60,13 @@ type delivery struct {
 	n      int
 }
 
-// NewPusher returns the pusher of the machine with this tailnet name. With a
-// nil sender it keeps the phones that register and sends them nothing.
-func NewPusher(phones *Phones, sender Sender, machine string, log *slog.Logger) *Pusher {
+// NewPusher returns the pusher of the machine with this tailnet name, which
+// reads with read whether someone is at it, unless read is nil. With a nil
+// sender it keeps the phones that register, sends them nothing, and reads
+// nothing.
+func NewPusher(phones *Phones, sender Sender, machine string, read presence.Reader, log *slog.Logger) *Pusher {
 	return &Pusher{
-		phones: phones, sender: sender, machine: machine, log: log,
+		phones: phones, sender: sender, machine: machine, presence: read, log: log,
 		firstPause: firstPause, maxPause: maxPause,
 		wake:   make(chan struct{}, 1),
 		latest: map[string]int{},
@@ -120,6 +126,23 @@ func (p *Pusher) Listed(items []inbox.Item, unread []string, time int64) {
 		e.Agents, e.Unread = agents, unread
 		events = append(events, e)
 	}
+	p.queueLocked(events)
+}
+
+// present publishes r.
+func (p *Pusher) present(r presence.Report) {
+	e := inbox.Event{Version: inbox.ProtocolVersion, Machine: p.machine, Time: r.At.UnixMilli(), Kind: inbox.EventPresence, Present: &r.Present, Input: r.Input.UnixMilli(), Locked: r.Locked}
+	if r.Present {
+		e.Until = r.Until.UnixMilli()
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.queueLocked([]inbox.Event{e})
+}
+
+// queueLocked queues events for every phone, each the latest of its stream,
+// and wakes Run. The caller holds mu.
+func (p *Pusher) queueLocked(events []inbox.Event) {
 	phones := p.phones.list()
 	for _, e := range events {
 		stream := streamOf(e)
@@ -137,7 +160,7 @@ func (p *Pusher) Listed(items []inbox.Item, unread []string, time int64) {
 }
 
 // streamOf names the events that replace each other: an agent's card and gone
-// events, its facts events, and the current events.
+// events, its facts events, and each other kind's events.
 func streamOf(e inbox.Event) string {
 	switch e.Kind {
 	case inbox.EventCard:
@@ -165,13 +188,17 @@ func sameFacts(a, b inbox.Item) bool {
 }
 
 // Run sends what Listed queues, each send on its own so that one that fails
-// or hangs holds up no other, until ctx ends.
+// or hangs holds up no other, and whether someone is at the machine, until ctx
+// ends.
 func (p *Pusher) Run(ctx context.Context) {
 	if p.sender == nil {
 		return
 	}
 	var wg sync.WaitGroup
 	defer wg.Wait()
+	if p.presence != nil {
+		wg.Go(func() { presence.Watch(ctx, p.presence, p.present, p.log) })
+	}
 	for {
 		select {
 		case <-ctx.Done():

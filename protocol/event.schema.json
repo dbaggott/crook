@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dbaggott/crook/protocol/event.schema.json",
   "title": "crook event",
-  "description": "What a push to a phone holds: one change to one machine's cards. It is sealed for the phone's public key with Tink's hybrid encryption, under the context info `crook push`, and goes in base64 as `push`, the one entry of a Firebase message's data. examples/sealed/event.card.json is event.card.json sealed, with a key that opens it.",
+  "description": "What a push to a phone holds: one change to one machine's cards, or whether someone is at the machine. It is sealed for the phone's public key with Tink's hybrid encryption, under the context info `crook push`, and goes in base64 as `push`, the one entry of a Firebase message's data. examples/sealed/event.card.json is event.card.json sealed, with a key that opens it.",
   "type": "object",
   "required": ["version", "machine", "time", "kind"],
   "additionalProperties": false,
@@ -14,11 +14,11 @@
       "minLength": 1
     },
     "time": {
-      "description": "When the server began to compute the list the event came from, in Unix milliseconds. Within a run of the server it never goes back. Events can arrive late, twice and in any order, so a surface applies one only if it is newer than what it shows of the agent.",
+      "description": "When the server began to compute the list the event came from, or for `presence`, when it read the machine's input, in Unix milliseconds. Within a run of the server it never goes back. Events can arrive late, twice and in any order, so a surface applies one only if it is newer than what it shows of the agent, or for `presence`, than the machine's last `presence`.",
       "type": "integer",
       "minimum": 1
     },
-    "kind": { "enum": ["card", "gone", "current", "facts"] },
+    "kind": { "enum": ["card", "gone", "current", "facts", "presence"] },
     "card": {
       "description": "For `card`: the agent's card, which is another one than before. It is an item of the item list with its asks cut to fit, ending in … where cut, with no command, subject or navigate action, and with no actions at all when they do not fit.",
       "$ref": "item-list.schema.json#/$defs/item"
@@ -37,11 +37,31 @@
       "description": "For `current`: the addresses of the agents that could not be read.",
       "type": "array",
       "items": { "type": "string", "minLength": 1 }
+    },
+    "present": {
+      "description": "For `presence`, which a Mac's server sends once after it starts, when someone comes to or leaves the machine, and while they stay, again before `until`: whether someone is at it, which is input within the last 5 minutes and the screen unlocked.",
+      "type": "boolean"
+    },
+    "until": {
+      "description": "For `presence` with `present`: when it ends unless another `presence` renews it, in Unix milliseconds, so that a machine that sleeps or stops can't hold it for good.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "input": {
+      "description": "For `presence`: when the machine's last keyboard or mouse input was, in Unix milliseconds.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "locked": {
+      "description": "For `presence` without `present`: true when it is sent because the screen is locked.",
+      "const": true
     }
   },
   "allOf": [
     { "if": { "properties": { "kind": { "const": "card" } } }, "then": { "required": ["card"], "properties": { "agent": false, "agents": false, "unread": false } } },
     { "if": { "properties": { "kind": { "enum": ["gone", "facts"] } } }, "then": { "required": ["agent"], "properties": { "card": false, "agents": false, "unread": false } } },
-    { "if": { "properties": { "kind": { "const": "current" } } }, "then": { "properties": { "card": false, "agent": false } } }
+    { "if": { "properties": { "kind": { "const": "current" } } }, "then": { "properties": { "card": false, "agent": false } } },
+    { "if": { "properties": { "kind": { "const": "presence" } } }, "then": { "required": ["present", "input"], "properties": { "card": false, "agent": false, "agents": false, "unread": false } }, "else": { "properties": { "present": false, "until": false, "input": false, "locked": false } } },
+    { "if": { "required": ["present"], "properties": { "present": { "const": true } } }, "then": { "required": ["until"], "properties": { "locked": false } }, "else": { "properties": { "until": false } } }
   ]
 }

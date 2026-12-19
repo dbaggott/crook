@@ -23,6 +23,7 @@ import (
 	"github.com/dbaggott/crook/core/github"
 	"github.com/dbaggott/crook/core/herdr"
 	"github.com/dbaggott/crook/core/inbox"
+	"github.com/dbaggott/crook/core/presence"
 	"github.com/dbaggott/crook/core/push"
 	"github.com/dbaggott/crook/core/serve"
 )
@@ -181,7 +182,9 @@ func serveCards(ctx context.Context, in *inbox.Inbox, args []string, stderr io.W
 }
 
 // newPusher returns the pusher of the machine host, which sends nothing
-// without a usable key: the app is useful without notifications.
+// without a usable key: the app is useful without notifications. Where it
+// sends, it tells the phones whether someone is at the machine, where the
+// machine can say.
 func newPusher(phonesPath, keyPath, host string, log *slog.Logger) *push.Pusher {
 	phones, err := push.OpenPhones(phonesPath)
 	if err != nil {
@@ -194,9 +197,9 @@ func newPusher(phonesPath, keyPath, host string, log *slog.Logger) *push.Pusher 
 	case err != nil:
 		log.Warn("phones get no notifications", "error", err)
 	default:
-		return push.NewPusher(phones, push.NewFirebase(key), host, log)
+		return push.NewPusher(phones, push.NewFirebase(key), host, presence.IOReg(), log)
 	}
-	return push.NewPusher(phones, nil, host, log)
+	return push.NewPusher(phones, nil, host, nil, log)
 }
 
 func writeJSON(stdout, stderr io.Writer, v any) int {

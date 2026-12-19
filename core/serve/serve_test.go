@@ -160,7 +160,7 @@ func newServer(t *testing.T, hc *fakeHC, providers ...inbox.SubjectProvider) *Se
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(in, hc, config.Server{Login: login, Host: host}, push.NewPusher(phones, nil, host, log), time.Now, log)
+	s, err := New(in, hc, config.Server{Login: login, Host: host}, push.NewPusher(phones, nil, host, nil, log), time.Now, log)
 	if err != nil {
 		t.Fatal(err)
 	}
