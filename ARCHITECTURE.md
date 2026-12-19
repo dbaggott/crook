@@ -67,11 +67,12 @@ names the agents that have one. A Mac's server also publishes `presence`,
 whether someone is at it: input within the last 5 minutes and the screen
 unlocked. It sends it once after it starts, when that changes, and every 10
 minutes while someone stays, each lasting 30 minutes unless renewed, so that a
-Mac that sleeps or stops can't keep the phone quiet for good. Each event is sealed for the phone's own key and
-goes through Google's push service, which can see that something changed and
-when, but not what. Each machine sends with a Firebase key of its own. The app
-reads a server's list when it is opened, at each event while it is in front,
-after a press, when the operator pulls to refresh, and when they tap a machine
+Mac that sleeps or stops can't keep the phone quiet for good. Each event is
+sealed for the phone's own key and goes through Google's push service, which
+can see that something changed and when, but not what. Each machine sends with
+a Firebase key of its own. The app reads a server's list when it is opened, at
+each event about its cards while it is in front, after a press, when the
+operator pulls to refresh, and when they tap a machine
 on the Machines tab; a read that failed is tried again with growing pauses, up
 to a minute, while it is in front. The Machines tab shows each read on its
 machine and when a failed one is tried again, and the app shows a machine as
@@ -156,8 +157,9 @@ cards.
 - **The surfaces** draw the cards: `surfaces/herdr-mod/` in Herdr, and
   `surfaces/android/` on a phone, from the server of each machine.
   A surface owns the drawing, the badge, which notifications show and which
-  sound (on the phone, from the machines' presence), when to list again, the navigate actions, such as Jump and Open,
-  and snoozes, which reach no core. It decides no card and runs no effect.
+  sound (on the phone, from the machines' presence), when to list again, the
+  navigate actions, such as Jump and Open, and snoozes, which reach no core.
+  It decides no card and runs no effect.
   For half a second after a button appears or moves other than by scrolling, a
   surface ignores presses on it, and the app swipes that start on its card, so
   that a list change does not put another button or card under a press.
