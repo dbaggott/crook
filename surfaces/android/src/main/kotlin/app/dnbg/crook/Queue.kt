@@ -20,10 +20,21 @@ data class Card(
 
 /** Every machine's cards as one queue, in the machines' order and then their lists'. */
 fun queue(machines: List<Machine>, now: Long): List<Card> = machines.flatMap { machine ->
-    machine.shown(now).map { item ->
-        Card(Key(machine.host, item.id), item, machine.pressable(item), machine.presses[item.id], machine.drafts(item.id))
-    }
+    machine.shown(now).map(machine::card)
 }
+
+private fun Machine.card(item: Item): Card =
+    Card(Key(host, item.id), item, pressable(item), presses[item.id], drafts(item.id))
+
+/** A card a snooze keeps out of the queue, and when the snooze, named by [snooze], ends. */
+data class Snoozed(val card: Card, val snooze: String, val until: Long)
+
+/** Every machine's snoozed cards, soonest back first. */
+fun snoozed(machines: List<Machine>, now: Long): List<Snoozed> = machines.flatMap { machine ->
+    machine.snoozed(now).map { (item, snooze) ->
+        Snoozed(machine.card(item), snooze.id, snooze.until)
+    }
+}.sortedBy { it.until }
 
 /** The card's button that sends what the operator filled in, or null. */
 fun sendOf(item: Item): Action? = item.actions.find { it.input == "answers" || it.input == "choices" }

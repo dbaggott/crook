@@ -276,13 +276,16 @@ herdr-app do layout.switch --name crook
 
 `surfaces/android/` shows the cards of every machine that runs
 [the server](#the-server) as one queue, drawn as the mod draws them. A snooze
-there keeps the card away on the phone alone. It reads each machine's cards
-when it is opened, with their facts read again, when a machine says that
-something changed, after a press, and when you pull the queue down, which also
-has the facts read again. While it is closed, a card that arrives shows
-[a notification](#notifications). The app and each machine's crook
-are updated together: when their versions differ, the app says which to
-update instead of showing that machine's cards.
+there keeps the card away on the phone alone, for a few lengths, until
+tomorrow morning or until a time you pick, and folds it into Snoozed at the
+bottom of the queue, which says when it comes back and wakes it early. Each
+card's place ends on its machine, after a dot in the color of how that machine
+is doing. It reads each machine's cards when it is opened, with their facts
+read again, when a machine says that something changed, after a press, and
+when you pull the queue down, which also has the facts read again. While it is
+closed, a card that arrives shows [a notification](#notifications). The app and
+each machine's crook are updated together: when their versions differ, the app
+says which to update instead of showing that machine's cards.
 
 To install it, on a phone with Android 12 or later, signed in to your tailnet:
 
@@ -306,8 +309,8 @@ old one and keeps your machines.
 
 A machine the app can't reach keeps its last cards, marked with the time
 they were read, and with their buttons off; the Machines tab says why the
-request failed, in the machine's help. Jump opens the
-Herdr app and says which agent to look for, since Herdr has no link to one
+request failed, in the machine's help. Jump, with the Herdr app's icon, opens
+the Herdr app and says which agent to look for, since Herdr has no link to one
 agent. The app never sends a press again by itself: when the answer is lost, it
 says so, and the card's buttons come back once the machine's list shows that the
 press did not settle it. A press that answered the agent takes its card away at

@@ -71,6 +71,17 @@ class QueueTest {
     }
 
     @Test
+    fun `a snooze is one snoozed card, its own while listed, and otherwise one it covers`() {
+        val blocked = cards.item("blocked-b8140e27")
+        val unread = Examples.list("item-list.unread.json").items.single().copy(id = blocked.id.replace("22", "23"), agent = blocked.agent)
+        val snoozed = machine("m", cards.copy(items = cards.items + unread)).snooze(blocked, until = 100)
+        assertEquals(listOf(blocked.id), snoozed.snoozed(50).map { it.first.id })
+        val gone = snoozed.copy(list = cards.copy(items = cards.items - blocked + unread))
+        assertEquals(listOf(unread.id), gone.snoozed(50).map { it.first.id })
+        assertEquals(emptyList<Item>(), snoozed.snoozed(100).map { it.first })
+    }
+
+    @Test
     fun `a subject is worded as on the desktop`() {
         fun subject(closes: String?) = Subject("https://github.com/acme/api/pull/570", facts = listOfNotNull(closes?.let { Fact("closes", it) }))
         assertEquals("acme/api #570", subjectLine(subject(null)))
@@ -108,5 +119,23 @@ class QueueTest {
         assertEquals("an older gone", 1, after(Event.GONE, 100, agent = turn.agent.address))
         assertEquals("another agent's", 1, after(Event.GONE, 200, agent = "elsewhere"))
         assertEquals(turn, snoozed.snoozes.single().card)
+    }
+
+    @Test
+    fun `a snooze until the morning ends at the next nine o'clock`() {
+        val zone = java.time.ZoneId.of("America/New_York")
+        fun at(day: Int, hour: Int) = java.time.ZonedDateTime.of(2026, 12, day, hour, 0, 0, 0, zone).toInstant().toEpochMilli()
+        fun morning(now: Long) = snoozeChoices(now, zone).last().let { (label, millis) -> label to now + millis }
+        assertEquals("Tomorrow morning" to at(20, 9), morning(at(19, 15)))
+        assertEquals("This morning" to at(19, 9), morning(at(19, 2)))
+        assertEquals("Tomorrow morning" to at(20, 9), morning(at(19, 9)))
+    }
+
+    @Test
+    fun `a picked time is its next one, today or else tomorrow`() {
+        val zone = java.time.ZoneId.of("America/New_York")
+        fun at(day: Int, hour: Int, minute: Int = 0) = java.time.ZonedDateTime.of(2026, 12, day, hour, minute, 0, 0, zone).toInstant().toEpochMilli()
+        assertEquals(at(19, 17, 30) - at(19, 15), untilNext(at(19, 15), 17, 30, zone))
+        assertEquals(at(20, 14) - at(19, 15), untilNext(at(19, 15), 14, 0, zone))
     }
 }

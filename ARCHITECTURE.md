@@ -270,12 +270,12 @@ older version wrote matches no id, so it hides nothing.
 A snooze is the surface's own. A surface keeps the card's id, its agent,
 whether it is a blocked card, and when the snooze ends, and leaves the card
 out of its queue and its count until then. A snooze ends when its time is up,
-or when a list has another card for that agent. A card that is only missing
-ends nothing, because `ls` leaves out a terminal it could not read. While a
-blocked card is snoozed, a blocked card of the same agent whose screen could
-not be read, which the list marks `unread`, is hidden too and ends nothing,
-since it may be the same prompt. The Herdr mod keeps its snoozes in a value
-Herdr keeps for it, and the app in its saved file.
+when the operator wakes it, or when a list has another card for that agent. A
+card that is only missing ends nothing, because `ls` leaves out a terminal it
+could not read. While a blocked card is snoozed, a blocked card of the same
+agent whose screen could not be read, which the list marks `unread`, is hidden
+too and ends nothing, since it may be the same prompt. The Herdr mod keeps its
+snoozes in a value Herdr keeps for it, and the app in its saved file.
 
 ## The press model
 
@@ -476,9 +476,10 @@ retired one leaves a gap.
   by what it shows, never by its position.** A writer numbers every turn end,
   and a dismissal must never land on a card the operator has not seen (D6,
   [304-D20](https://github.com/dbaggott/dnbg-plugins/issues/304#issuecomment-7754546998)).
-- **P8. A dismissal lasts its turn, and a snooze lasts until its time is up or
-  its agent moves on.** A re-raised ask is still needed, and a snooze is the
-  operator choosing a time on the surface where they pressed it (D7, D12,
+- **P8. A dismissal lasts its turn, and a snooze lasts until its time is up,
+  the operator wakes it, or its agent moves on.** A re-raised ask is still
+  needed, and a snooze is the operator choosing a time on the surface where
+  they pressed it (D7, D12,
   [304-D22](https://github.com/dbaggott/dnbg-plugins/issues/304#issuecomment-7754786423)).
 - **P9. Dismissal lives in one label per agent, holding one card's id; a snooze
   lives on its surface.** The id carries its turn, so nothing piles up on the

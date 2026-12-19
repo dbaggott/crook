@@ -131,6 +131,11 @@ class SnoozeWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
         private const val HOST = "host"
         private const val CARD = "card"
 
+        /** Forgets the end of the snooze of [card] of [host], which ended early. */
+        fun cancel(context: Context, host: String, card: String) {
+            WorkManager.getInstance(context).cancelUniqueWork("snooze $host $card")
+        }
+
         /** Ends the snooze of [card] of [host] at [until], in Unix milliseconds, without the network. */
         fun start(context: Context, host: String, card: String, until: Long) {
             WorkManager.getInstance(context).enqueueUniqueWork(

@@ -1,6 +1,8 @@
 package app.dnbg.crook
 
 import java.io.IOException
+import java.time.Instant
+import java.time.ZoneId
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -114,8 +116,31 @@ data class Snooze(val id: String, val agent: String, val blocked: Boolean, val u
     }
 }
 
-/** The lengths a snooze can have, by their labels. */
-val SNOOZE_LENGTHS = linkedMapOf("15m" to 15 * 60_000L, "1h" to 60 * 60_000L, "4h" to 240 * 60_000L)
+/** The hour of the day a snooze until the morning ends. */
+const val MORNING = 9
+
+/**
+ * The snoozes a card offers at [now], by their labels, each as how long it
+ * lasts: a few lengths, then until the next [MORNING] in [zone].
+ */
+fun snoozeChoices(now: Long, zone: ZoneId = ZoneId.systemDefault()): List<Pair<String, Long>> {
+    val morning = untilNext(now, MORNING, 0, zone)
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val label = if (Instant.ofEpochMilli(now + morning).atZone(zone).toLocalDate() == today) "This morning" else "Tomorrow morning"
+    return listOf(
+        "15 minutes" to 15 * 60_000L,
+        "1 hour" to 60 * 60_000L,
+        "4 hours" to 240 * 60_000L,
+        label to morning,
+    )
+}
+
+/** How long from [now] until the clock in [zone] next shows [hour]:[minute], today or else tomorrow. */
+fun untilNext(now: Long, hour: Int, minute: Int, zone: ZoneId = ZoneId.systemDefault()): Long {
+    val at = Instant.ofEpochMilli(now).atZone(zone)
+    val next = at.toLocalDate().atTime(hour, minute).atZone(zone).let { if (it.isAfter(at)) it else it.plusDays(1) }
+    return next.toInstant().toEpochMilli() - now
+}
 
 data class Machine(
     val host: String,
@@ -141,6 +166,11 @@ data class Machine(
     /** The cards to show at [now]: those no snooze keeps away and no press has just answered. */
     fun shown(now: Long): List<Item> = items.filter { item ->
         snoozes.none { it.until > now && it.covers(item) } && presses[item.id]?.let { it.settlesCard && !it.settled } != true
+    }
+
+    /** Each snooze that keeps a card away at [now], with the card it keeps: its own when listed, or else one it covers. */
+    fun snoozed(now: Long): List<Pair<Item, Snooze>> = snoozes.filter { it.until > now }.mapNotNull { snooze ->
+        (items.find { it.id == snooze.id } ?: items.find { snooze.covers(it) })?.let { it to snooze }
     }
 
     /** What was not sent on cards that have left the list. Each stays until the operator dismisses it. */
@@ -544,6 +574,11 @@ class Inbox(
         val until = now() + millis
         change(host) { it.snooze(item, until, time) }
         return until
+    }
+
+    /** Ends the snooze of the card [id] of [host] now, which puts its card back in the queue. */
+    fun wake(host: String, id: String) {
+        change(host) { m -> m.copy(snoozes = m.snoozes.filterNot { it.id == id }) }
     }
 
     /** The snooze of the card [id] of [host] whose time is up, which it takes away, or null when none is. */

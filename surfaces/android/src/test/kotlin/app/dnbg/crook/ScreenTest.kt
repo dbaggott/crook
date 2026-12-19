@@ -58,6 +58,7 @@ class ScreenTest {
     private val fills = mutableListOf<List<Answer>>()
     private val snoozes = mutableListOf<Long>()
     private val retries = mutableListOf<String>()
+    private val wakes = mutableListOf<String>()
     private val replaced = mutableListOf<Pair<String, String>>()
 
     private val handlers = Handlers(
@@ -67,6 +68,7 @@ class ScreenTest {
         snooze = { _, _, millis -> snoozes += millis },
         dismiss = { _, unsent -> machines = machines.map { it.copy(unsent = it.unsent - unsent) } },
         retry = { retries += it },
+        wake = { _, id -> wakes += id },
     )
 
     /** Shows the card of an example whose id ends in [key], alone on its machine. */
@@ -146,7 +148,7 @@ class ScreenTest {
     fun `a card shows its agent, and its ask's text, command, subject and facts`() {
         show("item-list.merge.json", "w12:turn")
         for (text in listOf(
-            "plugins", "tab 2 · enoki", "Cache the session lookup", "acme/api #572 · closes #569",
+            "plugins", "tab 2 · ● enoki", "Cache the session lookup", "acme/api #572 · closes #569",
             "gh pr merge 572 --repo acme/api --squash --match-head-commit 3f1c2a9e8b7d6c5f4e3d2c1b0a9f8e7d6c5b4a39 --auto --delete-branch", "approved", "+48 -12",
         )) screen.onNodeWithText(text).assertIsDisplayed()
         screen.onNodeWithText("merge https://github.com/acme/api/pull/572", substring = true).assertIsDisplayed()
@@ -236,10 +238,35 @@ class ScreenTest {
     fun `Snooze offers its lengths, and is the app's own`() {
         show("item-list.json", "turn")
         screen.onNodeWithContentDescription("Snooze").performClick()
-        screen.onNodeWithText("15m").assertIsDisplayed()
-        click("4h")
+        screen.onNodeWithText("15 minutes").assertIsDisplayed()
+        click("4 hours")
         assertEquals(listOf(240 * 60_000L), snoozes)
         assertTrue(presses.isEmpty())
+    }
+
+    @Test
+    fun `a snoozed card waits folded at the bottom, and Wake brings it back`() {
+        val item = Examples.list("item-list.json").item("turn")
+        show("item-list.json", "turn") { it.copy(snoozes = listOf(Snooze(item.id, item.agent.address, blocked = false, until = 60_000, card = item))) }
+        screen.onNodeWithText("Keep the old flag?", substring = true).assertDoesNotExist()
+        screen.onNodeWithText(agentTitle(item.agent)).assertDoesNotExist()
+        click("Snoozed")
+        screen.onNodeWithText(agentTitle(item.agent)).assertIsDisplayed()
+        screen.onNodeWithContentDescription("Jump").assertIsDisplayed()
+        settle()
+        screen.onNodeWithContentDescription("Wake").performClick()
+        assertEquals(listOf(item.id), wakes)
+    }
+
+    @Test
+    fun `Pick a time asks for the time, and snoozes until it`() {
+        show("item-list.json", "turn")
+        screen.onNodeWithContentDescription("Snooze").performClick()
+        click("Pick a time…")
+        assertTrue(snoozes.isEmpty())
+        click("Snooze")
+        assertEquals(1, snoozes.size)
+        assertTrue(snoozes.single() in 1..24 * 60 * 60_000L)
     }
 
     @Test
@@ -259,7 +286,7 @@ class ScreenTest {
         packages.addActivityIfNotPresent(launcher)
         packages.addIntentFilterForActivity(launcher, IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) })
         show("item-list.json", "turn")
-        click("Jump")
+        screen.onNodeWithContentDescription("Jump").performClick()
         assertEquals(launcher, shadowOf(screen.activity).nextStartedActivity.component)
         assertEquals("Look for dnbg-plugins issue 214\nherdr & dnbg-plugins / 1 · enoki", ShadowToast.getTextOfLatestToast())
         assertTrue(presses.isEmpty())
@@ -268,7 +295,7 @@ class ScreenTest {
     @Test
     fun `Jump says when the Herdr app is not installed`() {
         show("item-list.json", "turn")
-        click("Jump")
+        screen.onNodeWithContentDescription("Jump").performClick()
         assertNull(shadowOf(screen.activity).nextStartedActivity)
         assertEquals("The Herdr app is not installed on this phone", ShadowToast.getTextOfLatestToast())
     }
@@ -318,7 +345,7 @@ class ScreenTest {
         }
         fun top(text: String) = screen.onNodeWithText(text).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
         assertTrue(top("plugins · enoki") < top("Reply: nothing was done"))
-        assertTrue(top("Drop the flag, please") < top("Jump"))
+        assertTrue(top("Drop the flag, please") < screen.onNodeWithContentDescription("Jump").fetchSemanticsNode().boundsInRoot.top)
         screen.onAllNodesWithContentDescription("Dismiss")[0].performClick()
         screen.onNodeWithText("Drop the flag, please").assertDoesNotExist()
         assertTrue(presses.isEmpty())
@@ -387,7 +414,8 @@ class ScreenTest {
         show("item-list.json", "turn") { it.copy(link = Link.Failed("Unable to resolve host"), retryAt = 40_000) }
         screen.onNodeWithText("enoki unreachable · as of", substring = true).assertIsDisplayed()
         screen.onNodeWithText("Unable to resolve host", substring = true).assertDoesNotExist()
-        for (label in listOf("Merge", "Jump")) screen.onNodeWithText(label).assertIsNotEnabled()
+        screen.onNodeWithText("Merge").assertIsNotEnabled()
+        screen.onNodeWithContentDescription("Jump").assertIsNotEnabled()
         screen.onNodeWithContentDescription("Dismiss").assertIsNotEnabled()
         icon("Machines")
         screen.onNodeWithText("Unreachable · retrying in 40s").assertIsDisplayed()
@@ -461,7 +489,7 @@ class ScreenTest {
     fun `the buttons a press opens work at once`() {
         show("item-list.json", "turn")
         screen.onNodeWithContentDescription("Snooze").performClick()
-        click("1h")
+        click("1 hour")
         assertEquals(listOf(60 * 60_000L), snoozes)
     }
 

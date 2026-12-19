@@ -3,6 +3,8 @@ package app.dnbg.crook
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.drawable.Drawable
 import android.widget.Toast
 import androidx.core.net.toUri
 
@@ -19,6 +21,13 @@ private fun open(context: Context, url: String) {
     } catch (_: ActivityNotFoundException) {
         say(context, "No app opens $url")
     }
+}
+
+/** The Herdr app's own icon, which Jump wears, or null when the app is not installed. */
+fun herdrIcon(context: Context): Drawable? = try {
+    context.packageManager.getApplicationIcon(HERDR)
+} catch (_: PackageManager.NameNotFoundException) {
+    null
 }
 
 /** Opens the Herdr app, which has no link to one agent, and says which agent to look for. */
