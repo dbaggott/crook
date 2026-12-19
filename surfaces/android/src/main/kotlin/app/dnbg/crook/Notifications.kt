@@ -13,7 +13,9 @@ import android.os.Bundle
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 
-private const val CHANNEL = "cards"
+/** The channel of cards that alert: its sound and vibration are chosen in Android's settings. */
+const val CHANNEL = "cards"
+private const val SILENT_CHANNEL = "cards-silent"
 private const val MAX_BUTTONS = 3
 
 /** Android keeps no more of a notification's text, in characters. */
@@ -111,9 +113,15 @@ data class Shown(
  * of the event it came from, and nothing else is stored: reading the list puts
  * right what an event got wrong.
  */
-class Notifications(private val context: Context, private val now: () -> Long = System::currentTimeMillis) {
+class Notifications(
+    private val context: Context,
+    /** How the cards of a machine alert. */
+    private val alertOf: (host: String) -> Alert = { Alert.SOUND },
+    private val now: () -> Long = System::currentTimeMillis,
+) {
     private val manager = context.getSystemService(NotificationManager::class.java).also {
         it.createNotificationChannel(NotificationChannel(CHANNEL, "Cards", NotificationManager.IMPORTANCE_HIGH))
+        it.createNotificationChannel(NotificationChannel(SILENT_CHANNEL, "Cards, silent", NotificationManager.IMPORTANCE_LOW))
     }
 
     /** Whether Android shows them. */
@@ -137,6 +145,7 @@ class Notifications(private val context: Context, private val now: () -> Long = 
                 if (snoozed != null && snoozed.covers(card)) return
                 // An unread card may be any prompt of its agent, so a blocked one that shows stays.
                 if (card.unread && shown?.card?.isBlocked == true) return
+                if (alertOf(host) == Alert.OFF) return
                 post(Shown(host, card, event.time, now()), alert = true)
             }
             Event.GONE -> showing[event.agent]?.takeIf { event.time > it.time }?.let(::cancel)
@@ -164,6 +173,7 @@ class Notifications(private val context: Context, private val now: () -> Long = 
     /** Posts [card] of [host], as of [time], with a sound: a snooze of it is up. */
     @Synchronized
     fun snoozeUp(host: String, card: Item, time: Long) {
+        if (alertOf(host) == Alert.OFF) return
         post(Shown(host, card, time, now()), alert = true)
     }
 
@@ -177,6 +187,12 @@ class Notifications(private val context: Context, private val now: () -> Long = 
     @Synchronized
     fun forget(host: String) {
         showing(host).values.forEach(::cancel)
+    }
+
+    /** Takes away the notifications of every machine whose cards no longer notify. */
+    @Synchronized
+    fun silenced(hosts: Collection<String>) {
+        hosts.filter { alertOf(it) == Alert.OFF }.forEach(::forget)
     }
 
     /** Says that some cards may have been missed. Tapping it opens the app. */
@@ -234,7 +250,8 @@ class Notifications(private val context: Context, private val now: () -> Long = 
         val (host, card) = shown
         val text = notificationText(card)
         val extras = Bundle().apply { putString(EXTRA_SHOWN, wire.encodeToString(Shown.serializer(), shown)) }
-        val built = Notification.Builder(context, CHANNEL)
+        val channel = if (alertOf(host) == Alert.SILENT) SILENT_CHANNEL else CHANNEL
+        val built = Notification.Builder(context, channel)
             .setSmallIcon(R.drawable.notification)
             .setOnlyAlertOnce(!alert)
             .setContentIntent(

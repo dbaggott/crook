@@ -28,7 +28,9 @@ import okhttp3.OkHttpClient
 class InboxApp : Application(), CoroutineScope by MainScope() {
     private val phone by lazy { Phone.load(File(filesDir, "phone.json")) }
 
-    val notifications by lazy { Notifications(this) }
+    val settings by lazy { SettingsStore(File(filesDir, "settings.json")) }
+
+    val notifications by lazy { Notifications(this, alertOf = { settings.settings.value.alertOf(it) }) }
 
     val inbox by lazy {
         val http = OkHttpClient()

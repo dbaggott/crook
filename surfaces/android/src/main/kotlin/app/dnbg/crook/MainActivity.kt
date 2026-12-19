@@ -1,10 +1,13 @@
 package app.dnbg.crook
 
 import android.Manifest
+import android.app.UiModeManager
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings as AndroidSettings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -40,17 +43,20 @@ class MainActivity : ComponentActivity() {
             app.notifications.remove(host, item.id)
             SnoozeWorker.start(this, host, item.id, inbox.snooze(host, item, millis))
         }
+        val settings = app.settings
         setContent {
             val machines by inbox.machines.collectAsStateWithLifecycle()
+            val chosen by settings.settings.collectAsStateWithLifecycle()
             InboxTheme {
                 InboxScreen(
                     machines,
                     inbox::add,
-                    inbox::remove,
+                    { host -> inbox.remove(host); settings.forget(host) },
                     Handlers(inbox::press, inbox::draft, inbox::fill, snooze, inbox::dismiss, inbox::refreshed, inbox::refresh),
-                    onReplace = inbox::replace,
+                    onReplace = { host, to -> inbox.replace(host, to); settings.rename(host, to) },
                     notifying = notifying,
                     onVpn = ::onVpn,
+                    settings = SettingsHandlers(chosen, ::change, ::chooseSound),
                 )
             }
         }
@@ -61,6 +67,32 @@ class MainActivity : ComponentActivity() {
         // The open app reads every list, which says what was missed.
         app.notifications.opened()
         notifying = app.notifications.allowed
+    }
+
+    private fun change(to: (Settings) -> Settings) {
+        val was = app.settings.settings.value
+        val now = app.settings.change(to)
+        if (now.theme != was.theme) applyTheme(now.theme)
+        app.notifications.silenced(app.inbox.machines.value.map { it.host })
+    }
+
+    /** Has Android draw the app, its windows included, in [theme]. Android keeps it from then on. */
+    private fun applyTheme(theme: Theme) {
+        val mode = when (theme) {
+            Theme.SYSTEM -> UiModeManager.MODE_NIGHT_AUTO
+            Theme.LIGHT -> UiModeManager.MODE_NIGHT_NO
+            Theme.DARK -> UiModeManager.MODE_NIGHT_YES
+        }
+        getSystemService(UiModeManager::class.java).setApplicationNightMode(mode)
+    }
+
+    /** Opens Android's settings of the channel that alerts, where its sound and vibration are chosen. */
+    private fun chooseSound() {
+        startActivity(
+            Intent(AndroidSettings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(AndroidSettings.EXTRA_APP_PACKAGE, packageName)
+                .putExtra(AndroidSettings.EXTRA_CHANNEL_ID, CHANNEL),
+        )
     }
 
     /** Whether the app's own traffic goes through a VPN: with no network, it goes through none. */

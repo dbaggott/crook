@@ -43,7 +43,7 @@ class NotificationsTest {
 
     @Before
     fun start() {
-        notifications = Notifications(context) { clock }
+        notifications = Notifications(context, now = { clock })
     }
 
     private val reply = Action("reply", "Reply", "effect", "answers")
