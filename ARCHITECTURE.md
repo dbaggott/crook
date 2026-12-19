@@ -13,9 +13,9 @@ https://github.com/dbaggott/dnbg-plugins/issues/266.
 ## The system
 
 **What runs where.** Every machine with agents runs Herdr, its agents, and the
-inbox core. The core is one command used in two ways: *inbox-cli*, `dnbg-inbox
-ls` and `dnbg-inbox act`, run for one call, and *inbox-server*, `dnbg-inbox
-serve`, always running. Each machine's server serves that machine's agents
+inbox core. The core is one command used in two ways: *inbox-cli*, `crook ls`
+and `crook act`, run for one call, and *inbox-server*, `crook serve`, always
+running. Each machine's server serves that machine's agents
 alone (D1). The operator's laptop runs Herdr's app with the Herdr mod, which
 shows the cards of every machine its Herdr has added. The phone runs the
 Android app, which shows the cards of every machine whose server it was given.
@@ -31,7 +31,7 @@ sequenceDiagram
     participant P as Android app
     participant D as Herdr mod (laptop)
     participant C as inbox-cli on M
-    A->>H: turn end: hc label inbox.ask (asks)
+    A->>H: turn end: hc label crook (asks)
     H-->>S: hc events: labels changed
     S->>H: read terminals, labels, screens
     Note over S: recompute the cards, read their facts
@@ -70,7 +70,7 @@ right whatever an event got wrong.
 
 | Seam | What crosses it | When it fails |
 | --- | --- | --- |
-| Agent → Herdr | `inbox.ask` at each turn start and end, `inbox.prompt` before a question prompt (`protocol/contract.md`) | No label: the fallback card, or a prompt's card made from the screen |
+| Agent → Herdr | `crook` at each turn start and end, and with its `prompt` before a question prompt (`protocol/contract.md`) | No label, or one crook cannot read: the fallback card, or a prompt's card made from the screen |
 | Core → Herdr | `hc` reads of terminals, labels and screens; keys, text and labels written | `ls` and a recompute fail; `act` fails and sends nothing more |
 | Core → GitHub | `gh` reads of a pull request's facts, its merge state and its repo's merge settings; the merge | A fact says what could not be read; Merge's result says why nothing merged |
 | Server → app | The item list and a press's result, over Tailscale | The app keeps the last list, its buttons off, and says why |
@@ -79,22 +79,22 @@ right whatever an event got wrong.
 
 | Part | What it stores |
 | --- | --- |
-| Herdr's labels | `inbox.ask`, `inbox.prompt`, and `inbox.hidden`, the dismissed card's id |
+| Herdr's labels | `crook`, the agent's, and `crook.hidden`, the dismissed card's id |
 | Server | The registered phones, in a file of their own. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, and the cards last published, all of it a copy it can lose |
 | Herdr mod | Its snoozes, in a value Herdr keeps for it |
 | Android app | Its machines, their last lists, its snoozes, each with its card, what the operator did not get through, and the machines removed that have yet to drop the phone, in its saved file; its key pair and id; each notification keeps its own card and the time of its event |
 
 **What the agents are given**, by dnbg-workflow: the closing line its skills
 end a turn on, which says what the turn asks of the operator; the turn hooks
-that write `inbox.ask` from it; the hook that writes `inbox.prompt` before
-Claude Code shows a question prompt; and, on a merge ask, the head commit its
+that write the `crook` label from it; the hook that writes the label's
+`prompt` before Claude Code shows a question prompt; and, on a merge ask, the head commit its
 review judged ready. Any other workflow that writes the contract gets the same
 cards.
 
 ## Parts
 
 ```
- Agent + contract writer        Herdr                    dnbg-inbox core                        Surfaces
+ Agent + contract writer        Herdr                    crook core                             Surfaces
  (dnbg = reference writer)                                                                      (Herdr mod, Android app)
  ─────────────────────────      ─────                    ───────────────                        ──────────────────────
  turn start: ended=false  ──▶   stores labels,     ──▶   one decision:                    ──▶   draw cards, badge;
@@ -107,18 +107,18 @@ cards.
                                                          merge, composed from GitHub ◀──▶ GitHub
 ```
 
-- **The contract writer**: any agent's workflow that writes the `inbox.ask`
-  label on its terminal. dnbg-workflow's turn hooks are the reference writer.
-  It owns when a turn starts and ends, the turn's number, and what the turn
-  asks of the operator, an empty list included, and for a merge, which
-  commit the operator should merge. Each write carries the pid it
-  was written for. It may also write `inbox.prompt`, a prompt's questions,
-  before its harness shows them.
+- **The contract writer**: any agent's workflow that writes the `crook` label
+  on its terminal. dnbg-workflow's hooks are the reference writer. It owns
+  when a turn starts and ends, the turn's number, and what the turn asks of
+  the operator, an empty list included, and for a merge, which commit the
+  operator should merge. Each write carries the pid it was written for. It
+  may also write a prompt's questions in the label, before its harness shows
+  them.
 - **Herdr** runs the agents' terminals. It owns each agent's status
   (`working`, `blocked`, `done`, `idle`, `error`) and its message, its own turn
   count, the terminal's foreground pid, which is the agent's process, the
   terminal's labels, its screen, and the keys and text sent to it.
-- **The core**, `core/`, is the `dnbg-inbox` command on the machine the agents
+- **The core**, `core/`, is the `crook` command on the machine the agents
   run on. It owns whether an agent has a card and what it holds, each card's id
   and buttons, the facts about a card's subject, dismissal, the stale check,
   and every effect a press has, the merge of a pull request included ("The
@@ -126,7 +126,7 @@ cards.
   server stores the phones registered with it: what it needs between runs is
   in Herdr's labels. What differs between harnesses is in each
   harness's definition ("Harnesses" below).
-- **The server**, `dnbg-inbox serve` (`core/serve/`), gives a surface on
+- **The server**, `crook serve` (`core/serve/`), gives a surface on
   another device what `ls` and `act` give one on this machine, over HTTP. It
   is the core's own functions behind two requests, so it decides nothing about
   cards. It owns who may ask, when the list it holds is recomputed, which
@@ -144,14 +144,14 @@ cards.
 
 ## The contract
 
-An agent declares its next steps for the operator by writing the `inbox.ask`
-label: it marks each turn started, then ended with its asks, and an empty list
-means nothing is owed. The contract is the only thing the core reads about an
-agent's intent, so any agent that writes it works with the inbox, and the core
-knows nothing of any writer. Beside it, a writer may write the `inbox.prompt`
-label, the questions of a prompt its harness is about to show, which the core
-reads to draw that prompt as one card. Their rules, and the schemas the core
-validates the labels against, are in [`protocol/`](protocol/).
+An agent declares its next steps for the operator by writing the `crook` label,
+one versioned document: it marks each turn started, then ended with its asks,
+and an empty list means nothing is owed. In the same document a writer may put
+the questions of a prompt its harness is about to show, which the core reads to
+draw that prompt as one card. The contract is the only thing the core reads
+about an agent's intent, so any agent that writes it works with the inbox, and
+the core knows nothing of any writer. Its rules, and the schema the core
+validates the label against, are in [`protocol/`](protocol/).
 
 ## The card decision
 
@@ -195,11 +195,11 @@ A card holds one ask or more. The cards, with the ask kind each carries:
   "soon" for the time, which would be out of date.
 - **A prompt's card**, the blocked card of an agent at a prompt with several
   questions that one Send can fill in, has one `blocked` ask for each question,
-  with its options, from the agent's `inbox.prompt` label. The label counts
-  only while it is the prompt on the screen: written for the agent's pid, with
-  one of its pages on the screen as the harness's definition reads it. Send can
-  fill in the prompt when the label has two questions or more, with different
-  texts, and the definition can fill in each. Otherwise the card is made from
+  with its options, from the `prompt` of the agent's label. The prompt counts
+  only while it is the prompt on the screen: in a valid label written for the
+  agent's pid, with one of its pages on the screen as the harness's definition
+  reads it. Send can fill in the prompt when it has two questions or more, with
+  different texts, and the definition can fill in each. Otherwise the card is made from
   the screen, as above.
 - **The error card**, `error`, shows Herdr's status message, or "The agent reported an
   error" when there is none. It replaces any asks the label has.
@@ -234,8 +234,8 @@ A card's id is `<address>:<pid>:<turn>:<key>`.
 - A turn's card has the key `turn`. A writer gives every turn end a number of
   its own, so the turn names the card, and the next turn end makes a new one.
 - A status card's key is its kind, then what names what it shows. For a blocked
-  card whose `inbox.prompt` label is the prompt on the screen, that is the
-  label's `id`, the harness's id of the tool call, whatever the card shows, so
+  card whose label's `prompt` is the prompt on the screen, that is the
+  prompt's `id`, the harness's id of the tool call, whatever the card shows, so
   the same prompt asked again is a new card. Otherwise it is a short hash of
   what the card shows: its text, and for a blocked card with a picker, the
   picker's digest. A countdown on the screen counts for neither, nor does a
@@ -248,7 +248,7 @@ earlier ask's `id` keys on the hash, so no ask is lost. Identical asks are one
 ask. A picker option's id carries its picker's digest, so that an answer never
 reaches the question after the one it was meant for.
 
-Dismissal lives in one label per agent, `inbox.hidden`, which holds the id of
+Dismissal lives in one label per agent, `crook.hidden`, which holds the id of
 the dismissed card and nothing else. A card is hidden while its id is that.
 The id carries the pid and the turn, so a dismissal ends with its turn, with
 nothing to prune, and two presses at once cannot lose one (D7). A value an
@@ -267,9 +267,9 @@ Herdr keeps for it, and the app in its saved file.
 ## The press model
 
 ```bash
-dnbg-inbox ls [--json]
-dnbg-inbox act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]...
-dnbg-inbox serve
+crook ls [--json]
+crook act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]...
+crook serve
 ```
 
 - **`ls`** computes every card from Herdr's terminals each time it runs. It
@@ -364,7 +364,7 @@ dnbg-inbox serve
 - **`serve` answers only the operator's own app.** It listens on localhost, and
   `tailscale serve` publishes it on the tailnet. A request needs all of: the
   operator's login in `Tailscale-User-Login`, which Tailscale sets and strips
-  from what a caller on the tailnet sent; this machine's tailnet name as its `Host`; and a `Dnbg-Inbox-Client`
+  from what a caller on the tailnet sent; this machine's tailnet name as its `Host`; and a `Crook-Client`
   header, with any value. A web page in the operator's browser carries their
   login too, but cannot add the header without a permission the server never
   gives. A program on the agents' own machine can reach the localhost port and
@@ -420,14 +420,14 @@ the definition by the app that the agent's status names.
   (`core/inbox/claude_code.go`) fills in a question with one answer and no
   `preview`: a question that takes several answers ticks its options one by
   one, and previews are drawn beside the options.
-- **Shared code holds** the card decision, when an `inbox.prompt` label counts,
+- **Shared code holds** the card decision, when a label's `prompt` counts,
   the card made from it, and the order of the steps that fill a prompt in.
 - **Adding a harness** to the core takes a definition, whose picker reader is
   tested against screens recorded from it, and its entry in the function that
   chooses one. Adding it to dnbg-workflow's hooks takes an adapter that turns
   its hook input into the common `DNBG_HOOK_*` variables, and its tool for
   each capability the hook list names, such as `fillable-question` for the
-  hook that writes `inbox.prompt`. The checks and the surfaces know no harness.
+  hook that writes the label's `prompt`. The checks and the surfaces know no harness.
 
 ## Principles
 

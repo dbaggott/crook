@@ -440,7 +440,7 @@ test("a subject's line names the issues it closes, by number in its own reposito
 test("an agent's place drops the space when it repeats the title", () => {
   assert.equal(whereLine("dnbg-plugins / 1", "dnbg-plugins"), "tab 1");
   assert.equal(whereLine("dnbg-plugins / fix login", "dnbg-plugins"), "fix login");
-  assert.equal(whereLine("dnbg-plugins / 1", "Herdr inbox"), "dnbg-plugins / 1");
+  assert.equal(whereLine("dnbg-plugins / 1", "crook"), "dnbg-plugins / 1");
   assert.equal(whereLine("a / b / 2", "a / b"), "tab 2");
   assert.equal(whereLine("", "x"), "");
 });

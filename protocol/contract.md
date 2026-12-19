@@ -1,16 +1,24 @@
-# The inbox contract
+# The crook contract
 
-An agent tells its operator what it needs from them by writing the `inbox.ask`
+An agent tells its operator what it needs from them by writing the `crook`
 label on its Herdr terminal:
 
 ```bash
-hc label <terminal> inbox.ask=<json>
+hc label <terminal> crook=<json>
 ```
 
-The value is the JSON that [`ask-label.schema.json`](ask-label.schema.json)
-describes. This file says when to write it and what to put in it, and then
-what goes in the `inbox.prompt` label beside it. Any agent can
-be a writer. dnbg-workflow's Claude Code hooks are the reference writer.
+The value is one JSON document, which [`label.schema.json`](label.schema.json)
+describes: the agent's turn, what the turn asks of the operator, and the
+prompt of questions its harness showed in the turn, if any. This file says when
+to write it and what to put in it. Any agent can be a writer. dnbg-workflow's
+Claude Code hooks are the reference writer.
+
+## The version
+
+`version` is the contract's version. A change to any part of the contract
+changes it, and crook reads only the version it knows. A document crook cannot
+read, one of another version included, shows the operator neither its asks nor
+its prompt.
 
 ## When to write
 
@@ -19,24 +27,37 @@ label is valid, and from 0 otherwise. It does not reset the count when the
 agent restarts in the same terminal, so an old dismissal never matches a new
 turn.
 
-- **At each turn start**, write the next turn number, `ended: false`, and no
-  asks. This includes a turn that something other than the operator started,
-  such as a background task's notification.
-- **At each turn end**, write `ended: true` and the turn's asks. When the label
-  says turn `N` started, and has the writer's own `pid`, the end is turn `N`.
-  When it says a turn has already ended, has another `pid`, or there is no
-  valid label, no start was seen: write the next number.
+- **At each turn start**, write the next turn number, `ended: false`, no asks
+  and no `prompt`. This includes a turn that something other than the operator
+  started, such as a background task's notification.
+- **At each turn end**, write `ended: true`, the turn's asks and no `prompt`.
+  When the label says turn `N` started, and has the writer's own `pid`, the end
+  is turn `N`. When it says a turn has already ended, has another `pid`, or
+  there is no valid label, no start was seen: write the next number.
 - **At a new or cleared session's start**, write the next turn number,
-  `ended: true`, and no asks, so the terminal stops showing the previous
-  session's asks. A resumed or compacted session writes nothing then, since its
-  turn may still be running.
+  `ended: true`, no asks and no `prompt`, so the terminal stops showing the
+  previous session's asks. A resumed or compacted session writes nothing then,
+  since its turn may still be running.
+- **Just before the harness shows a prompt of questions**, write the label as
+  it stands with that prompt as its `prompt`, so that the label always holds
+  the turn's last prompt. When the label is not valid or has another `pid`, no
+  start was seen: write what a turn start would, with the `prompt`. A writer
+  whose harness shows no such prompt never writes one.
+
+A prompt so lasts until its turn ends, and a later turn never holds an earlier
+turn's prompt.
+
+A write of the prompt reads the label and writes it back whole. That is safe
+because **one agent's writes to its terminal never run at once**, which the
+contract requires of a writer: each write finishes before the agent goes on to
+its next.
 
 ## What to write
 
 - **`pid`** is the terminal's foreground pid as Herdr reports it at the write
   (`hc get --json`, `.foreground.pid`): the agent's own process, also while a
   hook or a tool of the agent's runs. A label with any other pid is another
-  agent's, which the inbox reads as no label.
+  agent's, which crook reads as no label.
 - **`asks`** lists what the turn needs from the operator. An empty list means
   nothing is owed.
 - **Each ask has a `kind`**, saying what it asks of the operator:
@@ -56,26 +77,20 @@ turn.
 - **`id`** is optional: the writer's own key for the ask, which names it on its
   card, so that an answer typed for it stays with it when the writer rewrites
   the ask's text within a turn. It is 1 to 64 letters, digits, `.`, `_` and
-  `-`, and should be shared with no other ask of the label: the inbox keys a
+  `-`, and should be shared with no other ask of the label: crook keys a
   later ask that repeats an `id` on its content instead.
 - **Asks identical in kind, subject, text, command and head are one ask.**
 
-## The prompt label
+## The prompt
 
-A writer whose harness shows a prompt of questions one at a time may also
-write the `inbox.prompt` label, which
-[`prompt-label.schema.json`](prompt-label.schema.json) describes, so that the
-inbox can show all the questions on one card and fill the prompt in:
+A writer whose harness shows a prompt of questions one at a time may write it
+as the label's `prompt`, so that crook can show all the questions on one card
+and fill the prompt in. crook uses it only while the agent is blocked and the
+screen shows one of its pages.
 
-- **Write it just before the harness shows each prompt**, one with a single
-  question included, so that the label is always the last prompt's. Nothing
-  clears it: the inbox uses it only while the agent is blocked, the label's
-  `pid` is the terminal's foreground pid, and the screen shows one of its
-  pages.
 - **`id`** is required: the harness's id of the tool call that shows the
   prompt, different for every call, so that the same questions asked again are
-  a new card. It is 1 to 64 letters, digits, `.`, `_` and `-`. A label without
-  one counts as no label.
+  a new card. It is 1 to 64 letters, digits, `.`, `_` and `-`.
 - **`questions`** are the prompt's questions in order, each with its `text`,
   its `header`, its options' labels, whether it takes several answers, and
   whether any of its options has a preview.
