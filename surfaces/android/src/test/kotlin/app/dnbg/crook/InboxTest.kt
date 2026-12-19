@@ -503,6 +503,35 @@ class InboxTest {
     }
 
     @Test
+    fun `a failed read says when it is tried again, and the one that works ends that`() = following("enoki", "cremini") { inbox ->
+        inbox.read()
+        val reads = inbox.machines.value.first { it.host == "cremini" }.reads
+        server("cremini").list = null
+        inbox.refresh("cremini")
+        val failed = inbox.until { all -> all.first { it.host == "cremini" }.link is Link.Failed }.first { it.host == "cremini" }
+        // Shown at the second failure, whose pause is the second one.
+        assertEquals(clock + 4_000, failed.retryAt)
+        assertEquals(false, failed.reachedLast)
+        assertEquals(reads + 2, failed.reads)
+        assertEquals(1, server("enoki").reads.size)
+        server("cremini").list = Examples.list("item-list.json")
+        inbox.refresh("cremini")
+        val back = inbox.until { all -> all.first { it.host == "cremini" }.link == Link.Reachable }.first { it.host == "cremini" }
+        assertEquals(null, back.retryAt)
+        assertEquals(true, back.reachedLast)
+    }
+
+    @Test
+    fun `a machine replaced by another is a new one in its place`() = following("enoki", "cremini") { inbox ->
+        inbox.read()
+        inbox.replace("enoki", "mushroom")
+        val now = inbox.until { all -> all.first().link == Link.Reachable }
+        assertEquals(listOf("mushroom", "cremini"), now.map { it.host })
+        assertEquals(1, server("mushroom").reads.size)
+        assertTrue(queue(now, clock).none { it.key.host == "enoki" })
+    }
+
+    @Test
     fun `a removed machine's cards go`() = following("enoki", "cremini") { inbox ->
         inbox.read()
         inbox.remove("cremini")

@@ -30,6 +30,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import org.junit.Assert.assertEquals
@@ -56,6 +57,8 @@ class ScreenTest {
     private val drafts = mutableListOf<Pair<String, String>>()
     private val fills = mutableListOf<List<Answer>>()
     private val snoozes = mutableListOf<Long>()
+    private val retries = mutableListOf<String>()
+    private val replaced = mutableListOf<Pair<String, String>>()
 
     private val handlers = Handlers(
         press = { _, item, ask, action, input -> presses += listOf(item.id, ask?.key, action.id, input.text ?: input.answers.ifEmpty { null }) },
@@ -63,6 +66,7 @@ class ScreenTest {
         fill = { _, _, _, answers -> fills += answers },
         snooze = { _, _, millis -> snoozes += millis },
         dismiss = { _, unsent -> machines = machines.map { it.copy(unsent = it.unsent - unsent) } },
+        retry = { retries += it },
     )
 
     /** Shows the card of an example whose id ends in [key], alone on its machine. */
@@ -76,6 +80,7 @@ class ScreenTest {
                     onAdd = { machines = machines + Machine(it) },
                     onRemove = { host -> machines = machines.filter { it.host != host } },
                     on = handlers,
+                    onReplace = { host, to -> replaced += host to to },
                     now = { 0 },
                 )
             }
@@ -130,6 +135,9 @@ class ScreenTest {
     }
 
     private fun click(label: String) = screen.onNodeWithText(label).performClick()
+
+    /** Opens the tab, or presses the icon, named [name]. */
+    private fun icon(name: String) = screen.onNodeWithContentDescription(name).performClick()
 
     /** The answer boxes, in order. */
     private fun box(n: Int) = screen.onAllNodes(hasSetTextAction())[n]
@@ -333,9 +341,7 @@ class ScreenTest {
         }
         machines = machines.map { it.copy(unsent = listOf(Unsent(1, "plugins", null, "reply", "Reply", answers = listOf(Given("k", "Q", "Drop the flag, please"))))) }
         added("Drop the flag, please")
-        machines = machines.map { it.copy(unsent = emptyList()) } + Machine("cremini.ts.net", link = Link.Failed("timeout"))
-        added("cremini: timeout")
-        machines = machines.take(1)
+        machines = machines.map { it.copy(unsent = emptyList()) }
         screen.waitForIdle()
         settle()
         list(items.first().copy(id = "new:1:1:turn", agent = items.first().agent.copy(address = "new", title = "a new agent")), *items.toTypedArray())
@@ -353,7 +359,7 @@ class ScreenTest {
             screen.onAllNodesWithContentDescription("Dismiss $n").fetchSemanticsNodes().singleOrNull()?.positionInRoot?.y
         }
         val before = places()
-        machines = machines + Machine("cremini.ts.net", link = Link.Failed("timeout"))
+        machines = machines.map { it.copy(unsent = listOf(Unsent(1, "plugins", null, "reply", "Reply", text = "Drop the flag, please", reason = "nothing was done"))) }
         screen.waitForIdle()
         val after = places()
         val both = (1..8).filter { before[it] != null && after[it] != null }
@@ -377,12 +383,15 @@ class ScreenTest {
     }
 
     @Test
-    fun `a machine that can't be reached shows why and when, with its buttons off`() {
-        show("item-list.json", "turn") { it.copy(link = Link.Failed("Unable to resolve host")) }
-        screen.onNodeWithText("enoki: Unable to resolve host · last read", substring = true).assertIsDisplayed()
-        screen.onNodeWithText("As of", substring = true).assertIsDisplayed()
+    fun `a card of a machine that can't be reached says so and when, with its buttons off, and the Machines tab says why`() {
+        show("item-list.json", "turn") { it.copy(link = Link.Failed("Unable to resolve host"), retryAt = 40_000) }
+        screen.onNodeWithText("enoki unreachable · as of", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("Unable to resolve host", substring = true).assertDoesNotExist()
         for (label in listOf("Merge", "Jump")) screen.onNodeWithText(label).assertIsNotEnabled()
         screen.onNodeWithContentDescription("Dismiss").assertIsNotEnabled()
+        icon("Machines")
+        screen.onNodeWithText("Unable to resolve host · last read", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("retrying in 40s", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -402,17 +411,6 @@ class ScreenTest {
         assertEquals("arrived", listOf(false, true), pressesOfSecond())
         list(first.copy(asks = first.asks.map { it.copy(options = it.options + "Ask again later") }), second)
         assertEquals("changed height", listOf(false, true), pressesOfSecond())
-    }
-
-    @Test
-    fun `a card ignores a press just after a status line appeared or went`() {
-        showTwo()
-        machines = machines + Machine("cremini.ts.net", link = Link.Failed("timeout"))
-        screen.waitForIdle()
-        assertEquals(listOf(false, true), pressesOfSecond())
-        machines = machines.take(1)
-        screen.waitForIdle()
-        assertEquals(listOf(false, true), pressesOfSecond())
     }
 
     @Test
@@ -451,47 +449,74 @@ class ScreenTest {
     }
 
     @Test
-    fun `a bar shows while a machine's list is read, and the Machines tab says which`() {
+    fun `a read shows on its machine in the Machines tab, and not in the inbox`() {
         show("item-list.json", "turn")
-        screen.onAllNodesWithTag(SYNCING).assertCountEquals(0)
         machines = machines.map { it.copy(reading = true) }
         screen.waitForIdle()
+        screen.onAllNodesWithTag(SYNCING).assertCountEquals(0)
+        icon("Machines")
         screen.onNodeWithTag(SYNCING).assertExists()
-        click("Machines")
-        screen.onNodeWithText("syncing…", substring = true).assertIsDisplayed()
     }
 
     @Test
-    fun `a machine still being reached has no line in the inbox, and one that failed marks the Machines tab`() {
+    fun `the inbox has no line for a machine, and the Machines tab says how many are up`() {
         show("item-list.json", "turn")
         machines = machines + Machine("cremini.ts.net", reading = true)
         screen.waitForIdle()
         screen.onNodeWithText("cremini", substring = true).assertDoesNotExist()
-        val markedTab = hasText("Machines") and SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, MACHINE_FAILED)
-        screen.onNode(markedTab).assertDoesNotExist()
+        fun tab(says: String) = screen.onNode(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, says)).assertExists()
+        tab("1 up, 1 connecting")
         machines = machines.map { if (it.host == "cremini.ts.net") it.copy(link = Link.Failed("timeout"), reading = false) else it }
         screen.waitForIdle()
-        screen.onNodeWithText("cremini: timeout").assertIsDisplayed()
-        screen.onNode(markedTab).assertIsDisplayed()
+        screen.onNodeWithText("cremini", substring = true).assertDoesNotExist()
+        tab("1 up, 1 unreachable")
+    }
+
+    @Test
+    fun `the Machines tab lists those online first, each group by name, and folds many offline away`() {
+        show("item-list.json", "turn")
+        val offline = listOf("delta", "alpha", "charlie", "bravo").map { Machine("$it.ts.net", link = Link.Failed("timeout"), reachedLast = false) }
+        machines = machines + Machine("aardvark.ts.net", link = Link.Reachable) + offline
+        icon("Machines")
+        fun top(text: String) = screen.onNodeWithText(text, substring = true).fetchSemanticsNode().boundsInRoot.top
+        assertTrue(top("aardvark") < top("enoki"))
+        screen.onNodeWithText("alpha", substring = true).assertDoesNotExist()
+        click("Offline")
+        assertTrue(top("enoki") < top("alpha"))
+        assertEquals(listOf("alpha", "bravo", "charlie", "delta").sortedBy { top(it) }, listOf("alpha", "bravo", "charlie", "delta"))
+    }
+
+    @Test
+    fun `a machine's card retries it, and its address is edited in place`() {
+        show("item-list.json", "turn")
+        icon("Machines")
+        click("enoki.ts.net")
+        assertEquals(listOf("enoki.ts.net"), retries)
+        icon("Edit")
+        screen.onNode(hasSetTextAction()).performTextReplacement("cremini.ts.net")
+        click("Save")
+        assertEquals(listOf("enoki.ts.net" to "cremini.ts.net"), replaced)
     }
 
     @Test
     fun `the Machines tab goes back to the inbox`() {
         show("item-list.json", "turn")
-        click("Machines")
-        screen.onNodeWithText("Remove").assertIsDisplayed()
+        icon("Machines")
+        screen.onNodeWithContentDescription("Remove").assertIsDisplayed()
         screen.activity.onBackPressedDispatcher.onBackPressed()
         screen.waitForIdle()
-        screen.onNodeWithText("Remove").assertDoesNotExist()
-        click("Machines")
-        click("Inbox")
-        screen.onNodeWithText("Remove").assertDoesNotExist()
+        screen.onNodeWithContentDescription("Remove").assertDoesNotExist()
+        icon("Machines")
+        icon("Inbox")
+        screen.onNodeWithContentDescription("Remove").assertDoesNotExist()
     }
 
     @Test
     fun `machines are added and removed`() {
         show("item-list.json", "turn")
-        click("Machines")
+        icon("Machines")
+        icon("Remove")
+        assertEquals(1, machines.size)
         click("Remove")
         screen.onNodeWithText("Add").assertIsNotEnabled()
         screen.onNode(hasSetTextAction()).performTextInput("https://Cremini.ts.net:8738/")

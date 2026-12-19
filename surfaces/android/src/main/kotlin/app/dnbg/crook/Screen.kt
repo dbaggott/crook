@@ -98,6 +98,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
@@ -157,10 +158,13 @@ fun InboxScreen(
                     NavigationBarItem(
                         selected = !showMachines,
                         onClick = { machinesTab = false },
+                        modifier = Modifier.semantics { if (cards.isNotEmpty()) stateDescription = "${cards.size} waiting" },
                         icon = {
                             // Room below it as below the Machines icon, so that the two line up.
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                BadgedBox(badge = { if (cards.isNotEmpty()) Badge { Text("${cards.size}") } }) { Icon(painterResource(R.drawable.inbox), "Inbox") }
+                                BadgedBox(badge = { if (cards.isNotEmpty()) Badge(Modifier.clearAndSetSemantics {}) { Text("${cards.size}") } }) {
+                                    Icon(painterResource(R.drawable.inbox), "Inbox")
+                                }
                                 Box(Modifier.height(3.dp))
                             }
                         },
