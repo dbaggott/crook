@@ -652,7 +652,7 @@ private class Filling(start: List<Answer>, typing: String?) {
 
 /**
  * An agent's card, laid out as herdr-mod/main.js's: a stripe in the color of
- * how much it needs; the agent's status, title and place, with Jump, and Snooze
+ * how much it needs; the agent's title and place, with Jump, and Snooze
  * and Dismiss in the top-right corner; each ask, numbered when there are
  * several; and Send, for all the answers given.
  */
@@ -692,8 +692,7 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).background(statusColor(item.agent.status), CircleShape))
-                Column(Modifier.weight(1f).padding(start = 8.dp, top = 12.dp)) {
+                Column(Modifier.weight(1f).padding(top = 12.dp)) {
                     Text(agentTitle(item.agent), style = MaterialTheme.typography.titleMedium)
                     PlaceLine(host, item.agent, machine)
                 }
@@ -1062,12 +1061,4 @@ private fun kindColor(kind: String): Color = when (kind) {
     "blocked", "error" -> MaterialTheme.colorScheme.error
     "stopped" -> MaterialTheme.colorScheme.outline
     else -> MaterialTheme.colorScheme.primary
-}
-
-@Composable
-private fun statusColor(status: String): Color = when (status) {
-    "blocked", "error" -> MaterialTheme.colorScheme.error
-    "working" -> MaterialTheme.colorScheme.tertiary
-    "done" -> MaterialTheme.colorScheme.primary
-    else -> MaterialTheme.colorScheme.outline
 }
