@@ -203,6 +203,9 @@ func TestClose(t *testing.T) {
 		{"a turn's card without a done ask", agent("t1", StateDone, 7, map[string]string{LabelKey: labelJSON(t, twoAsks(7))})},
 		{"the error card", agent("t1", StateError, 7, nil)},
 		{"a limited ask", agent("t1", StateError, 7, map[string]string{LabelKey: limited})},
+		// A turn cut off before its end, or a writer of another version.
+		{"the fallback card of a started label", agent("t1", StateIdle, 7, map[string]string{LabelKey: writerLabel(t, 7, false)})},
+		{"the fallback card of an invalid label", agent("t1", StateIdle, 7, map[string]string{LabelKey: `{"version":2}`})},
 	}
 	for _, c := range refuses {
 		t.Run(c.name, func(t *testing.T) {
@@ -213,5 +216,27 @@ func TestClose(t *testing.T) {
 				t.Errorf("close = %+v, writes %q, want stale and none", res, f.writes())
 			}
 		})
+	}
+}
+
+// Close removes the terminal only once it has finished, and says what is left
+// when that fails.
+func TestCloseWaitsForTheTerminal(t *testing.T) {
+	f := newFakeHC(agent("t1", StateDone, 7, nil))
+	it := items(t, f)[0]
+	f.slowKill = 2
+	res := f.inbox().Act(t.Context(), Press{ItemID: it.ID, ActionID: ActClose})
+	if res.Result != ResultOK {
+		t.Fatalf("close = %+v", res)
+	}
+	if _, ok := f.terms["t1"]; ok {
+		t.Error("the terminal is still there")
+	}
+
+	f = newFakeHC(agent("t1", StateDone, 7, nil))
+	f.failRemove = true
+	res = f.inbox().Act(t.Context(), Press{ItemID: items(t, f)[0].ID, ActionID: ActClose})
+	if res.Result != ResultError || !strings.Contains(res.Message, "the agent was ended") {
+		t.Errorf("close = %+v, want an error saying the agent was ended", res)
 	}
 }

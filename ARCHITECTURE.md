@@ -244,8 +244,10 @@ buttons, and each ask the buttons of that ask alone:
 - the blocked card: Jump, and on its ask its picker's options. It has no
   Dismiss, since hiding it would leave the agent stuck unseen;
 - a prompt's card: Answer, which fills in the whole prompt, and Jump;
-- the error card: Jump and Dismiss, and the fallback card those and Close
-  terminal, since its agent has nothing left that it said it would do.
+- the error card: Jump and Dismiss, and the fallback card those, and Close
+  terminal when the agent has no label at all. A started or invalid label is
+  a turn cut off before its end, or a writer of another version, and its agent
+  may still owe work.
 
 Close terminal is offered only while the agent is `done` or `idle`, so that it
 ends no work: never to an agent at work on what its turn started, and never on

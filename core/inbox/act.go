@@ -110,9 +110,7 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 	case ActMerge:
 		return in.Merger.Merge(ctx, ask.Subject.URL, ask.head)
 	case ActClose:
-		if err = in.Herdr.Kill(ctx, address); err == nil {
-			err = in.Herdr.Remove(ctx, address)
-		}
+		err = in.closeTerminal(ctx, address)
 	default:
 		o, ok := item.option(action.ID)
 		if !ok {
@@ -235,6 +233,40 @@ func (in *Inbox) awaitScreen(ctx context.Context, t herdr.Terminal, ready func(s
 		case <-time.After(redrawPoll):
 		}
 	}
+}
+
+// finishTimeout bounds how long Close waits for a killed agent's terminal to
+// finish before it removes it.
+const finishTimeout = 5 * time.Second
+
+// closeTerminal ends the agent at address and removes its terminal, once the
+// terminal has finished.
+func (in *Inbox) closeTerminal(ctx context.Context, address string) error {
+	if err := in.Herdr.Kill(ctx, address); err != nil {
+		return err
+	}
+	deadline := time.Now().Add(finishTimeout)
+	for {
+		t, err := in.Herdr.Get(ctx, address)
+		if herdr.IsNotFound(err) {
+			return nil
+		}
+		if err == nil && t.Pid() == 0 {
+			break
+		}
+		if !time.Now().Before(deadline) {
+			return fmt.Errorf("the agent was ended, but its terminal did not finish within %s, so it was not removed", finishTimeout)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(redrawPoll):
+		}
+	}
+	if err := in.Herdr.Remove(ctx, address); err != nil {
+		return fmt.Errorf("the agent was ended, but its terminal was not removed: %w", err)
+	}
+	return nil
 }
 
 func stale() ActResult {

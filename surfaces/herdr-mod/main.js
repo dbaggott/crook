@@ -758,7 +758,7 @@ export default class Inbox extends View {
         // The gap also holds what is under the card before it, and both borders.
         buttonBlock(c.key, CARD_GAP + 2 * CARD_PAD + 2, c.item.actions),
         ...c.item.asks.map((a) => buttonBlock(askKey(c, a), BLOCK_GAP, a.actions)),
-        ...(sendOf(c) ? [{ key: sendKey(c), gap: BLOCK_GAP }] : []),
+        ...(sendOf(c) || c.item.actions.some(confirms) ? [{ key: sendKey(c), gap: BLOCK_GAP }] : []),
       ]),
     ]);
     // Bare, as Herdr's panels are in its main layout: no fill of its own and a

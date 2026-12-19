@@ -124,6 +124,9 @@ type card struct {
 	prompt []PromptQuestion
 	// unread marks a blocked agent whose screen could not be read.
 	unread bool
+	// finished marks the card of an agent with nothing left to do, which
+	// offers Close terminal while the agent is stopped.
+	finished bool
 }
 
 // TerminalItem is the card decision in ARCHITECTURE.md, "The card decision",
@@ -149,7 +152,9 @@ func (in *Inbox) TerminalItem(ctx context.Context, t herdr.Terminal) (Item, bool
 	case s == StateError:
 		return in.item(t, turn, errorCard(t.Status.Msg)), true
 	case state == labelEnded && len(l.Asks) > 0:
-		return in.item(t, turn, askCard(l)), true
+		c := askCard(l)
+		c.finished = hasAsk(l.Asks, KindDone)
+		return in.item(t, turn, c), true
 	case state == labelEnded:
 		return Item{}, false
 	case s != StateDone && s != StateIdle:
@@ -159,7 +164,11 @@ func (in *Inbox) TerminalItem(ctx context.Context, t herdr.Terminal) (Item, bool
 		// No turn has run, as in an agent just started.
 		return Item{}, false
 	}
-	return in.item(t, turn, fallbackCard(labelErr)), true
+	c := fallbackCard(labelErr)
+	// A started or invalid label is the contract's: a turn that was cut off,
+	// or a writer of another version, may still owe work.
+	c.finished = state == labelMissing
+	return in.item(t, turn, c), true
 }
 
 // hasAsk reports whether asks has one of kind.
@@ -347,20 +356,10 @@ func cardActions(t herdr.Terminal, c card) []Action {
 	default:
 		actions = []Action{jump, dismiss}
 	}
-	if closable(t, c) {
+	if c.finished && (t.Status.State == StateDone || t.Status.State == StateIdle) {
 		actions = append(actions, Action{ID: ActClose, Label: "Close terminal", Kind: ActionEffect})
 	}
 	return actions
-}
-
-// closable reports whether card c of t offers Close terminal: one whose agent
-// has nothing left to do, which a done ask or the fallback card says, and has
-// stopped, so that closing it ends no work.
-func closable(t herdr.Terminal, c card) bool {
-	if s := t.Status.State; s != StateDone && s != StateIdle {
-		return false
-	}
-	return slices.ContainsFunc(c.asks, func(a Ask) bool { return a.Kind == KindDone || a.Kind == KindStopped })
 }
 
 // optionID is the id of option o's action on picker p,

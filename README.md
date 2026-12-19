@@ -216,8 +216,8 @@ allowed merge methods. How the merge is chosen is in
 A `done` ask says the agent's task is complete and nothing it started still
 runs, and a `limited` ask that it stopped at the account's usage limit, with
 when the limit resets when its harness says. A card with a `done` ask, and the
-card of an agent that stopped without saying what it needs, offer Close
-terminal while the agent is stopped: it ends the agent and removes its
+card of an agent without the contract that stopped, offer Close terminal
+while the agent is stopped: it ends the agent and removes its
 terminal, after you confirm it.
 
 ## The Herdr mod
