@@ -51,6 +51,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -64,6 +65,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -104,6 +106,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -395,10 +398,15 @@ private fun MachineRow(machine: Machine, phone: Boolean?, now: Long, onRetry: ()
     }
 }
 
-// Icons larger than Material's in its touch targets, which leaves less space between them.
+/**
+ * A button laid out smaller than Material's touch target, so that several sit
+ * close: Compose still takes a touch that near it, given to the nearest button.
+ */
 @Composable
 private fun MachineButton(icon: Int, description: String, onClick: () -> Unit) =
-    IconButton(onClick) { Icon(painterResource(icon), description, Modifier.size(26.dp)) }
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+        IconButton(onClick, Modifier.size(36.dp)) { Icon(painterResource(icon), description, Modifier.size(22.dp)) }
+    }
 
 /** How long a read shows at least, so that a quick one is seen. */
 private const val BUSY_SHOWN = 700L
