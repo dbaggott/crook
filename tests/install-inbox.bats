@@ -75,7 +75,6 @@ SH
 JSON
   echo '{}' > "$D/serve.json"
   export DNBG_INBOX_TAILSCALE_APP="$T/no-tailscale"
-  unset DNBG_INBOX_WORKFLOW_SCRIPTS
   PLIST="$HOME/Library/LaunchAgents/dev.dnbg.inbox-server.plist"
   CONFIG="$HOME/.config/dnbg-inbox/config.json"
   chmod +x "$STUB"/*
@@ -194,13 +193,12 @@ link() { readlink "$HERDR_APP_HOME/mods/dnbg-inbox"; }
 
 @test "--serve records the login, starts the server and publishes it" {
   mkdir -p "$(dirname "$CONFIG")"
-  echo '{"performer": "/p", "server": {"login": "old"}}' > "$CONFIG"
-  DNBG_INBOX_WORKFLOW_SCRIPTS=/q LOGIN_PATH="$LOGIN_PATH:/a&b" run "$R/main/install-inbox.sh" --serve
+  echo '{"other": "/p", "server": {"login": "old"}}' > "$CONFIG"
+  LOGIN_PATH="$LOGIN_PATH:/a&b" run "$R/main/install-inbox.sh" --serve
   [ "$status" -eq 0 ]
-  jq -e '. == {performer: "/p", server: {login: "me@example.com", host: "mac.example.ts.net"}}' "$CONFIG"
+  jq -e '. == {other: "/p", server: {login: "me@example.com", host: "mac.example.ts.net"}}' "$CONFIG"
   grep -q "<string>$DNBG_INBOX_BIN/dnbg-inbox</string><string>serve</string>" "$PLIST"
   grep -q "<key>PATH</key><string>$LOGIN_PATH:/a&amp;b</string>" "$PLIST"
-  grep -q "<key>DNBG_INBOX_WORKFLOW_SCRIPTS</key><string>/q</string>" "$PLIST"
   grep -q "<key>ExitTimeOut</key><integer>300</integer>" "$PLIST"
   grep -q "^bootstrap gui/$(id -u) $PLIST$" "$D/launchctl"
   [ "$(cat "$D/tailscale")" = "serve --bg --https=8738 http://127.0.0.1:8737" ]

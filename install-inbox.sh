@@ -90,9 +90,7 @@ serve_exit_timeout=300
 
 # record_access <login> <host>: records who may use the server and the name it
 # answers to, keeping the config file's other keys, its mode and a symlink to
-# it. A file that is not a JSON object is replaced, as
-# https://github.com/dbaggott/dnbg-plugins/blob/main/dnbg-workflow/scripts/record-merge-performer.sh
-# does.
+# it. A file that is not a JSON object is replaced.
 record_access() {
   local file current new
   file="${XDG_CONFIG_HOME:-$HOME/.config}/dnbg-inbox/config.json"
@@ -107,8 +105,8 @@ record_access() {
 xml() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
 
 # A launchd agent gets a minimal environment, so the plist carries what the
-# server needs: the login shell's PATH, for hc and gh, where the config and its
-# own state are, and the merge performer named in place of the recorded one, if any.
+# server needs: the login shell's PATH, for hc and gh, and where the config and
+# its own state are.
 write_plist() {
   mkdir -p "$(dirname "$serve_plist")" "$HOME/Library/Logs" && cat > "$serve_plist" <<XML
 <?xml version="1.0" encoding="UTF-8"?>
@@ -123,7 +121,6 @@ write_plist() {
     <key>PATH</key><string>$(xml "$login_path")</string>
     <key>XDG_CONFIG_HOME</key><string>$(xml "${XDG_CONFIG_HOME:-$HOME/.config}")</string>
     <key>XDG_STATE_HOME</key><string>$(xml "${XDG_STATE_HOME:-$HOME/.local/state}")</string>
-    <key>DNBG_INBOX_WORKFLOW_SCRIPTS</key><string>$(xml "${DNBG_INBOX_WORKFLOW_SCRIPTS:-}")</string>
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>

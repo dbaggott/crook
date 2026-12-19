@@ -94,8 +94,7 @@ installs the banner notifier when terminal-notifier is installed and the
 notifier is not. It installs from the repo's main checkout even when run from
 a worktree, so removing the worktree does not break the mod; `--here`
 installs from the checkout the script is in, to try a branch. It names each
-step it could not finish. Run it again after pulling. Merge on a card also
-needs dnbg-workflow's setup run once on each harness, as below.
+step it could not finish. Run it again after pulling.
 
 ### The server
 
@@ -183,24 +182,18 @@ read with your own `gh` login, and its reference opens it in the browser. A
 second press of a picker option before the agent redraws its screen types the
 option's number into the agent's input.
 
-A `merge` ask about a GitHub pull request, from any agent, offers Merge
-whenever a merge performer is installed. When the inbox is listed, the ask
-shows the merge command the performer composes from GitHub's state right then,
-in place of the one the agent wrote, or, when there is nothing to merge yet,
-why. With no performer installed, the card shows no command, and says to
-run dnbg-workflow's setup. Pressing Merge runs the performer's `merge-pr.sh` with the PR's URL,
-under your own `gh` login, and it merges only when that composed merge works
-now; otherwise it merges nothing, and the result says why. What a performer is
-is in [`ARCHITECTURE.md`](ARCHITECTURE.md), "The merge performer".
-
-dnbg-workflow's `scripts/` is the performer. The core finds it in the folder
-`DNBG_INBOX_WORKFLOW_SCRIPTS` names, else where dnbg-workflow's setup recorded
-it, the `performer` key of `~/.config/dnbg-inbox/config.json` (under
-`$XDG_CONFIG_HOME` when that is set), else the newest version in Claude Code's
-plugin cache. The setup rewrites the record on every run, so run it once on
-each harness, and again after updating dnbg-workflow. Its merge script merges with the first method the
-repository allows, of squash, merge and rebase, so a repository with a merge
-convention enforces it in GitHub's allowed merge methods.
+A `merge` ask about a GitHub pull request, from any agent, shows the merge
+command the core composes from GitHub's state when the inbox is listed, in
+place of the one the agent wrote, or, when there is nothing to merge yet, why.
+When the ask names the head commit the agent judged ready, the command is
+pinned to it and the ask offers Merge. Pressing Merge reads GitHub again and,
+under your own `gh` login, merges that commit only when the merge works now;
+otherwise it merges nothing, and the result says why. An ask without a head,
+such as one from an older dnbg-workflow, shows its command and no Merge. The
+merge uses the first method the repository allows, of squash, merge and
+rebase, so a repository with a merge convention enforces it in GitHub's
+allowed merge methods. How the merge is chosen is in
+[`ARCHITECTURE.md`](ARCHITECTURE.md), "The merge".
 
 ## The Herdr mod
 

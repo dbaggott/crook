@@ -246,6 +246,14 @@ func TestAskLabelAgreesWithSchema(t *testing.T) {
 		`{"version":1,"writer":"w","pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"a b"}]}`,
 		`{"version":1,"writer":"w","pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":null}]}`,
 		`{"version":1,"writer":"w","pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":42}]}`,
+		`{"version":1,"writer":"w","pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":"0123456789abcdef0123456789abcdef01234567"}]}`,
+		`{"version":1,"writer":"w","pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":"0123456789ABCDEF0123456789ABCDEF01234567"}]}`,
+		`{"version":1,"writer":"w","pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":"0123456789abcdef0123456789abcdef0123456"}]}`,
+		`{"version":1,"writer":"w","pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":"0123456789abcdef0123456789abcdef012345670"}]}`,
+		`{"version":1,"writer":"w","pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":""}]}`,
+		`{"version":1,"writer":"w","pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":null}]}`,
+		`{"version":1,"writer":"w","pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":42}]}`,
+		`{"version":1,"writer":"w","pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":" 0123456789abcdef0123456789abcdef01234567"}]}`,
 		`{"version":1,"writer":"w","turn":3,"ended":true,"asks":[]}`,
 		`{"version":1,"writer":"w","pid":1,"turn":3,"ended":true,"asks":[]}`,
 		`{"version":1,"writer":"w","pid":2147483647,"turn":3,"ended":true,"asks":[]}`,
@@ -388,5 +396,23 @@ func TestDnbgPromptLabel(t *testing.T) {
 	}
 	if _, err := ParsePromptLabel(string(data)); err != nil {
 		t.Errorf("ParsePromptLabel: %v", err)
+	}
+}
+
+// An ask's head is read when it is a commit SHA, and a label with any other
+// head is refused.
+func TestAskLabelHead(t *testing.T) {
+	const sha = "0123456789abcdef0123456789abcdef01234567"
+	label := func(head string) string {
+		return `{"version":1,"writer":"w","pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":` + head + `}]}`
+	}
+	l, err := ParseAskLabel(label(`"` + sha + `"`))
+	if err != nil || l.Asks[0].Head != sha {
+		t.Errorf("head = %+v, %v, want %s", l.Asks, err, sha)
+	}
+	for _, bad := range []string{`"0123456789ABCDEF0123456789abcdef01234567"`, `"` + sha[:39] + `"`, `""`, `null`, `7`} {
+		if _, err := ParseAskLabel(label(bad)); err == nil {
+			t.Errorf("head %s: accepted, want refused", bad)
+		}
 	}
 }

@@ -328,7 +328,7 @@ func TestRestartsAnEndedStream(t *testing.T) {
 }
 
 // fakePRs claims pr5, and reads its facts as the number of times it was asked
-// for them. Each read waits for hold when it is set. As a performer it
+// for them. Each read waits for hold when it is set. As a Merger it
 // composes nothing and merges nothing.
 type fakePRs struct {
 	mu    sync.Mutex
@@ -354,11 +354,10 @@ func (p *fakePRs) Facts(ctx context.Context, _ string) []inbox.Fact {
 	return []inbox.Fact{{Name: "read", Value: fmt.Sprint(n)}}
 }
 
-func (*fakePRs) Installed() bool { return true }
-func (*fakePRs) Compose(context.Context, string) (inbox.MergeCommand, error) {
-	return inbox.MergeCommand{Form: inbox.FormNone, Reason: "not-approved"}, nil
+func (*fakePRs) Compose(context.Context, string, string) (inbox.MergeCommand, error) {
+	return inbox.MergeCommand{Form: inbox.FormNone, Reason: "head-moved"}, nil
 }
-func (*fakePRs) Merge(context.Context, string) inbox.ActResult {
+func (*fakePRs) Merge(context.Context, string, string) inbox.ActResult {
 	return inbox.Failed(errors.New("Not merged"))
 }
 
@@ -419,17 +418,17 @@ func TestFactsAreReadOnlyWhenACardAppearsOrTheAppAsks(t *testing.T) {
 func TestAMergePressReadsThePullRequestAgain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		hc, prs := newHC(), &fakePRs{}
-		hc.t2 = `{"kind":"merge","text":"Merge it","subject":"` + pr5 + `","id":"m"}`
+		hc.t2 = `{"kind":"merge","text":"Merge it","subject":"` + pr5 + `","head":"1111111111111111111111111111111111111111","id":"m"}`
 		s := newServer(t, hc, prs)
-		s.inbox.Performer = prs
+		s.inbox.Merger = prs
 		start(t, s)
-		wantFacts(t, s, "a card appears", "read=1 merge=nothing to merge yet: not-approved")
+		wantFacts(t, s, "a card appears", "read=1 merge=nothing to merge yet: head-moved")
 		wantFailure(t, do(s, request("POST", "/v2/act", askPressBody(card2, "m", "merge"))), http.StatusInternalServerError, "Not merged")
 		synctest.Wait()
-		wantFacts(t, s, "after Merge", "read=2 merge=nothing to merge yet: not-approved")
+		wantFacts(t, s, "after Merge", "read=2 merge=nothing to merge yet: head-moved")
 		do(s, request("POST", "/v2/act", pressBody(card1, "dismiss")))
 		synctest.Wait()
-		wantFacts(t, s, "after another press", "read=2 merge=nothing to merge yet: not-approved")
+		wantFacts(t, s, "after another press", "read=2 merge=nothing to merge yet: head-moved")
 	})
 }
 

@@ -27,8 +27,8 @@ const (
 type Inbox struct {
 	Herdr     herdr.Client
 	Providers []SubjectProvider
-	// Performer offers and runs Merge; with none, no card offers it.
-	Performer Performer
+	// Merger composes and runs Merge; with none, no card offers it.
+	Merger Merger
 	// ReadTimeout bounds one Read call; zero means FactsTimeout.
 	ReadTimeout time.Duration
 
@@ -172,7 +172,7 @@ func askCard(l AskLabel) card {
 	sameAsk := map[string]bool{}
 	taken := map[string]bool{}
 	for _, a := range l.Asks {
-		content := digest(a.Kind, a.Subject, a.Text, a.Command)
+		content := digest(a.Kind, a.Subject, a.Text, a.Command, a.Head)
 		if sameAsk[content] {
 			continue
 		}
@@ -182,7 +182,7 @@ func askCard(l AskLabel) card {
 			key = content
 		}
 		taken[key] = true
-		ask := Ask{Key: key, Kind: a.Kind, Text: a.Text, Options: a.Options, Command: a.Command}
+		ask := Ask{Key: key, Kind: a.Kind, Text: a.Text, Options: a.Options, Command: a.Command, head: a.Head}
 		if a.Subject != "" {
 			ask.Subject = &Subject{URL: a.Subject}
 		}
@@ -285,7 +285,7 @@ func (in *Inbox) item(t herdr.Terminal, turn string, c card) Item {
 		if a.isMerge() {
 			// Only a composed command is shown.
 			a.Command = ""
-			if in.performerInstalled() {
+			if a.head != "" && in.Merger != nil {
 				a.Actions = append(a.Actions, Action{ID: ActMerge, Label: "Merge", Kind: ActionEffect})
 			}
 		}
@@ -335,10 +335,6 @@ func cardActions(t herdr.Terminal, c card) []Action {
 		return []Action{jump}
 	}
 	return []Action{jump, dismiss}
-}
-
-func (in *Inbox) performerInstalled() bool {
-	return in.Performer != nil && in.Performer.Installed()
 }
 
 // optionID is the id of option o's action on picker p,

@@ -11,8 +11,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,10 +25,8 @@ import (
 // key on.
 const PRKind = inbox.SubjectGitHubPR
 
-// prURL is the PR_URL pattern of
-// https://github.com/dbaggott/dnbg-plugins/blob/main/dnbg-workflow/scripts/merge-command.sh. Its
-// parts become `gh`'s argv, so only characters GitHub allows in a name get
-// through.
+// prURL matches a pull request URL. Its parts become `gh`'s argv, so only
+// characters GitHub allows in a name get through.
 var prURL = regexp.MustCompile(`^https://github\.com/([A-Za-z0-9_-]+/[A-Za-z0-9._-]+)/pull/([1-9][0-9]*)$`)
 
 // viewFields are the fields of `gh pr view --json` the facts come from.
@@ -58,6 +58,9 @@ type ExecRunner struct{}
 
 func (ExecRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "gh", args...)
+	// gh runs under the operator's own login, never a token an agent's
+	// environment handed down.
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GH_TOKEN=") })
 	// A child gh leaves holding the pipes open would otherwise keep Output
 	// waiting past ctx's deadline.
 	cmd.WaitDelay = time.Second
@@ -104,30 +107,37 @@ func (p PRProvider) Facts(ctx context.Context, url string) []inbox.Fact {
 	if m == nil {
 		return []inbox.Fact{unreadable(fmt.Errorf("%q is not a pull request URL", url))}
 	}
-	pr, err := p.view(ctx, "https://github.com/"+m[1]+"/pull/"+m[2])
-	// gh killed at the context's end reports only the kill, so say why.
-	switch {
-	case err == nil:
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		err = fmt.Errorf("gh pr view did not answer in time: %w", ctx.Err())
-	case ctx.Err() != nil:
-		err = fmt.Errorf("gh pr view was stopped: %w", ctx.Err())
-	}
+	pr, err := view(ctx, p.Runner, "https://github.com/"+m[1]+"/pull/"+m[2], viewFields)
 	if err != nil {
 		return []inbox.Fact{unreadable(err)}
 	}
 	return pr.facts()
 }
 
+// whyStopped says why gh failed when ctx ended it, since gh killed at the
+// context's end reports only the kill.
+func whyStopped(ctx context.Context, what string, err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return fmt.Errorf("%s did not answer in time: %w", what, ctx.Err())
+	case ctx.Err() != nil:
+		return fmt.Errorf("%s was stopped: %w", what, ctx.Err())
+	}
+	return err
+}
+
 func unreadable(err error) inbox.Fact {
 	return inbox.Fact{Name: FactError, Value: "could not read the PR from GitHub: " + err.Error()}
 }
 
-func (p PRProvider) view(ctx context.Context, url string) (prView, error) {
+// view reads fields of the PR at url with `gh pr view`.
+func view(ctx context.Context, r Runner, url, fields string) (prView, error) {
 	var pr prView
-	out, err := p.Runner.Run(ctx, "pr", "view", url, "--json", viewFields)
+	out, err := r.Run(ctx, "pr", "view", url, "--json", fields)
 	if err != nil {
-		return pr, err
+		return pr, whyStopped(ctx, "gh pr view", err)
 	}
 	if err := json.Unmarshal(out, &pr); err != nil {
 		return pr, fmt.Errorf("gh pr view printed something other than a PR: %w", err)
@@ -140,10 +150,12 @@ func (p PRProvider) view(ctx context.Context, url string) (prView, error) {
 	return pr, nil
 }
 
-// prView is the part of `gh pr view --json <viewFields>` the facts use.
+// prView is the part of `gh pr view --json` the facts and the merge use.
 type prView struct {
 	Title                   string        `json:"title"`
 	State                   string        `json:"state"`
+	HeadRefOid              string        `json:"headRefOid"`
+	BaseRefName             string        `json:"baseRefName"`
 	ReviewDecision          string        `json:"reviewDecision"`
 	StatusCheckRollup       []rollupCheck `json:"statusCheckRollup"`
 	Mergeable               string        `json:"mergeable"`
@@ -188,11 +200,20 @@ type rollupCheck struct {
 	State        string `json:"state"`
 }
 
-// checks counts the latest run of each check, keyed as `gh pr checks` keys
-// them (cli/cli pkg/cmd/pr/checks/aggregate.go), so a re-run replaces the
+// checks is the checks fact: checkCounts' counts, or none.
+func (pr prView) checks() string {
+	passing, failing, pending := pr.checkCounts()
+	if passing+failing+pending == 0 {
+		return "none"
+	}
+	return fmt.Sprintf("%d passing, %d failing, %d pending", passing, failing, pending)
+}
+
+// checkCounts counts the latest run of each check, keyed as `gh pr checks`
+// keys them (cli/cli pkg/cmd/pr/checks/aggregate.go), so a re-run replaces the
 // run it repeats. A check is pending until it finishes; a finished one passes
 // on SUCCESS, SKIPPED or NEUTRAL and fails on anything else.
-func (pr prView) checks() string {
+func (pr prView) checkCounts() (passing, failing, pending int) {
 	latest := map[string]rollupCheck{}
 	for _, c := range pr.StatusCheckRollup {
 		key := "context/" + c.Context
@@ -203,10 +224,6 @@ func (pr prView) checks() string {
 			latest[key] = c
 		}
 	}
-	if len(latest) == 0 {
-		return "none"
-	}
-	var passing, failing, pending int
 	for _, c := range latest {
 		switch {
 		case !c.finished():
@@ -217,7 +234,7 @@ func (pr prView) checks() string {
 			failing++
 		}
 	}
-	return fmt.Sprintf("%d passing, %d failing, %d pending", passing, failing, pending)
+	return passing, failing, pending
 }
 
 // finished reports whether the check has a result: a check run that is

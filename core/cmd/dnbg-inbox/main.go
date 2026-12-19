@@ -25,7 +25,6 @@ import (
 	"github.com/dbaggott/crook/core/inbox"
 	"github.com/dbaggott/crook/core/push"
 	"github.com/dbaggott/crook/core/serve"
-	"github.com/dbaggott/crook/core/workflow"
 )
 
 const usage = `usage:
@@ -35,15 +34,15 @@ const usage = `usage:
 `
 
 func main() {
-	in := newInbox(herdr.ExecRunner{}, github.ExecRunner{}, workflow.NewPerformer(workflow.ExecRunner{}))
+	in := newInbox(herdr.ExecRunner{}, github.ExecRunner{})
 	os.Exit(run(context.Background(), in, os.Args[1:], os.Stdout, os.Stderr))
 }
 
-// newInbox is the inbox with every subject provider registered.
-func newInbox(hc herdr.Runner, gh github.Runner, performer inbox.Performer) *inbox.Inbox {
+// newInbox is the inbox with every subject provider registered, and the merge.
+func newInbox(hc herdr.Runner, gh github.Runner) *inbox.Inbox {
 	in := inbox.New(herdr.Client{Runner: hc})
 	in.Providers = []inbox.SubjectProvider{github.PRProvider{Runner: gh}}
-	in.Performer = performer
+	in.Merger = github.Merger{Runner: gh}
 	return in
 }
 

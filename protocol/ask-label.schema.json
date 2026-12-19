@@ -25,6 +25,7 @@
           "options": { "type": "array", "items": { "type": "string" } },
           "subject": { "description": "The URL the ask is about.", "type": "string", "pattern": "^https?://[^/]" },
           "command": { "description": "Shown to the operator, never run.", "type": "string" },
+          "head": { "description": "On a merge ask whose subject is a GitHub pull request: the 40-character hex SHA of the PR head the writer judged ready to merge. Merge merges that commit only.", "type": "string", "pattern": "^[0-9a-f]{40}$" },
           "id": { "description": "The writer's own key for the ask, which should be shared with no other ask of the label. It holds no `:`, which separates the parts of a card's id.", "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" }
         }
       }

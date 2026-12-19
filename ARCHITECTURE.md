@@ -72,7 +72,7 @@ right whatever an event got wrong.
 | --- | --- | --- |
 | Agent → Herdr | `inbox.ask` at each turn start and end, `inbox.prompt` before a question prompt (`protocol/contract.md`) | No label: the fallback card, or a prompt's card made from the screen |
 | Core → Herdr | `hc` reads of terminals, labels and screens; keys, text and labels written | `ls` and a recompute fail; `act` fails and sends nothing more |
-| Core → GitHub | `gh` reads of a pull request's facts; the performer's merge | A fact says what could not be read; Merge's result says why nothing merged |
+| Core → GitHub | `gh` reads of a pull request's facts, its merge state and its repo's merge settings; the merge | A fact says what could not be read; Merge's result says why nothing merged |
 | Server → app | The item list and a press's result, over Tailscale | The app keeps the last list, its buttons off, and says why |
 | Server → Google → app | Sealed events, and the phone's registration with each server | No key on the machine: no events. Google keeps an event until the phone can take it, and if it discards some, the app says that cards may have been missed |
 | Mod → core | `ls` and `act` run on each machine | The mod says which machine failed, above its cards |
@@ -87,8 +87,9 @@ right whatever an event got wrong.
 **What the agents are given**, by dnbg-workflow: the closing line its skills
 end a turn on, which says what the turn asks of the operator; the turn hooks
 that write `inbox.ask` from it; the hook that writes `inbox.prompt` before
-Claude Code shows a question prompt; and the merge scripts, which are the merge
-performer. Any other workflow that writes the contract gets the same cards.
+Claude Code shows a question prompt; and, on a merge ask, the head commit its
+review judged ready. Any other workflow that writes the contract gets the same
+cards.
 
 ## Parts
 
@@ -103,13 +104,14 @@ performer. Any other workflow that writes the contract gets the same cards.
                                                          stale check on every press
  no contract ──────────────────────────────────────▶     fallback card
                                                          effects: reply, keys, hide labels,
-                                                         merge via the installed performer ◀──▶ GitHub
+                                                         merge, composed from GitHub ◀──▶ GitHub
 ```
 
 - **The contract writer**: any agent's workflow that writes the `inbox.ask`
   label on its terminal. dnbg-workflow's turn hooks are the reference writer.
   It owns when a turn starts and ends, the turn's number, and what the turn
-  asks of the operator, an empty list included. Each write carries the pid it
+  asks of the operator, an empty list included, and for a merge, which
+  commit the operator should merge. Each write carries the pid it
   was written for. It may also write `inbox.prompt`, a prompt's questions,
   before its harness shows them.
 - **Herdr** runs the agents' terminals. It owns each agent's status
@@ -119,7 +121,8 @@ performer. Any other workflow that writes the contract gets the same cards.
 - **The core**, `core/`, is the `dnbg-inbox` command on the machine the agents
   run on. It owns whether an agent has a card and what it holds, each card's id
   and buttons, the facts about a card's subject, dismissal, the stale check,
-  and every effect a press has. It keeps no state of its own, except that the
+  and every effect a press has, the merge of a pull request included ("The
+  merge"). It keeps no state of its own, except that the
   server stores the phones registered with it: what it needs between runs is
   in Herdr's labels. What differs between harnesses is in each
   harness's definition ("Harnesses" below).
@@ -130,10 +133,6 @@ performer. Any other workflow that writes the contract gets the same cards.
   cards have a press that list does not reflect yet, and what to publish to the
   phones and when. The list is a copy it can lose. While an agent cannot be
   read, it keeps the agent's last card and publishes nothing for it.
-- **The merge performer** is a directory of two scripts the core runs for a
-  pull request. It owns the merge command for the PR as GitHub's state stands,
-  and making that merge. dnbg-workflow's `scripts/` is the one this project
-  uses.
 - **The surfaces** draw the cards: `surfaces/herdr-mod/` in Herdr, and
   `surfaces/android/` on a phone, from the server of each machine.
   A surface owns the drawing, the badge, which notifications show, when to
@@ -209,13 +208,12 @@ A card holds one ask or more. The cards, with the ask kind each carries:
   screen text.
 
 One function builds every card's buttons, from its source, its asks' kinds and
-subjects, and whether a merge performer is installed. A card has its own
+subjects, and whether a merge ask names a head. A card has its own
 buttons, and each ask the buttons of that ask alone:
 
 - a turn's card: Reply, which sends an answer to each ask given, Jump and
   Dismiss. Each ask has Open for a subject a provider claims, and a `merge` ask
-  whose subject is a GitHub PR has Merge whenever a merge performer is
-  installed;
+  whose subject is a GitHub PR has Merge when it names a head;
 - the blocked card: Jump, and on its ask its picker's options. It has no
   Dismiss, since hiding it would leave the agent stuck unseen;
 - a prompt's card: Answer, which fills in the whole prompt, and Jump;
@@ -288,7 +286,7 @@ dnbg-inbox serve
   the action is gone. A
   picker option's id carries its picker's digest, so a press on a picker the
   agent has since replaced is stale. `act` reads no facts, so only a Merge
-  press waits on GitHub, in the performer.
+  press waits on GitHub, in the merge.
 - **Reply sends one message for all the answers given.** With one ask on the
   card, it is the text as typed. With several, it starts with a line saying
   these are the operator's answers, then gives, for each answer, the whole text
@@ -299,8 +297,8 @@ dnbg-inbox serve
   its asks as the card does, which it may not: identical asks are one on the
   card.
 - **No command runs agent-written text.** Text an agent wrote reaches a command
-  only as a merge ask's PR URL, which is checked against the PR URL pattern
-  before either performer script runs, and as the asks that a Reply to several
+  only as a merge ask's PR URL and head, each checked against its pattern
+  before any `gh` runs, and as the asks that a Reply to several
   quotes back to the agent that wrote them, without the control characters but
   a new line and a tab. Other text typed into a terminal is the operator's own,
   and a picker option's key is its number.
@@ -377,22 +375,35 @@ What `ls` prints and `act` returns are `protocol/item-list.schema.json` and
 request it refuses or fails included, and takes a press as
 `protocol/act-request.schema.json`.
 
-## The merge performer
+## The merge
 
-A merge performer is a directory holding two executable scripts. Anything that
-provides it is a performer; the core reads only these parts of their output:
+The core composes and makes the merge of a pull request itself
+(`core/github/merge.go`), from GitHub's state, and runs no workflow's code. The
+writer decides that the operator should merge, and which commit: the ask's
+`head`. The core decides how.
 
-- `merge-command.sh --pr=<URL>`: the `pr=` line's `form=` and `reason=`, and
-  the lines under `── command ──`. A merge ask shows that command, composed
-  when `ls` runs, in place of the ask's own `command`. A `none` form shows its
-  reason as a `merge` fact, with no command, and so does a composition that
-  fails or runs out of time, with its error. Merge stays on the ask either way,
-  since the merge script refuses then and says why. Without a performer
-  installed there is no Merge, and a fact says to install one.
-- `merge-pr.sh --pr=<URL>`: the `result=` line, and on `result=NOT-READY` the
-  `pr=` line's `form=` and `reason=`, which say why nothing merged. Pressing
-  Merge runs it, under the operator's own `gh` login. It merges only when the
-  composed merge works now, and otherwise merges nothing.
+- **The form** comes from one read of the repo's merge settings and one of the
+  PR, in this order: `none` with reason `head-moved` when the PR's head is not
+  the ask's; `none` with `waits-on-base` when its base is not the default
+  branch; `plain` when GitHub says it is clean, has hooks or is unstable;
+  `auto`, or `after-checks` where the repo has no auto-merge, when it is
+  blocked only on checks running or not yet reported; and otherwise `none`,
+  with the block's cause or GitHub's status as the reason. A repo read missing
+  a merge setting, as it is for a caller without push access, is a failed
+  read.
+- **The command** is `gh pr merge` with the first method the repo allows, of
+  squash, merge and rebase, `--match-head-commit` and the ask's head, `--auto`
+  for `auto`, and `--delete-branch` when the repo does not delete branches on
+  merge itself. A merge ask shows it, composed when `ls` runs, in place of the
+  ask's own `command`. A `none` form shows its reason as a `merge` fact, with
+  no command, and so does a composition that fails or runs out of time, with
+  its error. An ask with no head gets the command unpinned, and no Merge.
+- **A Merge press** reads both again, waiting up to 30 seconds for a merge
+  status GitHub is still computing, and runs the command under the operator's
+  own `gh` login only at `plain` or `auto`. Otherwise it merges nothing, and
+  its result gives the form and reason. GitHub refuses the merge if the head
+  moved after the read. Merge does not check the review: the ask is the
+  approval, and the head keeps it true.
 
 ## Harnesses
 
@@ -455,15 +466,16 @@ retired one leaves a gap.
   lives on its surface.** The id carries its turn, so nothing piles up on the
   terminal (D8,
   [304-D22](https://github.com/dbaggott/dnbg-plugins/issues/304#issuecomment-7754786423)).
-- **P10. Merge runs no agent-written text: the core runs the installed performer
-  with the PR URL, the card shows the command composed when it is listed, and
-  Merge is offered whatever the state of the pull request.** An agent's command
-  can be hours stale or carry injected content, what the operator reads should
-  be what runs, and the performer refuses a merge that does not work now (D9,
+- **P10. Merge runs no agent-written text: the core composes the merge itself,
+  taking from the ask only the PR URL and the head, each checked against its
+  pattern; the card shows the command composed when it is listed, and Merge is
+  offered whatever the state of the pull request.** An agent's command can be
+  hours stale or carry injected content, what the operator reads should be
+  what runs, and the merge refuses a merge that does not work now (D9,
   [304-D18](https://github.com/dbaggott/dnbg-plugins/issues/304#issuecomment-7754532613)).
 - **P11. Each fact has one home, and every other document links to it.** The
   contract's rules live in `protocol/`; the decision table, card identity and
-  hiding, the press model and the performer's interface live here. A copy that
+  hiding, the press model and the merge live here. A copy that
   drifts is a document agents are told to follow (D13).
 
 ## Departures
@@ -471,8 +483,4 @@ retired one leaves a gap.
 Where the code does not yet follow a principle, each with the issue that
 removes it:
 
-- **P4.** When neither `$DNBG_INBOX_WORKFLOW_SCRIPTS` nor setup's record names
-  a performer, the core looks for dnbg-workflow's scripts in Claude Code's
-  plugin cache (`newestCached`, `core/workflow/merge.go`), which the parent's
-  C5 keeps as the last route. Removed by
-  https://github.com/dbaggott/dnbg-plugins/issues/289.
+None.
