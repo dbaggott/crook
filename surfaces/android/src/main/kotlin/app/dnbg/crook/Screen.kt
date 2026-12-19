@@ -142,6 +142,8 @@ class Handlers(
     val refresh: suspend () -> Unit = {},
     /** Reads one machine's list again now. */
     val retry: (host: String) -> Unit = {},
+    /** Ends the snooze [id] of [host] now. */
+    val wake: (host: String, id: String) -> Unit = { _, _ -> },
 )
 
 /** The settings as they are, and what changes them. */
@@ -184,6 +186,7 @@ fun InboxScreen(
     var chosen by rememberSaveable { mutableStateOf(Tab.INBOX) }
     val tab = if (machines.isEmpty()) Tab.MACHINES else chosen
     val cards = queue(machines, now())
+    val asleep = snoozed(machines, now())
     BackHandler(enabled = chosen != Tab.INBOX) { chosen = Tab.INBOX }
     Scaffold(
         bottomBar = {
@@ -233,7 +236,7 @@ fun InboxScreen(
         // The keyboard covers the bottom bar, so only what it rises above that bar pads the content.
         Box(Modifier.padding(insets).consumeWindowInsets(insets).imePadding().fillMaxSize()) {
             when (tab) {
-                Tab.INBOX -> Pulled(on.refresh) { QueueList(machines, cards, on, notifying) }
+                Tab.INBOX -> Pulled(on.refresh) { QueueList(machines, cards, asleep, on, notifying) }
                 Tab.MACHINES -> Pulled(on.refresh) { MachineList(machines, onAdd, onReplace, onRemove, on.retry, onVpn, now) }
                 Tab.SETTINGS -> SettingsList(machines, settings, notifying)
             }
@@ -539,11 +542,12 @@ private fun Pulled(refresh: suspend () -> Unit, content: @Composable () -> Unit)
 }
 
 @Composable
-private fun QueueList(machines: List<Machine>, cards: List<Card>, on: Handlers, notifying: Boolean) {
+private fun QueueList(machines: List<Machine>, cards: List<Card>, asleep: List<Snoozed>, on: Handlers, notifying: Boolean) {
     val list = rememberLazyListState()
     // How each machine is doing is on the Machines tab, and counted on the tab itself.
     val unsent = machines.flatMap { machine -> machine.left.map { machine.host to it } }
-    val keys = unsent.map(::unsentKey) + cards.map(::itemKey)
+    var asleepOpen by rememberSaveable { mutableStateOf(false) }
+    val keys = unsent.map(::unsentKey) + cards.map(::itemKey) + listOf(SNOOZED).filter { asleep.isNotEmpty() } + asleep.filter { asleepOpen }.map(::snoozedKey)
     val moves = rememberMoves(list, keys.toSet())
     StayAtTop(list, keys.firstOrNull())
     LazyColumn(
@@ -568,11 +572,50 @@ private fun QueueList(machines: List<Machine>, cards: List<Card>, on: Handlers, 
         }
         if (cards.isEmpty() && unsent.isEmpty()) {
             item {
-                Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) { NothingWaiting(machines.count { it.health != Health.UP }, machines.size) }
+                // Snoozed cards below it stay in sight.
+                Box(Modifier.fillParentMaxWidth().fillParentMaxHeight(if (asleep.isEmpty()) 1f else 0.6f), contentAlignment = Alignment.Center) { NothingWaiting(machines.count { it.health != Health.UP }, machines.size) }
             }
         }
         items(cards, key = ::itemKey) { card ->
             AgentCard(card, machines.first { it.host == card.key.host }, moves, on)
+        }
+        if (asleep.isNotEmpty()) {
+            item(key = SNOOZED) {
+                Row(Modifier.fillMaxWidth().clickable { asleepOpen = !asleepOpen }.padding(start = 8.dp, top = 8.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Snoozed", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+                    Text("· ${asleep.size} ${if (asleepOpen) "▾" else "▸"}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+            if (asleepOpen) {
+                items(asleep, key = ::snoozedKey) { one ->
+                    SnoozedRow(one, machines.first { it.host == one.card.key.host }, rememberButtonMoves(moves, snoozedKey(one), setOf("wake"))) {
+                        on.wake(one.card.key.host, one.snooze)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private const val SNOOZED = "snoozed"
+private fun snoozedKey(one: Snoozed) = "snoozed ${one.card.key}"
+
+/** A snoozed card, folded to its agent and place and when it comes back, with Wake, which brings it back now. */
+@Composable
+private fun SnoozedRow(one: Snoozed, machine: Machine, moves: ButtonMoves, onWake: () -> Unit) {
+    val item = one.card.item
+    val stripe = kindColor(item.asks.first().kind).copy(alpha = 0.5f)
+    Card(moves.itself.fillMaxWidth(), colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainer)) {
+        Row(
+            Modifier.fillMaxWidth().drawBehind { drawRect(stripe, size = Size(4.dp.toPx(), size.height)) },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f).padding(start = 16.dp, top = 12.dp, bottom = 12.dp).alpha(0.8f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(agentTitle(item.agent), style = MaterialTheme.typography.titleSmall)
+                PlaceLine(one.card.key.host, item.agent, machine)
+                Muted("Back at ${timeText(one.until)}")
+            }
+            TextButton(onWake, moves.button("wake"), contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Wake") }
         }
     }
 }

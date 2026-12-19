@@ -42,6 +42,10 @@ class MainActivity : ComponentActivity() {
             app.notifications.remove(host, item.id)
             SnoozeWorker.start(this, host, item.id, inbox.snooze(host, item, millis))
         }
+        val wake = { host: String, id: String ->
+            inbox.wake(host, id)
+            SnoozeWorker.cancel(this, host, id)
+        }
         val settings = app.settings
         setContent {
             val machines by inbox.machines.collectAsStateWithLifecycle()
@@ -51,7 +55,7 @@ class MainActivity : ComponentActivity() {
                     machines,
                     inbox::add,
                     { host -> inbox.remove(host); change { it.without(host) } },
-                    Handlers(inbox::press, inbox::draft, inbox::fill, snooze, inbox::dismiss, inbox::refreshed, inbox::refresh),
+                    Handlers(inbox::press, inbox::draft, inbox::fill, snooze, inbox::dismiss, inbox::refreshed, inbox::refresh, wake),
                     onReplace = { host, to -> inbox.replace(host, to); change { it.renamed(host, to) } },
                     notifying = notifying,
                     onVpn = ::onVpn,

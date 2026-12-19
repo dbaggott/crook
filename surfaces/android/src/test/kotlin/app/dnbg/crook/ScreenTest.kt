@@ -58,6 +58,7 @@ class ScreenTest {
     private val fills = mutableListOf<List<Answer>>()
     private val snoozes = mutableListOf<Long>()
     private val retries = mutableListOf<String>()
+    private val wakes = mutableListOf<String>()
     private val replaced = mutableListOf<Pair<String, String>>()
 
     private val handlers = Handlers(
@@ -67,6 +68,7 @@ class ScreenTest {
         snooze = { _, _, millis -> snoozes += millis },
         dismiss = { _, unsent -> machines = machines.map { it.copy(unsent = it.unsent - unsent) } },
         retry = { retries += it },
+        wake = { _, id -> wakes += id },
     )
 
     /** Shows the card of an example whose id ends in [key], alone on its machine. */
@@ -240,6 +242,19 @@ class ScreenTest {
         click("4 hours")
         assertEquals(listOf(240 * 60_000L), snoozes)
         assertTrue(presses.isEmpty())
+    }
+
+    @Test
+    fun `a snoozed card waits folded at the bottom, and Wake brings it back`() {
+        val item = Examples.list("item-list.json").item("turn")
+        show("item-list.json", "turn") { it.copy(snoozes = listOf(Snooze(item.id, item.agent.address, blocked = false, until = 60_000, card = item))) }
+        screen.onNodeWithText("Keep the old flag?", substring = true).assertDoesNotExist()
+        screen.onNodeWithText(agentTitle(item.agent)).assertDoesNotExist()
+        click("Snoozed")
+        screen.onNodeWithText(agentTitle(item.agent)).assertIsDisplayed()
+        settle()
+        click("Wake")
+        assertEquals(listOf(item.id), wakes)
     }
 
     @Test

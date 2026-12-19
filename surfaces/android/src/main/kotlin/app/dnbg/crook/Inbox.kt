@@ -161,6 +161,11 @@ data class Machine(
         snoozes.none { it.until > now && it.covers(item) } && presses[item.id]?.let { it.settlesCard && !it.settled } != true
     }
 
+    /** The cards a snooze keeps away at [now], each with its snooze. */
+    fun snoozed(now: Long): List<Pair<Item, Snooze>> = items.mapNotNull { item ->
+        snoozes.find { it.until > now && it.covers(item) }?.let { item to it }
+    }
+
     /** What was not sent on cards that have left the list. Each stays until the operator dismisses it. */
     val left: List<Unsent> get() = unsent.filter { it.on == null }
 
@@ -562,6 +567,11 @@ class Inbox(
         val until = now() + millis
         change(host) { it.snooze(item, until, time) }
         return until
+    }
+
+    /** Ends the snooze of the card [id] of [host] now, which puts its card back in the queue. */
+    fun wake(host: String, id: String) {
+        change(host) { m -> m.copy(snoozes = m.snoozes.filterNot { it.id == id }) }
     }
 
     /** The snooze of the card [id] of [host] whose time is up, which it takes away, or null when none is. */
