@@ -165,6 +165,56 @@ class InboxTest {
     }
 
     @Test
+    fun `one failed read is not shown while the next one is on its way`() = following("enoki") { inbox ->
+        inbox.read()
+        val links = CopyOnWriteArrayList<Link>()
+        val watching = launch { inbox.machines.collect { all -> links += all.single().link } }
+        server("enoki").list = null
+        inbox.refresh()
+        withTimeout(5.seconds) { while (server("enoki").reads.size < 2) delay(10) }
+        assertTrue(inbox.machines.value.single().reading)
+        server("enoki").list = Examples.list("item-list.json")
+        val read = inbox.until { all -> !all.single().reading }
+        assertEquals(Link.Reachable, read.single().link)
+        watching.cancel()
+        assertTrue("links seen: $links", links.none { it is Link.Failed })
+    }
+
+    @Test
+    fun `a pull to refresh is reading at once, and returns once its read has ended`() = following("enoki") { inbox ->
+        inbox.until { all -> all.single().link == Link.Reachable && !all.single().reading }
+        val before = server("enoki").reads.size
+        inbox.refresh()
+        assertTrue(inbox.machines.value.single().reading)
+        withTimeout(5.seconds) { inbox.refreshed() }
+        assertFalse(inbox.machines.value.single().reading)
+        assertTrue(server("enoki").reads.size > before)
+    }
+
+    @Test
+    fun `a read for an event goes through the retry that hides one failure`() = following("enoki") { inbox ->
+        inbox.read()
+        server("enoki").list = null
+        launch {
+            withTimeout(5.seconds) { while (server("enoki").reads.size < 2) delay(10) }
+            server("enoki").list = Examples.list("item-list.json")
+        }
+        assertTrue(withTimeout(5.seconds) { inbox.readNow("enoki") })
+    }
+
+    @Test
+    fun `a failure that is tried again turns the machine's buttons off`() = following("enoki") { inbox ->
+        inbox.read()
+        server("enoki").list = null
+        inbox.refresh()
+        val retrying = inbox.until { all -> all.single().link == Link.Waiting }
+        assertTrue(retrying.single().reading)
+        assertFalse(retrying.card("turn").enabled)
+        server("enoki").list = Examples.list("item-list.json")
+        inbox.read()
+    }
+
+    @Test
     fun `a slow machine does not hold up another`() = following("enoki", "slow") { inbox ->
         server("slow").web.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest) = MockResponse.Builder().headersDelay(30, TimeUnit.SECONDS).build()

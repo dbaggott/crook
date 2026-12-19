@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -27,7 +28,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** Whether the app is in touch with a machine. Only the cards of a [Reachable] one can be pressed. */
 sealed interface Link {
-    /** No answer yet since the app came to the front. */
+    /** No answer yet since the app came to the front, or since a read failed that is being tried again. */
     data object Waiting : Link
     data object Reachable : Link
     data class Failed(val reason: String) : Link
@@ -123,6 +124,8 @@ data class Machine(
     val presses: Map<String, Press> = emptyMap(),
     val unsent: List<Unsent> = emptyList(),
     val snoozes: List<Snooze> = emptyList(),
+    /** Whether its list is being read, or is about to be read again. */
+    val reading: Boolean = false,
 ) {
     val items: List<Item> get() = list?.items.orEmpty()
 
@@ -252,6 +255,12 @@ interface Pushes {
 private val PRESSED_PAUSE = 1.seconds
 private const val PRESSED_READS = 5
 
+/**
+ * How many reads in a row fail before the machine is shown as failed, so that
+ * a failure the read after it puts right, a moment later, is not shown.
+ */
+private const val FAILURES_SHOWN = 2
+
 /** The longest pause between reads of a machine that failed, while the app is in front. */
 private val LAST_RETRY = 1.minutes
 
@@ -259,7 +268,8 @@ private val LAST_RETRY = 1.minutes
  * The machines' cards and the operator's presses. It draws nothing and decides
  * nothing about cards: the servers do. It reads a machine's list only when
  * something asks it to: the app coming to the front, an event, a press, a pull
- * to refresh, and a read that failed.
+ * to refresh, and a read that failed. A machine is shown as failed only once
+ * [FAILURES_SHOWN] reads in a row have failed.
  */
 class Inbox(
     private val store: Store,
@@ -345,6 +355,7 @@ class Inbox(
         scope.launch { register(host) }
         try {
             var retry = firstRetry
+            var failures = 0
             var afterPress = 0
             while (true) {
                 if (connection.pressed) {
@@ -353,38 +364,59 @@ class Inbox(
                 }
                 val fresh = connection.fresh
                 connection.fresh = false
-                val wait = when (read(host, connection.server, fresh)) {
-                    false -> {
-                        connection.fresh = connection.fresh || fresh
-                        retry.also { retry = minOf(retry * 2, LAST_RETRY) }
-                    }
-                    true -> {
-                        retry = firstRetry
-                        val stillPressed = machine(host)?.list?.pressed.orEmpty().isNotEmpty()
-                        if (stillPressed && afterPress-- > 0) PRESSED_PAUSE else null
-                    }
+                change(host) { it.copy(reading = true) }
+                val read = read(host, connection.server, fresh, shown = failures + 1 >= FAILURES_SHOWN)
+                failures = if (read) 0 else failures + 1
+                val wait = if (read) {
+                    retry = firstRetry
+                    val stillPressed = machine(host)?.list?.pressed.orEmpty().isNotEmpty()
+                    if (stillPressed && afterPress-- > 0) PRESSED_PAUSE else null
+                } else {
+                    connection.fresh = connection.fresh || fresh
+                    retry.also { retry = minOf(retry * 2, LAST_RETRY) }
                 }
+                // A read already asked for comes at once, and a failure not yet shown is still being read.
+                if (read && connection.wake.tryReceive().isSuccess) continue
+                if (failures == 0 || failures >= FAILURES_SHOWN) change(host) { it.copy(reading = false) }
                 if (wait == null) connection.wake.receive() else withTimeoutOrNull(wait) { connection.wake.receive() }
             }
         } finally {
-            if (connection.following.decrementAndGet() == 0) change(host) { it.copy(link = Link.Waiting) }
+            if (connection.following.decrementAndGet() == 0) change(host) { it.copy(link = Link.Waiting, reading = false) }
         }
     }
 
     /** Reads every machine's cards now, and has each server read GitHub again. */
     fun refresh() {
-        for (host in state.value.map { it.host }) {
-            val connection = connection(host)
-            connection.fresh = true
-            connection.wake.trySend(Unit)
-        }
+        for (host in state.value.map { it.host }) wake(host, fresh = true)
     }
 
-    /** Reads [host]'s cards now, and reports whether that worked. */
-    suspend fun readNow(host: String): Boolean = read(host, connection(host).server, fresh = false)
+    /** Refreshes, and returns once every read it asked for has ended. */
+    suspend fun refreshed() {
+        refresh()
+        machines.first { all -> all.none { it.reading } }
+    }
 
-    /** Reads [host]'s list, and reports whether that worked. */
-    private suspend fun read(host: String, server: Server, fresh: Boolean): Boolean {
+    /**
+     * Reads [host]'s cards now, and reports whether that worked, once the read
+     * and any retry that hides a single failure have ended. False when the app
+     * is not following [host].
+     */
+    suspend fun readNow(host: String): Boolean {
+        wake(host, fresh = false)
+        return machines.first { all -> all.find { it.host == host }?.reading != true }
+            .find { it.host == host }?.link == Link.Reachable
+    }
+
+    /** Has the loop following [host] read its list now, marked as reading at once so that a caller waiting for the read sees it begin. */
+    private fun wake(host: String, fresh: Boolean) {
+        if (inFront(host)) change(host) { it.copy(reading = true) }
+        val connection = connection(host)
+        if (fresh) connection.fresh = true
+        connection.wake.trySend(Unit)
+    }
+
+    /** Reads [host]'s list, and reports whether that worked. A failure is [Link.Failed] only when [shown], and otherwise [Link.Waiting]. */
+    private suspend fun read(host: String, server: Server, fresh: Boolean, shown: Boolean): Boolean {
         val ended = machine(host)?.presses?.values.orEmpty().filter { it.outcome != null }.map { it.number }.toSet()
         return try {
             val list = server.cards(fresh)
@@ -392,7 +424,7 @@ class Inbox(
             pushes?.listed(host, list)
             true
         } catch (e: IOException) {
-            change(host) { it.copy(link = Link.Failed(e.text())) }
+            change(host) { it.copy(link = if (shown) Link.Failed(e.text()) else Link.Waiting) }
             false
         }
     }

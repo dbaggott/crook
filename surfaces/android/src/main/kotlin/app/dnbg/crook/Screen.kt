@@ -13,8 +13,10 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,6 +29,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -34,7 +38,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -53,6 +60,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -68,13 +76,17 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 
 /** What the cards do with the operator's presses and input. */
 class Handlers(
@@ -87,8 +99,8 @@ class Handlers(
     val snooze: (host: String, item: Item, millis: Long) -> Unit,
     /** Dismisses what was not sent. */
     val dismiss: (host: String, unsent: Unsent) -> Unit,
-    /** Reads every machine's list again. */
-    val refresh: () -> Unit = {},
+    /** Reads every machine's list again, and returns once those reads have ended. */
+    val refresh: suspend () -> Unit = {},
 )
 
 @Composable
@@ -111,27 +123,55 @@ fun InboxScreen(
     /** Whether Android shows the app's notifications. */
     notifying: Boolean = true,
 ) {
-    var editing by rememberSaveable { mutableStateOf(false) }
-    val showMachines = editing || machines.isEmpty()
+    var machinesTab by rememberSaveable { mutableStateOf(false) }
+    val showMachines = machinesTab || machines.isEmpty()
     val cards = queue(machines, now())
-    BackHandler(enabled = editing) { editing = false }
+    BackHandler(enabled = machinesTab) { machinesTab = false }
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(if (showMachines) "Machines" else if (cards.isNotEmpty()) "Inbox (${cards.size})" else "Inbox") },
-                actions = {
-                    if (machines.isNotEmpty()) {
-                        TextButton(onClick = { editing = !editing }) { Text(if (editing) "Done" else "Machines") }
-                    }
-                },
-            )
+            Column {
+                TopAppBar(title = { Text(if (showMachines) "Machines" else if (cards.isNotEmpty()) "Inbox (${cards.size})" else "Inbox") })
+                // Its height is kept while nothing is read, so that the list below does not move.
+                Box(Modifier.fillMaxWidth().height(4.dp)) {
+                    if (machines.any { it.reading }) LinearProgressIndicator(Modifier.fillMaxWidth().testTag(SYNCING))
+                }
+            }
+        },
+        bottomBar = {
+            if (machines.isNotEmpty()) {
+                NavigationBar {
+                    NavigationBarItem(
+                        selected = !showMachines,
+                        onClick = { machinesTab = false },
+                        icon = {
+                            BadgedBox(badge = { if (cards.isNotEmpty()) Badge { Text("${cards.size}") } }) { Icon(painterResource(R.drawable.inbox), null) }
+                        },
+                        label = { Text("Inbox") },
+                    )
+                    val failed = machines.any { it.link is Link.Failed }
+                    NavigationBarItem(
+                        selected = showMachines,
+                        onClick = { machinesTab = true },
+                        icon = { BadgedBox(badge = { if (failed) Badge() }) { Icon(painterResource(R.drawable.machines), null) } },
+                        modifier = Modifier.semantics { if (failed) stateDescription = MACHINE_FAILED },
+                        label = { Text("Machines") },
+                    )
+                }
+            }
         },
     ) { insets ->
-        Box(Modifier.padding(insets).imePadding().fillMaxSize()) {
+        // The keyboard covers the bottom bar, so only what it rises above that bar pads the content.
+        Box(Modifier.padding(insets).consumeWindowInsets(insets).imePadding().fillMaxSize()) {
             if (showMachines) MachineList(machines, onAdd, onRemove) else Queue(machines, cards, on, notifying)
         }
     }
 }
+
+/** The test tag of the bar shown while a machine's list is read. */
+const val SYNCING = "syncing"
+
+/** What the Machines tab says when one of them failed. */
+const val MACHINE_FAILED = "A machine can't be reached"
 
 @Composable
 private fun MachineList(machines: List<Machine>, onAdd: (String) -> Unit, onRemove: (String) -> Unit) {
@@ -148,7 +188,7 @@ private fun MachineList(machines: List<Machine>, onAdd: (String) -> Unit, onRemo
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(machine.host)
-                    Muted(linkText(machine) ?: "Connected")
+                    Muted(machineStatus(machine))
                 }
                 TextButton(onClick = { onRemove(machine.host) }) { Text("Remove") }
             }
@@ -177,9 +217,29 @@ private fun MachineList(machines: List<Machine>, onAdd: (String) -> Unit, onRemo
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Queue(machines: List<Machine>, cards: List<Card>, on: Handlers, notifying: Boolean) = PullToRefreshBox(false, on.refresh) {
+private fun Queue(machines: List<Machine>, cards: List<Card>, on: Handlers, notifying: Boolean) {
+    // The pull's spinner stays until the reads it asked for have ended; the bar above shows every other read.
+    var pulled by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val pull = {
+        pulled = true
+        scope.launch {
+            try {
+                on.refresh()
+            } finally {
+                pulled = false
+            }
+        }
+        Unit
+    }
+    PullToRefreshBox(pulled, pull) { QueueList(machines, cards, on, notifying) }
+}
+
+@Composable
+private fun QueueList(machines: List<Machine>, cards: List<Card>, on: Handlers, notifying: Boolean) {
     val list = rememberLazyListState()
-    val away = machines.filter { it.link != Link.Reachable }
+    // A machine still being reached is shown by the bar above, and on the Machines tab.
+    val away = machines.filter { it.link is Link.Failed }
     val unsent = machines.flatMap { machine -> machine.left.map { machine.host to it } }
     val keys = unsent.map(::unsentKey) + away.map(::itemKey) + cards.map(::itemKey)
     val moves = rememberMoves(list, keys.toSet())
@@ -205,12 +265,11 @@ private fun Queue(machines: List<Machine>, cards: List<Card>, on: Handlers, noti
             UnsentLine(host, what, rememberButtonMoves(moves, unsentKey(of), setOf("dismiss"))) { on.dismiss(host, what) }
         }
         items(away, key = ::itemKey) { machine ->
-            val failed = machine.link is Link.Failed
             Text(
                 "${machineName(machine.host)}: ${linkText(machine)}",
                 Modifier.padding(horizontal = 8.dp),
                 style = MaterialTheme.typography.bodySmall,
-                color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.error,
             )
         }
         if (cards.isEmpty() && unsent.isEmpty() && machines.all { it.link == Link.Reachable }) {
@@ -608,6 +667,12 @@ private fun Inset(content: @Composable ColumnScope.() -> Unit) =
     }
 
 /** Why a machine's cards are not current, with when they were read, or null when they are. */
+@Composable
+private fun machineStatus(machine: Machine): String = when {
+    machine.reading -> listOfNotNull("syncing…", machine.readAt?.let { "last read ${timeText(it)}" }).joinToString(" · ")
+    else -> linkText(machine) ?: listOfNotNull("Connected", machine.readAt?.let { "read ${timeText(it)}" }).joinToString(" · ")
+}
+
 @Composable
 private fun linkText(machine: Machine): String? {
     val read = machine.readAt?.let { "last read ${timeText(it)}" }

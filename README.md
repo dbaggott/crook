@@ -291,8 +291,8 @@ To install it, on a phone with Android 12 or later, signed in to your tailnet:
    and download `crook.apk` from the newest. Open it, and allow the
    browser to install apps when Android asks.
 2. Open the app, type a machine's full Tailscale name, such as
-   `mac.tail1234.ts.net`, and press Add. Machines, at the top, adds and
-   removes more. Allow notifications when Android asks.
+   `mac.tail1234.ts.net`, and press Add. The Machines tab, at the bottom,
+   adds and removes more, and says how each machine is doing. Allow notifications when Android asks.
 
 To update it, install the newest release the same way. It installs over the
 old one and keeps your machines.

@@ -7,17 +7,23 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithText
@@ -340,7 +346,7 @@ class ScreenTest {
     @Config(qualifiers = "w411dp-h800dp")
     fun `a list that is scrolled stays where it is when something is added above`() {
         showMany()
-        screen.onRoot().performTouchInput { swipeUp() }
+        screen.onNode(hasScrollAction()).performTouchInput { swipeUp() }
         settle()
         // Unclipped places, of the buttons composed both times: the list may compose another beyond its edge.
         fun places() = (1..8).associateWith { n ->
@@ -359,7 +365,7 @@ class ScreenTest {
     @Config(qualifiers = "w411dp-h800dp")
     fun `the operator's own scrolling turns no press away`() {
         showMany()
-        screen.onRoot().performTouchInput { swipeUp() }
+        screen.onNode(hasScrollAction()).performTouchInput { swipeUp() }
         val height = screen.onRoot().fetchSemanticsNode().size.height
         val (shown, button) = (1..8).firstNotNullOf { n ->
             screen.onAllNodesWithContentDescription("Dismiss $n").fetchSemanticsNodes()
@@ -442,6 +448,44 @@ class ScreenTest {
         val (first, second) = showTwo()
         list(first, second, another(first, 3, "A third question"))
         assertEquals(listOf(true, true), pressesOfSecond())
+    }
+
+    @Test
+    fun `a bar shows while a machine's list is read, and the Machines tab says which`() {
+        show("item-list.json", "turn")
+        screen.onAllNodesWithTag(SYNCING).assertCountEquals(0)
+        machines = machines.map { it.copy(reading = true) }
+        screen.waitForIdle()
+        screen.onNodeWithTag(SYNCING).assertExists()
+        click("Machines")
+        screen.onNodeWithText("syncing…", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a machine still being reached has no line in the inbox, and one that failed marks the Machines tab`() {
+        show("item-list.json", "turn")
+        machines = machines + Machine("cremini.ts.net", reading = true)
+        screen.waitForIdle()
+        screen.onNodeWithText("cremini", substring = true).assertDoesNotExist()
+        val markedTab = hasText("Machines") and SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, MACHINE_FAILED)
+        screen.onNode(markedTab).assertDoesNotExist()
+        machines = machines.map { if (it.host == "cremini.ts.net") it.copy(link = Link.Failed("timeout"), reading = false) else it }
+        screen.waitForIdle()
+        screen.onNodeWithText("cremini: timeout").assertIsDisplayed()
+        screen.onNode(markedTab).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the Machines tab goes back to the inbox`() {
+        show("item-list.json", "turn")
+        click("Machines")
+        screen.onNodeWithText("Remove").assertIsDisplayed()
+        screen.activity.onBackPressedDispatcher.onBackPressed()
+        screen.waitForIdle()
+        screen.onNodeWithText("Remove").assertDoesNotExist()
+        click("Machines")
+        click("Inbox")
+        screen.onNodeWithText("Remove").assertDoesNotExist()
     }
 
     @Test
