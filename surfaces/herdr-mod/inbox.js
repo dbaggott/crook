@@ -295,7 +295,9 @@ export function pressEnded(unsent, card, press, outcome, cards) {
 // entry whose card, or whose ask, it no longer lists has left. `drafts` is what
 // is filled in on the cards so far, each { card, press } with a press as
 // actArgs takes it; what was filled in for an ask that left is kept, together
-// with the reason its last press did nothing when it holds the same input.
+// with the reason its last press did nothing when it holds the same input, and
+// in place of that press's entry when it does not. Answers whose asks left a
+// Send still listed are a line of their own.
 export function cardsLeft(unsent, cards, drafts) {
   if (cards === null) return unsent;
   const byKey = new Map(cards.map((c) => [c.key, c]));
@@ -307,7 +309,7 @@ export function cardsLeft(unsent, cards, drafts) {
     const draft = unsentEntry(card, lost, null);
     const earlier = kept.find((e) => onButton(e, card, draft.ask, draft.action));
     if (earlier && sameInput(earlier, draft)) continue;
-    kept = keepUnsent(kept, byKey.has(card.key) ? { ...draft, on: null } : draft);
+    kept = keepUnsent(kept, listed(card.key, draft.ask) ? { ...draft, on: null } : draft);
   }
   return kept.map((e) => (e.on === null || listed(e.on, e.ask) ? e : { ...e, on: null }));
 }

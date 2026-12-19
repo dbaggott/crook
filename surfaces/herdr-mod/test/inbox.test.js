@@ -629,4 +629,6 @@ test("what was filled in for an ask that left its listed card is a line; the res
   assert.deepEqual(cardsLeft([], without, [{ card: c, press: typed }]).map((e) => [e.on, e.text]), [[null, "Later"]]);
   const failed = pressEnded([], c, typed, { result: "error", message: "no" }, [c]);
   assert.deepEqual(cardsLeft(failed, without, [{ card: c, press: typed }]), [{ ...failed[0], on: null }]);
+  const edited = cardsLeft(failed, without, [{ card: c, press: { ...typed, text: "Later, maybe" } }]);
+  assert.deepEqual(edited.map((e) => [e.number, e.text, e.reason, e.on]), [[1, "Later, maybe", null, null]]);
 });
