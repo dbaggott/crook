@@ -381,7 +381,7 @@ private fun MachineRow(machine: Machine, phone: Boolean?, now: Long, onRetry: ()
                 SmallIcon(R.drawable.remove, "Remove", onRemove)
             }
             Muted(machineStatus(machine, now), Modifier.padding(end = 12.dp).alpha(if (resting) 0.7f else 1f))
-            if (failed != null && helping) MachineHelp(failed.fault, phone, Modifier.padding(top = 12.dp, end = 12.dp))
+            if (failed != null && helping) MachineHelp(failed, phone, Modifier.padding(top = 12.dp, end = 12.dp))
         }
     }
 }
@@ -900,7 +900,7 @@ private fun Inset(content: @Composable ColumnScope.() -> Unit) =
         Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), content = content)
     }
 
-/** How a machine is doing, with when its cards were read and, for one that failed, when it is tried again, as of [now]. */
+/** How a machine is doing, with when its cards were read and, for one that failed, when it is tried again, as of [now]. Why it failed is in its help. */
 @Composable
 private fun machineStatus(machine: Machine, now: Long): String = listOfNotNull(
     linkText(machine) ?: listOfNotNull("Connected", machine.readAt?.let { "read ${timeText(it)}" }).joinToString(" · "),
@@ -922,7 +922,7 @@ private fun linkText(machine: Machine): String? {
     return when (val link = machine.link) {
         Link.Reachable -> null
         Link.Waiting -> listOfNotNull("connecting…", read).joinToString(" · ")
-        is Link.Failed -> listOfNotNull(link.reason, read).joinToString(" · ")
+        is Link.Failed -> machine.health.word.replaceFirstChar { it.uppercase() }
     }
 }
 

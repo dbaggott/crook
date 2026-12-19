@@ -3,6 +3,8 @@ package app.dnbg.crook
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -58,15 +60,16 @@ fun hintText(fault: Fault, phone: Boolean?): String? = when {
         Fault.SERVER -> "Tailscale answered for crook's server, which isn't running. install.sh --serve on it starts it again, and its log says why it stopped."
         Fault.HERDR -> null
         Fault.REFUSED -> "crook serve turned this phone away. It serves only the Tailscale login it was set up with, at the machine's name then: sign this phone in to that login, or after a rename run install.sh --serve on it again."
-        Fault.VERSION -> "crook on the machine and this app are of different versions. The error above says which to update."
+        Fault.VERSION -> "crook on the machine and this app are of different versions. The error below says which to update."
         Fault.STRANGER -> "Something answered at port $SERVER_PORT that isn't crook's server. Another service on the machine may have the port."
-        Fault.UNKNOWN -> "The error above is all the app has to go on."
+        Fault.UNKNOWN -> "The error below is all the app has to go on."
     }
 }
 
-/** What a machine needs for its cards to reach this phone, each marked as [marks] has it, then the likeliest cause. */
+/** What a machine needs for its cards to reach this phone, each marked as [marks] has it, then where to look, then the error itself. */
 @Composable
-fun MachineHelp(fault: Fault, phone: Boolean?, modifier: Modifier = Modifier) {
+fun MachineHelp(failed: Link.Failed, phone: Boolean?, modifier: Modifier = Modifier) {
+    val fault = failed.fault
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("For its cards to reach this phone, it needs:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         for ((need, mark) in marks(fault, phone)) {
@@ -85,5 +88,8 @@ fun MachineHelp(fault: Fault, phone: Boolean?, modifier: Modifier = Modifier) {
             }
         }
         hintText(fault, phone)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        SelectionContainer {
+            Text(failed.reason, Modifier.padding(top = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
