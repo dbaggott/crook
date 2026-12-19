@@ -49,7 +49,7 @@ test("the same terminal id on two machines is two agents", () => {
 
 test("a list of another protocol version says which side to update", () => {
   assert.throws(() => parseItemList(JSON.stringify({ version: 1, items: [] })), /older than this mod. Update crook there/);
-  assert.throws(() => parseItemList(JSON.stringify({ version: 3, items: [] })), /newer than this mod. Update the mod/);
+  assert.throws(() => parseItemList(JSON.stringify({ version: 4, items: [] })), /newer than this mod. Update the mod/);
   assert.throws(() => parseItemList("{}"), /not an item list/);
   assert.throws(() => parseItemList("not json"));
 });
@@ -278,7 +278,7 @@ test("an act whose output is not a result object is an error showing what it sai
 });
 
 test("a result outside ok and stale is an error", () => {
-  const outcome = actOutcome({ code: 1, stdout: '{"version":2,"result":"refused","message":"Not merged."}', stderr: "" });
+  const outcome = actOutcome({ code: 1, stdout: '{"version":3,"result":"refused","message":"Not merged."}', stderr: "" });
   assert.deepEqual(outcome, { result: "error", refetch: false, message: "Not merged." });
 });
 

@@ -7,7 +7,7 @@
   "required": ["version", "items"],
   "additionalProperties": false,
   "properties": {
-    "version": { "const": 2 },
+    "version": { "const": 3 },
     "items": { "type": "array", "items": { "$ref": "#/$defs/item" } },
     "pressed": {
       "description": "The ids of the cards with a press this list does not reflect yet. A surface keeps their buttons disabled. Only the server sets it, and it may name a card that has left the list.",

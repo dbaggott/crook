@@ -105,9 +105,9 @@ class ServerTest {
             web.enqueue(response)
             return assertThrows(IOException::class.java) { runBlocking { server.cards() } }.message
         }
-        assertEquals("refused: not the operator's Tailscale login", reason(answer(403, """{"version":2,"result":"error","message":"refused: not the operator's Tailscale login"}""")))
+        assertEquals("refused: not the operator's Tailscale login", reason(answer(403, """{"version":3,"result":"error","message":"refused: not the operator's Tailscale login"}""")))
         assertTrue(reason(answer(404, """{"version":1,"result":"error","message":"no request GET /v2/cards"}"""))!!.contains("Update crook"))
-        assertTrue(reason(answer(200, """{"version":3,"items":[]}"""))!!.contains("Update the app"))
+        assertTrue(reason(answer(200, """{"version":4,"items":[]}"""))!!.contains("Update the app"))
         assertEquals("HTTP 502", reason(answer(502, "")))
         assertTrue(reason(answer(200, "<html>"))!!.startsWith("Unreadable answer"))
     }
@@ -119,8 +119,8 @@ class ServerTest {
             return assertThrows(IOException::class.java) { runBlocking { server.cards() } }.fault
         }
         assertEquals(Fault.SERVER, fault(answer(502, "")))
-        assertEquals(Fault.HERDR, fault(answer(503, """{"version":2,"result":"error","message":"could not reach Herdr"}""")))
-        assertEquals(Fault.REFUSED, fault(answer(403, """{"version":2,"result":"error","message":"refused: not the operator's Tailscale login"}""")))
+        assertEquals(Fault.HERDR, fault(answer(503, """{"version":3,"result":"error","message":"could not reach Herdr"}""")))
+        assertEquals(Fault.REFUSED, fault(answer(403, """{"version":3,"result":"error","message":"refused: not the operator's Tailscale login"}""")))
         assertEquals(Fault.VERSION, fault(answer(404, """{"version":1,"result":"error","message":"no request GET /v2/cards"}""")))
         assertEquals(Fault.STRANGER, fault(answer(200, "<html>")))
         assertEquals(Fault.STRANGER, fault(answer(404, "not found")))

@@ -96,9 +96,9 @@ func ParseLabel(value string) (Label, error) {
 		}
 		l.Asks[i] = a
 		switch a.Kind {
-		case KindQuestion, KindCheck, KindMerge:
+		case KindQuestion, KindCheck, KindMerge, KindDone, KindLimited:
 		default:
-			return l, fmt.Errorf("asks[%d]: kind %q is not question, check or merge", i, a.Kind)
+			return l, fmt.Errorf("asks[%d]: kind %q is not question, check, merge, done or limited", i, a.Kind)
 		}
 		if a.Text == "" {
 			return l, fmt.Errorf("asks[%d]: text is empty", i)

@@ -41,6 +41,13 @@ func askKinds(it Item) []string {
 	return out
 }
 
+// doneLabel is an ended label at turn with one done ask, about a merged PR.
+func doneLabel(t *testing.T, turn uint64) string {
+	return labelJSON(t, Label{Version: LabelVersion, Writer: "test", Pid: agentPid, Turn: turn, Ended: true, Asks: []LabelAsk{
+		{Kind: KindDone, Text: "The work is complete", Subject: "https://github.com/o/r/pull/1"},
+	}})
+}
+
 // TestCardDecision has one case per row of ARCHITECTURE.md's card decision
 // table, run through TerminalItem, which `ls` and `act` both decide through.
 func TestCardDecision(t *testing.T) {
@@ -49,6 +56,12 @@ func TestCardDecision(t *testing.T) {
 	nothingOwed := labelJSON(t, Label{Version: LabelVersion, Writer: "test", Pid: agentPid, Turn: 5, Ended: true, Asks: []LabelAsk{}})
 	started := writerLabel(t, 5, false)
 	const invalid = `{"version":1,"writer":`
+	limited := labelJSON(t, Label{Version: LabelVersion, Writer: "test", Pid: agentPid, Turn: 5, Ended: true, Asks: []LabelAsk{
+		{Kind: KindLimited, Text: "You've hit your limit · resets 3pm"},
+	}})
+	done := labelJSON(t, Label{Version: LabelVersion, Writer: "test", Pid: agentPid, Turn: 5, Ended: true, Asks: []LabelAsk{
+		{Kind: KindDone, Text: "The work is complete", Subject: "https://github.com/o/r/pull/1"},
+	}})
 	otherPid := twoAsks(5)
 	otherPid.Pid = agentPid + 1
 
@@ -66,6 +79,8 @@ func TestCardDecision(t *testing.T) {
 		{"blocked, no label", StateBlocked, 0, "", []string{KindBlocked}, "0"},
 		{"error, any label", StateError, 3, ended, []string{KindError}, "w5"},
 		{"error, no label at turn 0", StateError, 0, "", []string{KindError}, "0"},
+		{"error, ended with a limited ask", StateError, 3, limited, []string{KindLimited}, "w5"},
+		{"done, ended with a done ask", StateDone, 3, done, []string{KindDone}, "w5"},
 		{"done, ended with asks", StateDone, 3, ended, []string{KindMerge, KindQuestion}, "w5"},
 		{"idle, ended with asks", StateIdle, 3, ended, []string{KindMerge, KindQuestion}, "w5"},
 		{"working, ended with asks", StateWorking, 3, ended, []string{KindMerge, KindQuestion}, "w5"},
@@ -147,7 +162,7 @@ func TestStatusCards(t *testing.T) {
 	t.Run("the fallback card says the label's validation error", func(t *testing.T) {
 		got := items(t, newFakeHC(
 			agent("t1", StateDone, 3, nil),
-			agent("t2", StateDone, 3, map[string]string{LabelKey: `{"version":2,"writer":"w","pid":100,"turn":3,"asks":[]}`}),
+			agent("t2", StateDone, 3, map[string]string{LabelKey: `{"version":3,"writer":"w","pid":100,"turn":3,"asks":[]}`}),
 		))
 		if len(got) != 2 {
 			t.Fatalf("items = %+v", got)
@@ -171,9 +186,12 @@ func TestButtons(t *testing.T) {
 		agent("t2", StateError, 3, nil),
 		agent("t3", StateDone, 3, nil),
 		agent("t4", StateDone, 3, map[string]string{LabelKey: writerLabel(t, 3, true)}),
+		agent("t5", StateIdle, 3, map[string]string{LabelKey: doneLabel(t, 3)}),
+		agent("t6", StateWorking, 3, map[string]string{LabelKey: doneLabel(t, 3)}),
+		agent("t7", StateError, 3, map[string]string{LabelKey: labelJSON(t, Label{Version: LabelVersion, Writer: "test", Pid: agentPid, Turn: 3, Ended: true, Asks: []LabelAsk{{Kind: KindLimited, Text: "limit"}}})}),
 	)
 	its, _, err := mergeInbox(f, &fakeMerger{}).Items(t.Context())
-	if err != nil || len(its) != 4 {
+	if err != nil || len(its) != 7 {
 		t.Fatalf("ids = %v, %v", ids(its), err)
 	}
 	for i, want := range []struct {
@@ -182,8 +200,12 @@ func TestButtons(t *testing.T) {
 	}{
 		{[]string{ActJump}, [][]string{{}}},
 		{[]string{ActJump, ActDismiss}, [][]string{{}}},
-		{[]string{ActJump, ActDismiss}, [][]string{{}}},
+		{[]string{ActJump, ActDismiss, ActClose}, [][]string{{}}},
 		{[]string{ActReply, ActJump, ActDismiss}, [][]string{{ActMerge}, {}}},
+		{[]string{ActReply, ActJump, ActDismiss, ActClose}, [][]string{{}}},
+		// Working on background work it started: closing would end it.
+		{[]string{ActReply, ActJump, ActDismiss}, [][]string{{}}},
+		{[]string{ActReply, ActJump, ActDismiss}, [][]string{{}}},
 	} {
 		it := its[i]
 		var asks [][]string

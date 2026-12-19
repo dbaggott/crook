@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -142,6 +143,9 @@ func (in *Inbox) TerminalItem(ctx context.Context, t herdr.Terminal) (Item, bool
 	switch s := t.Status.State; {
 	case s == StateBlocked:
 		return in.item(t, turn, in.blockedCard(ctx, t, l.Prompt)), true
+	case s == StateError && state == labelEnded && hasAsk(l.Asks, KindLimited):
+		// Only the writer knows the failure was the usage limit.
+		return in.item(t, turn, askCard(l)), true
 	case s == StateError:
 		return in.item(t, turn, errorCard(t.Status.Msg)), true
 	case state == labelEnded && len(l.Asks) > 0:
@@ -156,6 +160,11 @@ func (in *Inbox) TerminalItem(ctx context.Context, t herdr.Terminal) (Item, bool
 		return Item{}, false
 	}
 	return in.item(t, turn, fallbackCard(labelErr)), true
+}
+
+// hasAsk reports whether asks has one of kind.
+func hasAsk(asks []LabelAsk, kind string) bool {
+	return slices.ContainsFunc(asks, func(a LabelAsk) bool { return a.Kind == kind })
 }
 
 // askCardKey is the key of a card made from asks. The turn in the card's id
@@ -315,6 +324,7 @@ const (
 	ActAnswer  = "answer"
 	ActDismiss = "dismiss"
 	ActMerge   = "merge"
+	ActClose   = "close"
 )
 
 // optionPrefix starts the id of every picker option's action.
@@ -325,16 +335,32 @@ const optionPrefix = "option-"
 func cardActions(t herdr.Terminal, c card) []Action {
 	jump := Action{ID: ActJump, Label: "Jump", Kind: ActionNavigate, Target: &Target{Terminal: t.Address}}
 	dismiss := Action{ID: ActDismiss, Label: "Dismiss", Kind: ActionEffect}
+	var actions []Action
 	switch {
 	case c.prompt != nil:
 		return []Action{{ID: ActAnswer, Label: "Answer", Kind: ActionEffect, Input: InputChoices}, jump}
 	case c.source == SourceLabel:
-		return []Action{{ID: ActReply, Label: "Reply", Kind: ActionEffect, Input: InputAnswers}, jump, dismiss}
+		actions = []Action{{ID: ActReply, Label: "Reply", Kind: ActionEffect, Input: InputAnswers}, jump, dismiss}
 	case c.asks[0].Kind == KindBlocked:
 		// No Dismiss: hiding a blocked card leaves the agent stuck unseen.
 		return []Action{jump}
+	default:
+		actions = []Action{jump, dismiss}
 	}
-	return []Action{jump, dismiss}
+	if closable(t, c) {
+		actions = append(actions, Action{ID: ActClose, Label: "Close terminal", Kind: ActionEffect})
+	}
+	return actions
+}
+
+// closable reports whether card c of t offers Close terminal: one whose agent
+// has nothing left to do, which a done ask or the fallback card says, and has
+// stopped, so that closing it ends no work.
+func closable(t herdr.Terminal, c card) bool {
+	if s := t.Status.State; s != StateDone && s != StateIdle {
+		return false
+	}
+	return slices.ContainsFunc(c.asks, func(a Ask) bool { return a.Kind == KindDone || a.Kind == KindStopped })
 }
 
 // optionID is the id of option o's action on picker p,

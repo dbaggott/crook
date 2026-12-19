@@ -109,6 +109,10 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 		err = in.Herdr.Label(ctx, address, HiddenKey, item.ID)
 	case ActMerge:
 		return in.Merger.Merge(ctx, ask.Subject.URL, ask.head)
+	case ActClose:
+		if err = in.Herdr.Kill(ctx, address); err == nil {
+			err = in.Herdr.Remove(ctx, address)
+		}
 	default:
 		o, ok := item.option(action.ID)
 		if !ok {

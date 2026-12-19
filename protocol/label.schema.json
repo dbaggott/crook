@@ -7,7 +7,7 @@
   "required": ["version", "writer", "pid", "turn", "ended", "asks"],
   "additionalProperties": false,
   "properties": {
-    "version": { "description": "The contract's version, which changes with any part of it.", "const": 2 },
+    "version": { "description": "The contract's version, which changes with any part of it.", "const": 3 },
     "writer": { "description": "The workflow that wrote the label, such as dnbg.", "type": "string", "minLength": 1 },
     "pid": { "description": "The terminal's foreground pid when the label was written, as Herdr reports it (`hc get --json`, `.foreground.pid`): the agent's process. A label with another pid is another agent's.", "type": "integer", "minimum": 1, "maximum": 2147483647 },
     "turn": { "description": "The writer's own turn number: a turn's start and its end write the same number, and the next turn's start the next.", "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
