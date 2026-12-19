@@ -30,6 +30,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Badge
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -101,6 +104,8 @@ class Handlers(
     val dismiss: (host: String, unsent: Unsent) -> Unit,
     /** Reads every machine's list again, and returns once those reads have ended. */
     val refresh: suspend () -> Unit = {},
+    /** Reads one machine's list again now. */
+    val retry: (host: String) -> Unit = {},
 )
 
 @Composable
@@ -157,13 +162,17 @@ fun InboxScreen(
                         label = { Text("Inbox") },
                     )
                     val counts = Health.entries.associateWith { health -> machines.count { it.health == health } }.filterValues { it > 0 }
+                    val down = counts[Health.DOWN]
                     NavigationBarItem(
                         selected = showMachines,
                         onClick = { machinesTab = true },
                         icon = {
+                            // Only what needs the operator is marked: a machine down, or else one still connecting.
                             BadgedBox(badge = {
-                                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    counts.forEach { (health, count) -> Badge(containerColor = health.color, contentColor = Color.Black) { Text("$count") } }
+                                if (down != null) {
+                                    Badge(containerColor = Health.DOWN.color, contentColor = Color.White) { Text("$down") }
+                                } else if (Health.CONNECTING in counts) {
+                                    Badge(containerColor = Health.CONNECTING.color)
                                 }
                             }) { Icon(painterResource(R.drawable.machines), null) }
                         },
@@ -176,7 +185,7 @@ fun InboxScreen(
     ) { insets ->
         // The keyboard covers the bottom bar, so only what it rises above that bar pads the content.
         Box(Modifier.padding(insets).consumeWindowInsets(insets).imePadding().fillMaxSize()) {
-            if (showMachines) MachineList(machines, onAdd, onRemove) else Queue(machines, cards, on, notifying)
+            if (showMachines) MachineList(machines, onAdd, onRemove, on.retry, now) else Queue(machines, cards, on, notifying)
         }
     }
 }
@@ -201,45 +210,83 @@ val Machine.health: Health get() = when (link) {
 fun countsText(counts: Map<Health, Int>) = counts.entries.joinToString(", ") { (health, count) -> "$count ${health.word}" }
 
 @Composable
-private fun MachineList(machines: List<Machine>, onAdd: (String) -> Unit, onRemove: (String) -> Unit) {
-    var typed by rememberSaveable { mutableStateOf("") }
-    val host = hostOf(typed)
-    val add = {
-        if (host != null) {
-            onAdd(host)
-            typed = ""
+private fun MachineList(machines: List<Machine>, onAdd: (String) -> Unit, onRemove: (String) -> Unit, onRetry: (String) -> Unit, now: () -> Long) {
+    var adding by rememberSaveable { mutableStateOf(false) }
+    var removing by rememberSaveable { mutableStateOf<String?>(null) }
+    // The countdown to each retry moves only while one waits.
+    var clock by remember { mutableLongStateOf(now()) }
+    if (machines.any { it.retryAt != null }) {
+        LaunchedEffect(Unit) {
+            while (true) {
+                clock = now()
+                delay(1000)
+            }
         }
     }
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
         items(machines, key = { it.host }) { machine ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                Modifier.fillMaxWidth().clickable(onClickLabel = "Retry") { onRetry(machine.host) }.padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Box(Modifier.size(12.dp).background(machine.health.color, CircleShape))
                 Column(Modifier.weight(1f)) {
-                    Text(machine.host)
-                    Muted(machineStatus(machine))
+                    Text(machineName(machine.host), style = MaterialTheme.typography.titleMedium)
+                    Muted(machine.host)
+                    Muted(machineStatus(machine, clock))
                 }
-                TextButton(onClick = { onRemove(machine.host) }) { Text("Remove") }
+                TextButton(onClick = { removing = machine.host }) { Text("Remove") }
             }
         }
         item {
-            OutlinedTextField(
-                value = typed,
-                onValueChange = { typed = it },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("Machine's Tailscale name") },
-                placeholder = { Text("mac.tail1234.ts.net") },
-                supportingText = { Text("Its full name, from the Tailscale app. The machine must run the inbox server.") },
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.None,
-                    autoCorrectEnabled = false,
-                    keyboardType = KeyboardType.Uri,
-                    imeAction = ImeAction.Done,
-                ),
-                keyboardActions = KeyboardActions(onDone = { add() }),
-            )
+            if (adding || machines.isEmpty()) {
+                AddMachine(onAdd = { onAdd(it); adding = false }, onCancel = { adding = false }.takeIf { machines.isNotEmpty() })
+            } else {
+                TextButton({ adding = true }, Modifier.padding(horizontal = 8.dp)) { Text("+ Add machine") }
+            }
         }
-        item { Button(onClick = add, enabled = host != null) { Text("Add") } }
+    }
+    removing?.let { host ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text("Remove ${machineName(host)}?") },
+            text = { Text("Its cards leave the inbox, and it no longer notifies this phone.") },
+            confirmButton = { TextButton({ onRemove(host); removing = null }) { Text("Remove") } },
+            dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** The field a machine is added by. [onCancel] is null when there is nothing to go back to. */
+@Composable
+private fun AddMachine(onAdd: (String) -> Unit, onCancel: (() -> Unit)?) {
+    var typed by rememberSaveable { mutableStateOf("") }
+    val host = hostOf(typed)
+    val add = { if (host != null) onAdd(host) }
+    val focus = remember { FocusRequester() }
+    if (onCancel != null) LaunchedEffect(Unit) { focus.requestFocus() }
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedTextField(
+            value = typed,
+            onValueChange = { typed = it },
+            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+            singleLine = true,
+            label = { Text("Machine's Tailscale name") },
+            placeholder = { Text("mac.tail1234.ts.net") },
+            supportingText = { Text("Its full name, from the Tailscale app. The machine must run the inbox server.") },
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.None,
+                autoCorrectEnabled = false,
+                keyboardType = KeyboardType.Uri,
+                imeAction = ImeAction.Done,
+            ),
+            keyboardActions = KeyboardActions(onDone = { add() }),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = add, enabled = host != null) { Text("Add") }
+            if (onCancel != null) TextButton(onCancel) { Text("Cancel") }
+        }
     }
 }
 
@@ -403,7 +450,12 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
                 Column(Modifier.weight(1f).padding(start = 8.dp, top = 12.dp)) {
                     Text(agentTitle(item.agent), style = MaterialTheme.typography.titleMedium)
                     Muted(placeLine(host, item.agent))
-                    if (machine.link != Link.Reachable && machine.readAt != null) Muted("As of ${timeText(machine.readAt)}")
+                    if (machine.health != Health.UP) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Box(Modifier.size(8.dp).background(machine.health.color, CircleShape))
+                            Muted(listOfNotNull("${machineName(host)} ${machine.health.word}", machine.readAt?.let { "as of ${timeText(it)}" }).joinToString(" · "))
+                        }
+                    }
                 }
                 for (action in item.actions.filter { it.target != null }) {
                     key(action.id) {
@@ -684,11 +736,23 @@ private fun Inset(content: @Composable ColumnScope.() -> Unit) =
         Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), content = content)
     }
 
-/** Why a machine's cards are not current, with when they were read, or null when they are. */
+/** How a machine is doing, with when its cards were read and, for one that failed, when it is tried again, as of [now]. */
 @Composable
-private fun machineStatus(machine: Machine): String = when {
+private fun machineStatus(machine: Machine, now: Long): String = when {
     machine.reading -> listOfNotNull("syncing…", machine.readAt?.let { "last read ${timeText(it)}" }).joinToString(" · ")
-    else -> linkText(machine) ?: listOfNotNull("Connected", machine.readAt?.let { "read ${timeText(it)}" }).joinToString(" · ")
+    else -> listOfNotNull(
+        linkText(machine) ?: listOfNotNull("Connected", machine.readAt?.let { "read ${timeText(it)}" }).joinToString(" · "),
+        machine.retryAt?.let { retryText(it - now) },
+    ).joinToString(" · ")
+}
+
+private fun retryText(millis: Long): String {
+    val seconds = (millis + 999) / 1000
+    return when {
+        seconds <= 0 -> "retrying…"
+        seconds < 60 -> "retrying in ${seconds}s"
+        else -> "retrying in ${seconds / 60}m"
+    }
 }
 
 @Composable

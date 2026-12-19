@@ -126,6 +126,8 @@ data class Machine(
     val snoozes: List<Snooze> = emptyList(),
     /** Whether its list is being read, or is about to be read again. */
     val reading: Boolean = false,
+    /** When a read that failed is tried again, in Unix milliseconds, or null when none waits. */
+    val retryAt: Long? = null,
 ) {
     val items: List<Item> get() = list?.items.orEmpty()
 
@@ -364,7 +366,7 @@ class Inbox(
                 }
                 val fresh = connection.fresh
                 connection.fresh = false
-                change(host) { it.copy(reading = true) }
+                change(host) { it.copy(reading = true, retryAt = null) }
                 val read = read(host, connection.server, fresh, shown = failures + 1 >= FAILURES_SHOWN)
                 failures = if (read) 0 else failures + 1
                 val wait = if (read) {
@@ -377,18 +379,22 @@ class Inbox(
                 }
                 // A read already asked for comes at once, and a failure not yet shown is still being read.
                 if (read && connection.wake.tryReceive().isSuccess) continue
-                if (failures == 0 || failures >= FAILURES_SHOWN) change(host) { it.copy(reading = false) }
+                val retryAt = wait?.takeIf { !read }?.let { now() + it.inWholeMilliseconds }
+                if (failures == 0 || failures >= FAILURES_SHOWN) change(host) { it.copy(reading = false, retryAt = retryAt) }
                 if (wait == null) connection.wake.receive() else withTimeoutOrNull(wait) { connection.wake.receive() }
             }
         } finally {
-            if (connection.following.decrementAndGet() == 0) change(host) { it.copy(link = Link.Waiting, reading = false) }
+            if (connection.following.decrementAndGet() == 0) change(host) { it.copy(link = Link.Waiting, reading = false, retryAt = null) }
         }
     }
 
     /** Reads every machine's cards now, and has each server read GitHub again. */
     fun refresh() {
-        for (host in state.value.map { it.host }) wake(host, fresh = true)
+        for (host in state.value.map { it.host }) refresh(host)
     }
+
+    /** Reads [host]'s cards now, and has its server read GitHub again. */
+    fun refresh(host: String) = wake(host, fresh = true)
 
     /** Refreshes, and returns once every read it asked for has ended. */
     suspend fun refreshed() {
