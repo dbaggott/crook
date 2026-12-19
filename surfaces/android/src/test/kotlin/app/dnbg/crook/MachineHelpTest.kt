@@ -20,9 +20,9 @@ class MachineHelpTest {
     @Test
     fun `no answer blames nothing past the phone`() {
         assertEquals("?????", glyphs(Fault.SILENT))
-        // A firewall that drops connections to a port nothing is published at looks like a machine that is off.
         assertEquals("✓????", glyphs(Fault.SILENT, phone = true))
         assertEquals(true, hintText(Fault.SILENT, phone = true)?.contains("firewall"))
+        assertEquals(true, hintText(Fault.SILENT, phone = null)?.contains("this phone"))
         assertEquals("✗????", glyphs(Fault.NAME, phone = false))
         // Tailscale resolves a machine that is off, so a name that doesn't resolve is the name's fault.
         assertEquals("✓????", glyphs(Fault.NAME, phone = true))

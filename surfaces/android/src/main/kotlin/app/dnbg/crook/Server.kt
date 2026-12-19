@@ -195,7 +195,7 @@ enum class Fault(val reached: Need?, val down: Need? = null) {
     /** Its name did not resolve: misspelt, or this phone is off the tailnet. Tailscale resolves a machine that is off too. */
     NAME(null),
     /**
-     * Nothing took the connection in time: the machine is asleep or off the
+     * No connection was made in time: the machine is asleep or off the
      * tailnet, or up with nothing published at the port, behind a firewall
      * that drops the connection rather than refusing it, as Windows' does.
      */
