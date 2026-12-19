@@ -128,6 +128,8 @@ data class Machine(
     val reading: Boolean = false,
     /** When a read that failed is tried again, in Unix milliseconds, or null when none waits. */
     val retryAt: Long? = null,
+    /** How many reads of its list have begun while the app runs, so that one too quick to see [reading] is still seen. */
+    val reads: Int = 0,
 ) {
     val items: List<Item> get() = list?.items.orEmpty()
 
@@ -374,7 +376,7 @@ class Inbox(
                 }
                 val fresh = connection.fresh
                 connection.fresh = false
-                change(host) { it.copy(reading = true, retryAt = null) }
+                change(host) { it.copy(reading = true, retryAt = null, reads = it.reads + 1) }
                 val read = read(host, connection.server, fresh, shown = failures + 1 >= FAILURES_SHOWN)
                 failures = if (read) 0 else failures + 1
                 val wait = if (read) {

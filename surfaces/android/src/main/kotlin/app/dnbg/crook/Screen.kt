@@ -2,6 +2,11 @@ package app.dnbg.crook
 
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.unit.Dp
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
@@ -42,7 +47,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -138,20 +142,14 @@ fun InboxScreen(
     BackHandler(enabled = machinesTab) { machinesTab = false }
     Scaffold(
         topBar = {
-            Column {
-                TopAppBar(
-                    title = { Text(if (showMachines) "Machines" else if (cards.isNotEmpty()) "Inbox (${cards.size})" else "Inbox") },
-                    actions = {
-                        if (showMachines && machines.isNotEmpty()) {
-                            IconButton(onClick = { scope.launch { on.refresh() } }) { Icon(painterResource(R.drawable.refresh), "Refresh") }
-                        }
-                    },
-                )
-                // Its height is kept while nothing is read, so that the list below does not move.
-                Box(Modifier.fillMaxWidth().height(4.dp)) {
-                    if (machines.any { it.reading }) LinearProgressIndicator(Modifier.fillMaxWidth().testTag(SYNCING))
-                }
-            }
+            TopAppBar(
+                title = { Text(if (showMachines) "Machines" else if (cards.isNotEmpty()) "Inbox (${cards.size})" else "Inbox") },
+                actions = {
+                    if (showMachines && machines.isNotEmpty()) {
+                        IconButton(onClick = { scope.launch { on.refresh() } }) { Icon(painterResource(R.drawable.refresh), "Refresh") }
+                    }
+                },
+            )
         },
         bottomBar = {
             if (machines.isNotEmpty()) {
@@ -191,7 +189,7 @@ fun InboxScreen(
     }
 }
 
-/** The test tag of the bar shown while a machine's list is read. */
+/** The test tag of a machine's dot while its list is read. */
 const val SYNCING = "syncing"
 
 /** How a machine's link reads at a glance. */
@@ -273,7 +271,7 @@ private fun MachineRow(machine: Machine, now: Long, onRetry: () -> Unit, onEdit:
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.size(12.dp).background(machine.health.color, CircleShape))
+        StatusDot(machine.health, machine.reads, machine.reading, 12.dp)
         Column(Modifier.weight(1f)) {
             Text(machineName(machine.host), style = MaterialTheme.typography.titleMedium)
             Muted(machine.host)
@@ -281,6 +279,30 @@ private fun MachineRow(machine: Machine, now: Long, onRetry: () -> Unit, onEdit:
         }
         TextButton(onClick = onEdit) { Text("Edit") }
     }
+}
+
+/** A dot in [health]'s color that sends out a ring at each of its machine's [reads], and goes on while [reading]. */
+@Composable
+private fun StatusDot(health: Health, reads: Int, reading: Boolean, diameter: Dp) {
+    val ping = remember { Animatable(1f) }
+    val stillReading by rememberUpdatedState(reading)
+    // Reads that ended before the screen showed need no ring; one still going does.
+    val seen = remember { reads }
+    LaunchedEffect(reads) {
+        if (reads == seen && !stillReading) return@LaunchedEffect
+        do {
+            ping.snapTo(0f)
+            ping.animateTo(1f, tween(1200, easing = LinearOutSlowInEasing))
+        } while (stillReading)
+    }
+    Box(
+        Modifier.size(diameter).then(if (reading) Modifier.testTag(SYNCING) else Modifier).drawBehind {
+            val radius = size.minDimension / 2
+            val t = ping.value
+            if (t < 1f) drawCircle(health.color.copy(alpha = 0.8f * (1 - t)), radius * (1 + t * 1.5f), style = Stroke(2.dp.toPx()))
+            drawCircle(health.color, radius)
+        },
+    )
 }
 
 /**
@@ -771,13 +793,10 @@ private fun Inset(content: @Composable ColumnScope.() -> Unit) =
 
 /** How a machine is doing, with when its cards were read and, for one that failed, when it is tried again, as of [now]. */
 @Composable
-private fun machineStatus(machine: Machine, now: Long): String = when {
-    machine.reading -> listOfNotNull("syncing…", machine.readAt?.let { "last read ${timeText(it)}" }).joinToString(" · ")
-    else -> listOfNotNull(
-        linkText(machine) ?: listOfNotNull("Connected", machine.readAt?.let { "read ${timeText(it)}" }).joinToString(" · "),
-        machine.retryAt?.let { retryText(it - now) },
-    ).joinToString(" · ")
-}
+private fun machineStatus(machine: Machine, now: Long): String = listOfNotNull(
+    linkText(machine) ?: listOfNotNull("Connected", machine.readAt?.let { "read ${timeText(it)}" }).joinToString(" · "),
+    machine.retryAt?.let { retryText(it - now) },
+).joinToString(" · ")
 
 private fun retryText(millis: Long): String {
     val seconds = (millis + 999) / 1000
