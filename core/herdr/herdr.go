@@ -282,7 +282,8 @@ func (c Client) Keys(ctx context.Context, address string, keys ...string) error 
 	return err
 }
 
-// Kill ends a terminal's program, and returns once the terminal has finished.
+// Kill ends a terminal's program. hc returns once the terminal has finished
+// (observed on hc 0.1.23), so Remove can follow it.
 func (c Client) Kill(ctx context.Context, address string) error {
 	_, err := c.Runner.Run(ctx, "kill", "--json", "--", address)
 	return err
