@@ -67,7 +67,9 @@ goes through Google's push service, which can see that something changed and
 when, but not what. Each machine sends with a Firebase key of its own. The app
 reads a server's list when it is opened, at each event while it is in front,
 after a press, and when the operator pulls to refresh; a read that failed is
-tried again with growing pauses while it is in front. An event is applied only
+tried again with growing pauses while it is in front. It shows that it is
+reading while it reads, and shows a machine as failed only once two reads in a
+row have failed, so that a failure the next read puts right is not shown. An event is applied only
 if it is newer than the notification of its agent, and reading the list puts
 right whatever an event got wrong.
 

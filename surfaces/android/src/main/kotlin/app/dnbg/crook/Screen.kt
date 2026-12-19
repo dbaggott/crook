@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -59,6 +60,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -84,6 +86,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 
 /** What the cards do with the operator's presses and input. */
 class Handlers(
@@ -96,8 +99,8 @@ class Handlers(
     val snooze: (host: String, item: Item, millis: Long) -> Unit,
     /** Dismisses what was not sent. */
     val dismiss: (host: String, unsent: Unsent) -> Unit,
-    /** Reads every machine's list again. */
-    val refresh: () -> Unit = {},
+    /** Reads every machine's list again, and returns once those reads have ended. */
+    val refresh: suspend () -> Unit = {},
 )
 
 @Composable
@@ -157,7 +160,8 @@ fun InboxScreen(
             }
         },
     ) { insets ->
-        Box(Modifier.padding(insets).imePadding().fillMaxSize()) {
+        // The keyboard covers the bottom bar, so only what it rises above that bar pads the content.
+        Box(Modifier.padding(insets).consumeWindowInsets(insets).imePadding().fillMaxSize()) {
             if (showMachines) MachineList(machines, onAdd, onRemove) else Queue(machines, cards, on, notifying)
         }
     }
@@ -216,9 +220,19 @@ private fun MachineList(machines: List<Machine>, onAdd: (String) -> Unit, onRemo
 private fun Queue(machines: List<Machine>, cards: List<Card>, on: Handlers, notifying: Boolean) {
     // The pull's spinner stays until the reads it asked for have ended; the bar above shows every other read.
     var pulled by remember { mutableStateOf(false) }
-    val reading = machines.any { it.reading }
-    LaunchedEffect(reading) { if (!reading) pulled = false }
-    PullToRefreshBox(pulled && reading, { pulled = true; on.refresh() }) { QueueList(machines, cards, on, notifying) }
+    val scope = rememberCoroutineScope()
+    val pull = {
+        pulled = true
+        scope.launch {
+            try {
+                on.refresh()
+            } finally {
+                pulled = false
+            }
+        }
+        Unit
+    }
+    PullToRefreshBox(pulled, pull) { QueueList(machines, cards, on, notifying) }
 }
 
 @Composable

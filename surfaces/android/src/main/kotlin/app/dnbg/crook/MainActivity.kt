@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
                     machines,
                     inbox::add,
                     inbox::remove,
-                    Handlers(inbox::press, inbox::draft, inbox::fill, snooze, inbox::dismiss, inbox::refresh),
+                    Handlers(inbox::press, inbox::draft, inbox::fill, snooze, inbox::dismiss, inbox::refreshed),
                     notifying = notifying,
                 )
             }
