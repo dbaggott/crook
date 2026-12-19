@@ -58,9 +58,7 @@ type ExecRunner struct{}
 
 func (ExecRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "gh", args...)
-	// gh runs under the operator's own login, never a token an agent's
-	// environment handed down.
-	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GH_TOKEN=") })
+	cmd.Env = slices.DeleteFunc(os.Environ(), isToken)
 	// A child gh leaves holding the pipes open would otherwise keep Output
 	// waiting past ctx's deadline.
 	cmd.WaitDelay = time.Second
@@ -74,6 +72,17 @@ func (ExecRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
 		return nil, fmt.Errorf("gh %s: %w", args[0], err)
 	}
 	return out, nil
+}
+
+// tokenVars are the variables gh takes a token from ahead of the stored
+// login, which gh's reads and merges never use: they run under the
+// operator's own login, not a token an agent's environment handed down.
+var tokenVars = []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"}
+
+// isToken reports whether kv, an environment entry, sets one of tokenVars.
+func isToken(kv string) bool {
+	name, _, _ := strings.Cut(kv, "=")
+	return slices.Contains(tokenVars, name)
 }
 
 // PRProvider claims a subject whose URL is a GitHub pull request, and reads
