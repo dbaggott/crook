@@ -2,6 +2,11 @@ package app.dnbg.crook
 
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.platform.LocalDensity
@@ -307,7 +312,6 @@ private fun MachineList(
         AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text("Remove ${machineName(host)}?") },
-            text = { Text("Its cards leave the inbox, and it no longer notifies this phone.") },
             confirmButton = { TextButton({ onRemove(host); removing = null; editing = null }) { Text("Remove") } },
             dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
         )
@@ -323,7 +327,14 @@ private fun MachineList(
 private fun MachineRow(machine: Machine, now: Long, onRetry: () -> Unit, onEdit: () -> Unit, onRemove: () -> Unit) {
     val resting = machine.offline
     val busy = rememberBusy(machine.reads, machine.reading)
-    val stripe by animateColorAsState(if (busy) Health.CONNECTING.color else machine.health.color, label = "stripe")
+    val color by animateColorAsState(if (busy) Health.CONNECTING.color else machine.health.color, label = "stripe")
+    // A read in progress breathes.
+    val breath = if (busy) {
+        rememberInfiniteTransition("breath").animateFloat(1f, 0.3f, infiniteRepeatable(tween(600), RepeatMode.Reverse), "breath").value
+    } else {
+        1f
+    }
+    val stripe = color.copy(alpha = breath)
     Card(
         onClick = onRetry,
         modifier = Modifier.fillMaxWidth().then(if (machine.reading) Modifier.testTag(SYNCING) else Modifier),
