@@ -346,6 +346,18 @@ its sound, for its own cards, so that one can be silenced or told apart by
 ear. It also chooses the app's theme,
 which starts dark.
 
+"Quiet while I'm at my computer", on to start with, keeps the phone quiet while
+you use a Mac that runs the server: a card that would sound shows silently.
+The Mac counts you as there while it has had keyboard or mouse input in the
+last 5 minutes and its screen is unlocked. When you go idle or lock the screen,
+the newest silent card that would have sounded sounds once, and new cards sound
+again. Opening the app also ends the quiet, with no sound, until the Mac next
+reports you there, within 10 minutes. A Mac that sleeps without locking first
+can keep the phone quiet for up to 30 minutes. The Machines tab shows which
+machine says you're at it, and until when. Only a Mac reports, only with a
+Firebase key, and only while its server runs, so a laptop with no agents
+needs `crook serve` for this.
+
 Very little is stored, so a notification is now and then wrong: after a server
 restarts, one you swiped away comes back once, and a late message can leave the
 notification of a settled card, or alert twice. Opening the app puts it right.

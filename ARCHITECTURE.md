@@ -20,7 +20,8 @@ alone (D1). The operator's laptop runs Herdr's app with the Herdr mod, which
 shows the cards of every machine its Herdr has added. The phone runs the
 Android app, which shows the cards of every machine whose server it was given.
 Neither surface needs the other, and the mod does not need the server, so a
-laptop needs a server only for its own agents to show on the phone.
+laptop needs a server for its own agents to show on the phone, and to tell the
+phone whether someone is at it, which keeps the phone quiet while they are.
 
 ```mermaid
 sequenceDiagram
@@ -62,7 +63,11 @@ machine. Each server
 publishes every change of an agent's card as an event: `card` when the agent's
 card is another one, `gone` when it has none, `facts` when what was read from
 GitHub for it changed, and, once after the server starts, `current`, which
-names the agents that have one. Each event is sealed for the phone's own key and
+names the agents that have one. A Mac's server also publishes `presence`,
+whether someone is at it: input within the last 5 minutes and the screen
+unlocked. It sends it once after it starts, when that changes, and every 10
+minutes while someone stays, each lasting 30 minutes unless renewed, so that a
+Mac that sleeps or stops can't keep the phone quiet for good. Each event is sealed for the phone's own key and
 goes through Google's push service, which can see that something changed and
 when, but not what. Each machine sends with a Firebase key of its own. The app
 reads a server's list when it is opened, at each event while it is in front,
@@ -93,9 +98,9 @@ right whatever an event got wrong.
 | Part | What it stores |
 | --- | --- |
 | Herdr's labels | `crook`, the agent's, and `crook.hidden`, the dismissed card's id |
-| Server | The registered phones, in a file of their own. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, and the cards last published, all of it a copy it can lose |
+| Server | The registered phones, in a file of their own. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, and whether someone was at the Mac at its last read, all of it a copy it can lose |
 | Herdr mod | Its snoozes, in a value Herdr keeps for it |
-| Android app | Its machines, their last lists, its snoozes, each with its card, what the operator did not get through, and the machines removed that have yet to drop the phone, in its saved file; its settings (theme, how each category of card notifies and with which sound, each machine's own of those, what a swipe each way does, and how long a swiped or notification snooze lasts), in a file of their own; its key pair and id; each notification keeps its own card and the time of its event |
+| Android app | Its machines, their last lists, its snoozes, each with its card, what the operator did not get through, each machine's last presence and when it was heard, the machines removed that have yet to drop the phone, and when the app was last in front, in its saved file; its settings (theme, how each category of card notifies and with which sound, each machine's own of those, what a swipe each way does, how long a swiped or notification snooze lasts, and whether to keep quiet while someone is at a Mac), in a file of their own; its key pair and id; each notification keeps its own card, the time of its event, and whether it was posted quietly |
 
 **What the agents are given**, by dnbg-workflow: the closing line its skills
 end a turn on, which says what the turn asks of the operator; the turn hooks
@@ -144,12 +149,14 @@ cards.
   is the core's own functions behind two requests, so it decides nothing about
   cards. It owns who may ask, when the list it holds is recomputed, which
   cards have a press that list does not reflect yet, and what to publish to the
-  phones and when. The list is a copy it can lose. While an agent cannot be
+  phones and when. On a Mac, it also owns reading whether someone is at it,
+  from `ioreg`'s idle time and screen lock, and publishing that. The list is a
+  copy it can lose. While an agent cannot be
   read, it keeps the agent's last card and publishes nothing for it.
 - **The surfaces** draw the cards: `surfaces/herdr-mod/` in Herdr, and
   `surfaces/android/` on a phone, from the server of each machine.
-  A surface owns the drawing, the badge, which notifications show, when to
-  list again, the navigate actions, such as Jump and Open,
+  A surface owns the drawing, the badge, which notifications show and which
+  sound (on the phone, from the machines' presence), when to list again, the navigate actions, such as Jump and Open,
   and snoozes, which reach no core. It decides no card and runs no effect.
   For half a second after a button appears or moves other than by scrolling, a
   surface ignores presses on it, and the app swipes that start on its card, so
