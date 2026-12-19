@@ -1,4 +1,4 @@
-package dev.dnbg.crook
+package app.dnbg.crook
 
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json

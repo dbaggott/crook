@@ -1,4 +1,4 @@
-package dev.dnbg.crook
+package app.dnbg.crook
 
 import java.io.IOException
 import kotlin.time.Duration

@@ -6,20 +6,20 @@ plugins {
     id("com.google.gms.google-services") version "4.6.0"
 }
 
-// Set only by .github/workflows/inbox-android-release.yml.
-val releaseNumber = providers.environmentVariable("INBOX_RELEASE_NUMBER")
-val keystore = providers.environmentVariable("INBOX_KEYSTORE")
-val keystorePassword = providers.environmentVariable("INBOX_KEYSTORE_PASSWORD")
+// Set only by .github/workflows/android-release.yml.
+val releaseNumber = providers.environmentVariable("CROOK_RELEASE_NUMBER")
+val keystore = providers.environmentVariable("CROOK_KEYSTORE")
+val keystorePassword = providers.environmentVariable("CROOK_KEYSTORE_PASSWORD")
 
 android {
-    namespace = "dev.dnbg.crook"
+    namespace = "app.dnbg.crook"
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
     defaultConfig {
         // Android ties updates to the id: a new one is another app, which every
         // phone installs again.
-        applicationId = "dev.dnbg.crook"
+        applicationId = "app.dnbg.crook"
         // Notification buttons that need the phone unlocked came with 31.
         minSdk = 31
         targetSdk = 37
@@ -31,7 +31,7 @@ android {
             create("release") {
                 storeFile = file(keystore.get())
                 storePassword = keystorePassword.get()
-                keyAlias = "inbox"
+                keyAlias = "crook"
                 keyPassword = keystorePassword.get()
             }
         }

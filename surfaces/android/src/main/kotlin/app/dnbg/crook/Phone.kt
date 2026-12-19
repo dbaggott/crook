@@ -1,4 +1,4 @@
-package dev.dnbg.crook
+package app.dnbg.crook
 
 import com.google.crypto.tink.HybridDecrypt
 import com.google.crypto.tink.InsecureSecretKeyAccess

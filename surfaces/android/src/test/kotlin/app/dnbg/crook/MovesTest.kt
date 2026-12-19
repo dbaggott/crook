@@ -1,4 +1,4 @@
-package dev.dnbg.crook
+package app.dnbg.crook
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

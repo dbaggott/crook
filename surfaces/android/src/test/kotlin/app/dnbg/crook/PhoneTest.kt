@@ -1,4 +1,4 @@
-package dev.dnbg.crook
+package app.dnbg.crook
 
 import java.security.GeneralSecurityException
 import kotlin.io.encoding.Base64

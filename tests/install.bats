@@ -75,7 +75,7 @@ SH
 JSON
   echo '{}' > "$D/serve.json"
   export CROOK_TAILSCALE_APP="$T/no-tailscale"
-  PLIST="$HOME/Library/LaunchAgents/dev.dnbg.crook-server.plist"
+  PLIST="$HOME/Library/LaunchAgents/app.dnbg.crook-server.plist"
   CONFIG="$HOME/.config/crook/config.json"
   chmod +x "$STUB"/*
   # Only the tools the scripts use, so a terminal-notifier installed on this
@@ -244,7 +244,7 @@ link() { readlink "$HERDR_APP_HOME/mods/crook"; }
     [ "$status" -eq 0 ]
     # bootout is launchd's SIGTERM, then SIGKILL after ExitTimeOut; kickstart
     # -k would kill.
-    [ "$(sed -n 1p "$D/launchctl")" = "bootout gui/$(id -u)/dev.dnbg.crook-server" ]
+    [ "$(sed -n 1p "$D/launchctl")" = "bootout gui/$(id -u)/app.dnbg.crook-server" ]
     [ "$(tail -1 "$D/launchctl")" = "bootstrap gui/$(id -u) $PLIST" ]
     run ! grep -q kickstart "$D/launchctl"
     grep -q "<key>ExitTimeOut</key>" "$PLIST"

@@ -1,4 +1,4 @@
-package dev.dnbg.crook
+package app.dnbg.crook
 
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler

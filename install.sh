@@ -82,7 +82,7 @@ PATH=$login_path command -v gh >/dev/null || todo "gh is not on your login shell
 # core/serve), and Tailscale publishes it on the tailnet at serve_https_port.
 serve_port=8737
 serve_https_port=8738
-serve_label=dev.dnbg.crook-server
+serve_label=app.dnbg.crook-server
 serve_plist="$HOME/Library/LaunchAgents/$serve_label.plist"
 # Seconds launchd gives the server to finish a running press before it kills
 # it: far longer than a merge takes.

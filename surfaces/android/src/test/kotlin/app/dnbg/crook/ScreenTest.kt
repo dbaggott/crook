@@ -1,4 +1,4 @@
-package dev.dnbg.crook
+package app.dnbg.crook
 
 import android.content.ComponentName
 import android.content.Intent

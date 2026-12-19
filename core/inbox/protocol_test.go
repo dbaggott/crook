@@ -358,7 +358,7 @@ func writerFixtures(t *testing.T) string {
 // The labels dnbg-workflow's turn-end hook is tested to write, one per closing
 // line, in dnbg-plugins' tests/hooks.bats: each validates and parses.
 func TestDnbgTurnEndLabels(t *testing.T) {
-	files, err := filepath.Glob(filepath.Join(writerFixtures(t), "inbox-ask", "*.json"))
+	files, err := filepath.Glob(filepath.Join(writerFixtures(t), "crook-label", "*.json"))
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no labels: %v", err)
 	}
@@ -382,7 +382,7 @@ func TestDnbgTurnEndLabels(t *testing.T) {
 // The label dnbg-workflow's question hook is tested to write, in
 // dnbg-plugins' tests/hooks.bats: it validates, and parses with its prompt.
 func TestDnbgPromptLabel(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join(writerFixtures(t), "inbox-prompt", "label.json"))
+	data, err := os.ReadFile(filepath.Join(writerFixtures(t), "crook-prompt", "label.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

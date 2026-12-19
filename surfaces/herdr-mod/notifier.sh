@@ -12,7 +12,7 @@
 set -euo pipefail
 
 app="$HOME/Applications/Crook.app"
-id=local.crook.notifier
+id=app.dnbg.crook.notifier
 icon=/Applications/Herdr.app/Contents/Resources/Herdr.icns
 
 if ! prefix=$(brew --prefix terminal-notifier 2>/dev/null) || [ ! -d "$prefix/terminal-notifier.app" ]; then

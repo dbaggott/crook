@@ -2,11 +2,12 @@ name: android-release
 
 # A merge to main that changes the Android app, or the protocol it reads, is a
 # release of it: this workflow builds the signed APK and publishes it as the
-# GitHub Release `inbox-android-v<n>`. <n> is also the app's versionCode, which
-# only ever rises, as installing over the previous version needs.
+# GitHub Release `crook-android-v<n>`. <n> is the run number, and also the app's
+# versionCode, which only ever rises, as installing over the previous version
+# needs.
 #
-# The APK is signed with the key in the INBOX_ANDROID_KEYSTORE secret, base64
-# of a PKCS12 keystore whose one key is `inbox`. Android refuses to install an
+# The APK is signed with the key in the CROOK_ANDROID_KEYSTORE secret, base64
+# of a PKCS12 keystore whose one key is `crook`. Android refuses to install an
 # APK signed with another key over the app, so the key is never replaced.
 
 on:
@@ -24,11 +25,6 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
-    env:
-      # dnbg-plugins published releases 1 to 5 of the app before it moved here.
-      # The run number starts again at 1 in this repo, so the release number
-      # counts on from them: Android refuses an update with a lower versionCode.
-      RELEASES_BEFORE_THIS_REPO: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -37,18 +33,18 @@ jobs:
           java-version: 25
 
       - name: Number the release
-        run: echo "RELEASE_NUMBER=$((GITHUB_RUN_NUMBER + RELEASES_BEFORE_THIS_REPO))" >>"$GITHUB_ENV"
+        run: echo "RELEASE_NUMBER=$GITHUB_RUN_NUMBER" >>"$GITHUB_ENV"
 
       - name: Build the signed APK
         env:
-          INBOX_ANDROID_KEYSTORE: ${{ secrets.INBOX_ANDROID_KEYSTORE }}
-          INBOX_KEYSTORE_PASSWORD: ${{ secrets.INBOX_ANDROID_KEYSTORE_PASSWORD }}
-          INBOX_KEYSTORE: ${{ runner.temp }}/inbox.p12
+          CROOK_ANDROID_KEYSTORE: ${{ secrets.CROOK_ANDROID_KEYSTORE }}
+          CROOK_KEYSTORE_PASSWORD: ${{ secrets.CROOK_ANDROID_KEYSTORE_PASSWORD }}
+          CROOK_KEYSTORE: ${{ runner.temp }}/crook.p12
         run: |
           set -euo pipefail
-          [ -n "$INBOX_ANDROID_KEYSTORE" ] || { echo "::error::the INBOX_ANDROID_KEYSTORE secret is not set"; exit 1; }
-          base64 -d <<<"$INBOX_ANDROID_KEYSTORE" >"$INBOX_KEYSTORE"
-          INBOX_RELEASE_NUMBER=$RELEASE_NUMBER surfaces/android/gradlew -p surfaces/android assembleRelease
+          [ -n "$CROOK_ANDROID_KEYSTORE" ] || { echo "::error::the CROOK_ANDROID_KEYSTORE secret is not set"; exit 1; }
+          base64 -d <<<"$CROOK_ANDROID_KEYSTORE" >"$CROOK_KEYSTORE"
+          CROOK_RELEASE_NUMBER=$RELEASE_NUMBER surfaces/android/gradlew -p surfaces/android assembleRelease
           mv surfaces/android/build/outputs/apk/release/*-release.apk "$RUNNER_TEMP/crook.apk"
 
       - name: Verify the signature
@@ -64,6 +60,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release create "inbox-android-v$RELEASE_NUMBER" "$RUNNER_TEMP/crook.apk" --repo "$GITHUB_REPOSITORY" \
+          gh release create "crook-android-v$RELEASE_NUMBER" "$RUNNER_TEMP/crook.apk" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "Crook for Android $RELEASE_NUMBER" \
             --notes "Install crook.apk on an Android phone, over the previous version if there is one. How to set it up is in [README.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/README.md#the-android-app)."

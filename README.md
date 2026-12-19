@@ -133,7 +133,7 @@ first, on the [DNS page](https://login.tailscale.com/admin/dns) of its admin
 console, which puts your machines' names in public certificate logs. The script
 records this Mac's Tailscale login as the one that may use the server, with the
 Mac's tailnet name, in the `server` key of `~/.config/crook/config.json`.
-It installs the launchd agent `dev.dnbg.crook-server`, which runs
+It installs the launchd agent `app.dnbg.crook-server`, which runs
 `crook serve` from login on and starts it again if it fails, and publishes
 it at `https://<this Mac's tailnet name>:8738`, leaving your other
 `tailscale serve` entries as they are. The first request can take half a minute,
@@ -148,8 +148,8 @@ To remove it:
 
 ```bash
 tailscale serve --https=8738 off
-launchctl bootout "gui/$(id -u)/dev.dnbg.crook-server"
-rm ~/Library/LaunchAgents/dev.dnbg.crook-server.plist
+launchctl bootout "gui/$(id -u)/app.dnbg.crook-server"
+rm ~/Library/LaunchAgents/app.dnbg.crook-server.plist
 ```
 
 ### The phone
@@ -351,8 +351,8 @@ owner can make. To get notifications from your own machines, build the app with
 a project of your own:
 
 1. Make a project in the [Firebase console](https://console.firebase.google.com),
-   on the free plan, and add two Android apps to it, `dev.dnbg.crook` and
-   `dev.dnbg.crook.debug`.
+   on the free plan, and add two Android apps to it, `app.dnbg.crook` and
+   `app.dnbg.crook.debug`.
 2. Download its `google-services.json` over
    `surfaces/android/google-services.json`. It is not a secret.
 3. In the same Google Cloud project, make a service account whose only right is
