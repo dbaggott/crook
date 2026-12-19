@@ -31,7 +31,7 @@ class InboxApp : Application(), CoroutineScope by MainScope() {
 
     val settings by lazy { SettingsStore(File(filesDir, "settings.json")) }
 
-    val notifications by lazy {
+    val notifications: Notifications by lazy {
         Notifications(this, settings = { settings.settings.value }, quietUntil = { inbox.quietUntil() }, wakeAt = { QuietWorker.start(this, it) })
     }
 

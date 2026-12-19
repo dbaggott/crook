@@ -457,8 +457,10 @@ class NotificationsTest {
         val server = FakeServer(Outcome.Done(null))
         process(server) { inbox, _ ->
             quietUntil = { inbox.quietUntil() }
-            take(inbox, Event(PROTOCOL_VERSION, HOST, ++time, Event.PRESENCE, present = true, until = clock + 1_800_000))
-            assertEquals(listOf(clock + 1_800_000), wakes)
+            // The inbox goes by the phone's clock.
+            val until = System.currentTimeMillis() + 1_800_000
+            take(inbox, Event(PROTOCOL_VERSION, HOST, ++time, Event.PRESENCE, present = true, until = until))
+            assertEquals(listOf(until), wakes)
             take(inbox, event(Event.CARD, card("w1")))
             assertFalse(sounds(showing().getValue("t1")))
             take(inbox, Event(PROTOCOL_VERSION, HOST, ++time, Event.PRESENCE, present = false))
