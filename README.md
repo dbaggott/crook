@@ -379,4 +379,4 @@ names. Its tests run on the JDK, with no phone or emulator, and read the same
 examples. `installDebug` installs it on the phone or emulator `adb devices`
 lists, beside a released one. A merge to main that changes the app or the
 protocol publishes a release
-([`inbox-android-release.yml`](.github/workflows/inbox-android-release.yml)).
+([`android-release.yml`](.github/workflows/android-release.yml)).
