@@ -252,6 +252,7 @@ class ScreenTest {
         screen.onNodeWithText(agentTitle(item.agent)).assertDoesNotExist()
         click("Snoozed")
         screen.onNodeWithText(agentTitle(item.agent)).assertIsDisplayed()
+        screen.onNodeWithContentDescription("Jump").assertIsDisplayed()
         settle()
         screen.onNodeWithContentDescription("Wake").performClick()
         assertEquals(listOf(item.id), wakes)

@@ -438,15 +438,29 @@ fun MachineTitle(host: String) {
     )
 }
 
-/**
- * A button laid out smaller than Material's touch target, so that several sit
- * close: Compose still takes a touch that near it, given to the nearest button.
- */
 @Composable
 private fun MachineButton(icon: Int, description: String, onClick: () -> Unit) =
+    CloseIconButton(onClick) { Icon(painterResource(icon), description, Modifier.size(ICON)) }
+
+/** The size of the icon in a [CloseIconButton]. */
+private val ICON = 22.dp
+
+/**
+ * An icon button laid out smaller than Material's touch target, so that several
+ * sit close: Compose still takes a touch that near it, given to the nearest button.
+ */
+@Composable
+private fun CloseIconButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable () -> Unit) =
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-        IconButton(onClick, Modifier.size(36.dp)) { Icon(painterResource(icon), description, Modifier.size(22.dp)) }
+        IconButton(onClick, modifier.size(36.dp), enabled, content = content)
     }
+
+/** An agent's Jump, as the Herdr app's icon, which needs nothing from its machine. */
+@Composable
+private fun JumpButton(host: String, item: Item, jump: Action, modifier: Modifier, enabled: Boolean = true) {
+    val context = LocalContext.current
+    CloseIconButton({ navigate(context, host, item.agent, jump.target!!) }, modifier, enabled) { HerdrIcon(jump.label, enabled) }
+}
 
 /** How long a read shows at least, so that a quick one is seen. */
 private const val BUSY_SHOWN = 700L
@@ -592,7 +606,7 @@ private fun QueueList(machines: List<Machine>, cards: List<Card>, asleep: List<S
             }
             if (asleepOpen) {
                 items(asleep, key = ::snoozedKey) { one ->
-                    SnoozedRow(one, machines.first { it.host == one.card.key.host }, rememberButtonMoves(moves, snoozedKey(one), setOf("wake"))) {
+                    SnoozedRow(one, machines.first { it.host == one.card.key.host }, rememberButtonMoves(moves, snoozedKey(one), setOf("wake") + one.card.item.actions.filter { it.target != null }.map { it.id })) {
                         on.wake(one.card.key.host, one.snooze)
                     }
                 }
@@ -604,14 +618,14 @@ private fun QueueList(machines: List<Machine>, cards: List<Card>, asleep: List<S
 private const val SNOOZED = "snoozed"
 private fun snoozedKey(one: Snoozed) = "snoozed ${one.card.key}"
 
-/** A snoozed card, folded to its agent and place and when it comes back, with Wake, a sunrise, which brings it back now. */
+/** A snoozed card, folded to its agent and place and when it comes back, with its Jump, and Wake, a sunrise, which brings it back now. */
 @Composable
 private fun SnoozedRow(one: Snoozed, machine: Machine, moves: ButtonMoves, onWake: () -> Unit) {
     val item = one.card.item
     val stripe = kindColor(item.asks.first().kind).copy(alpha = 0.5f)
     Card(moves.itself.fillMaxWidth(), colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainer)) {
         Row(
-            Modifier.fillMaxWidth().drawBehind { drawRect(stripe, size = Size(4.dp.toPx(), size.height)) },
+            Modifier.fillMaxWidth().drawBehind { drawRect(stripe, size = Size(4.dp.toPx(), size.height)) }.padding(end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f).padding(start = 16.dp, top = 12.dp, bottom = 12.dp).alpha(0.8f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -619,8 +633,11 @@ private fun SnoozedRow(one: Snoozed, machine: Machine, moves: ButtonMoves, onWak
                 PlaceLine(one.card.key.host, item.agent, machine)
                 Muted("Back at ${timeText(one.until)}")
             }
-            IconButton(onWake, moves.button("wake")) {
-                Icon(painterResource(R.drawable.wake), "Wake", Modifier.size(20.dp))
+            item.actions.find { it.target != null && it.target.url == null }?.let { jump ->
+                JumpButton(one.card.key.host, item, jump, moves.button(jump.id))
+            }
+            CloseIconButton(onWake, moves.button("wake")) {
+                Icon(painterResource(R.drawable.wake), "Wake", Modifier.size(ICON))
             }
         }
     }
@@ -741,24 +758,23 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
                 .padding(start = 16.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(top = 12.dp)) {
                     Text(agentTitle(item.agent), style = MaterialTheme.typography.titleMedium)
                     PlaceLine(host, item.agent, machine)
                 }
                 for (action in item.actions.filter { it.target != null }) {
                     key(action.id) {
-                        val onClick = { navigate(context, host, item.agent, action.target!!) }
                         if (action.target?.url == null) {
-                            IconButton(onClick, buttons.button(action.id), enabled = card.enabled) { HerdrIcon(action.label, card.enabled) }
+                            JumpButton(host, item, action, buttons.button(action.id), card.enabled)
                         } else {
-                            TextButton(onClick, buttons.button(action.id), enabled = card.enabled, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(action.label) }
+                            TextButton({ navigate(context, host, item.agent, action.target!!) }, buttons.button(action.id), enabled = card.enabled, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(action.label) }
                         }
                     }
                 }
                 Box {
-                    IconButton({ snoozing = true }, buttons.button("snooze")) {
-                        Icon(painterResource(R.drawable.snooze), "Snooze", Modifier.size(20.dp))
+                    CloseIconButton({ snoozing = true }, buttons.button("snooze")) {
+                        Icon(painterResource(R.drawable.snooze), "Snooze", Modifier.size(ICON))
                     }
                     SnoozeMenu(snoozing, onClose = { snoozing = false }, onPick = { picking = true }) { millis -> on.snooze(host, item, millis) }
                     if (picking) {
@@ -769,8 +785,8 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
                     }
                 }
                 item.actions.find { it.id == "dismiss" }?.let { dismiss ->
-                    IconButton({ on.press(host, item, null, dismiss, Input()) }, buttons.button(dismiss.id), enabled = card.enabled) {
-                        Icon(painterResource(R.drawable.dismiss), dismiss.label, Modifier.size(20.dp))
+                    CloseIconButton({ on.press(host, item, null, dismiss, Input()) }, buttons.button(dismiss.id), card.enabled) {
+                        Icon(painterResource(R.drawable.dismiss), dismiss.label, Modifier.size(ICON))
                     }
                 }
             }
@@ -978,9 +994,9 @@ private fun HerdrIcon(description: String, enabled: Boolean) {
     val context = LocalContext.current
     val icon = remember(context) { herdrIcon(context)?.toBitmap()?.asImageBitmap() }
     if (icon != null) {
-        Image(icon, description, Modifier.size(24.dp).alpha(if (enabled) 1f else 0.38f))
+        Image(icon, description, Modifier.size(ICON).alpha(if (enabled) 1f else 0.38f))
     } else {
-        Icon(painterResource(R.drawable.jump), description, Modifier.size(20.dp))
+        Icon(painterResource(R.drawable.jump), description, Modifier.size(ICON))
     }
 }
 
