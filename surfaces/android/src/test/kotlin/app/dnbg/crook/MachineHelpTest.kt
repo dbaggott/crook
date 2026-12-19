@@ -18,9 +18,11 @@ class MachineHelpTest {
     }
 
     @Test
-    fun `no answer blames the machine only once the phone is known to be fine`() {
+    fun `no answer blames nothing past the phone`() {
         assertEquals("?????", glyphs(Fault.SILENT))
-        assertEquals("✓✗???", glyphs(Fault.SILENT, phone = true))
+        // A firewall that drops connections to a port nothing is published at looks like a machine that is off.
+        assertEquals("✓????", glyphs(Fault.SILENT, phone = true))
+        assertEquals(true, hintText(Fault.SILENT, phone = true)?.contains("firewall"))
         assertEquals("✗????", glyphs(Fault.NAME, phone = false))
         // Tailscale resolves a machine that is off, so a name that doesn't resolve is the name's fault.
         assertEquals("✓????", glyphs(Fault.NAME, phone = true))
@@ -29,7 +31,6 @@ class MachineHelpTest {
 
     @Test
     fun `a hint the checklist says already is left out`() {
-        assertNull(hintText(Fault.SILENT, phone = true))
         assertNull(hintText(Fault.HERDR, phone = null))
         assertEquals(true, hintText(Fault.SILENT, phone = false)?.startsWith("No machine answers"))
     }
