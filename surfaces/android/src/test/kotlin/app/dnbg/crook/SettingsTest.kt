@@ -24,11 +24,11 @@ class SettingsTest {
     fun `settings outlive the store, follow a machine's new address, and go with it`() {
         val file = File(folder.root, "settings.json")
         val store = SettingsStore(file)
-        store.change { it.copy(theme = Theme.DARK).machine("enoki") { m -> m.copy(alert = Alert.OFF) } }
+        store.change { it.copy(theme = Theme.LIGHT).machine("enoki") { m -> m.copy(alert = Alert.OFF) } }
         store.rename("enoki", "shiitake")
         assertEquals(Alert.OFF, SettingsStore(file).settings.value.alertOf("shiitake"))
         store.forget("shiitake")
-        assertEquals(Settings(theme = Theme.DARK), SettingsStore(file).settings.value)
+        assertEquals(Settings(theme = Theme.LIGHT), SettingsStore(file).settings.value)
     }
 
     @Test

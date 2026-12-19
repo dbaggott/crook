@@ -395,16 +395,7 @@ private fun MachineRow(machine: Machine, phone: Boolean?, now: Long, onRetry: ()
         Column(Modifier.fillMaxWidth().drawBehind { drawRect(stripe, size = Size(4.dp.toPx(), size.height)) }.padding(start = 20.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)) {
             Row(Modifier.fillMaxWidth().alpha(if (resting) 0.7f else 1f), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    val name = machineName(machine.host)
-                    Text(
-                        buildAnnotatedString {
-                            append(name)
-                            withStyle(MaterialTheme.typography.bodySmall.toSpanStyle().copy(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
-                                append(machine.host.removePrefix(name))
-                            }
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                    )
+                    MachineTitle(machine.host)
                     Muted(machineStatus(machine, now))
                 }
                 if (failed != null) MachineButton(R.drawable.help, if (helping) "Hide help" else "Help") { helping = !helping }
@@ -414,6 +405,21 @@ private fun MachineRow(machine: Machine, phone: Boolean?, now: Long, onRetry: ()
             if (failed != null && helping) MachineHelp(failed, phone, Modifier.padding(top = 12.dp, end = 12.dp))
         }
     }
+}
+
+/** A machine's name, with the rest of its address smaller after it. */
+@Composable
+fun MachineTitle(host: String) {
+    val name = machineName(host)
+    Text(
+        buildAnnotatedString {
+            append(name)
+            withStyle(MaterialTheme.typography.bodySmall.toSpanStyle().copy(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
+                append(host.removePrefix(name))
+            }
+        },
+        style = MaterialTheme.typography.titleMedium,
+    )
 }
 
 /**
@@ -536,10 +542,8 @@ private fun QueueList(machines: List<Machine>, cards: List<Card>, on: Handlers, 
             UnsentLine(host, what, rememberButtonMoves(moves, unsentKey(of), setOf("dismiss"))) { on.dismiss(host, what) }
         }
         if (cards.isEmpty() && unsent.isEmpty()) {
-            // Only machines that answered can say nothing waits on them.
-            val all = machines.all { it.health == Health.UP }
             item {
-                Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) { NothingWaiting(all) }
+                Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) { NothingWaiting(machines.count { it.health != Health.UP }, machines.size) }
             }
         }
         items(cards, key = ::itemKey) { card ->
@@ -548,9 +552,9 @@ private fun QueueList(machines: List<Machine>, cards: List<Card>, on: Handlers, 
     }
 }
 
-/** The empty inbox: the app's icon, and a line saying that only the machines that answered when not [all] did. */
+/** The empty inbox: the app's icon, and how many of the [total] machines are [unavailable], since only those that answered can say nothing waits on them. */
 @Composable
-private fun NothingWaiting(all: Boolean) {
+private fun NothingWaiting(unavailable: Int, total: Int) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         // The icon's foreground is drawn for a mask that shows its middle two thirds.
         Box(Modifier.size(112.dp).clip(CircleShape).background(Color.Black), contentAlignment = Alignment.Center) {
@@ -562,7 +566,7 @@ private fun NothingWaiting(all: Boolean) {
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (!all) Muted("Some machines didn't answer")
+        if (unavailable > 0) Muted("($unavailable of $total machines unavailable)")
     }
 }
 

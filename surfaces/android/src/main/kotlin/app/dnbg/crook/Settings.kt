@@ -11,11 +11,7 @@ import kotlinx.serialization.Serializable
 enum class Theme(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
 
 /** How a card's notification gets the operator's attention. */
-enum class Alert(val label: String, val description: String) {
-    SOUND("Sound", "Makes a sound and shows at the top of the screen"),
-    SILENT("Silent", "Shows in the notification shade without a sound"),
-    OFF("Off", "No notifications: cards show only in the app"),
-}
+enum class Alert(val label: String) { SOUND("Sound"), SILENT("Silent"), OFF("Off") }
 
 /** What a machine changes of how all machines' cards notify: null keeps what all do. */
 @Serializable
@@ -28,7 +24,7 @@ data class MachineSettings(val alert: Alert? = null, val sound: String? = null)
  */
 @Serializable
 data class Settings(
-    val theme: Theme = Theme.SYSTEM,
+    val theme: Theme = Theme.DARK,
     val alert: Alert = Alert.SOUND,
     val sound: String? = null,
     val machines: Map<String, MachineSettings> = emptyMap(),

@@ -81,10 +81,7 @@ fun SettingsList(machines: List<Machine>, on: SettingsHandlers, notifying: Boole
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(settings.alert == alert, onClick = null, Modifier.padding(8.dp))
-                        Column(Modifier.padding(start = 8.dp)) {
-                            Text(alert.label, style = MaterialTheme.typography.bodyLarge)
-                            Muted(alert.description)
-                        }
+                        Text(alert.label, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyLarge)
                     }
                 }
                 HorizontalDivider()
@@ -102,12 +99,7 @@ fun SettingsList(machines: List<Machine>, on: SettingsHandlers, notifying: Boole
             }
         }
         if (machines.isNotEmpty()) {
-            item {
-                Column {
-                    Heading("Machines")
-                    Muted("A machine can have a sound of its own, or be silenced.", Modifier.padding(horizontal = 8.dp))
-                }
-            }
+            item { Heading("Machines") }
             item {
                 Card(Modifier.fillMaxWidth()) {
                     machines.sortedBy { it.host }.forEachIndexed { i, machine ->
@@ -145,18 +137,16 @@ private fun MachineSettingsRow(
     onPickSound: () -> Unit,
 ) {
     val own = settings.machines[host] ?: MachineSettings()
+    val all = "Uses app default"
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)) {
-        Text(machineName(host), style = MaterialTheme.typography.bodyLarge)
-        Muted(host)
+        MachineTitle(host)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Muted("Notify", Modifier.weight(1f))
-            val all = "${settings.alert.label} (as all)"
             Choice(own.alert?.label ?: all, listOf(all to { onAlert(null) }) + Alert.entries.map { alert -> alert.label to { onAlert(alert) } })
         }
         if (settings.alertOf(host) == Alert.SOUND) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Muted("Sound", Modifier.weight(1f))
-                val all = "${soundTitle(settings.sound)} (as all)"
                 Choice(own.sound?.let(soundTitle) ?: all, listOf(all to { onSound(null) }, "Choose…" to onPickSound))
             }
         }
