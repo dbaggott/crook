@@ -7,9 +7,9 @@
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:745177429620:android:b3ac0674576c1332d1c321",
+        "mobilesdk_app_id": "1:745177429620:android:e5787d4a9d3d9418d1c321",
         "android_client_info": {
-          "package_name": "dev.dnbg.inbox"
+          "package_name": "dev.dnbg.crook"
         }
       },
       "oauth_client": [],
@@ -26,9 +26,9 @@
     },
     {
       "client_info": {
-        "mobilesdk_app_id": "1:745177429620:android:91025fa0b9a8d1b9d1c321",
+        "mobilesdk_app_id": "1:745177429620:android:2e7864d619d06448d1c321",
         "android_client_info": {
-          "package_name": "dev.dnbg.inbox.debug"
+          "package_name": "dev.dnbg.crook.debug"
         }
       },
       "oauth_client": [],
