@@ -1,7 +1,7 @@
 // What the mod makes of the core's output, kept free of `herdr` imports so
 // `node --test` can load it: the item list's parsing, the snoozes, the cards a
-// press settled, the answers on a card, the argv of a press, what an `act` result means for the view, an agent's status color,
-// and the badge's text.
+// press settled, the answers on a card, the argv of a press, what an `act` result means for the view,
+// what the operator has not got through, an agent's status color, and the badge's text.
 // The protocol is protocol/; nothing here decides what an agent
 // needs.
 
@@ -233,6 +233,107 @@ export function actOutcome({ code, stdout, stderr }) {
   if (result.result === "stale") return { result: "stale", refetch: true, message: result.message ?? null };
   const ok = result.result === "ok";
   return { result: ok ? "ok" : "error", refetch: ok, message: result.message ?? null };
+}
+
+// Why a press with this outcome did nothing, or null when it went through.
+export function undoneReason({ result, message }) {
+  if (result === "ok") return null;
+  return message ?? (result === "stale" ? "nothing was done, because the card had changed" : "the press failed");
+}
+
+// What the operator has not got through, as the Android app's Unsent has it: what
+// they filled in on a button and did not send, or a press of theirs that did
+// nothing. An entry is { number, agent, machine, ask, action, label, text,
+// answers, reason, on }: the key of the ask whose button it is, null for the
+// card's own; what was typed, for a button that takes text; the answers, each
+// with its ask's text, for Send; why its press did nothing, null when it was
+// not pressed with this input; and the key of its card, null once the card has
+// left the list. Each change below returns a new list.
+function unsentEntry(card, { ask, action, text, answers }, reason) {
+  const question = (key) => card.item.asks.find((a) => a.key === key)?.text ?? "";
+  return {
+    agent: card.item.agent.title || card.item.agent.address,
+    machine: card.machine,
+    ask: ask ?? null,
+    action: action.id,
+    label: action.label,
+    text: action.input === "text" ? text ?? null : null,
+    answers: (answers ?? []).map((a) => ({ ...a, question: question(a.ask) })),
+    reason,
+    on: card.key,
+  };
+}
+
+const onButton = (entry, card, ask, actionId) => entry.on === card.key && entry.ask === (ask ?? null) && entry.action === actionId;
+const filled = (entry) => entry.text !== null || entry.answers.length > 0;
+const sameInput = (a, b) => a.text === b.text && JSON.stringify(a.answers) === JSON.stringify(b.answers);
+
+// The list with `entry` in place of what was there for its button on its card.
+// An entry whose card has left is a line of its own.
+function keepUnsent(unsent, entry) {
+  const earlier = entry.on !== null && unsent.find((e) => e.on === entry.on && e.ask === entry.ask && e.action === entry.action);
+  const number = earlier?.number ?? Math.max(0, ...unsent.map((e) => e.number)) + 1;
+  return [...unsent.filter((e) => e.number !== number), { number, ...entry }];
+}
+
+// A press on `card` starts: what it sends is no longer unsent, and what came of
+// an earlier press on the card is past.
+export function pressStarted(unsent, card, press) {
+  return unsent.filter((e) => !(e.on === card.key && (onButton(e, card, press.ask, press.action.id) || !filled(e))));
+}
+
+// A press on `card` ended with `outcome`, as actOutcome has it: one that did
+// nothing is kept with its reason, on its card while `cards` lists it.
+export function pressEnded(unsent, card, press, outcome, cards) {
+  const reason = undoneReason(outcome);
+  if (reason === null) return unsent;
+  const entry = unsentEntry(card, press, reason);
+  return keepUnsent(unsent, cards.some((c) => c.key === card.key) ? entry : { ...entry, on: null });
+}
+
+// A newly published list of `cards`, or null when none has been read: each
+// entry whose card, or whose ask, it no longer lists has left. `drafts` is what
+// is filled in on the cards so far, each { card, press } with a press as
+// actArgs takes it; what was filled in for an ask that left is kept, together
+// with the reason its last press did nothing when it holds the same input, and
+// in place of that press's entry when it does not. Answers whose asks left a
+// Send still listed are a line of their own.
+export function cardsLeft(unsent, cards, drafts) {
+  if (cards === null) return unsent;
+  const byKey = new Map(cards.map((c) => [c.key, c]));
+  const listed = (key, ask) => byKey.get(key)?.item.asks.some((a) => ask === null || ask === undefined || a.key === ask) ?? false;
+  let kept = unsent;
+  for (const { card, press } of drafts) {
+    const lost = press.answers ? { ...press, answers: press.answers.filter((a) => !listed(card.key, a.ask)) } : press;
+    if (press.answers ? lost.answers.length === 0 : listed(card.key, press.ask)) continue;
+    const draft = unsentEntry(card, lost, null);
+    const earlier = kept.find((e) => onButton(e, card, draft.ask, draft.action));
+    if (earlier && sameInput(earlier, draft)) continue;
+    kept = keepUnsent(kept, listed(card.key, draft.ask) ? { ...draft, on: null } : draft);
+  }
+  return kept.map((e) => (e.on === null || listed(e.on, e.ask) ? e : { ...e, on: null }));
+}
+
+export const dismissUnsent = (unsent, number) => unsent.filter((e) => e.number !== number);
+
+// The entries whose cards have left, each a line of its own until dismissed.
+export const leftUnsent = (unsent) => unsent.filter((e) => e.on === null);
+
+// The entries on a card's button of ask `ask`, or of the card itself when that is undefined.
+export function unsentOn(unsent, card, ask) {
+  return unsent.filter((e) => e.on === card.key && e.ask === (ask ?? null));
+}
+
+// What a left entry says about itself: its button, and why what it holds was not sent.
+export function unsentHeadline(entry) {
+  return `${entry.label}: ${entry.reason ?? "not sent before the card left the list"}`;
+}
+
+// Text as Markdown for a TextView: a code block, so that it reads and copies
+// as it was typed, its fence longer than any run of backticks in it.
+export function textMarkdown(text) {
+  const fence = "`".repeat(Math.max(3, ...(text.match(/`+/g) ?? []).map((run) => run.length + 1)));
+  return `${fence}\n${text}\n${fence}`;
 }
 
 // The color of the message a press left: the theme's error color unless the

@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, filledIn, kindColor, listPlaces, liveSettled, liveSnoozes, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
-  notifierFailure, notifierValue, openAction, orderActions, part, pruneMarks, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, settles, showShellCommand, SNOOZE_LENGTHS, snoozeFor, statusColor, subjectRef, takesChoices, toCards, TURN_DELAY_MS, unsettled, whereLine,
+  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardsLeft, dismissUnsent, filledIn, kindColor, leftUnsent, listPlaces, liveSettled, liveSnoozes, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
+  notifierFailure, notifierValue, openAction, orderActions, sendOf, part, pressEnded, pressStarted, pruneMarks, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, settles, showShellCommand, SNOOZE_LENGTHS, snoozeFor, statusColor, subjectRef, takesChoices, textMarkdown, toCards, TURN_DELAY_MS, undoneReason, unsentHeadline, unsentOn, unsettled, whereLine,
 } from "../inbox.js";
 
 const examples = fileURLToPath(new URL("../../../protocol/examples/", import.meta.url));
@@ -516,4 +516,119 @@ test("a list that gets shorter at its end is pulled down with every block", () =
   const before = list(A, C1, C2, C3), after = list(A, C1, C2);
   assert.deepEqual(movedBlocks(before, after, { offset: before.height - 150, height: 150 }), ["agent", "c1", "c2"]);
   assert.deepEqual(movedBlocks(before, after, { offset: 10, height: 150 }), []);
+});
+
+const outcomeOf = (file) => actOutcome({ code: 0, stdout: read(file), stderr: "" });
+const pickerCard = () => card("item-list.picker.json");
+const typeOwn = (c) => {
+  const ask = c.item.asks[0];
+  return { ask: ask.key, action: ask.actions.find((a) => a.input === "text"), text: "Pears, if there are any" };
+};
+
+test("a press that did nothing says why: the core's message, or what kind of nothing it was", () => {
+  assert.equal(undoneReason({ result: "ok", message: "merged" }), null);
+  assert.equal(undoneReason(outcomeOf("act-result.stale.json")), "the card, the ask or the button no longer exists");
+  assert.equal(undoneReason({ result: "stale", message: null }), "nothing was done, because the card had changed");
+  assert.equal(undoneReason({ result: "error", message: null }), "the press failed");
+});
+
+test("a failed press of a button that takes text keeps the text on its card for the next attempt", () => {
+  const c = pickerCard(), press = typeOwn(c);
+  const unsent = pressEnded(pressStarted([], c, press), c, press, outcomeOf("act-result.error.json"), [c]);
+  const [kept] = unsentOn(unsent, c, press.ask);
+  assert.equal(kept.text, "Pears, if there are any");
+  assert.equal(kept.reason, "Reply needs an answer");
+  assert.equal(kept.on, c.key);
+  assert.deepEqual(leftUnsent(unsent), []);
+  assert.deepEqual(unsentOn(unsent, c, undefined), []);
+});
+
+test("a press that goes through leaves nothing unsent, and takes what an earlier one left on its card", () => {
+  const c = pickerCard(), press = typeOwn(c);
+  const failed = pressEnded([], c, press, outcomeOf("act-result.stale.json"), [c]);
+  const again = pressStarted(failed, c, press);
+  assert.deepEqual(again, []);
+  assert.deepEqual(pressEnded(again, c, press, outcomeOf("act-result.json"), [c]), []);
+  const dismissed = pressStarted(pressEnded([], c, { action: { id: "dismiss", label: "Dismiss" } }, { result: "error", message: "no" }, [c]), c, press);
+  assert.deepEqual(dismissed, []);
+});
+
+test("a second failure on the same button replaces the first", () => {
+  const c = pickerCard(), press = typeOwn(c);
+  const once = pressEnded([], c, press, { result: "error", message: "first" }, [c]);
+  const twice = pressEnded(pressStarted(once, c, press), c, { ...press, text: "Plums" }, { result: "error", message: "second" }, [c]);
+  assert.deepEqual(twice.map((e) => [e.number, e.text, e.reason]), [[1, "Plums", "second"]]);
+});
+
+test("a card that leaves with typed text yields a line carrying that text, until it is dismissed", () => {
+  const c = toCards([{ machine: "vps", items: parseItemList(read("item-list.json")) }]).find((c) => c.agentKey === "vps/t12");
+  const reply = sendOf(c);
+  const drafts = [{ card: c, press: { action: reply, answers: [{ ask: "old-flag", text: "Drop it" }] } }];
+  assert.deepEqual(cardsLeft([], [c], drafts), []);
+  const left = cardsLeft([], [], drafts);
+  assert.equal(left.length, 1);
+  assert.deepEqual(leftUnsent(left), left);
+  assert.equal(left[0].reason, null);
+  assert.equal(left[0].machine, "vps");
+  assert.deepEqual(left[0].answers, [{ ask: "old-flag", text: "Drop it", question: c.item.asks[1].text }]);
+  assert.equal(unsentHeadline(left[0]), `${reply.label}: not sent before the card left the list`);
+  assert.deepEqual(dismissUnsent(left, left[0].number), []);
+});
+
+test("a card that leaves after a stale or failed press keeps the press's reason in its line", () => {
+  const c = pickerCard(), press = typeOwn(c);
+  const failed = pressEnded([], c, press, outcomeOf("act-result.stale.json"), [c]);
+  const sameDraft = cardsLeft(failed, [], [{ card: c, press }]);
+  assert.deepEqual(sameDraft, [{ ...failed[0], on: null }]);
+  assert.equal(unsentHeadline(sameDraft[0]), "Type something else: the card, the ask or the button no longer exists");
+  const edited = cardsLeft(failed, [], [{ card: c, press: { ...press, text: "Plums" } }]);
+  assert.deepEqual(edited.map((e) => [e.text, e.reason, e.on]), [["Plums", null, null]]);
+  const bare = pressEnded([], c, { action: { id: "dismiss", label: "Dismiss" } }, { result: "error", message: "no" }, [c]);
+  assert.deepEqual(cardsLeft(bare, [], []).map((e) => [e.text, e.answers, e.reason, e.on]), [[null, [], "no", null]]);
+});
+
+test("a press that ends after its card left is a line at once", () => {
+  const c = pickerCard(), press = typeOwn(c);
+  assert.equal(pressEnded([], c, press, { result: "error", message: "gone" }, [])[0].on, null);
+});
+
+test("a state not yet read, or one listing the card under its machine's failed ls, leaves the card's entries on it", () => {
+  const c = pickerCard(), press = typeOwn(c);
+  const failed = pressEnded([], c, press, { result: "error", message: "no" }, [c]);
+  const drafts = [{ card: c, press }];
+  assert.deepEqual(cardsLeft(failed, null, drafts), failed);
+  const kept = toCards([{ machine: "vps", items: parseItemList(read("item-list.picker.json")), error: "ssh: timed out" }]);
+  assert.deepEqual(cardsLeft(failed, kept, drafts), failed);
+});
+
+test("a line shows what was typed as a code block, fenced past any backticks in it", () => {
+  assert.equal(textMarkdown("  indented\n*b*"), "```\n  indented\n*b*\n```");
+  assert.equal(textMarkdown("a ```` b"), "`````\na ```` b\n`````");
+});
+
+test("two cards that left keep a line each, also for the same button", () => {
+  const items = parseItemList(read("item-list.json"));
+  const reply = items.find((i) => i.actions.some((a) => a.input === "answers"));
+  const [a, b] = toCards([{ machine: "vps", items: [reply, { ...reply, id: "t9:1:w1:turn" }] }]);
+  const failed = { result: "error", message: "no" };
+  const press = (c) => ({ action: sendOf(c), answers: [{ ask: c.item.asks[0].key, text: `for ${c.key}` }] });
+  const one = pressEnded([], a, press(a), failed, []);
+  const both = pressEnded(one, b, press(b), failed, []);
+  assert.deepEqual(both.map((e) => e.answers[0].text), [`for ${a.key}`, `for ${b.key}`]);
+});
+
+test("what was filled in for an ask that left its listed card is a line; the rest stays", () => {
+  const items = parseItemList(read("item-list.json"));
+  const c = toCards([{ machine: "vps", items }]).find((c) => c.agentKey === "vps/t12");
+  const [first, second] = c.item.asks;
+  const without = toCards([{ machine: "vps", items: items.map((i) => (i === c.item ? { ...i, asks: [first] } : i)) }]);
+  const answers = [{ ask: first.key, text: "Yes" }, { ask: second.key, text: "Drop it" }];
+  const left = cardsLeft([], without, [{ card: c, press: { action: sendOf(c), answers } }]);
+  assert.deepEqual(left.map((e) => [e.on, e.answers.map((a) => a.text)]), [[null, ["Drop it"]]]);
+  const typed = { ask: second.key, action: { id: "say", label: "Say", input: "text" }, text: "Later" };
+  assert.deepEqual(cardsLeft([], without, [{ card: c, press: typed }]).map((e) => [e.on, e.text]), [[null, "Later"]]);
+  const failed = pressEnded([], c, typed, { result: "error", message: "no" }, [c]);
+  assert.deepEqual(cardsLeft(failed, without, [{ card: c, press: typed }]), [{ ...failed[0], on: null }]);
+  const edited = cardsLeft(failed, without, [{ card: c, press: { ...typed, text: "Later, maybe" } }]);
+  assert.deepEqual(edited.map((e) => [e.number, e.text, e.reason, e.on]), [[1, "Later, maybe", null, null]]);
 });

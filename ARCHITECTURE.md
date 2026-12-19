@@ -361,6 +361,11 @@ crook serve
   and after the second the server also allows the agent to start its turn,
   which the mod asks for itself. A press that was stale or failed leaves the
   card, with the reason and what was filled in.
+- **What the operator filled in and did not get through stays until a press of
+  it goes through or they dismiss it**, with the reason when a press of it was
+  stale or failed: on its card while the card is listed, and, once the card has
+  left, as a line at the top of the list showing the text to copy. A list not
+  yet read leaves every card in place.
 - **A press on `serve` runs to its end**, whether or not its client is still
   there, unless it hangs for minutes. Told to stop, the server takes no new press and finishes the running
   ones first.
