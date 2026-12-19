@@ -213,11 +213,19 @@ rebase, so a repository with a merge convention enforces it in GitHub's
 allowed merge methods. How the merge is chosen is in
 [`ARCHITECTURE.md`](ARCHITECTURE.md), "The merge".
 
+A `done` ask says the agent's task is complete and nothing it started still
+runs, and a `limited` ask that it stopped at the account's usage limit, with
+when the limit resets when its harness says. A card with a `done` ask, and the
+card of an agent that stopped without saying what it needs, offer Close
+terminal while the agent is stopped: it ends the agent and removes its
+terminal, after you confirm it.
+
 ## The Herdr mod
 
 `surfaces/herdr-mod/` draws the queue in Herdr: one card per agent, with
 Jump, Snooze and Dismiss beside the agent's name, then each ask with its own
-buttons and answer box, then Send. A snooze keeps the card away on this Mac
+buttons and answer box, then Close terminal, when the card offers it, and Send.
+Each card's stripe is the color of its category, as in the Android app. A snooze keeps the card away on this Mac
 until its time is up or the agent moves on. Jump focuses the agent's pane, or, for an agent with none,
 such as a sub-agent, peeks at it, where Keep gives it a tab. It runs
 `crook ls --json` on every machine that has an agent, or still has cards in
@@ -286,7 +294,8 @@ offer ends. A card with no Dismiss, such as a blocked one, or with its buttons
 off, is snoozed by a dismiss swipe instead, until its agent moves on or you wake
 it. Each card's stripe is the color of
 its category: waiting on you (blocked, an error, a question or a check),
-stopped without saying what it needs, or done (ready to merge). Each card's place ends on its machine, after a dot in the color of how that machine
+stopped without saying what it needs, at the account's usage limit, or done
+(ready to merge, or finished, with its terminal to close). Each card's place ends on its machine, after a dot in the color of how that machine
 is doing. It reads each machine's cards when it is opened, with their facts
 read again, when a machine says that something changed, after a press, and
 when you pull the queue down, which also has the facts read again. While it is
@@ -340,8 +349,8 @@ notification that got no answer is kept in the app, which warns that it may
 already have reached the agent.
 
 The Settings tab chooses, for each category of card, whether it notifies with a
-sound, silently or not at all, and with which sound. Done cards start silent,
-and the others with a sound. A machine can change any category's alert, and
+sound, silently or not at all, and with which sound. Usage-limit and done
+cards start silent, and the others with a sound. A machine can change any category's alert, and
 its sound, for its own cards, so that one can be silenced or told apart by
 ear. It also chooses the app's theme,
 which starts dark.
