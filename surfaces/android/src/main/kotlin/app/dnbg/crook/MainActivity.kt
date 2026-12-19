@@ -1,10 +1,12 @@
 package app.dnbg.crook
 
 import android.Manifest
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings as AndroidSettings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -40,17 +42,20 @@ class MainActivity : ComponentActivity() {
             app.notifications.remove(host, item.id)
             SnoozeWorker.start(this, host, item.id, inbox.snooze(host, item, millis))
         }
+        val settings = app.settings
         setContent {
             val machines by inbox.machines.collectAsStateWithLifecycle()
+            val chosen by settings.settings.collectAsStateWithLifecycle()
             InboxTheme {
                 InboxScreen(
                     machines,
                     inbox::add,
-                    inbox::remove,
+                    { host -> inbox.remove(host); change { it.without(host) } },
                     Handlers(inbox::press, inbox::draft, inbox::fill, snooze, inbox::dismiss, inbox::refreshed, inbox::refresh),
-                    onReplace = inbox::replace,
+                    onReplace = { host, to -> inbox.replace(host, to); change { it.renamed(host, to) } },
                     notifying = notifying,
                     onVpn = ::onVpn,
+                    settings = SettingsHandlers(chosen, ::change, ::moreSettings) { soundTitle(this, it) },
                 )
             }
         }
@@ -60,7 +65,25 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         // The open app reads every list, which says what was missed.
         app.notifications.opened()
+        app.notifications.settled(app.inbox.machines.value.map { it.host })
         notifying = app.notifications.allowed
+    }
+
+    private fun change(to: (Settings) -> Settings) {
+        val was = app.settings.settings.value
+        val now = app.settings.change(to)
+        if (now.theme != was.theme) app.applyTheme(now.theme)
+        app.notifications.settled(app.inbox.machines.value.map { it.host })
+        notifying = app.notifications.allowed
+    }
+
+    /** Opens Android's settings of the channel each sound's channel starts from, where vibration and the rest are chosen. */
+    private fun moreSettings() {
+        startActivity(
+            Intent(AndroidSettings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(AndroidSettings.EXTRA_APP_PACKAGE, packageName)
+                .putExtra(AndroidSettings.EXTRA_CHANNEL_ID, CHANNEL),
+        )
     }
 
     /** Whether the app's own traffic goes through a VPN: with no network, it goes through none. */

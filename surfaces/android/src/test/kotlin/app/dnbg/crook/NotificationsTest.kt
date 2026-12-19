@@ -41,9 +41,11 @@ class NotificationsTest {
     private var clock = 10_000L
     private lateinit var notifications: Notifications
 
+    private var settings = Settings()
+
     @Before
     fun start() {
-        notifications = Notifications(context) { clock }
+        notifications = Notifications(context, settings = { settings }, now = { clock })
     }
 
     private val reply = Action("reply", "Reply", "effect", "answers")
@@ -72,6 +74,44 @@ class NotificationsTest {
 
     /** Whether posting [n] over one that shows makes no sound. */
     private fun silent(n: Notification) = n.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0
+
+    @Test
+    fun `a machine's own sound has a channel of its own, which goes once no machine has that sound and nothing shows on it`() {
+        val gong = "content://media/internal/audio/media/7"
+        manager.getNotificationChannel("cards").let { manager.createNotificationChannel(it.apply { enableVibration(false) }) }
+        settings = Settings().machine(HOST) { it.copy(sound = gong) }
+        cardEvent(card("w1"))
+        val channel = manager.getNotificationChannel(showing().getValue("t1").channelId)
+        assertEquals(gong, channel.sound.toString())
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
+        assertFalse(channel.shouldVibrate())
+        settings = Settings()
+        notifications.settled(listOf(HOST))
+        assertEquals(setOf("t1"), showing().keys)
+        notifications.forget(HOST)
+        notifications.settled(listOf(HOST))
+        assertNull(manager.getNotificationChannel(channel.id))
+    }
+
+    @Test
+    fun `notifications are not allowed when a channel the settings post to is blocked`() {
+        settings = Settings(alert = Alert.SILENT)
+        assertTrue(notifications.allowed)
+        manager.createNotificationChannel(manager.getNotificationChannel("cards-silent").apply { importance = NotificationManager.IMPORTANCE_NONE })
+        assertFalse(notifications.allowed)
+    }
+
+    @Test
+    fun `a silent machine's cards show without a sound, and an off one's not at all`() {
+        settings = Settings().machine(HOST) { it.copy(alert = Alert.SILENT) }
+        cardEvent(card("w1"))
+        assertEquals(NotificationManager.IMPORTANCE_LOW, manager.getNotificationChannel(showing().getValue("t1").channelId).importance)
+        settings = settings.machine(HOST) { it.copy(alert = Alert.OFF) }
+        notifications.settled(listOf(HOST))
+        assertEquals(emptyMap<String, Notification>(), showing())
+        cardEvent(card("w2"))
+        assertEquals(emptyMap<String, Notification>(), showing())
+    }
 
     @Test
     fun `an agent has one notification, which its next card replaces with a sound`() {

@@ -9,6 +9,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,7 +28,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -37,6 +40,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -53,7 +57,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -80,6 +84,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -96,6 +101,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
@@ -105,6 +111,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -127,6 +134,18 @@ class Handlers(
     /** Reads one machine's list again now. */
     val retry: (host: String) -> Unit = {},
 )
+
+/** The settings as they are, and what changes them. */
+class SettingsHandlers(
+    val settings: Settings = Settings(),
+    val change: ((Settings) -> Settings) -> Unit = {},
+    /** Opens Android's settings of the app's notifications. */
+    val more: () -> Unit = {},
+    /** The name of a sound, as [Settings.sound] holds it. */
+    val soundTitle: (String?) -> String = { it ?: "Android default" },
+)
+
+private enum class Tab { INBOX, MACHINES, SETTINGS }
 
 @Composable
 fun InboxTheme(content: @Composable () -> Unit) {
@@ -151,49 +170,63 @@ fun InboxScreen(
     notifying: Boolean = true,
     /** Whether the app's traffic goes through a VPN, or null when Android can't say. */
     onVpn: () -> Boolean? = { null },
+    settings: SettingsHandlers = SettingsHandlers(),
 ) {
-    var machinesTab by rememberSaveable { mutableStateOf(false) }
-    val showMachines = machinesTab || machines.isEmpty()
+    var chosen by rememberSaveable { mutableStateOf(Tab.INBOX) }
+    val tab = if (machines.isEmpty()) Tab.MACHINES else chosen
     val cards = queue(machines, now())
-    BackHandler(enabled = machinesTab) { machinesTab = false }
+    BackHandler(enabled = chosen != Tab.INBOX) { chosen = Tab.INBOX }
     Scaffold(
         bottomBar = {
             if (machines.isNotEmpty()) {
-                NavigationBar {
-                    NavigationBarItem(
-                        selected = !showMachines,
-                        onClick = { machinesTab = false },
-                        modifier = Modifier.semantics { if (cards.isNotEmpty()) stateDescription = "${cards.size} waiting" },
-                        icon = {
-                            // Room below it as below the Machines icon, so that the two line up.
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // Shorter than Material's bar, to leave the inbox more room.
+                Surface(color = NavigationBarDefaults.containerColor, tonalElevation = NavigationBarDefaults.Elevation) {
+                    Row(Modifier.fillMaxWidth().navigationBarsPadding().height(56.dp).selectableGroup()) {
+                        NavigationBarItem(
+                            selected = tab == Tab.INBOX,
+                            onClick = { chosen = Tab.INBOX },
+                            modifier = Modifier.semantics {
+                                // An item with a label takes its name from the label, which here has none.
+                                contentDescription = "Inbox"
+                                if (cards.isNotEmpty()) stateDescription = "${cards.size} waiting"
+                            },
+                            icon = {
                                 BadgedBox(badge = { if (cards.isNotEmpty()) Badge(Modifier.clearAndSetSemantics {}) { Text("${cards.size}") } }) {
-                                    Icon(painterResource(R.drawable.inbox), "Inbox")
+                                    Icon(painterResource(R.drawable.inbox), null)
                                 }
-                                Box(Modifier.height(3.dp))
-                            }
-                        },
-                    )
-                    val counts = Health.entries.associateWith { health -> machines.count { it.health == health } }.filterValues { it > 0 }
-                    NavigationBarItem(
-                        selected = showMachines,
-                        onClick = { machinesTab = true },
-                        icon = {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Icon(painterResource(R.drawable.machines), "Machines")
-                                MachineBars(machines)
-                            }
-                        },
-                        modifier = Modifier.semantics { stateDescription = countsText(counts) },
-                    )
+                            },
+                            // Each tab has a line below its indicator as tall as the Machines tab's bars, so that the icons line up.
+                            label = { Box(Modifier.height(BARS_HEIGHT)) },
+                        )
+                        val counts = Health.entries.associateWith { health -> machines.count { it.health == health } }.filterValues { it > 0 }
+                        NavigationBarItem(
+                            selected = tab == Tab.MACHINES,
+                            onClick = { chosen = Tab.MACHINES },
+                            icon = { Icon(painterResource(R.drawable.machines), null) },
+                            label = { MachineBars(machines) },
+                            modifier = Modifier.semantics {
+                                contentDescription = "Machines"
+                                stateDescription = countsText(counts)
+                            },
+                        )
+                        NavigationBarItem(
+                            selected = tab == Tab.SETTINGS,
+                            onClick = { chosen = Tab.SETTINGS },
+                            icon = { Icon(painterResource(R.drawable.settings), null) },
+                            modifier = Modifier.semantics { contentDescription = "Settings" },
+                            label = { Box(Modifier.height(BARS_HEIGHT)) },
+                        )
+                    }
                 }
             }
         },
     ) { insets ->
         // The keyboard covers the bottom bar, so only what it rises above that bar pads the content.
         Box(Modifier.padding(insets).consumeWindowInsets(insets).imePadding().fillMaxSize()) {
-            Pulled(on.refresh) {
-                if (showMachines) MachineList(machines, onAdd, onReplace, onRemove, on.retry, onVpn, now) else QueueList(machines, cards, on, notifying)
+            when (tab) {
+                Tab.INBOX -> Pulled(on.refresh) { QueueList(machines, cards, on, notifying) }
+                Tab.MACHINES -> Pulled(on.refresh) { MachineList(machines, onAdd, onReplace, onRemove, on.retry, onVpn, now) }
+                Tab.SETTINGS -> SettingsList(machines, settings, notifying)
             }
         }
     }
@@ -218,6 +251,8 @@ val Machine.health: Health get() = when (val link = link) {
     is Link.Failed -> if (link.answered) Health.NOT_SERVING else Health.UNREACHABLE
 }
 
+private val BARS_HEIGHT = 3.dp
+
 /**
  * A dash for each machine, in the color of how it is doing, up first, so that
  * how many are up reads without a number. The dashes narrow as machines are
@@ -229,7 +264,7 @@ private fun MachineBars(machines: List<Machine>, modifier: Modifier = Modifier) 
     val healths = machines.map { it.health }.sortedBy { it.ordinal }
     val most = 7.dp
     val total = (most + 2.dp) * 6
-    Canvas(modifier.size(total, 3.dp)) {
+    Canvas(modifier.size(total, BARS_HEIGHT)) {
         val count = healths.size
         if (count == 0) return@Canvas
         val gap = 2.dp.toPx()
@@ -360,16 +395,7 @@ private fun MachineRow(machine: Machine, phone: Boolean?, now: Long, onRetry: ()
         Column(Modifier.fillMaxWidth().drawBehind { drawRect(stripe, size = Size(4.dp.toPx(), size.height)) }.padding(start = 20.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)) {
             Row(Modifier.fillMaxWidth().alpha(if (resting) 0.7f else 1f), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    val name = machineName(machine.host)
-                    Text(
-                        buildAnnotatedString {
-                            append(name)
-                            withStyle(MaterialTheme.typography.bodySmall.toSpanStyle().copy(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
-                                append(machine.host.removePrefix(name))
-                            }
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                    )
+                    MachineTitle(machine.host)
                     Muted(machineStatus(machine, now))
                 }
                 if (failed != null) MachineButton(R.drawable.help, if (helping) "Hide help" else "Help") { helping = !helping }
@@ -379,6 +405,21 @@ private fun MachineRow(machine: Machine, phone: Boolean?, now: Long, onRetry: ()
             if (failed != null && helping) MachineHelp(failed, phone, Modifier.padding(top = 12.dp, end = 12.dp))
         }
     }
+}
+
+/** A machine's name, with the rest of its address smaller after it. */
+@Composable
+fun MachineTitle(host: String) {
+    val name = machineName(host)
+    Text(
+        buildAnnotatedString {
+            append(name)
+            withStyle(MaterialTheme.typography.bodySmall.toSpanStyle().copy(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
+                append(host.removePrefix(name))
+            }
+        },
+        style = MaterialTheme.typography.titleMedium,
+    )
 }
 
 /**
@@ -501,15 +542,31 @@ private fun QueueList(machines: List<Machine>, cards: List<Card>, on: Handlers, 
             UnsentLine(host, what, rememberButtonMoves(moves, unsentKey(of), setOf("dismiss"))) { on.dismiss(host, what) }
         }
         if (cards.isEmpty() && unsent.isEmpty()) {
-            // Only machines that answered can say nothing waits on them.
-            val all = machines.all { it.health == Health.UP }
             item {
-                Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) { Muted(if (all) "Nothing waiting" else "Nothing waiting from the machines that answered") }
+                Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) { NothingWaiting(machines.count { it.health != Health.UP }, machines.size) }
             }
         }
         items(cards, key = ::itemKey) { card ->
             AgentCard(card, machines.first { it.host == card.key.host }, moves, on)
         }
+    }
+}
+
+/** The empty inbox: the app's icon, and how many of the [total] machines are [unavailable], since only those that answered can say nothing waits on them. */
+@Composable
+private fun NothingWaiting(unavailable: Int, total: Int) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        // The icon's foreground is drawn for a mask that shows its middle two thirds.
+        Box(Modifier.size(112.dp).clip(CircleShape).background(Color.Black), contentAlignment = Alignment.Center) {
+            Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.requiredSize(168.dp))
+        }
+        Text(
+            "Baa-ram-ewe, baa-ram-ewe\nThere are no messages for you",
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (unavailable > 0) Muted("($unavailable of $total machines unavailable)")
     }
 }
 
@@ -891,7 +948,7 @@ private fun PressText(press: Press) {
 }
 
 @Composable
-private fun Muted(text: String, modifier: Modifier = Modifier, fontFamily: FontFamily? = null) =
+internal fun Muted(text: String, modifier: Modifier = Modifier, fontFamily: FontFamily? = null) =
     Text(text, modifier, MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = fontFamily, style = MaterialTheme.typography.bodySmall)
 
 @Composable

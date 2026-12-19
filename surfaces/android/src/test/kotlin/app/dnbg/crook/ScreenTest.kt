@@ -512,10 +512,11 @@ class ScreenTest {
     @Test
     fun `the inbox says nothing waits only of the machines that answered`() {
         show("item-list.json", "turn") { it.copy(list = ItemList(items = emptyList())) }
-        screen.onNodeWithText("Nothing waiting").assertIsDisplayed()
+        screen.onNodeWithText("There are no messages for you", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("machines unavailable", substring = true).assertDoesNotExist()
         machines = machines + Machine("cremini.ts.net", link = Link.Failed("timeout"))
         screen.waitForIdle()
-        screen.onNodeWithText("Nothing waiting from the machines that answered").assertIsDisplayed()
+        screen.onNodeWithText("(1 of 2 machines unavailable)").assertIsDisplayed()
     }
 
     @Test

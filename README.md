@@ -329,6 +329,11 @@ none, unless the app cannot read its machine's list. A reply typed on a
 notification that got no answer is kept in the app, which warns that it may
 already have reached the agent.
 
+The Settings tab chooses whether cards notify with a sound, silently or not at
+all, and with which sound, and a machine can have its own of either, so that
+one can be silenced or told apart by ear. It also chooses the app's theme,
+which starts dark.
+
 Very little is stored, so a notification is now and then wrong: after a server
 restarts, one you swiped away comes back once, and a late message can leave the
 notification of a settled card, or alert twice. Opening the app puts it right.
