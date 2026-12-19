@@ -1,6 +1,8 @@
 package app.dnbg.crook
 
 import android.Manifest
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -48,6 +50,7 @@ class MainActivity : ComponentActivity() {
                     Handlers(inbox::press, inbox::draft, inbox::fill, snooze, inbox::dismiss, inbox::refreshed, inbox::refresh),
                     onReplace = inbox::replace,
                     notifying = notifying,
+                    onVpn = ::onVpn,
                 )
             }
         }
@@ -58,5 +61,12 @@ class MainActivity : ComponentActivity() {
         // The open app reads every list, which says what was missed.
         app.notifications.opened()
         notifying = app.notifications.allowed
+    }
+
+    /** Whether the app's own traffic goes through a VPN: with no network, it goes through none. */
+    private fun onVpn(): Boolean? {
+        val connectivity = getSystemService(ConnectivityManager::class.java) ?: return null
+        val network = connectivity.activeNetwork ?: return false
+        return connectivity.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
     }
 }

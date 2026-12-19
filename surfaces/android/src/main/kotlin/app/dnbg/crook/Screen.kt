@@ -51,6 +51,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -64,6 +65,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -104,6 +106,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -146,6 +149,8 @@ fun InboxScreen(
     now: () -> Long = System::currentTimeMillis,
     /** Whether Android shows the app's notifications. */
     notifying: Boolean = true,
+    /** Whether the app's traffic goes through a VPN, or null when Android can't say. */
+    onVpn: () -> Boolean? = { null },
 ) {
     var machinesTab by rememberSaveable { mutableStateOf(false) }
     val showMachines = machinesTab || machines.isEmpty()
@@ -188,7 +193,7 @@ fun InboxScreen(
         // The keyboard covers the bottom bar, so only what it rises above that bar pads the content.
         Box(Modifier.padding(insets).consumeWindowInsets(insets).imePadding().fillMaxSize()) {
             Pulled(on.refresh) {
-                if (showMachines) MachineList(machines, onAdd, onReplace, onRemove, on.retry, now) else QueueList(machines, cards, on, notifying)
+                if (showMachines) MachineList(machines, onAdd, onReplace, onRemove, on.retry, onVpn, now) else QueueList(machines, cards, on, notifying)
             }
         }
     }
@@ -259,6 +264,7 @@ private fun MachineList(
     onReplace: (String, String) -> Unit,
     onRemove: (String) -> Unit,
     onRetry: (String) -> Unit,
+    onVpn: () -> Boolean?,
     now: () -> Long,
 ) {
     var adding by rememberSaveable { mutableStateOf(false) }
@@ -274,6 +280,7 @@ private fun MachineList(
             }
         }
     }
+    val phone = phoneOnTailnet(machines, onVpn)
     // The offline ones rest below the rest, quieter.
     val (offline, online) = machines.sortedBy { it.host }.partition { it.offline }
     // Many offline machines start folded away, and a machine being edited stays in sight.
@@ -299,6 +306,7 @@ private fun MachineList(
                 } else {
                     MachineRow(
                         machine,
+                        phone,
                         clock,
                         onRetry = { onRetry(machine.host) },
                         onEdit = { editing = machine.host; adding = false },
@@ -331,7 +339,7 @@ private fun MachineList(
  * so that a quick one is seen.
  */
 @Composable
-private fun MachineRow(machine: Machine, now: Long, onRetry: () -> Unit, onEdit: () -> Unit, onRemove: () -> Unit) {
+private fun MachineRow(machine: Machine, phone: Boolean?, now: Long, onRetry: () -> Unit, onEdit: () -> Unit, onRemove: () -> Unit) {
     val resting = machine.offline
     val busy = rememberBusy(machine.reads, machine.reading)
     val color by animateColorAsState(if (busy) Health.CONNECTING.color else machine.health.color, label = "stripe")
@@ -342,37 +350,46 @@ private fun MachineRow(machine: Machine, now: Long, onRetry: () -> Unit, onEdit:
         1f
     }
     val stripe = color.copy(alpha = breath)
+    val failed = machine.link as? Link.Failed
+    var helping by rememberSaveable(machine.host) { mutableStateOf(false) }
     Card(
         onClick = onRetry,
         modifier = Modifier.fillMaxWidth().then(if (machine.reading) Modifier.testTag(SYNCING) else Modifier),
         colors = CardDefaults.cardColors(if (resting) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceBright),
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .drawBehind { drawRect(stripe, size = Size(4.dp.toPx(), size.height)) }
-                .padding(start = 20.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)
-                .alpha(if (resting) 0.7f else 1f),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                val name = machineName(machine.host)
-                Text(
-                    buildAnnotatedString {
-                        append(name)
-                        withStyle(MaterialTheme.typography.bodySmall.toSpanStyle().copy(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
-                            append(machine.host.removePrefix(name))
-                        }
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Muted(machineStatus(machine, now))
+        Column(Modifier.fillMaxWidth().drawBehind { drawRect(stripe, size = Size(4.dp.toPx(), size.height)) }.padding(start = 20.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)) {
+            Row(Modifier.fillMaxWidth().alpha(if (resting) 0.7f else 1f), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val name = machineName(machine.host)
+                    Text(
+                        buildAnnotatedString {
+                            append(name)
+                            withStyle(MaterialTheme.typography.bodySmall.toSpanStyle().copy(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
+                                append(machine.host.removePrefix(name))
+                            }
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Muted(machineStatus(machine, now))
+                }
+                if (failed != null) MachineButton(R.drawable.help, if (helping) "Hide help" else "Help") { helping = !helping }
+                MachineButton(R.drawable.edit, "Edit", onEdit)
+                MachineButton(R.drawable.remove, "Remove", onRemove)
             }
-            IconButton(onEdit) { Icon(painterResource(R.drawable.edit), "Edit", Modifier.size(20.dp)) }
-            IconButton(onRemove) { Icon(painterResource(R.drawable.remove), "Remove", Modifier.size(20.dp)) }
+            if (failed != null && helping) MachineHelp(failed, phone, Modifier.padding(top = 12.dp, end = 12.dp))
         }
     }
 }
+
+/**
+ * A button laid out smaller than Material's touch target, so that several sit
+ * close: Compose still takes a touch that near it, given to the nearest button.
+ */
+@Composable
+private fun MachineButton(icon: Int, description: String, onClick: () -> Unit) =
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+        IconButton(onClick, Modifier.size(36.dp)) { Icon(painterResource(icon), description, Modifier.size(22.dp)) }
+    }
 
 /** How long a read shows at least, so that a quick one is seen. */
 private const val BUSY_SHOWN = 700L
@@ -883,7 +900,7 @@ private fun Inset(content: @Composable ColumnScope.() -> Unit) =
         Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), content = content)
     }
 
-/** How a machine is doing, with when its cards were read and, for one that failed, when it is tried again, as of [now]. */
+/** How a machine is doing, with when its cards were read and, for one that failed, when it is tried again, as of [now]. Why it failed is in its help. */
 @Composable
 private fun machineStatus(machine: Machine, now: Long): String = listOfNotNull(
     linkText(machine) ?: listOfNotNull("Connected", machine.readAt?.let { "read ${timeText(it)}" }).joinToString(" · "),
@@ -905,7 +922,7 @@ private fun linkText(machine: Machine): String? {
     return when (val link = machine.link) {
         Link.Reachable -> null
         Link.Waiting -> listOfNotNull("connecting…", read).joinToString(" · ")
-        is Link.Failed -> listOfNotNull(link.reason, read).joinToString(" · ")
+        is Link.Failed -> machine.health.word.replaceFirstChar { it.uppercase() }
     }
 }
 
