@@ -168,9 +168,9 @@ data class Machine(
         snoozes.none { it.until > now && it.covers(item) } && presses[item.id]?.let { it.settlesCard && !it.settled } != true
     }
 
-    /** The cards a snooze keeps away at [now], each with its snooze. */
-    fun snoozed(now: Long): List<Pair<Item, Snooze>> = items.mapNotNull { item ->
-        snoozes.find { it.until > now && it.covers(item) }?.let { item to it }
+    /** Each snooze that keeps a card away at [now], with the card it keeps: its own when listed, or else one it covers. */
+    fun snoozed(now: Long): List<Pair<Item, Snooze>> = snoozes.filter { it.until > now }.mapNotNull { snooze ->
+        (items.find { it.id == snooze.id } ?: items.find { snooze.covers(it) })?.let { it to snooze }
     }
 
     /** What was not sent on cards that have left the list. Each stays until the operator dismisses it. */

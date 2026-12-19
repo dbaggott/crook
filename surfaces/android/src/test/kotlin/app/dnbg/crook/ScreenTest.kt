@@ -258,12 +258,14 @@ class ScreenTest {
     }
 
     @Test
-    fun `Pick a time asks for the time with Android's picker`() {
+    fun `Pick a time asks for the time, and snoozes until it`() {
         show("item-list.json", "turn")
         screen.onNodeWithContentDescription("Snooze").performClick()
         click("Pick a time…")
-        assertTrue(org.robolectric.shadows.ShadowDialog.getLatestDialog() is android.app.TimePickerDialog)
         assertTrue(snoozes.isEmpty())
+        click("Snooze")
+        assertEquals(1, snoozes.size)
+        assertTrue(snoozes.single() in 1..24 * 60 * 60_000L)
     }
 
     @Test
