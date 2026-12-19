@@ -135,7 +135,7 @@ link() { readlink "$HERDR_APP_HOME/mods/crook"; }
   [ "$status" -eq 0 ]
   [ "$(link)" = "$R/main/surfaces/herdr-mod" ]
   grep -q "^$R/main/core install" "$D/go"
-  jq -e '[.. | objects | select(.content.mod? == "crook")] | length == 2' "$HERDR_APP_HOME/layouts/herdr-inbox.json"
+  jq -e '[.. | objects | select(.content.mod? == "crook")] | length == 2' "$HERDR_APP_HOME/layouts/crook.json"
   # A first link has no stale mod to clear, so only dock.sh's switch runs.
   [ "$(grep -c layout.switch "$D/herdr")" -eq 1 ]
 }
@@ -143,15 +143,15 @@ link() { readlink "$HERDR_APP_HOME/mods/crook"; }
 @test "docking points a docked panel and button at the mod, once" {
   run "$R/main/install.sh"
   [ "$status" -eq 0 ]
-  file="$HERDR_APP_HOME/layouts/herdr-inbox.json"
+  file="$HERDR_APP_HOME/layouts/crook.json"
   jq '(.. | objects | select(.id? == "inbox" or .id? == "inbox-button") | .content.mod) = "old"' "$file" > "$T/layout" && mv "$T/layout" "$file"
   run "$R/main/install.sh"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"docked crook in herdr-inbox"* ]]
+  [[ "$output" == *"docked crook in crook"* ]]
   jq -e '[.. | objects | select(.content.mod? == "crook")] | length == 2' "$file"
   jq -e '[.. | objects | select(.id? == "inbox-button")] | length == 1' "$file"
   run "$R/main/install.sh"
-  [[ "$output" == *"herdr-inbox already shows crook"* ]]
+  [[ "$output" == *"crook already shows crook"* ]]
 }
 
 @test "--here links the worktree's mod" {

@@ -3,7 +3,7 @@
 # an Inbox button after theirs in the tab row that opens and closes it.
 # Herdr's own layouts are read-only, and the mod's place is none, so Herdr
 # docks it nowhere itself; this works on a personal layout: <name> (default
-# herdr-inbox), cloned from Herdr's main layout when it does not exist yet.
+# crook), cloned from Herdr's main layout when it does not exist yet.
 # It adds the inbox to the layout's `panel-body` stack and puts the button
 # beside the `tabs` block, once each, points both at the mod on every run,
 # and switches to the layout. Needs a running Herdr window and jq.
@@ -11,7 +11,7 @@
 #   dock.sh [<layout name>]
 set -euo pipefail
 
-name=${1:-herdr-inbox}
+name=${1:-crook}
 file="${HERDR_APP_HOME:-$HOME/.config/herdr-app}/layouts/$name.json"
 
 if [ ! -f "$file" ]; then

@@ -19,7 +19,7 @@
 #
 # CROOK_BIN names the folder for the core, ~/.local/bin by default (not
 # GOBIN, which version managers set to a folder of their own). --layout is
-# the Herdr layout dock.sh docks the inbox in, herdr-inbox by default.
+# the Herdr layout dock.sh docks the inbox in, crook by default.
 # CROOK_HERDR_APP names Herdr's app bundle, /Applications/Herdr.app by
 # default, and CROOK_TAILSCALE_APP the Tailscale app's own command, for
 # tests.
@@ -32,7 +32,7 @@ usage() { echo "usage: install.sh [--here] [--serve] [--layout <name>]" >&2; exi
 here=$(cd "$(dirname "$0")" && pwd)
 from_main=true
 serve=false
-layout=herdr-inbox
+layout=crook
 while [ $# -gt 0 ]; do
   case $1 in
     --here) from_main=false ;;

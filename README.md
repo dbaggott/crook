@@ -251,7 +251,7 @@ not allowed, the inbox posts no banners and says why above its cards.
 Inbox button after theirs in the tab row that opens and closes it and shows
 the card count. As with Files and Changes, each space remembers whether its
 panel was open. Herdr's own layouts are read-only, so it works on a personal
-layout: it clones Herdr's `main` layout as `herdr-inbox` unless that exists
+layout: it clones Herdr's `main` layout as `crook` unless that exists
 (`dock.sh <name>` names another), adds the panel and the button once each,
 points both at the mod on every run, and switches to the layout. It needs a running Herdr window and `jq`. The button fetches the
 cards, posts the banners and sets the Dock badge, so they work from the moment
@@ -267,7 +267,7 @@ switch to another layout and back to the inbox's:
 
 ```bash
 herdr-app do layout.switch --name main
-herdr-app do layout.switch --name herdr-inbox
+herdr-app do layout.switch --name crook
 ```
 
 ## The Android app
