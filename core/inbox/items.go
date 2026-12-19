@@ -78,7 +78,7 @@ func (in *Inbox) Items(ctx context.Context) (items []Item, unread []UnreadTermin
 	return items, unread, nil
 }
 
-// labelState is the state of an agent's `inbox.ask` label, as the card
+// labelState is the state of an agent's `crook` label, as the card
 // decision reads it.
 type labelState int
 
@@ -89,20 +89,20 @@ const (
 	labelEnded
 )
 
-// readLabel returns the state of t's `inbox.ask` label, with the label when it
-// is valid and the validation error when it is not. A label whose pid is not
-// the terminal's foreground pid is another agent's, so it counts as missing.
-func readLabel(t herdr.Terminal) (labelState, AskLabel, error) {
-	raw, ok := t.Labels[AskLabelKey]
+// readLabel returns the state of t's `crook` label, with the label when it is
+// valid and the validation error when it is not. A label whose pid is not the
+// terminal's foreground pid is another agent's, so it counts as missing.
+func readLabel(t herdr.Terminal) (labelState, Label, error) {
+	raw, ok := t.Labels[LabelKey]
 	if !ok {
-		return labelMissing, AskLabel{}, nil
+		return labelMissing, Label{}, nil
 	}
-	l, err := ParseAskLabel(raw)
+	l, err := ParseLabel(raw)
 	switch {
 	case err != nil:
-		return labelInvalid, AskLabel{}, err
+		return labelInvalid, Label{}, err
 	case l.Pid != t.Pid():
-		return labelMissing, AskLabel{}, nil
+		return labelMissing, Label{}, nil
 	case !l.Ended:
 		return labelStarted, l, nil
 	}
@@ -127,7 +127,7 @@ type card struct {
 
 // TerminalItem is the card decision in ARCHITECTURE.md, "The card decision",
 // for one terminal: its card, if it has one, from its Herdr status and the
-// state of its `inbox.ask` label, as an item with its buttons and claimed
+// state of its `crook` label, as an item with its buttons and claimed
 // subjects, also when it is hidden, without facts. `ls` and `act` both decide
 // through it.
 func (in *Inbox) TerminalItem(ctx context.Context, t herdr.Terminal) (Item, bool) {
@@ -141,7 +141,7 @@ func (in *Inbox) TerminalItem(ctx context.Context, t herdr.Terminal) (Item, bool
 	}
 	switch s := t.Status.State; {
 	case s == StateBlocked:
-		return in.item(t, turn, in.blockedCard(ctx, t)), true
+		return in.item(t, turn, in.blockedCard(ctx, t, l.Prompt)), true
 	case s == StateError:
 		return in.item(t, turn, errorCard(t.Status.Msg)), true
 	case state == labelEnded && len(l.Asks) > 0:
@@ -167,7 +167,7 @@ const askCardKey = "turn"
 // ids. An ask's key is its id, or a digest of what it asks. An id an earlier
 // ask took gives way to the digest, so a writer that repeats an id loses no
 // ask.
-func askCard(l AskLabel) card {
+func askCard(l Label) card {
 	c := card{source: SourceLabel, key: askCardKey}
 	sameAsk := map[string]bool{}
 	taken := map[string]bool{}
@@ -216,7 +216,7 @@ func errorCard(msg string) card {
 func fallbackCard(labelErr error) card {
 	text := "The agent stopped without declaring its next steps."
 	if labelErr != nil {
-		text += " Its " + AskLabelKey + " label is not valid: " + labelErr.Error()
+		text += " Its " + LabelKey + " label is not valid: " + labelErr.Error()
 	}
 	return statusCard(KindStopped, text, nil)
 }
@@ -224,13 +224,13 @@ func fallbackCard(labelErr error) card {
 // blockedCard is a blocked agent's card: what its status says, with the
 // picker on its screen when its harness's reader recognises one, and the
 // picker's question when it has one, or the card of the whole prompt when the
-// screen shows a page of a labelled prompt whose questions Send can answer
-// together. A card of a labelled prompt on the screen is named by the label's
-// id, whatever it shows. A picker's options are its buttons alone, never also
-// the ask's options, so a surface shows each once. The screen is read only for
+// screen shows a page of prompt, the prompt in the agent's own label, and Send
+// can answer its questions together. A card of that prompt on the screen is
+// named by its id, whatever the card shows. A picker's options are its buttons
+// alone, never also the ask's options, so a surface shows each once. The screen is read only for
 // a harness with a reader. A screen that cannot be read costs the card its
 // options, not the card: a blocked agent with no card is stuck unseen.
-func (in *Inbox) blockedCard(ctx context.Context, t herdr.Terminal) card {
+func (in *Inbox) blockedCard(ctx context.Context, t herdr.Terminal, prompt *Prompt) card {
 	s := t.Status
 	text := s.Msg
 	if text == "" {
@@ -249,13 +249,13 @@ func (in *Inbox) blockedCard(ctx context.Context, t herdr.Terminal) card {
 		c.unread = true
 		return c
 	}
-	l, labelled := shownPrompt(h, t, screen)
-	if labelled && fillable(h, l.Questions) {
-		return promptCard(l)
+	p, labelled := shownPrompt(h, prompt, screen)
+	if labelled && fillable(h, p.Questions) {
+		return promptCard(p)
 	}
 	c := screenCard(h, screen, text)
 	if labelled {
-		c.key = promptKey(l)
+		c.key = promptKey(p)
 	}
 	return c
 }

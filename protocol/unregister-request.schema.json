@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dbaggott/crook/protocol/unregister-request.schema.json",
-  "title": "dnbg-inbox unregister request",
-  "description": "The body of POST /v1/unregister on `dnbg-inbox serve`: a phone no longer wants pushes of this machine's cards.",
+  "title": "crook unregister request",
+  "description": "The body of POST /v1/unregister on `crook serve`: a phone no longer wants pushes of this machine's cards.",
   "type": "object",
   "required": [
     "phone"

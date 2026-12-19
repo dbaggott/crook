@@ -1,6 +1,6 @@
-// Package config names dnbg-inbox's files on this machine, and reads the one
+// Package config names crook's files on this machine, and reads the one
 // that says how it is set up. The core writes none of that one:
-// install-inbox.sh writes its own keys and keeps the rest.
+// install.sh writes its own keys and keeps the rest.
 package config
 
 import (
@@ -11,15 +11,15 @@ import (
 )
 
 // File is the config file's path under the user's config directory.
-var File = filepath.Join("dnbg-inbox", "config.json")
+var File = filepath.Join("crook", "config.json")
 
 // KeyFile is the path of this machine's Firebase service account key, beside
 // the config file.
-var KeyFile = filepath.Join("dnbg-inbox", "firebase-key.json")
+var KeyFile = filepath.Join("crook", "firebase-key.json")
 
 // PhonesFile is the path of the registered phones under the user's state
 // directory.
-var PhonesFile = filepath.Join("dnbg-inbox", "phones.json")
+var PhonesFile = filepath.Join("crook", "phones.json")
 
 // Config is the config file. A key nobody has recorded is empty.
 type Config struct {

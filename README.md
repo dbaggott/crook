@@ -7,40 +7,37 @@ answer each ask. Its design is
 [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 The agents' side of it, the hooks that write what each turn asks, is
-dnbg-workflow in [dnbg-plugins](https://github.com/dbaggott/dnbg-plugins). Its
-command, its config folder and the Android app's package keep the name
-`dnbg-inbox` for now.
+dnbg-workflow in [dnbg-plugins](https://github.com/dbaggott/dnbg-plugins), and
+any agent that writes [the contract](protocol/contract.md) gets the same cards.
 
 ## Layout
 
 - `core/`: the Go module `github.com/dbaggott/crook/core`,
-  whose `dnbg-inbox` command runs on the machine the agents run on.
+  whose `crook` command runs on the machine the agents run on.
 - `protocol/`: JSON Schemas, with example files under `protocol/examples/`,
   for what crosses the boundary between the core and the agents and surfaces
   around it:
-  - `item-list.schema.json`: what `dnbg-inbox ls --json` prints, and the
-    server's list.
-  - `act-result.schema.json`: what `dnbg-inbox act` prints, and the server's
-    answer to a press or to a request it refuses or fails.
+  - `item-list.schema.json`: what `crook ls --json` prints, and the server's
+    list.
+  - `act-result.schema.json`: what `crook act` prints, and the server's answer
+    to a press or to a request it refuses or fails.
   - `act-request.schema.json`: a press sent to the server.
-  - `ask-label.schema.json`: the `inbox.ask` label an agent's workflow writes
-    on its terminal to say what its turn asks.
-  - `prompt-label.schema.json`: the `inbox.prompt` label it writes before its
-    harness shows a prompt, with the prompt's questions.
+  - `label.schema.json`: the `crook` label an agent's workflow writes on its
+    terminal to say what its turn asks, and the prompt its harness shows.
   - `register-request.schema.json` and `unregister-request.schema.json`: a
     phone asking the server for its events, and no longer wanting them.
   - `event.schema.json`: what a push to a phone holds, once opened.
 
 ## Harnesses
 
-[dnbg-workflow](https://github.com/dbaggott/dnbg-plugins) writes the inbox contract
+[dnbg-workflow](https://github.com/dbaggott/dnbg-plugins) writes the contract
 ([`protocol/contract.md`](protocol/contract.md)) for these harnesses. It writes
 the label on the Herdr terminal whose foreground process group ran the hook,
 and on no terminal when none did, as for a hook run by a server shared
 between sessions in a process group of its own:
 
 - **Claude Code**: writes the contract at turn start, turn end, and a new or
-  cleared session's start, and the `inbox.prompt` label before each question
+  cleared session's start, and the label's `prompt` before each question
   prompt, from `PreToolUse` on `AskUserQuestion`. Claude Code runs `PreToolUse` on its question
   tool, `AskUserQuestion`, before it shows a question, and `PermissionRequest`
   as it shows one, even with permissions bypassed, both with the questions and
@@ -77,75 +74,96 @@ between sessions in a process group of its own:
 
 ## Install
 
+crook has three parts, each installed on its own:
+
+- **The core**, the `crook` command, on every machine that runs agents under
+  Herdr. It needs Go to build, and on the login shell's `PATH`, Herdr's `hc`
+  and `gh`, signed in, for the facts on pull requests.
+- **The Herdr mod**, on the Mac where you use Herdr's app, which shows the
+  cards of every machine its Herdr has added. It needs `jq`, and for banners,
+  Homebrew's `terminal-notifier`.
+- **The Android app**, on your phone, with **the server** on each machine
+  whose cards it shows. The server runs on macOS and needs
+  [Tailscale](https://tailscale.com) on the machine and the phone, in one
+  tailnet. Notifications also need a Firebase project of your own
+  ([Notifications](#notifications)).
+
+Your agents need a writer of [the contract](protocol/contract.md), such as
+dnbg-workflow. Without one, an agent's card only says that it stopped.
+
+### The core and the mod
+
 On each machine, from a checkout of this repo, with Go on `PATH`:
 
 ```bash
-./install-inbox.sh
+git clone https://github.com/dbaggott/crook
+crook/install.sh
 ```
 
-It builds the core into `~/.local/bin`, or the folder `DNBG_INBOX_BIN` names,
-and checks that the folder, Herdr's `hc` and `gh` (for the facts on pull
-requests) are on the login shell's `PATH`, which `zsh -lc 'echo $PATH'` (or
-your shell's equivalent) prints: Herdr, started from the Dock or Finder, runs
-programs with that `PATH`, without what an interactive shell adds to it (a
-version manager's `activate`, for example). Where Herdr is installed it also
-links the [Herdr mod](#the-herdr-mod) into Herdr's mods folder, docks it, and
+It builds the core into `~/.local/bin`, or the folder `CROOK_BIN` names,
+and checks that the folder, Herdr's `hc` and `gh` are on the login shell's
+`PATH`, which `zsh -lc 'echo $PATH'` (or your shell's equivalent) prints:
+Herdr, started from the Dock or Finder, runs programs with that `PATH`,
+without what an interactive shell adds to it (a version manager's `activate`,
+for example). Where Herdr's app is installed it also links
+[the Herdr mod](#the-herdr-mod) into Herdr's mods folder, docks it, and
 installs the banner notifier when terminal-notifier is installed and the
 notifier is not. It installs from the repo's main checkout even when run from
 a worktree, so removing the worktree does not break the mod; `--here`
 installs from the checkout the script is in, to try a branch. It names each
 step it could not finish. Run it again after pulling.
 
-### The server
-
-To reach this Mac's cards from another of your devices over
-[Tailscale](https://tailscale.com), add `--serve`:
+On a machine with agents and no checkout, install the core alone, into a
+folder on the login shell's `PATH`:
 
 ```bash
-./install-inbox.sh --serve
+GOBIN=<dir> go install github.com/dbaggott/crook/core/cmd/crook@latest
+```
+
+### The server
+
+To reach this Mac's cards from your phone over Tailscale, add `--serve`:
+
+```bash
+crook/install.sh --serve
 ```
 
 Tailscale must be signed in, and HTTPS certificates enabled for the tailnet
 first, on the [DNS page](https://login.tailscale.com/admin/dns) of its admin
 console, which puts your machines' names in public certificate logs. The script
 records this Mac's Tailscale login as the one that may use the server, with the
-Mac's tailnet name, in the `server` key of `~/.config/dnbg-inbox/config.json`.
-It installs the launchd agent `dev.dnbg.inbox-server`, which runs
-`dnbg-inbox serve` from login on and starts it again if it fails, and publishes
+Mac's tailnet name, in the `server` key of `~/.config/crook/config.json`.
+It installs the launchd agent `app.dnbg.crook-server`, which runs
+`crook serve` from login on and starts it again if it fails, and publishes
 it at `https://<this Mac's tailnet name>:8738`, leaving your other
 `tailscale serve` entries as they are. The first request can take half a minute,
 while Tailscale gets the certificate. Every later run, with or without
 `--serve`, restarts an installed server with the new core, waiting for a
 running press to finish. Run it with `--serve` again after the Mac's tailnet
-name or login changes. The server logs to
-`~/Library/Logs/dnbg-inbox-server.log`. What it answers, and to whom, is in
-[`ARCHITECTURE.md`](ARCHITECTURE.md), "The press model".
+name or login changes. The server logs to `~/Library/Logs/crook-server.log`.
+What it answers, and to whom, is in [`ARCHITECTURE.md`](ARCHITECTURE.md),
+"The press model".
 
 To remove it:
 
 ```bash
 tailscale serve --https=8738 off
-launchctl bootout "gui/$(id -u)/dev.dnbg.inbox-server"
-rm ~/Library/LaunchAgents/dev.dnbg.inbox-server.plist
+launchctl bootout "gui/$(id -u)/app.dnbg.crook-server"
+rm ~/Library/LaunchAgents/app.dnbg.crook-server.plist
 ```
 
-### Without a checkout
+### The phone
 
-On a machine with agents and no checkout, install the core alone:
-
-```bash
-GOBIN=<dir> go install github.com/dbaggott/crook/core/cmd/dnbg-inbox@<commit>
-```
-
-`<commit>` is a commit of this repo: its tags name app releases, not Go
-module versions. `<dir>` is a folder on the login shell's `PATH`.
+Install [the Android app](#the-android-app) and add each machine that runs the
+server. For notifications, each of those machines needs a key to the Firebase
+project the app was built with, as [Notifications](#notifications) says.
 
 ## Use
 
 ```bash
-dnbg-inbox ls [--json]
-dnbg-inbox act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]...
-dnbg-inbox serve
+crook ls [--json]
+crook act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]...
+crook serve
 ```
 
 `ls` prints the cards the agents on this machine have for you, and with
@@ -161,7 +179,7 @@ each ask you answer, and Answer, on a prompt with several questions, an
 [the server](#the-server), which launchd does for you. A surface, such as the
 Herdr mod below, runs both for you.
 
-An agent tells the inbox what it needs from you by writing the inbox contract,
+An agent tells crook what it needs from you by writing the contract,
 [`protocol/contract.md`](protocol/contract.md). Which agents get cards, what
 each card shows and which buttons it has, and how cards are named, hidden and
 pressed are in [`ARCHITECTURE.md`](ARCHITECTURE.md).
@@ -202,7 +220,7 @@ Jump, Snooze and Dismiss beside the agent's name, then each ask with its own
 buttons and answer box, then Send. A snooze keeps the card away on this Mac
 until its time is up or the agent moves on. Jump focuses the agent's pane, or, for an agent with none,
 such as a sub-agent, peeks at it, where Keep gives it a tab. It runs
-`dnbg-inbox ls --json` on every machine that has an agent, and each machine's
+`crook ls --json` on every machine that has an agent, and each machine's
 core reports only its own agents, leaving out those of any machine added to
 its Herdr. It runs it again whenever an agent's status, turn or labels change
 and once a minute besides, and puts the item count on the Dock icon, as 9+
@@ -215,17 +233,17 @@ leaves the inbox. Cards that arrive while Herdr is in front get no banner,
 and neither do cards already there when the mod starts or when a machine's
 agents first come into view.
 
-[`install-inbox.sh`](#install) links the mod into Herdr's mods folder, runs
+[`install.sh`](#the-core-and-the-mod) links the mod into Herdr's mods folder, runs
 `dock.sh` and, the first time, `notifier.sh`; the rest of this section says
 what those do, for running them by hand.
 
 Banners go through a notifier installed once per Mac, which needs Homebrew's
 `terminal-notifier` (`brew install terminal-notifier`).
 `surfaces/herdr-mod/notifier.sh` installs
-`~/Applications/Herdr Inbox.app`, a copy of terminal-notifier with Herdr's
+`~/Applications/Crook.app`, a copy of terminal-notifier with Herdr's
 icon, and posts a test banner, which makes macOS ask whether to allow
-notifications from Herdr Inbox. Allow them. They then have their own entry,
-Herdr Inbox, in System Settings → Notifications. Run it again after updating
+notifications from Crook. Allow them. They then have their own entry,
+Crook, in System Settings → Notifications. Run it again after updating
 terminal-notifier or Herdr. Without the notifier, or with its notifications
 not allowed, the inbox posts no banners and says why above its cards.
 
@@ -233,24 +251,23 @@ not allowed, the inbox posts no banners and says why above its cards.
 Inbox button after theirs in the tab row that opens and closes it and shows
 the card count. As with Files and Changes, each space remembers whether its
 panel was open. Herdr's own layouts are read-only, so it works on a personal
-layout: it clones Herdr's `main` layout as `herdr-inbox` unless that exists
+layout: it clones Herdr's `main` layout as `crook` unless that exists
 (`dock.sh <name>` names another), adds the panel and the button once each,
-removes the separate inbox column an earlier `dock.sh` added, and switches to
-the layout. It needs a running Herdr window and `jq`. The button fetches the
+points both at the mod on every run, and switches to the layout. It needs a running Herdr window and `jq`. The button fetches the
 cards, posts the banners and sets the Dock badge, so they work from the moment
 the layout shows, whether or not the panel was ever opened; the badge is
 cleared when the inbox leaves the layout.
 
-Herdr does not see changes behind the symlink; `install-inbox.sh` reloads
+Herdr does not see changes behind the symlink; `install.sh` reloads
 the mod as below. By hand: after updating the checkout,
-`touch -h "${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/dnbg-inbox"`
+`touch -h "${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/crook"`
 reloads the mod. After pointing the link at a different folder, such as
 another worktree, that is not enough: Herdr reports the mod missing until you
 switch to another layout and back to the inbox's:
 
 ```bash
 herdr-app do layout.switch --name main
-herdr-app do layout.switch --name herdr-inbox
+herdr-app do layout.switch --name crook
 ```
 
 ## The Android app
@@ -261,7 +278,7 @@ there keeps the card away on the phone alone. It reads each machine's cards
 when it is opened, with their facts read again, when a machine says that
 something changed, after a press, and when you pull the queue down, which also
 has the facts read again. While it is closed, a card that arrives shows
-[a notification](#notifications). The app and each machine's inbox
+[a notification](#notifications). The app and each machine's crook
 are updated together: when their versions differ, the app says which to
 update instead of showing that machine's cards.
 
@@ -269,9 +286,7 @@ To install it, on a phone with Android 12 or later, signed in to your tailnet:
 
 1. In the phone's browser, open
    [the app's releases](https://github.com/dbaggott/crook/releases)
-   and download `crook.apk` from the newest. Releases 1 to 5 were
-   published from [dnbg-plugins](https://github.com/dbaggott/dnbg-plugins/releases?q=inbox-android),
-   and each one since installs over them. Open it, and allow the
+   and download `crook.apk` from the newest. Open it, and allow the
    browser to install apps when Android asks.
 2. Open the app, type a machine's full Tailscale name, such as
    `mac.tail1234.ts.net`, and press Add. Machines, at the top, adds and
@@ -312,14 +327,14 @@ notification then says that some cards may have been missed.
 
 Notifications go through Google's Firebase Cloud Messaging, encrypted so that
 only your phone can read them. Each machine that runs the server needs a key to
-your Firebase project, in `~/.config/dnbg-inbox/firebase-key.json` (under
+your Firebase project, in `~/.config/crook/firebase-key.json` (under
 `$XDG_CONFIG_HOME` when that is set):
 
 ```bash
 gcloud auth login
-(umask 077 && gcloud iam service-accounts keys create ~/.config/dnbg-inbox/firebase-key.json --iam-account=<email>)
+(umask 077 && gcloud iam service-accounts keys create ~/.config/crook/firebase-key.json --iam-account=<email>)
 gcloud auth revoke <Google account>
-./install-inbox.sh
+crook/install.sh
 ```
 
 `<email>` is the project's service account that may send messages. The last
@@ -329,15 +344,15 @@ own rather than copy one, so that a lost machine's can be deleted alone. Without
 a key, the server serves the cards, sends nothing, and says so in its log, and
 its cards change in the open app only when it is opened, after a press, and
 when you pull to refresh. It
-keeps the phones that registered in `~/.local/state/dnbg-inbox/phones.json`.
+keeps the phones that registered in `~/.local/state/crook/phones.json`.
 
 The released app belongs to this repo's Firebase project, whose keys only its
 owner can make. To get notifications from your own machines, build the app with
 a project of your own:
 
 1. Make a project in the [Firebase console](https://console.firebase.google.com),
-   on the free plan, and add two Android apps to it, `dev.dnbg.inbox` and
-   `dev.dnbg.inbox.debug`.
+   on the free plan, and add two Android apps to it, `app.dnbg.crook` and
+   `app.dnbg.crook.debug`.
 2. Download its `google-services.json` over
    `surfaces/android/google-services.json`. It is not a secret.
 3. In the same Google Cloud project, make a service account whose only right is
@@ -364,4 +379,4 @@ names. Its tests run on the JDK, with no phone or emulator, and read the same
 examples. `installDebug` installs it on the phone or emulator `adb devices`
 lists, beside a released one. A merge to main that changes the app or the
 protocol publishes a release
-([`inbox-android-release.yml`](../.github/workflows/inbox-android-release.yml)).
+([`android-release.yml`](.github/workflows/android-release.yml)).

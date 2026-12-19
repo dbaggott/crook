@@ -56,7 +56,7 @@ func (p *fakeProvider) Facts(ctx context.Context, url string) []Fact {
 
 func subjectLabel(t *testing.T, turn uint64, subjects ...string) string {
 	t.Helper()
-	l := AskLabel{Version: 1, Writer: "test", Pid: agentPid, Turn: turn, Ended: true}
+	l := Label{Version: LabelVersion, Writer: "test", Pid: agentPid, Turn: turn, Ended: true}
 	for i, s := range subjects {
 		l.Asks = append(l.Asks, LabelAsk{Kind: KindCheck, Text: "look", Subject: s, ID: "s" + strconv.Itoa(i)})
 	}
@@ -67,11 +67,11 @@ func subjectLabel(t *testing.T, turn uint64, subjects ...string) string {
 // under one deadline, and none for an unclaimed URL or a hidden card.
 func TestItemsFetchFactsOncePerURL(t *testing.T) {
 	hidden := map[string]string{
-		AskLabelKey: subjectLabel(t, 4, "https://p/hidden"),
-		HiddenKey:   id("t2", "w4", askCardKey),
+		LabelKey:  subjectLabel(t, 4, "https://p/hidden"),
+		HiddenKey: id("t2", "w4", askCardKey),
 	}
 	f := newFakeHC(
-		agent("t1", StateDone, 7, map[string]string{AskLabelKey: subjectLabel(t, 7, "https://p/a", "https://p/b", "https://other/c")}),
+		agent("t1", StateDone, 7, map[string]string{LabelKey: subjectLabel(t, 7, "https://p/a", "https://p/b", "https://other/c")}),
 		agent("t2", StateIdle, 4, hidden),
 	)
 	p := newFakeProvider(2)
@@ -106,7 +106,7 @@ func TestItemsFetchFactsOncePerURL(t *testing.T) {
 
 // Facts are put on a copy, so that a server can keep the cards without them.
 func TestWithReadingsLeavesItsItems(t *testing.T) {
-	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{AskLabelKey: subjectLabel(t, 7, "https://p/a", "https://p/b")}))
+	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: subjectLabel(t, 7, "https://p/a", "https://p/b")}))
 	in := f.inbox()
 	in.Providers = []SubjectProvider{newFakeProvider(1)}
 	its, _, _ := in.Items(t.Context())
@@ -126,7 +126,7 @@ func TestWithReadingsLeavesItsItems(t *testing.T) {
 // A press recomputes its item with subjects claimed, so it sees their kind
 // and actions, but reads no facts.
 func TestActReadsNoFacts(t *testing.T) {
-	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{AskLabelKey: subjectLabel(t, 7, "https://p/a")}))
+	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: subjectLabel(t, 7, "https://p/a")}))
 	p := newFakeProvider(1)
 	in := f.inbox()
 	in.Providers = []SubjectProvider{p}

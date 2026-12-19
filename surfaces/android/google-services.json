@@ -1,21 +1,21 @@
 {
   "project_info": {
-    "project_number": "745177429620",
-    "project_id": "dnbg-inbox",
-    "storage_bucket": "dnbg-inbox.firebasestorage.app"
+    "project_number": "213165955742",
+    "project_id": "dnbg-crook",
+    "storage_bucket": "dnbg-crook.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:745177429620:android:b3ac0674576c1332d1c321",
+        "mobilesdk_app_id": "1:213165955742:android:1ff8b4aa645e45b16bf98f",
         "android_client_info": {
-          "package_name": "dev.dnbg.inbox"
+          "package_name": "app.dnbg.crook"
         }
       },
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyDNHmY-K3S4zGs4uAdlniXBR7iqWLMXWqs"
+          "current_key": "AIzaSyBT1sR3-d737w8D7HJPt2DybHeXdOJkjig"
         }
       ],
       "services": {
@@ -26,15 +26,15 @@
     },
     {
       "client_info": {
-        "mobilesdk_app_id": "1:745177429620:android:91025fa0b9a8d1b9d1c321",
+        "mobilesdk_app_id": "1:213165955742:android:d8aa5996b55703746bf98f",
         "android_client_info": {
-          "package_name": "dev.dnbg.inbox.debug"
+          "package_name": "app.dnbg.crook.debug"
         }
       },
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyDNHmY-K3S4zGs4uAdlniXBR7iqWLMXWqs"
+          "current_key": "AIzaSyBT1sR3-d737w8D7HJPt2DybHeXdOJkjig"
         }
       ],
       "services": {

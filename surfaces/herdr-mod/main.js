@@ -1,6 +1,6 @@
-// The dnbg-inbox queue: one card for each agent that needs the operator, from
-// `dnbg-inbox ls --json` on every machine with agents. Navigate actions and
-// Snooze run here; effect actions run `dnbg-inbox act` on the agent's machine.
+// The inbox queue: one card for each agent that needs the operator, from
+// `crook ls --json` on every machine with agents. Navigate actions and
+// Snooze run here; effect actions run `crook act` on the agent's machine.
 // Docked by dock.sh as a panel beside Files and Changes (props {part:
 // "panel"}), with a second copy (props {part: "button"}) as the tab-row
 // button that opens and closes it. The button copy fetches, posts the
@@ -24,21 +24,21 @@ const CARD_GAP = 12;
 const CARD_PAD = 10;
 // Herdr started from the Dock runs programs with the login shell's PATH, not
 // an interactive shell's.
-const NOT_STARTED_HINT = "If dnbg-inbox is not installed there, install it into a folder on that machine's login-shell PATH, as crook's README says.";
+const NOT_STARTED_HINT = "If crook is not installed there, install it into a folder on that machine's login-shell PATH, as its README says.";
 const NOTIFIER_MISSING = "No banners: the notifier is not installed. Run surfaces/herdr-mod/notifier.sh from a checkout of crook, as its README says.";
 const HERDR_APP_MISSING = "Banners can't show their agent: herdr-app is not on the login-shell PATH.";
 // The running copy's last fetch, for the drawing copies: { cards, failures,
 // notices, asked, read }, where asked is the refresh request the fetch started
 // after, and read when the last good one of each machine began, by machineKey.
-const STATE_KEY = "dnbg-inbox.state";
+const STATE_KEY = "crook.state";
 // A drawing copy's request for a fetch, a number it counts up.
-const REFRESH_KEY = "dnbg-inbox.refresh";
+const REFRESH_KEY = "crook.refresh";
 // The snoozes, as snoozeFor makes them. A drawing copy adds one, and the
 // running copy takes out those that ended, so they end in every copy at once.
-const SNOOZES_KEY = "dnbg-inbox.snoozes";
+const SNOOZES_KEY = "crook.snoozes";
 
 // The cards a press settled, as settledBy makes them, kept as the snoozes are.
-const SETTLED_KEY = "dnbg-inbox.settled";
+const SETTLED_KEY = "crook.settled";
 
 const snoozes = () => shared(SNOOZES_KEY) ?? [];
 const settled = () => shared(SETTLED_KEY) ?? [];
@@ -121,7 +121,7 @@ export default class Inbox extends View {
     this.bannerSeen = new Set();
     this.notifierQueue = Promise.resolve();
     this.notifierError = null;
-    this.notifier = `${home()}/Applications/Herdr Inbox.app/Contents/MacOS/terminal-notifier`;
+    this.notifier = `${home()}/Applications/Crook.app/Contents/MacOS/terminal-notifier`;
     this.herdrApp = undefined;
     if (checking()) return;
     cx.timer.every(SLOW_REFRESH_MS, (cx) => this.refresh(cx));
@@ -176,7 +176,7 @@ export default class Inbox extends View {
         const answers = await Promise.all(machines.map(async (machine) => {
           let r;
           try {
-            r = await exec("dnbg-inbox", ["ls", "--json"], { on: machine });
+            r = await exec("crook", ["ls", "--json"], { on: machine });
           } catch (e) {
             return this.failed(machine, `${e?.message ?? e}. ${NOT_STARTED_HINT}`);
           }
@@ -414,7 +414,7 @@ export default class Inbox extends View {
     cx.spawn(async (cx) => {
       let outcome;
       try {
-        outcome = actOutcome(await exec("dnbg-inbox", actArgs(card.item.id, press), { on: card.machine }));
+        outcome = actOutcome(await exec("crook", actArgs(card.item.id, press), { on: card.machine }));
       } catch (e) {
         outcome = { result: "error", refetch: false, message: String(e?.message ?? e) };
       }
@@ -488,7 +488,7 @@ export default class Inbox extends View {
       .accessibility_label(label).tooltip(label).text_color(busy ? t.dim : t.muted)
       .when(!busy, (el) => el.cursor_pointer().hover((s) => s.bg(t.selected).text_color(t.foreground))
         .on_click(this.ifStill(card.key, (_e, cx) => { cx.stop_propagation(); onClick(cx); })))
-      .child(svg(`mods/dnbg-inbox/${id}.svg`).size(14));
+      .child(svg(`mods/crook/${id}.svg`).size(14));
     const dismiss = card.item.actions.find((a) => a.id === "dismiss");
     return h_flex().flex_none()
       .child(icon("snooze", "Snooze", false, (cx) => { this.cancel(); this.pending = { card, action: SNOOZE }; cx.notify(); }))
@@ -546,7 +546,7 @@ export default class Inbox extends View {
       .when(Boolean(open), (el) => el.flex_none().max_w_full().cursor_pointer().tooltip("Open in the browser")
         .hover((s) => s.text_color(t.accent))
         .on_click(this.ifStill(key, (_e, cx) => { cx.stop_propagation(); this.press(cx, card, ask, open); }))
-        .child(svg("mods/dnbg-inbox/open.svg").size(11).flex_none()));
+        .child(svg("mods/crook/open.svg").size(11).flex_none()));
     const head = v_flex().flex_1().min_w_0().gap(6)
       .when(Boolean(title), (el) => el.child(v_flex().gap(2)
         .child(div().text_size(13).font_semibold().text_color(t.foreground).child(title.value))
@@ -637,13 +637,13 @@ export default class Inbox extends View {
       run("layout.select", { stack: "panel-body", child: PANEL_ID });
       run("layout.show", { id: "panel" });
     };
-    return h_flex().id("dnbg-inbox-button-row").size_full().items_end()
+    return h_flex().id("crook-button-row").size_full().items_end()
       .child(h_flex().h(35).items_center().when(present, (el) => el
         .child(h_flex().id("panel-inbox").h(28).px(9).gap(6).flex_none().items_center().rounded(7)
           .accessibility_label("Inbox").text_size(12.5)
           .when(open, (el) => el.bg(t.selected)).text_color(open ? t.foreground : t.muted)
           .hover((s) => s.bg(t.hover)).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(toggle)
-          .child(svg("mods/dnbg-inbox/inbox.svg").size(14)).child("Inbox")
+          .child(svg("mods/crook/inbox.svg").size(14)).child("Inbox")
           .when(count !== null, (el) => el.child(div().px(6).rounded(8).bg(t.accent).text_size(11).font_medium()
             .text_color(t.background).child(count))))));
   }
@@ -688,7 +688,7 @@ export default class Inbox extends View {
     // Bare, as Herdr's panels are in its main layout: no fill of its own and a
     // 32 pt header, the count where Files shows its folder.
     const bare = props()?.bare === true;
-    return v_flex().id("dnbg-inbox").size_full().when(!bare, (el) => el.bg(t.chrome))
+    return v_flex().id("crook").size_full().when(!bare, (el) => el.bg(t.chrome))
       .child(bare
         ? h_flex().h(32).flex_none().px(14).gap(8).items_center().text_size(12.5)
           .child(div().font_medium().text_color(t.foreground).child("Inbox"))
@@ -696,7 +696,7 @@ export default class Inbox extends View {
         : h_flex().px(12).py(10).gap(6).items_center()
           .child(div().text_size(13).font_semibold().text_color(t.foreground).child("Inbox"))
           .when(count > 0, (el) => el.child(div().text_size(12).text_color(t.muted).child(String(count)))))
-      .child(v_flex().id("dnbg-inbox-list").flex_1().min_h(0).px(bare ? 14 : 10).pb(10).gap(CARD_GAP).overflow_y_scrollbar().when(this.scroll !== null, (el) => el.track_scroll(this.scroll))
+      .child(v_flex().id("crook-list").flex_1().min_h(0).px(bare ? 14 : 10).pb(10).gap(CARD_GAP).overflow_y_scrollbar().when(this.scroll !== null, (el) => el.track_scroll(this.scroll))
         .children(lines.map(({ key, text }) => this.measured(div().id(key), key).text_size(11.5).text_color(t.blocked).child(text)))
         .when(!cards.length && !failures.length, (el) => el.child(div().text_size(12).text_color(t.dim).child("Nothing waiting")))
         .children(cards.map((c) => this.card(c))));

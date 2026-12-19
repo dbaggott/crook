@@ -14,13 +14,11 @@ import (
 // that the core and its surfaces exchange.
 const ProtocolVersion = 2
 
-// AskLabelVersion is the version of the `inbox.ask` label.
-const AskLabelVersion = 1
+// LabelVersion is the version of the `crook` label, which is the contract's
+// version: a change to any part of the label changes it.
+const LabelVersion = 2
 
-// PromptLabelVersion is the version of the `inbox.prompt` label.
-const PromptLabelVersion = 1
-
-// ItemList is what `dnbg-inbox ls --json` prints and the server answers.
+// ItemList is what `crook ls --json` prints and the server answers.
 type ItemList struct {
 	Version int    `json:"version"`
 	Items   []Item `json:"items"`
@@ -150,8 +148,8 @@ type Target struct {
 	URL      string `json:"url,omitempty"`
 }
 
-// AskLabel is the JSON an agent's workflow writes to the `inbox.ask` label.
-type AskLabel struct {
+// Label is the JSON an agent's workflow writes to the `crook` label.
+type Label struct {
 	Version int    `json:"version"`
 	Writer  string `json:"writer"`
 	// Pid is the terminal's foreground pid when the writer wrote the label:
@@ -162,9 +160,11 @@ type AskLabel struct {
 	Turn  uint64     `json:"turn"`
 	Ended bool       `json:"ended"`
 	Asks  []LabelAsk `json:"asks"`
+	// Prompt is the prompt the agent's harness showed in turn Turn, if any.
+	Prompt *Prompt `json:"prompt,omitempty"`
 }
 
-// LabelAsk is one ask in an `inbox.ask` label.
+// LabelAsk is one ask in a `crook` label.
 type LabelAsk struct {
 	Kind    string   `json:"kind"`
 	Text    string   `json:"text"`
@@ -178,13 +178,9 @@ type LabelAsk struct {
 	ID string `json:"id,omitempty"`
 }
 
-// PromptLabel is the JSON an agent's workflow writes to the `inbox.prompt`
-// label just before its harness shows a prompt.
-type PromptLabel struct {
-	Version int    `json:"version"`
-	Writer  string `json:"writer"`
-	// Pid is as in AskLabel.
-	Pid int `json:"pid"`
+// Prompt is a prompt's questions, which a writer puts in its label just before
+// its harness shows the prompt.
+type Prompt struct {
 	// ID is the harness's id of the tool call that shows the prompt.
 	ID        string           `json:"id"`
 	Questions []PromptQuestion `json:"questions"`
@@ -233,7 +229,7 @@ type Answer struct {
 	Option string `json:"option,omitempty"`
 }
 
-// ActResult is what `dnbg-inbox act` prints and the server answers a press
+// ActResult is what `crook act` prints and the server answers a press
 // with.
 type ActResult struct {
 	Version int    `json:"version"`

@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dbaggott/crook/protocol/item-list.schema.json",
-  "title": "dnbg-inbox item list",
-  "description": "What `dnbg-inbox ls --json` prints and `dnbg-inbox serve` answers to GET /v2/cards: one item, a card, for each agent that needs the operator.",
+  "title": "crook item list",
+  "description": "What `crook ls --json` prints and `crook serve` answers to GET /v2/cards: one item, a card, for each agent that needs the operator.",
   "type": "object",
   "required": ["version", "items"],
   "additionalProperties": false,
@@ -91,7 +91,7 @@
         "id": { "type": "string", "minLength": 1 },
         "label": { "type": "string" },
         "kind": {
-          "description": "navigate: the surface runs it. effect: the surface runs `dnbg-inbox act <item-id> <action-id>`, with --ask <key> for an ask's action.",
+          "description": "navigate: the surface runs it. effect: the surface runs `crook act <item-id> <action-id>`, with --ask <key> for an ask's action.",
           "enum": ["navigate", "effect"]
         },
         "input": {

@@ -47,7 +47,7 @@ test("the same terminal id on two machines is two agents", () => {
 });
 
 test("a list of another protocol version says which side to update", () => {
-  assert.throws(() => parseItemList(JSON.stringify({ version: 1, items: [] })), /older than this mod. Update dnbg-inbox there/);
+  assert.throws(() => parseItemList(JSON.stringify({ version: 1, items: [] })), /older than this mod. Update crook there/);
   assert.throws(() => parseItemList(JSON.stringify({ version: 3, items: [] })), /newer than this mod. Update the mod/);
   assert.throws(() => parseItemList("{}"), /not an item list/);
   assert.throws(() => parseItemList("not json"));
@@ -216,7 +216,7 @@ test("Jump goes to the terminal as Herdr here names it; Open to the URL", () => 
 });
 
 test("Jump focuses an agent a pane shows and peeks at one no pane shows", () => {
-  const shown = [{ pane: "p1", terminal: "t2" }, { pane: "p2", terminal: "vps/t9" }, { pane: "p3", terminal: null, mod: "dnbg-inbox" }];
+  const shown = [{ pane: "p1", terminal: "t2" }, { pane: "p2", terminal: "vps/t9" }, { pane: "p3", terminal: null, mod: "crook" }];
   assert.equal(showCommand("t2", shown), "agent.focus");
   assert.equal(showCommand("vps/t9", shown), "agent.focus");
   assert.equal(showCommand("t3", shown), "terminal.peek");
@@ -248,7 +248,7 @@ test("a message on an ok result is kept for the card", () => {
 
 test("an act that printed no result is an error showing what it said on stderr", () => {
   assert.deepEqual(actOutcome({ code: 2, stdout: "", stderr: "usage: ...\n" }), { result: "error", refetch: false, message: "usage: ..." });
-  assert.deepEqual(actOutcome({ code: 1, stdout: "", stderr: "" }), { result: "error", refetch: false, message: "dnbg-inbox act exited 1" });
+  assert.deepEqual(actOutcome({ code: 1, stdout: "", stderr: "" }), { result: "error", refetch: false, message: "crook act exited 1" });
 });
 
 test("an act whose output is not a result object is an error showing what it said on stderr", () => {
@@ -369,7 +369,7 @@ test("a banner's click shows the terminal through herdr-app, quoted for the shel
 
 test("a refused notifier says to allow it, another failure says what it printed", () => {
   assert.equal(notifierFailure({ code: 0, stderr: "" }), null);
-  assert.match(notifierFailure({ code: 3, stderr: "" }), /System Settings → Notifications → Herdr Inbox/);
+  assert.match(notifierFailure({ code: 3, stderr: "" }), /System Settings → Notifications → Crook/);
   assert.equal(notifierFailure({ code: 5, stderr: "refused\n" }), "refused");
   assert.equal(notifierFailure({ code: 5, stderr: "" }), "the notifier exited 5");
 });
@@ -440,7 +440,7 @@ test("a subject's line names the issues it closes, by number in its own reposito
 test("an agent's place drops the space when it repeats the title", () => {
   assert.equal(whereLine("dnbg-plugins / 1", "dnbg-plugins"), "tab 1");
   assert.equal(whereLine("dnbg-plugins / fix login", "dnbg-plugins"), "fix login");
-  assert.equal(whereLine("dnbg-plugins / 1", "Herdr inbox"), "dnbg-plugins / 1");
+  assert.equal(whereLine("dnbg-plugins / 1", "crook"), "dnbg-plugins / 1");
   assert.equal(whereLine("a / b / 2", "a / b"), "tab 2");
   assert.equal(whereLine("", "x"), "");
 });
