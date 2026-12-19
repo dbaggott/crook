@@ -20,7 +20,7 @@ export function qualify(machine, address) {
   return machine == null ? address : `${machine}/${address}`;
 }
 
-// The machines to ask `dnbg-inbox ls`: those with an agent among Herdr's
+// The machines to ask `crook ls`: those with an agent among Herdr's
 // terminals. A terminal is an agent when its program reports a status.
 export function agentMachines(terminals) {
   const machines = new Set();
@@ -42,8 +42,8 @@ export function parseItemList(stdout) {
   const list = JSON.parse(stdout);
   const version = list?.version;
   if (!Number.isInteger(version)) throw new Error("not an item list");
-  if (version > PROTOCOL_VERSION) throw new Error("its dnbg-inbox is newer than this mod. Update the mod, as crook's README says.");
-  if (version < PROTOCOL_VERSION) throw new Error("its dnbg-inbox is older than this mod. Update dnbg-inbox there, as crook's README says.");
+  if (version > PROTOCOL_VERSION) throw new Error("its crook is newer than this mod. Update the mod, as crook's README says.");
+  if (version < PROTOCOL_VERSION) throw new Error("its crook is older than this mod. Update crook there, as its README says.");
   if (!Array.isArray(list.items)) throw new Error("not an item list");
   return list.items;
 }
@@ -172,7 +172,7 @@ export function showCommand(terminal, panes) {
   return panes.some((p) => p.terminal === terminal) ? "agent.focus" : "terminal.peek";
 }
 
-// The argv for `dnbg-inbox act`. A press is { ask?, action, text?, answers? }:
+// The argv for `crook act`. A press is { ask?, action, text?, answers? }:
 // the key of the ask whose button it is, what the operator typed for a button
 // that takes text, and the answers Send delivers, as filledIn has them.
 export function actArgs(itemId, { ask, action, text, answers }) {
@@ -199,7 +199,7 @@ export function actOutcome({ code, stdout, stderr }) {
     result = null;
   }
   if (typeof result !== "object" || result === null) {
-    return { result: "error", refetch: false, message: stderr.trim() || `dnbg-inbox act exited ${code}` };
+    return { result: "error", refetch: false, message: stderr.trim() || `crook act exited ${code}` };
   }
   if (result.result === "stale") return { result: "stale", refetch: true, message: result.message ?? null };
   const ok = result.result === "ok";
@@ -234,7 +234,7 @@ export function badgeText(count) {
 
 // Every banner the inbox posts is in a group named for its card's key, so
 // the inbox's banners are the groups with this prefix, whoever posted them.
-export const BANNER_GROUP_PREFIX = "dnbg-inbox-";
+export const BANNER_GROUP_PREFIX = "crook-";
 
 export function bannerGroup(key) {
   return BANNER_GROUP_PREFIX + key;
@@ -307,7 +307,7 @@ export function bannerArgs(card, click) {
 // inbox's failures: null when it succeeded.
 export function notifierFailure({ code, stderr }) {
   if (code === 0) return null;
-  if (code === 3) return "Notifications are not allowed for Herdr Inbox. Allow them in System Settings → Notifications → Herdr Inbox.";
+  if (code === 3) return "Notifications are not allowed for Crook. Allow them in System Settings → Notifications → Crook.";
   return stderr.trim() || `the notifier exited ${code}`;
 }
 

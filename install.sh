@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Installs or updates dnbg-inbox on this machine from a checkout of this repo:
+# Installs or updates crook on this machine from a checkout of this repo:
 # builds the core into a folder on the login shell's PATH and, where Herdr is
 # installed, links the mod into Herdr's mods folder, docks it and installs
 # the banner notifier. Run it again after pulling; every step is safe to
 # repeat.
 #
 # --serve also sets up the server for a phone, on macOS: it records this
-# machine's Tailscale login as the operator's, runs `dnbg-inbox serve` as a
+# machine's Tailscale login as the operator's, runs `crook serve` as a
 # launchd agent and publishes it on the tailnet. Once it is set up, every run
 # restarts it with the new core.
 #
@@ -15,19 +15,19 @@
 # pointing at nothing. --here installs from the checkout this script is in,
 # for trying a branch.
 #
-#   install-inbox.sh [--here] [--serve] [--layout <name>]
+#   install.sh [--here] [--serve] [--layout <name>]
 #
-# DNBG_INBOX_BIN names the folder for the core, ~/.local/bin by default (not
+# CROOK_BIN names the folder for the core, ~/.local/bin by default (not
 # GOBIN, which version managers set to a folder of their own). --layout is
 # the Herdr layout dock.sh docks the inbox in, herdr-inbox by default.
-# DNBG_INBOX_HERDR_APP names Herdr's app bundle, /Applications/Herdr.app by
-# default, and DNBG_INBOX_TAILSCALE_APP the Tailscale app's own command, for
+# CROOK_HERDR_APP names Herdr's app bundle, /Applications/Herdr.app by
+# default, and CROOK_TAILSCALE_APP the Tailscale app's own command, for
 # tests.
 # Exits 0 when every step is done, 1 when one is left for you (each says
 # what to do), 2 on a usage error.
 set -euo pipefail
 
-usage() { echo "usage: install-inbox.sh [--here] [--serve] [--layout <name>]" >&2; exit 2; }
+usage() { echo "usage: install.sh [--here] [--serve] [--layout <name>]" >&2; exit 2; }
 
 here=$(cd "$(dirname "$0")" && pwd)
 from_main=true
@@ -51,29 +51,29 @@ if $from_main; then
   if [ -n "$main" ] && [ -d "$main/core" ]; then
     src=$main
   else
-    echo "install-inbox.sh: found no main checkout with core/; pull it, or run with --here to install from $here" >&2
+    echo "install.sh: found no main checkout with core/; pull it, or run with --here to install from $here" >&2
     exit 1
   fi
 fi
 
 left=0
-say() { echo "install-inbox.sh: $*"; }
-todo() { echo "install-inbox.sh: TODO: $*" >&2; left=1; }
+say() { echo "install.sh: $*"; }
+todo() { echo "install.sh: TODO: $*" >&2; left=1; }
 
 # The core. Herdr, started from the Dock or Finder, runs programs with the
 # login shell's PATH, so the core and hc must be on that one.
-bin=${DNBG_INBOX_BIN:-$HOME/.local/bin}
-command -v go >/dev/null || { echo "install-inbox.sh: go is not on PATH" >&2; exit 1; }
+bin=${CROOK_BIN:-$HOME/.local/bin}
+command -v go >/dev/null || { echo "install.sh: go is not on PATH" >&2; exit 1; }
 mkdir -p "$bin"
-(cd "$src/core" && GOBIN="$bin" go install ./cmd/dnbg-inbox)
-say "installed $bin/dnbg-inbox from $src"
+(cd "$src/core" && GOBIN="$bin" go install ./cmd/crook)
+say "installed $bin/crook from $src"
 # Between markers, so that what the login shell's startup files print is not
 # taken for part of the PATH.
 # shellcheck disable=SC2016 # expanded by the login shell
 login_path=$("${SHELL:-/bin/zsh}" -lc 'printf "\n<path>%s</path>\n" "$PATH"' | sed -n 's|^<path>\(.*\)</path>$|\1|p')
 case ":$login_path:" in
   *":$bin:"*) ;;
-  *) todo "$bin is not on your login shell's PATH; add it, or rerun with DNBG_INBOX_BIN set to a folder that is" ;;
+  *) todo "$bin is not on your login shell's PATH; add it, or rerun with CROOK_BIN set to a folder that is" ;;
 esac
 PATH=$login_path command -v hc >/dev/null || todo "Herdr's hc is not on your login shell's PATH"
 PATH=$login_path command -v gh >/dev/null || todo "gh is not on your login shell's PATH; cards about pull requests need it"
@@ -82,7 +82,7 @@ PATH=$login_path command -v gh >/dev/null || todo "gh is not on your login shell
 # core/serve), and Tailscale publishes it on the tailnet at serve_https_port.
 serve_port=8737
 serve_https_port=8738
-serve_label=dev.dnbg.inbox-server
+serve_label=dev.dnbg.crook-server
 serve_plist="$HOME/Library/LaunchAgents/$serve_label.plist"
 # Seconds launchd gives the server to finish a running press before it kills
 # it: far longer than a merge takes.
@@ -93,7 +93,7 @@ serve_exit_timeout=300
 # it. A file that is not a JSON object is replaced.
 record_access() {
   local file current new
-  file="${XDG_CONFIG_HOME:-$HOME/.config}/dnbg-inbox/config.json"
+  file="${XDG_CONFIG_HOME:-$HOME/.config}/crook/config.json"
   current=$(jq -c objects "$file" 2>/dev/null) || true
   [ -n "$current" ] || current='{}'
   mkdir -p "$(dirname "$file")" &&
@@ -115,7 +115,7 @@ write_plist() {
 <dict>
   <key>Label</key><string>$serve_label</string>
   <key>ProgramArguments</key>
-  <array><string>$(xml "$bin/dnbg-inbox")</string><string>serve</string></array>
+  <array><string>$(xml "$bin/crook")</string><string>serve</string></array>
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key><string>$(xml "$login_path")</string>
@@ -125,7 +125,7 @@ write_plist() {
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ExitTimeOut</key><integer>$serve_exit_timeout</integer>
-  <key>StandardErrorPath</key><string>$(xml "$HOME/Library/Logs/dnbg-inbox-server.log")</string>
+  <key>StandardErrorPath</key><string>$(xml "$HOME/Library/Logs/crook-server.log")</string>
 </dict>
 </plist>
 XML
@@ -185,7 +185,7 @@ set_up_server() {
   local ts status="" access="" login host
   if $serve; then
     command -v jq >/dev/null || { todo "the server's setup needs jq"; return; }
-    ts=$(PATH=$login_path command -v tailscale) || ts=${DNBG_INBOX_TAILSCALE_APP:-/Applications/Tailscale.app/Contents/MacOS/Tailscale}
+    ts=$(PATH=$login_path command -v tailscale) || ts=${CROOK_TAILSCALE_APP:-/Applications/Tailscale.app/Contents/MacOS/Tailscale}
     [ -x "$ts" ] || { todo "the server needs Tailscale; install it and run this again with --serve"; return; }
     # A tagged machine has no user, so its login is nobody's.
     if ! status=$("$ts" status --json) || ! access=$(jq -er '
@@ -198,10 +198,10 @@ set_up_server() {
     record_access "$login" "$host" || { todo "could not record the server's access in config.json"; return; }
   fi
   if ! write_plist || ! start_server; then
-    todo "the server did not start; see ~/Library/Logs/dnbg-inbox-server.log, then run this again"
+    todo "the server did not start; see ~/Library/Logs/crook-server.log, then run this again"
     return
   fi
-  say "the server runs $bin/dnbg-inbox"
+  say "the server runs $bin/crook"
   if $serve; then publish_server "$ts" "$status" "$host"; fi
 }
 
@@ -211,7 +211,7 @@ elif $serve || [ -f "$serve_plist" ]; then
   set_up_server
 fi
 
-if [ ! -d "${DNBG_INBOX_HERDR_APP:-/Applications/Herdr.app}" ]; then
+if [ ! -d "${CROOK_HERDR_APP:-/Applications/Herdr.app}" ]; then
   say "Herdr is not installed here, so the core is all this machine needs"
   exit "$left"
 fi
@@ -220,10 +220,10 @@ PATH=$login_path command -v herdr-app >/dev/null || { todo "herdr-app is not on 
 
 # The mod.
 mods="${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods"
-link="$mods/dnbg-inbox"
+link="$mods/crook"
 target="$src/surfaces/herdr-mod"
 if [ -e "$link" ] && [ ! -L "$link" ]; then
-  echo "install-inbox.sh: $link is not a symlink; move it away and run this again" >&2
+  echo "install.sh: $link is not a symlink; move it away and run this again" >&2
   exit 1
 fi
 old=$(readlink "$link" 2>/dev/null || true)
@@ -242,7 +242,7 @@ if ! "$target/dock.sh" "$layout"; then
 fi
 
 # The banner notifier, once per Mac.
-if [ -d "$HOME/Applications/Herdr Inbox.app" ]; then
+if [ -d "$HOME/Applications/Crook.app" ]; then
   say "the banner notifier is installed; after updating terminal-notifier or Herdr, run $target/notifier.sh"
 elif ! command -v terminal-notifier >/dev/null; then
   todo "for banners, run: brew install terminal-notifier && $target/notifier.sh"
