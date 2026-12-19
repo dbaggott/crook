@@ -71,7 +71,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
-import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material3.SwipeToDismissBoxDefaults
+import androidx.compose.material3.SwipeToDismissBoxState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -644,7 +645,9 @@ private fun dismissOf(card: Card): Action? = card.item.actions.find { it.id == "
  */
 @Composable
 private fun Swiped(card: Card, moves: Moves, settings: Settings, onSwipe: (Card, Swipe) -> Unit, content: @Composable () -> Unit) {
-    val state = rememberSwipeToDismissBoxState()
+    // Not saved: a card that comes back, as after Undo, comes back in place rather than swiped.
+    val threshold = SwipeToDismissBoxDefaults.positionalThreshold
+    val state = remember { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, threshold) }
     val scope = rememberCoroutineScope()
     val touch = rememberTouch(moves, itemKey(card))
     fun swipeOf(value: SwipeToDismissBoxValue) = if (value == SwipeToDismissBoxValue.StartToEnd) settings.swipeRight else settings.swipeLeft

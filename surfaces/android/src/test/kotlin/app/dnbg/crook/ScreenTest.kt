@@ -32,6 +32,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeUp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -51,6 +53,7 @@ class ScreenTest {
     val screen = createAndroidComposeRule<ComponentActivity>()
 
     private var machines by mutableStateOf(emptyList<Machine>())
+    private var settings by mutableStateOf(Settings())
 
     /** Each press: its card's id, its ask's key or null, its action, and its text or answers. */
     private val presses = mutableListOf<List<Any?>>()
@@ -84,6 +87,7 @@ class ScreenTest {
                     on = handlers,
                     onReplace = { host, to -> replaced += host to to },
                     now = { 0 },
+                    settings = SettingsHandlers(settings, change = { settings = it(settings) }),
                 )
             }
         }
@@ -256,6 +260,103 @@ class ScreenTest {
         settle()
         screen.onNodeWithContentDescription("Wake").performClick()
         assertEquals(listOf(item.id), wakes)
+    }
+
+    /** Swipes the card whose agent is titled [title] across the screen, to the right, or else to the left. */
+    private fun swipeCard(title: String, toRight: Boolean) {
+        val y = screen.onNodeWithText(title).fetchSemanticsNode().boundsInRoot.center.y
+        screen.onRoot().performTouchInput {
+            val (from, to) = Offset(left + 40f, y) to Offset(right - 40f, y)
+            if (toRight) swipe(from, to) else swipe(to, from)
+        }
+        screen.waitForIdle()
+    }
+
+    /** Lets the offer to undo a swipe end. */
+    private fun offerEnds() {
+        screen.mainClock.advanceTimeBy(10_000)
+        screen.waitForIdle()
+    }
+
+    @Test
+    fun `a right swipe snoozes for the set length, and a left one dismisses once the offer to undo ends`() {
+        val item = show("item-list.json", "turn")
+        val title = agentTitle(item.agent)
+        swipeCard(title, toRight = true)
+        assertEquals(listOf(60 * 60_000L), snoozes)
+        screen.onNodeWithText("Snoozed for 1 hour").assertIsDisplayed()
+        offerEnds()
+        settle()
+        swipeCard(title, toRight = false)
+        screen.onNodeWithText("Dismissed").assertIsDisplayed()
+        screen.onNodeWithText(title).assertDoesNotExist()
+        assertTrue(presses.isEmpty())
+        offerEnds()
+        assertEquals(listOf(listOf(item.id, null, "dismiss", null)), presses)
+    }
+
+    @Test
+    fun `Undo brings a swiped card back, and an undone dismiss presses nothing`() {
+        val item = show("item-list.json", "turn")
+        val title = agentTitle(item.agent)
+        swipeCard(title, toRight = false)
+        click("Undo")
+        screen.onNodeWithText(title).assertIsDisplayed()
+        offerEnds()
+        assertTrue(presses.isEmpty())
+        settle()
+        swipeCard(title, toRight = true)
+        click("Undo")
+        assertEquals(listOf(item.id), wakes)
+    }
+
+    @Test
+    fun `a dismiss swipe on a card with no Dismiss snoozes it and presses nothing`() {
+        val item = show("item-list.json", "blocked-b8140e27")
+        swipeCard(agentTitle(item.agent), toRight = false)
+        screen.onNodeWithText("Snoozed for 1 hour, since it can't be dismissed now").assertIsDisplayed()
+        offerEnds()
+        assertEquals(listOf(60 * 60_000L), snoozes)
+        assertTrue(presses.isEmpty())
+    }
+
+    @Test
+    fun `a dismiss swipe on a card whose buttons are off snoozes it and presses nothing`() {
+        val item = show("item-list.json", "turn") { it.copy(link = Link.Failed("Unable to resolve host")) }
+        swipeCard(agentTitle(item.agent), toRight = false)
+        offerEnds()
+        assertEquals(listOf(60 * 60_000L), snoozes)
+        assertTrue(presses.isEmpty())
+    }
+
+    @Test
+    fun `the settings say what each swipe does and how long a snooze lasts`() {
+        settings = Settings(swipeRight = Swipe.NONE, swipeLeft = Swipe.SNOOZE)
+        val item = show("item-list.json", "turn")
+        val title = agentTitle(item.agent)
+        swipeCard(title, toRight = true)
+        offerEnds()
+        assertTrue(snoozes.isEmpty())
+        icon("Settings")
+        screen.onNodeWithText("1 hour").performClick()
+        click("15 minutes")
+        assertEquals(15 * 60_000L, settings.snooze)
+        icon("Inbox")
+        settle()
+        swipeCard(title, toRight = false)
+        assertEquals(listOf(15 * 60_000L), snoozes)
+    }
+
+    @Test
+    fun `a swipe that starts just after the card moved is not taken`() {
+        val (first, second) = showTwo()
+        list(second)
+        swipeCard(agentTitle(second.agent), toRight = true)
+        offerEnds()
+        assertTrue(snoozes.isEmpty())
+        settle()
+        swipeCard(agentTitle(second.agent), toRight = true)
+        assertEquals(1, snoozes.size)
     }
 
     @Test

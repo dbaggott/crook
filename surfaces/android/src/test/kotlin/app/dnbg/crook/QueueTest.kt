@@ -22,6 +22,20 @@ class QueueTest {
     }
 
     @Test
+    fun `a card's category is the most urgent of its asks' kinds`() {
+        fun of(vararg kinds: String) = categoryOf(cards.items.first().copy(asks = kinds.map { Ask(it, it, "", actions = emptyList()) }))
+        assertEquals(Category.WAITING, of("blocked"))
+        assertEquals(Category.WAITING, of("error"))
+        assertEquals(Category.WAITING, of("question"))
+        assertEquals(Category.WAITING, of("check"))
+        assertEquals(Category.UNKNOWN, of("stopped"))
+        assertEquals(Category.DONE, of("merge"))
+        assertEquals(Category.DONE, of("merge", "merge"))
+        assertEquals(Category.WAITING, of("merge", "question"))
+        assertEquals(Category.UNKNOWN, of("merge", "stopped"))
+    }
+
+    @Test
     fun `an ask's buttons have Merge first`() {
         assertEquals(listOf("merge", "open"), orderActions(cards.ask("90aecfa2").actions).map { it.id })
     }
