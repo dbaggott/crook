@@ -939,9 +939,9 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
                 if (closing && close != null) {
                     AlertDialog(
                         onDismissRequest = { closing = false },
-                        title = { Text("Close ${agentTitle(item.agent)}?") },
-                        text = { Text("This ends the agent and removes its terminal. It can't be undone.") },
-                        confirmButton = { TextButton({ closing = false; on.press(host, item, null, close, Input()) }) { Text("Close") } },
+                        title = { Text("Close this agent's terminal?") },
+                        text = { Text("The agent stops and its terminal is removed. This can't be undone.") },
+                        confirmButton = { TextButton({ closing = false; on.press(host, item, null, close, Input()) }) { Text(close.label) } },
                         dismissButton = { TextButton({ closing = false }) { Text("Cancel") } },
                     )
                 }
