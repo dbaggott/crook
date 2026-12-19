@@ -42,6 +42,8 @@ type fakeHC struct {
 	slowKill int
 	// failRemove makes rm fail.
 	failRemove bool
+	// failAfterKill makes every call on a terminal fail once it is killed.
+	failAfterKill bool
 	// machines are the machines added to this one, which `ls` lists; with
 	// none, `ls` leaves the key out, as hc does.
 	machines []string
@@ -134,6 +136,7 @@ func (f *fakeHC) Run(_ context.Context, args ...string) ([]byte, error) {
 		}
 		return []byte(`{"started":null,"status":null,"turn":0}`), nil
 	case "kill":
+		f.fail[args[3]] = f.failAfterKill
 		t.Status = nil
 		if f.slowKill == 0 {
 			t.Foreground = nil

@@ -251,7 +251,10 @@ func (in *Inbox) closeTerminal(ctx context.Context, address string) error {
 		if herdr.IsNotFound(err) {
 			return nil
 		}
-		if err == nil && t.Pid() == 0 {
+		if err != nil {
+			return fmt.Errorf("the agent was ended, but its terminal could not be read: %w", err)
+		}
+		if t.Pid() == 0 {
 			break
 		}
 		if !time.Now().Before(deadline) {

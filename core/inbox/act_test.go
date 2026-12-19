@@ -239,4 +239,11 @@ func TestCloseWaitsForTheTerminal(t *testing.T) {
 	if res.Result != ResultError || !strings.Contains(res.Message, "the agent was ended") {
 		t.Errorf("close = %+v, want an error saying the agent was ended", res)
 	}
+
+	f = newFakeHC(agent("t1", StateDone, 7, nil))
+	f.failAfterKill = true
+	res = f.inbox().Act(t.Context(), Press{ItemID: items(t, f)[0].ID, ActionID: ActClose})
+	if res.Result != ResultError || !strings.Contains(res.Message, "could not be read") || !strings.Contains(res.Message, "fake failure") {
+		t.Errorf("close = %+v, want hc's own error", res)
+	}
 }
