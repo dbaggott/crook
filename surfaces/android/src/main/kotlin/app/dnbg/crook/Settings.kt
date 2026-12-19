@@ -5,31 +5,58 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.updateAndGet
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 
 enum class Theme(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
 
 /** How a card's notification gets the operator's attention. */
 enum class Alert(val label: String) { SOUND("Sound"), SILENT("Silent"), OFF("Off") }
 
-/** What a machine changes of how all machines' cards notify: null keeps what all do. */
+/** What a swipe across a card does. */
+enum class Swipe(val label: String) { SNOOZE("Snooze"), DISMISS("Dismiss"), NONE("Nothing") }
+
+/** [alerts] with [category]'s set to [alert], or taken out when that is null. */
+private fun alerting(alerts: Map<Category, Alert>, category: Category, alert: Alert?) =
+    if (alert == null) alerts - category else alerts + (category to alert)
+
+/** What a machine changes of how all machines' cards notify, by category: what it leaves out is as all do. */
 @Serializable
-data class MachineSettings(val alert: Alert? = null, val sound: String? = null)
+data class MachineSettings(val alerts: Map<Category, Alert> = emptyMap(), val sound: String? = null) {
+    /** With [category]'s own alert set to [alert], or, when that is null, to all machines'. */
+    fun alerting(category: Category, alert: Alert?) = copy(alerts = alerting(alerts, category, alert))
+}
 
 /**
- * The operator's choices, with [machines] overriding [alert] and [sound] for a
- * machine. A sound is the URI of one Android can play, null for Android's
- * default notification sound.
+ * The operator's choices. A card's alert is its machine's own for its
+ * category in [machines], else its category's in [alerts]; its sound is its
+ * machine's own, else [sound]. A sound is the URI of one Android can play,
+ * null for Android's default notification sound. [snooze] is how long a
+ * swipe's or a notification's Snooze lasts, in milliseconds.
  */
 @Serializable
 data class Settings(
     val theme: Theme = Theme.DARK,
-    val alert: Alert = Alert.SOUND,
+    val alerts: Map<Category, Alert> = mapOf(Category.WAITING to Alert.SOUND, Category.UNKNOWN to Alert.SOUND, Category.DONE to Alert.SILENT),
     val sound: String? = null,
     val machines: Map<String, MachineSettings> = emptyMap(),
+    val swipeRight: Swipe = Swipe.SNOOZE,
+    val swipeLeft: Swipe = Swipe.DISMISS,
+    val snooze: Long = 20 * MINUTE,
 ) {
-    fun alertOf(host: String): Alert = machines[host]?.alert ?: alert
+    // A category the saved settings predate sounds.
+    fun alertOf(category: Category): Alert = alerts[category] ?: Alert.SOUND
+
+    fun alertOf(host: String, category: Category): Alert = machines[host]?.alerts?.get(category) ?: alertOf(category)
+
+    fun alertOf(host: String, card: Item): Alert = alertOf(host, categoryOf(card))
+
+    /** Whether some card of [host] notifies with a sound. */
+    fun sounds(host: String): Boolean = Category.entries.any { alertOf(host, it) == Alert.SOUND }
+
+    /** With all machines' alert for [category] set to [alert]. */
+    fun alerting(category: Category, alert: Alert): Settings = copy(alerts = alerting(alerts, category, alert))
 
     fun soundOf(host: String): String? = machines[host]?.sound ?: sound
 
@@ -44,6 +71,19 @@ data class Settings(
 
     /** With [host]'s own settings moved to [to], as when the machine's address changes. */
     fun renamed(host: String, to: String): Settings = machines[host]?.let { copy(machines = machines - host + (to to it)) } ?: this
+}
+
+/**
+ * [saved] with an alert saved before alerts were by category, by all machines
+ * or by one, as that alert for every category, so that a muted one stays muted.
+ */
+private fun byCategory(saved: JsonObject): JsonObject {
+    fun folded(o: JsonObject): JsonObject {
+        val alert = o["alert"] ?: return o
+        return JsonObject(o - "alert" + ("alerts" to JsonObject(Category.entries.associate { it.name to alert })))
+    }
+    val machines = (saved["machines"] as? JsonObject)?.let { all -> JsonObject(all.mapValues { (_, m) -> (m as? JsonObject)?.let(::folded) ?: m }) }
+    return folded(if (machines == null) saved else JsonObject(saved + ("machines" to machines)))
 }
 
 /** The settings, kept in [file] as they change. */
@@ -62,8 +102,8 @@ class SettingsStore(private val file: File) {
     private fun load(): Settings {
         if (!file.exists()) return Settings()
         return try {
-            wire.decodeFromString(Settings.serializer(), file.readText())
-        } catch (_: SerializationException) {
+            wire.decodeFromJsonElement(Settings.serializer(), byCategory(wire.parseToJsonElement(file.readText()).jsonObject))
+        } catch (_: IllegalArgumentException) {
             // Written by a version of the app whose settings this one can't read.
             Settings()
         }

@@ -65,6 +65,14 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.SwipeToDismissBoxDefaults
+import androidx.compose.material3.SwipeToDismissBoxState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -80,10 +88,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -128,6 +138,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.time.LocalTime
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -189,10 +200,15 @@ fun InboxScreen(
 ) {
     var chosen by rememberSaveable { mutableStateOf(Tab.INBOX) }
     val tab = if (machines.isEmpty()) Tab.MACHINES else chosen
-    val cards = queue(machines, now())
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val latest by rememberUpdatedState(machines)
+    val swipes = remember { Swipes(snackbar, scope) { key -> queue(latest, now()).find { it.key == key } } }
+    val cards = queue(machines, now()).filterNot(swipes::hides)
     val asleep = snoozed(machines, now())
     BackHandler(enabled = chosen != Tab.INBOX) { chosen = Tab.INBOX }
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (machines.isNotEmpty()) {
                 // Shorter than Material's bar, to leave the inbox more room.
@@ -240,7 +256,7 @@ fun InboxScreen(
         // The keyboard covers the bottom bar, so only what it rises above that bar pads the content.
         Box(Modifier.padding(insets).consumeWindowInsets(insets).imePadding().fillMaxSize()) {
             when (tab) {
-                Tab.INBOX -> Pulled(on.refresh) { QueueList(machines, cards, asleep, on, notifying) }
+                Tab.INBOX -> Pulled(on.refresh) { QueueList(machines, cards, asleep, on, notifying, settings.settings) { card, swipe -> swipes.run(card, swipe, settings.settings.snooze, on) } }
                 Tab.MACHINES -> Pulled(on.refresh) { MachineList(machines, onAdd, onReplace, onRemove, on.retry, onVpn, now) }
                 Tab.SETTINGS -> SettingsList(machines, settings, notifying)
             }
@@ -560,7 +576,7 @@ private fun Pulled(refresh: suspend () -> Unit, content: @Composable () -> Unit)
 }
 
 @Composable
-private fun QueueList(machines: List<Machine>, cards: List<Card>, asleep: List<Snoozed>, on: Handlers, notifying: Boolean) {
+private fun QueueList(machines: List<Machine>, cards: List<Card>, asleep: List<Snoozed>, on: Handlers, notifying: Boolean, settings: Settings, onSwipe: (Card, Swipe) -> Unit) {
     val list = rememberLazyListState()
     // How each machine is doing is on the Machines tab, and counted on the tab itself.
     val unsent = machines.flatMap { machine -> machine.left.map { machine.host to it } }
@@ -595,7 +611,9 @@ private fun QueueList(machines: List<Machine>, cards: List<Card>, asleep: List<S
             }
         }
         items(cards, key = ::itemKey) { card ->
-            AgentCard(card, machines.first { it.host == card.key.host }, moves, on)
+            Swiped(card, moves, settings, onSwipe) {
+                AgentCard(card, machines.first { it.host == card.key.host }, moves, on)
+            }
         }
         if (asleep.isNotEmpty()) {
             item(key = SNOOZED) {
@@ -615,6 +633,110 @@ private fun QueueList(machines: List<Machine>, cards: List<Card>, asleep: List<S
     }
 }
 
+/**
+ * Whether a swipe of [swipe] would dismiss [card], whose Dismiss is missing or
+ * off: the card may be stuck, so it snoozes until it changes, since a snooze
+ * reaches no machine.
+ */
+private fun stuck(card: Card, swipe: Swipe): Boolean = swipe == Swipe.DISMISS && dismissOf(card) == null
+
+/** The card's Dismiss, when it has one and its buttons are on. */
+private fun dismissOf(card: Card): Action? = card.item.actions.find { it.id == "dismiss" }?.takeIf { card.enabled }
+
+/**
+ * [content], [card], swiped in either direction as [settings] says, which
+ * [onSwipe] runs. A swipe whose touch began while the card had just moved is
+ * not taken.
+ */
+@Composable
+private fun Swiped(card: Card, moves: Moves, settings: Settings, onSwipe: (Card, Swipe) -> Unit, content: @Composable () -> Unit) {
+    // Not saved: a card that comes back, as after Undo, comes back in place rather than swiped.
+    val threshold = SwipeToDismissBoxDefaults.positionalThreshold
+    val state = remember { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, threshold) }
+    val scope = rememberCoroutineScope()
+    val touch = rememberTouch(moves, itemKey(card))
+    fun swipeOf(value: SwipeToDismissBoxValue) = if (value == SwipeToDismissBoxValue.StartToEnd) settings.swipeRight else settings.swipeLeft
+    SwipeToDismissBox(
+        state,
+        backgroundContent = {
+            val direction = state.dismissDirection
+            if (direction != SwipeToDismissBoxValue.Settled) {
+                val start = direction == SwipeToDismissBoxValue.StartToEnd
+                Box(
+                    Modifier.fillMaxSize().clip(CardDefaults.shape).background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 24.dp),
+                    contentAlignment = if (start) Alignment.CenterStart else Alignment.CenterEnd,
+                ) {
+                    Text(swipeOf(direction).label, color = MaterialTheme.colorScheme.onSecondaryContainer, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        },
+        modifier = touch.modifier,
+        enableDismissFromStartToEnd = settings.swipeRight != Swipe.NONE,
+        enableDismissFromEndToStart = settings.swipeLeft != Swipe.NONE,
+        onDismiss = { value ->
+            scope.launch { state.reset() }
+            if (!touch.early) onSwipe(card, swipeOf(value))
+        },
+    ) { content() }
+}
+
+/**
+ * The cards swiped away: a snooze at once, and a dismiss held until its offer
+ * to undo ends, and pressed only then, so that an undo sends nothing. A held
+ * dismiss whose screen goes before its offer ends is not sent, since it could
+ * no longer be undone. [current] is a card as it is now, or null once it left.
+ */
+private class Swipes(private val snackbar: SnackbarHostState, private val scope: CoroutineScope, private val current: (Key) -> Card?) {
+    private val held = mutableStateListOf<Key>()
+
+    // A held dismiss, once pressed, stays off while its press runs, rather than come back to say so.
+    private val sent = mutableStateListOf<Key>()
+
+    /** Whether [card] is kept off the list: its dismiss is held, or runs. */
+    fun hides(card: Card): Boolean =
+        card.key in held || card.key in sent && card.press?.let { it.action.id == "dismiss" && it.outcome == null } == true
+
+    /** Runs [swipe] on [card] with [on]'s handlers, snoozing for [snooze] milliseconds, and offers to undo it. */
+    fun run(card: Card, swipe: Swipe, snooze: Long, on: Handlers) {
+        if (swipe == Swipe.NONE) return
+        // A new offer ends the one showing, whose dismiss goes now.
+        snackbar.currentSnackbarData?.dismiss()
+        when {
+            stuck(card, swipe) -> snooze(card, UNTIL_CHANGED, "Can't be dismissed now, so snoozed until it changes", on)
+            swipe == Swipe.SNOOZE -> snooze(card, snooze, "Snoozed for ${lengthText(snooze)}", on)
+            else -> {
+                held += card.key
+                scope.launch {
+                    try {
+                        if (offer("Dismissed")) return@launch
+                        // The card may have changed while it was held: what was dismissable may be stuck now.
+                        val now = current(card.key) ?: return@launch
+                        val dismiss = dismissOf(now)
+                        if (dismiss == null) {
+                            snooze(now, UNTIL_CHANGED, "Couldn't be dismissed, so snoozed until it changes", on)
+                        } else {
+                            sent += now.key
+                            on.press(now.key.host, now.item, null, dismiss, Input())
+                        }
+                    } finally {
+                        held -= card.key
+                    }
+                }
+            }
+        }
+    }
+
+    /** Snoozes [card] for [millis], and says [text] with Undo, which wakes it. */
+    private fun snooze(card: Card, millis: Long, text: String, on: Handlers) {
+        on.snooze(card.key.host, card.item, millis)
+        scope.launch { if (offer(text)) on.wake(card.key.host, card.item.id) }
+    }
+
+    /** Says [text] with Undo, and returns whether the operator undid. */
+    private suspend fun offer(text: String): Boolean =
+        snackbar.showSnackbar(text, "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed
+}
+
 private const val SNOOZED = "snoozed"
 private fun snoozedKey(one: Snoozed) = "snoozed ${one.card.key}"
 
@@ -622,7 +744,7 @@ private fun snoozedKey(one: Snoozed) = "snoozed ${one.card.key}"
 @Composable
 private fun SnoozedRow(one: Snoozed, machine: Machine, moves: ButtonMoves, onWake: () -> Unit) {
     val item = one.card.item
-    val stripe = kindColor(item.asks.first().kind).copy(alpha = 0.5f)
+    val stripe = categoryColor(categoryOf(item)).copy(alpha = 0.5f)
     Card(moves.itself.fillMaxWidth(), colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainer)) {
         Row(
             Modifier.fillMaxWidth().drawBehind { drawRect(stripe, size = Size(4.dp.toPx(), size.height)) }.padding(end = 4.dp),
@@ -631,7 +753,7 @@ private fun SnoozedRow(one: Snoozed, machine: Machine, moves: ButtonMoves, onWak
             Column(Modifier.weight(1f).padding(start = 16.dp, top = 12.dp, bottom = 12.dp).alpha(0.8f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(agentTitle(item.agent), style = MaterialTheme.typography.titleSmall)
                 PlaceLine(one.card.key.host, item.agent, machine)
-                Muted("Back at ${timeText(one.until)}")
+                Muted(if (one.until == UNTIL_CHANGED) "Until it changes" else "Back at ${timeText(one.until)}")
             }
             item.actions.find { it.target != null && it.target.url == null }?.let { jump ->
                 JumpButton(one.card.key.host, item, jump, moves.button(jump.id))
@@ -749,7 +871,7 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
     fun filled() {
         if (send != null) on.fill(host, item, send, filledIn(item, filling.chosen, filling.texts))
     }
-    val stripe = kindColor(item.asks.first().kind)
+    val stripe = categoryColor(categoryOf(item))
     Card(buttons.itself.fillMaxWidth(), colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceBright)) {
         Column(
             Modifier
@@ -1152,11 +1274,11 @@ private fun timeText(at: Long): String {
     return DateUtils.formatDateTime(LocalContext.current, at, DateUtils.FORMAT_SHOW_TIME or date)
 }
 
-// An agent blocked or failed is stuck; an ask its workflow wrote is the
-// accent; one that stopped without declaring anything recedes.
+// An agent that can't go on is the alarm; one that stopped without
+// declaring anything recedes; work ready to wrap up is the accent.
 @Composable
-private fun kindColor(kind: String): Color = when (kind) {
-    "blocked", "error" -> MaterialTheme.colorScheme.error
-    "stopped" -> MaterialTheme.colorScheme.outline
-    else -> MaterialTheme.colorScheme.primary
+private fun categoryColor(category: Category): Color = when (category) {
+    Category.WAITING -> MaterialTheme.colorScheme.error
+    Category.UNKNOWN -> MaterialTheme.colorScheme.outline
+    Category.DONE -> MaterialTheme.colorScheme.primary
 }

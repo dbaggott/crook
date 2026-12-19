@@ -133,6 +133,24 @@ fun rememberMoves(list: LazyListState, keys: Set<Any>): Moves {
     return moves
 }
 
+/** Whether the last touch on what [modifier] goes on began while the item [key] had just moved, so that a swipe it starts is not taken. */
+class Touch(private val moves: Moves, private val key: Any) {
+    var early = false
+        private set
+
+    val modifier = Modifier.pointerInput(this) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.changes.any { it.changedToDown() }) early = moves.settling(key)
+            }
+        }
+    }
+}
+
+@Composable
+fun rememberTouch(moves: Moves, key: Any): Touch = remember(moves, key) { Touch(moves, key) }
+
 /** The moves of the buttons [ids] of the item [key]. */
 @Composable
 fun rememberButtonMoves(moves: Moves, key: Any, ids: Set<String>): ButtonMoves {

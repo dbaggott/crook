@@ -18,6 +18,28 @@ data class Card(
     val drafts: List<Unsent>,
 )
 
+/**
+ * How much a card needs of the operator, most first: the surface groups the
+ * core's kinds into these.
+ */
+enum class Category(val label: String) {
+    /** The agent can't go on until the operator answers. */
+    WAITING("Waiting on you"),
+    /** The agent's turn ended without saying what it needs. */
+    UNKNOWN("Stopped"),
+    /** The work is ready to wrap up. */
+    DONE("Done"),
+}
+
+/** The category of a card: the most urgent of its asks'. A kind the app does not know waits on the operator. */
+fun categoryOf(card: Item): Category = card.asks.minOfOrNull { ask ->
+    when (ask.kind) {
+        "stopped" -> Category.UNKNOWN
+        "merge" -> Category.DONE
+        else -> Category.WAITING
+    }
+} ?: Category.WAITING
+
 /** Every machine's cards as one queue, in the machines' order and then their lists'. */
 fun queue(machines: List<Machine>, now: Long): List<Card> = machines.flatMap { machine ->
     machine.shown(now).map(machine::card)

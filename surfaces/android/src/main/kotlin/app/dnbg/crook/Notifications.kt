@@ -43,9 +43,6 @@ private const val MISSED_TAG = "missed"
 /** The id of a notification's own Snooze, which no server knows of. */
 const val SNOOZE = "snooze"
 
-/** How long a notification's Snooze lasts. */
-const val SNOOZE_MILLIS = 60 * 60_000L
-
 /**
  * A button of a notification: [action] of the card, or of its ask [ask], with
  * the [option] it answers, or with typed text when [typed].
@@ -60,7 +57,7 @@ data class Button(val label: String, val action: Action, val ask: String? = null
  * do not all fit gets none, since a part of the answers misleads. One that
  * types an answer gets a button only in a place left over.
  */
-fun notificationButtons(card: Item): List<Button> {
+fun notificationButtons(card: Item, snooze: Long): List<Button> {
     val answers = mutableListOf<Button>()
     val merges = card.asks.flatMap { ask -> ask.actions.filter { it.id == "merge" }.map { Button(it.label, it, ask.key) } }
     if (card.asks.size == 1) {
@@ -79,8 +76,8 @@ fun notificationButtons(card: Item): List<Button> {
         answers += merges
     }
     val dismiss = card.actions.filter { it.id == "dismiss" }.map { Button(it.label, it) }
-    val snooze = Button("Snooze 1h", Action(SNOOZE, "Snooze", "effect"))
-    return (answers + dismiss + snooze).take(MAX_BUTTONS)
+    val later = Button("Snooze ${lengthText(snooze)}", Action(SNOOZE, "Snooze", "effect"))
+    return (answers + dismiss + later).take(MAX_BUTTONS)
 }
 
 /** The text of [card]'s notification: its asks, numbered when there are several, cut at Android's limit. */
@@ -104,11 +101,13 @@ data class Shown(
     val press: State = State.NONE,
     /** What came of the last press, or that it runs. */
     val result: String? = null,
+    /** How long its Snooze lasts, in milliseconds, as its button says. */
+    val snooze: Long = HOUR,
 ) {
     enum class State { NONE, RUNNING, ENDED }
 
     /** None while a press runs, nor once it ended, until an event shows that the card is still there. */
-    val buttons: List<Button> get() = if (press == State.NONE) notificationButtons(card) else emptyList()
+    val buttons: List<Button> get() = if (press == State.NONE) notificationButtons(card, snooze) else emptyList()
 }
 
 /**
@@ -136,7 +135,7 @@ class Notifications(
     /** The channels the settings post cards to. One not made yet is made as it is first needed. */
     private fun used(): Set<String> {
         val now = settings()
-        val alerts = listOf(now.alert) + now.machines.values.mapNotNull { it.alert }
+        val alerts = now.alerts.values + now.machines.values.flatMap { it.alerts.values }
         val sounds = listOf(now.sound) + now.machines.values.map { it.sound }
         return sounds.map(::soundChannel).toSet() + (if (Alert.SILENT in alerts) setOf(SILENT_CHANNEL) else emptySet())
     }
@@ -158,8 +157,7 @@ class Notifications(
                 if (snoozed != null && snoozed.covers(card)) return
                 // An unread card may be any prompt of its agent, so a blocked one that shows stays.
                 if (card.unread && shown?.card?.isBlocked == true) return
-                if (settings().alertOf(host) == Alert.OFF) return
-                post(Shown(host, card, event.time, now()), alert = true)
+                notify(host, card, event.time)
             }
             Event.GONE -> showing[event.agent]?.takeIf { event.time > it.time }?.let(::cancel)
             Event.CURRENT -> showing.values
@@ -185,9 +183,16 @@ class Notifications(
 
     /** Posts [card] of [host], as of [time], with a sound: a snooze of it is up. */
     @Synchronized
-    fun snoozeUp(host: String, card: Item, time: Long) {
-        if (settings().alertOf(host) == Alert.OFF) return
-        post(Shown(host, card, time, now()), alert = true)
+    fun snoozeUp(host: String, card: Item, time: Long) = notify(host, card, time)
+
+    /** Posts [card] of [host], as of [time], as a new notification, unless its alert is Off, which takes away its agent's earlier one. */
+    private fun notify(host: String, card: Item, time: Long) {
+        val settings = settings()
+        if (settings.alertOf(host, card) == Alert.OFF) {
+            showing(host)[card.agent.address]?.let(::cancel)
+            return
+        }
+        post(Shown(host, card, time, now(), snooze = settings.snooze), alert = true)
     }
 
     /** Takes away the notification of [card] of [host], as a snooze does. */
@@ -204,13 +209,13 @@ class Notifications(
 
     /**
      * Brings the notifications in line with the settings: takes away those of
-     * every one of [hosts] whose cards no longer notify, and the channels of
+     * [hosts] whose cards no longer notify, and the channels of
      * sounds no longer chosen once nothing shows on them, since Android takes
      * a channel's notifications away with it.
      */
     @Synchronized
     fun settled(hosts: Collection<String>) {
-        hosts.filter { settings().alertOf(it) == Alert.OFF }.forEach(::forget)
+        hosts.flatMap { showing(it).values }.filter { settings().alertOf(it.host, it.card) == Alert.OFF }.forEach(::cancel)
         val used = used()
         val showing = manager.activeNotifications.map { it.notification.channelId }.toSet()
         manager.notificationChannels
@@ -218,10 +223,10 @@ class Notifications(
             .forEach { manager.deleteNotificationChannel(it.id) }
     }
 
-    /** The channel of [host]'s cards, made when it is the first with its sound. */
-    private fun channelOf(host: String): String {
+    /** The channel of [card] of [host], made when it is the first with its sound. */
+    private fun channelOf(host: String, card: Item): String {
         val now = settings()
-        if (now.alertOf(host) == Alert.SILENT) return SILENT_CHANNEL
+        if (now.alertOf(host, card) == Alert.SILENT) return SILENT_CHANNEL
         val sound = now.soundOf(host)
         val id = soundChannel(sound)
         if (sound != null && manager.getNotificationChannel(id) == null) {
@@ -295,7 +300,7 @@ class Notifications(
         val (host, card) = shown
         val text = notificationText(card)
         val extras = Bundle().apply { putString(EXTRA_SHOWN, wire.encodeToString(Shown.serializer(), shown)) }
-        val built = Notification.Builder(context, channelOf(host))
+        val built = Notification.Builder(context, channelOf(host, card))
             .setSmallIcon(R.drawable.notification)
             .setOnlyAlertOnce(!alert)
             .setContentIntent(

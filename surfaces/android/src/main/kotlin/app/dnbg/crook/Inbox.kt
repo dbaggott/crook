@@ -121,18 +121,34 @@ const val MORNING = 9
 
 /**
  * The snoozes a card offers at [now], by their labels, each as how long it
- * lasts: a few lengths, then until the next [MORNING] in [zone].
+ * lasts: [SNOOZE_LENGTHS], then until the next [MORNING] in [zone].
  */
 fun snoozeChoices(now: Long, zone: ZoneId = ZoneId.systemDefault()): List<Pair<String, Long>> {
     val morning = untilNext(now, MORNING, 0, zone)
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
     val label = if (Instant.ofEpochMilli(now + morning).atZone(zone).toLocalDate() == today) "This morning" else "Tomorrow morning"
-    return listOf(
-        "15 minutes" to 15 * 60_000L,
-        "1 hour" to 60 * 60_000L,
-        "4 hours" to 240 * 60_000L,
-        label to morning,
-    )
+    return SNOOZE_LENGTHS + (label to morning)
+}
+
+const val MINUTE = 60_000L
+const val HOUR = 60 * MINUTE
+
+/** The longest snooze the settings take, in minutes: a week. */
+const val MAX_SNOOZE_MINUTES = 7 * 24 * 60
+
+/** The lengths of snooze a card offers, by their labels, each in milliseconds. */
+val SNOOZE_LENGTHS = listOf(15 * MINUTE, HOUR, 4 * HOUR).map { lengthText(it) to it }
+
+/**
+ * The length of a snooze whose time is never up, and the time it ends: only
+ * its agent moving on, or Wake, ends it.
+ */
+const val UNTIL_CHANGED = Long.MAX_VALUE
+
+/** A snooze length of [millis], such as "20 minutes" or "4 hours": in hours when it is whole hours. */
+fun lengthText(millis: Long): String {
+    val (count, unit) = if (millis % HOUR == 0L) millis / HOUR to "hour" else millis / MINUTE to "minute"
+    return "$count $unit${if (count == 1L) "" else "s"}"
 }
 
 /** How long from [now] until the clock in [zone] next shows [hour]:[minute], today or else tomorrow. */
@@ -569,9 +585,10 @@ class Inbox(
         change(host) { it.fill(item, action, answers) }
     }
 
-    /** Keeps the card [item] of [host], as of [time], away for [millis], unless its agent moves on, and returns when the time is up. */
+    /** Keeps the card [item] of [host], as of [time], away for [millis], unless its agent moves on, and returns when the time is up: [UNTIL_CHANGED] for a length too long to end. */
     fun snooze(host: String, item: Item, millis: Long, time: Long = machine(host)?.list?.time ?: 0): Long {
-        val until = now() + millis
+        val now = now()
+        val until = if (millis >= UNTIL_CHANGED - now) UNTIL_CHANGED else now + millis
         change(host) { it.snooze(item, until, time) }
         return until
     }

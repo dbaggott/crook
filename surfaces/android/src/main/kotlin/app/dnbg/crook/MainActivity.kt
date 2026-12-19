@@ -40,7 +40,8 @@ class MainActivity : ComponentActivity() {
         }
         val snooze = { host: String, item: Item, millis: Long ->
             app.notifications.remove(host, item.id)
-            SnoozeWorker.start(this, host, item.id, inbox.snooze(host, item, millis))
+            val until = inbox.snooze(host, item, millis)
+            if (until != UNTIL_CHANGED) SnoozeWorker.start(this, host, item.id, until)
         }
         val wake = { host: String, id: String ->
             inbox.wake(host, id)

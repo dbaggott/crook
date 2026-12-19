@@ -95,7 +95,7 @@ right whatever an event got wrong.
 | Herdr's labels | `crook`, the agent's, and `crook.hidden`, the dismissed card's id |
 | Server | The registered phones, in a file of their own. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, and the cards last published, all of it a copy it can lose |
 | Herdr mod | Its snoozes, in a value Herdr keeps for it |
-| Android app | Its machines, their last lists, its snoozes, each with its card, what the operator did not get through, and the machines removed that have yet to drop the phone, in its saved file; its settings (theme, how cards notify and with which sound, and each machine's own of those), in a file of their own; its key pair and id; each notification keeps its own card and the time of its event |
+| Android app | Its machines, their last lists, its snoozes, each with its card, what the operator did not get through, and the machines removed that have yet to drop the phone, in its saved file; its settings (theme, how each category of card notifies and with which sound, each machine's own of those, what a swipe each way does, and how long a swiped or notification snooze lasts), in a file of their own; its key pair and id; each notification keeps its own card and the time of its event |
 
 **What the agents are given**, by dnbg-workflow: the closing line its skills
 end a turn on, which says what the turn asks of the operator; the turn hooks
@@ -152,8 +152,8 @@ cards.
   list again, the navigate actions, such as Jump and Open,
   and snoozes, which reach no core. It decides no card and runs no effect.
   For half a second after a button appears or moves other than by scrolling, a
-  surface ignores presses on it, so that a list change does not put another
-  button under a press.
+  surface ignores presses on it, and the app swipes that start on its card, so
+  that a list change does not put another button or card under a press.
 
 ## The contract
 
@@ -371,6 +371,15 @@ crook serve
   and after the second the server also allows the agent to start its turn,
   which the mod asks for itself. A press that was stale or failed leaves the
   card, with the reason and what was filled in.
+- **A swipe in the app is its card's button.** A swiped Dismiss is pressed
+  only once its offer to undo ends, so that an undo sends nothing, and the card
+  stays off while it is held and while its press runs. A held dismiss whose
+  screen goes before its offer ends is not sent, since it could no longer be
+  undone, and its card comes back. A dismiss swipe on a card whose Dismiss is
+  missing or off, at the swipe or when its offer ends, snoozes it instead,
+  since a snooze reaches no machine, with no time limit: such a card may be
+  stuck, so it stays in Snoozed until its agent moves on or the operator wakes
+  it.
 - **What the operator filled in and did not get through stays until a press of
   it goes through or they dismiss it**, with the reason when a press of it was
   stale or failed: on its card while the card is listed, and, once the card has

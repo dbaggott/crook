@@ -392,6 +392,14 @@ class InboxTest {
         }
     }
 
+    @Test
+    fun `a card snoozed until it changes stays away however long, until its agent moves on`() = following("enoki") { inbox ->
+        val item = inbox.read().card("turn").item
+        assertEquals(UNTIL_CHANGED, inbox.snooze("enoki", item, UNTIL_CHANGED))
+        clock += 365L * 24 * 60 * 60_000
+        assertEquals(null, inbox.machines.value.cardOrNull("turn"))
+    }
+
     private fun FakeMachine.drop(key: String) {
         list = list!!.copy(items = list!!.items.filter { !it.id.endsWith(":$key") })
     }

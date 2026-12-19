@@ -95,7 +95,7 @@ class NotificationsTest {
 
     @Test
     fun `notifications are not allowed when a channel the settings post to is blocked`() {
-        settings = Settings(alert = Alert.SILENT)
+        settings = Settings().alerting(Category.WAITING, Alert.SILENT)
         assertTrue(notifications.allowed)
         manager.createNotificationChannel(manager.getNotificationChannel("cards-silent").apply { importance = NotificationManager.IMPORTANCE_NONE })
         assertFalse(notifications.allowed)
@@ -103,14 +103,50 @@ class NotificationsTest {
 
     @Test
     fun `a silent machine's cards show without a sound, and an off one's not at all`() {
-        settings = Settings().machine(HOST) { it.copy(alert = Alert.SILENT) }
+        settings = Settings().machine(HOST) { it.alerting(Category.WAITING, Alert.SILENT) }
         cardEvent(card("w1"))
         assertEquals(NotificationManager.IMPORTANCE_LOW, manager.getNotificationChannel(showing().getValue("t1").channelId).importance)
-        settings = settings.machine(HOST) { it.copy(alert = Alert.OFF) }
+        settings = settings.machine(HOST) { it.alerting(Category.WAITING, Alert.OFF) }
         notifications.settled(listOf(HOST))
         assertEquals(emptyMap<String, Notification>(), showing())
         cardEvent(card("w2"))
         assertEquals(emptyMap<String, Notification>(), showing())
+    }
+
+    @Test
+    fun `a card notifies with its machine's own alert for its category, else all machines', on the channels there were`() {
+        val merge = card("w1", asks = listOf(Ask("m", "merge", "Merge it", actions = emptyList())))
+        fun channelOf(agent: String) = showing().getValue(agent).channelId
+        cardEvent(merge)
+        cardEvent(card("w1", agent = "t2"))
+        assertEquals("cards-silent", channelOf("t1"))
+        assertEquals("cards", channelOf("t2"))
+        settings = Settings().machine(HOST) { it.alerting(Category.DONE, Alert.SOUND) }
+        cardEvent(merge.copy(id = "t1:7:w2:card"))
+        assertEquals("cards", channelOf("t1"))
+        settings = Settings().alerting(Category.DONE, Alert.OFF)
+        notifications.settled(listOf(HOST))
+        assertEquals(setOf("t2"), showing().keys)
+        cardEvent(merge.copy(id = "t1:7:w3:card"))
+        assertEquals(setOf("t2"), showing().keys)
+        assertEquals(setOf("cards", "cards-silent"), manager.notificationChannels.map { it.id }.toSet())
+    }
+
+    @Test
+    fun `an agent's next card in a category that is off takes its earlier notification away`() {
+        settings = Settings().alerting(Category.DONE, Alert.OFF)
+        cardEvent(card("w1"))
+        cardEvent(card("w2", asks = listOf(Ask("m", "merge", "Merge it", actions = emptyList()))))
+        assertEquals(emptyMap<String, Notification>(), showing())
+    }
+
+    @Test
+    fun `a notification's Snooze lasts as long as the settings said when it was posted`() {
+        settings = Settings(snooze = 15 * 60_000L)
+        cardEvent(card("w1"))
+        assertEquals(listOf("Reply", "Dismiss", "Snooze 15 minutes"), labels(showing().getValue("t1")))
+        settings = Settings()
+        assertEquals(15 * 60_000L, shown().snooze)
     }
 
     @Test
@@ -119,7 +155,7 @@ class NotificationsTest {
         val first = showing().getValue("t1")
         assertEquals("orchard", first.extras.getString(Notification.EXTRA_TITLE))
         assertEquals("tab 1 · enoki", first.extras.getCharSequence(Notification.EXTRA_SUB_TEXT).toString())
-        assertEquals(listOf("Reply", "Dismiss", "Snooze 1h"), labels(first))
+        assertEquals(listOf("Reply", "Dismiss", "Snooze 20 minutes"), labels(first))
         assertTrue(first.actions.all { it.isAuthenticationRequired })
         cardEvent(card("w2"))
         assertEquals(setOf("t1"), showing().keys)
@@ -210,21 +246,21 @@ class NotificationsTest {
 
     @Test
     fun `the buttons answer first, then Dismiss, then Snooze`() {
-        fun labelsOf(card: Item) = notificationButtons(card).map { it.label }
+        fun labelsOf(card: Item) = notificationButtons(card, HOUR).map { it.label }
         fun option(n: Int, typed: Boolean = false) = Action("option-$n-aa", "Option $n", "effect", "text".takeIf { typed })
         fun picker(vararg options: Action) = card("w1", asks = listOf(Ask("p", "blocked", "Pick", actions = options.toList())), actions = emptyList())
-        assertEquals(listOf("Reply", "Dismiss", "Snooze 1h"), labelsOf(card("w1")))
-        assertEquals(listOf("Option 1", "Option 2", "Snooze 1h"), labelsOf(picker(option(1), option(2))))
+        assertEquals(listOf("Reply", "Dismiss", "Snooze 1 hour"), labelsOf(card("w1")))
+        assertEquals(listOf("Option 1", "Option 2", "Snooze 1 hour"), labelsOf(picker(option(1), option(2))))
         assertEquals(listOf("Option 1", "Option 2", "Something else"), labelsOf(picker(option(1), option(2), option(3, typed = true).copy(label = "Something else"))))
-        assertEquals(listOf("Snooze 1h"), labelsOf(picker(option(1), option(2), option(3), option(4))))
+        assertEquals(listOf("Snooze 1 hour"), labelsOf(picker(option(1), option(2), option(3), option(4))))
         val answer = Action("answer", "Answer", "effect", "choices")
         val prompt = card("w1", asks = listOf(Ask("q", "blocked", "Fruit?", listOf("Apple", "Banana"), actions = emptyList())), actions = listOf(answer))
         assertEquals(listOf("Apple", "Banana", "Reply"), labelsOf(prompt))
         val merge = Action("merge", "Merge", "effect")
         val several = card("w1", asks = listOf(Ask("a", "question", "One?", actions = emptyList()), Ask("m", "merge", "Merge it", actions = listOf(merge))))
-        assertEquals(listOf("Merge", "Dismiss", "Snooze 1h"), labelsOf(several))
+        assertEquals(listOf("Merge", "Dismiss", "Snooze 1 hour"), labelsOf(several))
         val questions = prompt.copy(asks = prompt.asks + Ask("r", "blocked", "Size?", listOf("S", "M"), actions = emptyList()))
-        assertEquals(listOf("Snooze 1h"), labelsOf(questions))
+        assertEquals(listOf("Snooze 1 hour"), labelsOf(questions))
     }
 
     @Test
