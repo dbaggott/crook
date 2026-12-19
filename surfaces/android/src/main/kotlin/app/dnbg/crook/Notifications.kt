@@ -207,8 +207,10 @@ class Notifications(
             showing(host)[card.agent.address]?.let(::cancel)
             return
         }
-        val quiet = alert == Alert.SOUND && quietEnd() != null
-        if (alert == Alert.SOUND && !quiet) unmark()
+        val end = quietEnd().takeIf { alert == Alert.SOUND }
+        // The card owes its sound until the quiet ends, which no event may say.
+        if (end != null) wakeAt(end) else if (alert == Alert.SOUND) unmark()
+        val quiet = end != null
         post(Shown(host, card, time, now(), snooze = settings.snooze, quiet = quiet), alert = true)
     }
 

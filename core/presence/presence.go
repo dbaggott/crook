@@ -93,8 +93,9 @@ type tracker struct {
 
 // next returns the report reading r at now makes, if any.
 func (t *tracker) next(r Reading, now time.Time) (Report, bool) {
-	// Input at the lock screen resets the idle time, so a locked screen is
-	// nobody at the machine whatever the idle time.
+	// Locking leaves the idle time near zero, and input at the lock screen may
+	// reset it, so a locked screen is nobody at the machine whatever the idle
+	// time.
 	at := r.Idle < AwayAfter && !r.Locked
 	report := Report{At: now, Present: at, Input: now.Add(-r.Idle)}
 	send := !t.started || at != t.at

@@ -95,7 +95,8 @@ class NotificationsTest {
         assertTrue(shown("t1").quiet && shown("t2").quiet)
 
         notifications.settleQuiet()
-        assertEquals(listOf(50_000L), wakes)
+        // Each quiet card asked for the wake too.
+        assertEquals(listOf(50_000L, 50_000L, 50_000L), wakes)
         assertEquals(listOf(false, false), showing().values.map(::sounds))
 
         quietUntil = { null }
@@ -110,6 +111,13 @@ class NotificationsTest {
         val before = showing().mapValues { it.value.`when` to it.value.channelId }
         notifications.settleQuiet()
         assertEquals(before, showing().mapValues { it.value.`when` to it.value.channelId })
+    }
+
+    @Test
+    fun `a quiet card has the quiet settled when it ends, though no presence event asked for that`() {
+        quietUntil = { 50_000 }
+        cardEvent(card("w1"))
+        assertEquals(listOf(50_000L), wakes)
     }
 
     @Test
