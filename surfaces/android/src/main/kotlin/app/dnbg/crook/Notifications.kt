@@ -15,8 +15,8 @@ import android.os.Bundle
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 
-/** The channel of cards that alert with Android's default sound. */
-private const val CHANNEL = "cards"
+/** The channel of cards that alert with Android's default sound, whose vibration and the rest each channel of another sound starts with. */
+const val CHANNEL = "cards"
 private const val SILENT_CHANNEL = "cards-silent"
 
 /** Starts the id of the channel of cards that alert with a sound of the operator's choice: Android fixes a channel's sound once it exists. */
@@ -129,9 +129,17 @@ class Notifications(
         it.createNotificationChannel(NotificationChannel(SILENT_CHANNEL, "Cards, silent", NotificationManager.IMPORTANCE_LOW))
     }
 
-    /** Whether Android shows them. */
+    /** Whether Android shows them, on every channel the settings post cards to. */
     val allowed: Boolean
-        get() = manager.areNotificationsEnabled() && manager.getNotificationChannel(CHANNEL).importance != NotificationManager.IMPORTANCE_NONE
+        get() = manager.areNotificationsEnabled() && used().none { manager.getNotificationChannel(it)?.importance == NotificationManager.IMPORTANCE_NONE }
+
+    /** The channels the settings post cards to. One not made yet is made as it is first needed. */
+    private fun used(): Set<String> {
+        val now = settings()
+        val alerts = listOf(now.alert) + now.machines.values.mapNotNull { it.alert }
+        val sounds = listOf(now.sound) + now.machines.values.map { it.sound }
+        return sounds.map(::soundChannel).toSet() + (if (Alert.SILENT in alerts) setOf(SILENT_CHANNEL) else emptySet())
+    }
 
     /**
      * Applies [event] of [host] to its notifications. [snoozed] is the snooze
@@ -197,14 +205,17 @@ class Notifications(
     /**
      * Brings the notifications in line with the settings: takes away those of
      * every one of [hosts] whose cards no longer notify, and the channels of
-     * sounds no longer chosen.
+     * sounds no longer chosen once nothing shows on them, since Android takes
+     * a channel's notifications away with it.
      */
     @Synchronized
     fun settled(hosts: Collection<String>) {
-        val now = settings()
-        hosts.filter { now.alertOf(it) == Alert.OFF }.forEach(::forget)
-        val used = (listOf(now.sound) + now.machines.values.map { it.sound }).map(::soundChannel).toSet()
-        manager.notificationChannels.filter { it.id.startsWith(SOUND_CHANNEL) && it.id !in used }.forEach { manager.deleteNotificationChannel(it.id) }
+        hosts.filter { settings().alertOf(it) == Alert.OFF }.forEach(::forget)
+        val used = used()
+        val showing = manager.activeNotifications.map { it.notification.channelId }.toSet()
+        manager.notificationChannels
+            .filter { it.id.startsWith(SOUND_CHANNEL) && it.id !in used && it.id !in showing }
+            .forEach { manager.deleteNotificationChannel(it.id) }
     }
 
     /** The channel of [host]'s cards, made when it is the first with its sound. */
@@ -214,8 +225,14 @@ class Notifications(
         val sound = now.soundOf(host)
         val id = soundChannel(sound)
         if (sound != null && manager.getNotificationChannel(id) == null) {
-            val channel = NotificationChannel(id, "Cards: ${soundTitle(context, sound)}", NotificationManager.IMPORTANCE_HIGH)
+            val cards = manager.getNotificationChannel(CHANNEL)
+            val channel = NotificationChannel(id, "Cards: ${soundTitle(context, sound)}", cards.importance)
             channel.setSound(Uri.parse(sound), AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build())
+            channel.enableVibration(cards.shouldVibrate())
+            channel.vibrationPattern = cards.vibrationPattern
+            channel.enableLights(cards.shouldShowLights())
+            channel.lightColor = cards.lightColor
+            channel.setShowBadge(cards.canShowBadge())
             manager.createNotificationChannel(channel)
         }
         return id

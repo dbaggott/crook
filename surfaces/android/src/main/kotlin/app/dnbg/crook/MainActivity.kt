@@ -50,9 +50,9 @@ class MainActivity : ComponentActivity() {
                 InboxScreen(
                     machines,
                     inbox::add,
-                    { host -> inbox.remove(host); settings.forget(host) },
+                    { host -> inbox.remove(host); change { it.without(host) } },
                     Handlers(inbox::press, inbox::draft, inbox::fill, snooze, inbox::dismiss, inbox::refreshed, inbox::refresh),
-                    onReplace = { host, to -> inbox.replace(host, to); settings.rename(host, to) },
+                    onReplace = { host, to -> inbox.replace(host, to); change { it.renamed(host, to) } },
                     notifying = notifying,
                     onVpn = ::onVpn,
                     settings = SettingsHandlers(chosen, ::change, ::moreSettings) { soundTitle(this, it) },
@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         // The open app reads every list, which says what was missed.
         app.notifications.opened()
+        app.notifications.settled(app.inbox.machines.value.map { it.host })
         notifying = app.notifications.allowed
     }
 
@@ -75,9 +76,13 @@ class MainActivity : ComponentActivity() {
         app.notifications.settled(app.inbox.machines.value.map { it.host })
     }
 
-    /** Opens Android's settings of the app's notifications, where vibration and the rest are chosen. */
+    /** Opens Android's settings of the channel each sound's channel starts from, where vibration and the rest are chosen. */
     private fun moreSettings() {
-        startActivity(Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(AndroidSettings.EXTRA_APP_PACKAGE, packageName))
+        startActivity(
+            Intent(AndroidSettings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(AndroidSettings.EXTRA_APP_PACKAGE, packageName)
+                .putExtra(AndroidSettings.EXTRA_CHANNEL_ID, CHANNEL),
+        )
     }
 
     /** Whether the app's own traffic goes through a VPN: with no network, it goes through none. */

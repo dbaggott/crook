@@ -25,9 +25,9 @@ class SettingsTest {
         val file = File(folder.root, "settings.json")
         val store = SettingsStore(file)
         store.change { it.copy(theme = Theme.LIGHT).machine("enoki") { m -> m.copy(alert = Alert.OFF) } }
-        store.rename("enoki", "shiitake")
+        store.change { it.renamed("enoki", "shiitake") }
         assertEquals(Alert.OFF, SettingsStore(file).settings.value.alertOf("shiitake"))
-        store.forget("shiitake")
+        store.change { it.without("shiitake") }
         assertEquals(Settings(theme = Theme.LIGHT), SettingsStore(file).settings.value)
     }
 

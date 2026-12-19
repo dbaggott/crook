@@ -38,6 +38,12 @@ data class Settings(
         val own = to(machines[host] ?: MachineSettings())
         return copy(machines = if (own == MachineSettings()) machines - host else machines + (host to own))
     }
+
+    /** Without [host]'s own settings, as when the machine is removed. */
+    fun without(host: String): Settings = copy(machines = machines - host)
+
+    /** With [host]'s own settings moved to [to], as when the machine's address changes. */
+    fun renamed(host: String, to: String): Settings = machines[host]?.let { copy(machines = machines - host + (to to it)) } ?: this
 }
 
 /** The settings, kept in [file] as they change. */
@@ -45,17 +51,12 @@ class SettingsStore(private val file: File) {
     private val state = MutableStateFlow(load())
     val settings: StateFlow<Settings> = state.asStateFlow()
 
-    /** Changes the settings by [to], and returns what they are now. */
-    fun change(to: (Settings) -> Settings): Settings = state.updateAndGet(to).also(::save)
-
-    /** Drops [host]'s override, as when the machine is removed. */
-    fun forget(host: String) {
-        change { it.copy(machines = it.machines - host) }
-    }
-
-    /** Moves [host]'s override to [to], as when the machine's address changes. */
-    fun rename(host: String, to: String) {
-        change { s -> s.machines[host]?.let { s.copy(machines = s.machines - host + (to to it)) } ?: s }
+    /** Changes the settings by [to], saves them, and returns what they are now. */
+    @Synchronized
+    fun change(to: (Settings) -> Settings): Settings {
+        val now = state.updateAndGet(to)
+        file.replace(wire.encodeToString(Settings.serializer(), now))
+        return now
     }
 
     private fun load(): Settings {
@@ -67,7 +68,4 @@ class SettingsStore(private val file: File) {
             Settings()
         }
     }
-
-    @Synchronized
-    private fun save(settings: Settings) = file.replace(wire.encodeToString(Settings.serializer(), settings))
 }

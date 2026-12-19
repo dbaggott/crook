@@ -76,16 +76,29 @@ class NotificationsTest {
     private fun silent(n: Notification) = n.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0
 
     @Test
-    fun `a machine's own sound has a channel of its own, which goes once no machine has that sound`() {
+    fun `a machine's own sound has a channel of its own, which goes once no machine has that sound and nothing shows on it`() {
         val gong = "content://media/internal/audio/media/7"
+        manager.getNotificationChannel("cards").let { manager.createNotificationChannel(it.apply { enableVibration(false) }) }
         settings = Settings().machine(HOST) { it.copy(sound = gong) }
         cardEvent(card("w1"))
         val channel = manager.getNotificationChannel(showing().getValue("t1").channelId)
         assertEquals(gong, channel.sound.toString())
         assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
+        assertFalse(channel.shouldVibrate())
         settings = Settings()
         notifications.settled(listOf(HOST))
+        assertEquals(setOf("t1"), showing().keys)
+        notifications.forget(HOST)
+        notifications.settled(listOf(HOST))
         assertNull(manager.getNotificationChannel(channel.id))
+    }
+
+    @Test
+    fun `notifications are not allowed when a channel the settings post to is blocked`() {
+        settings = Settings(alert = Alert.SILENT)
+        assertTrue(notifications.allowed)
+        manager.createNotificationChannel(manager.getNotificationChannel("cards-silent").apply { importance = NotificationManager.IMPORTANCE_NONE })
+        assertFalse(notifications.allowed)
     }
 
     @Test
