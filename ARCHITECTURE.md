@@ -66,10 +66,12 @@ names the agents that have one. Each event is sealed for the phone's own key and
 goes through Google's push service, which can see that something changed and
 when, but not what. Each machine sends with a Firebase key of its own. The app
 reads a server's list when it is opened, at each event while it is in front,
-after a press, and when the operator pulls to refresh; a read that failed is
-tried again with growing pauses while it is in front. It shows that it is
-reading while it reads, and shows a machine as failed only once two reads in a
-row have failed, so that a failure the next read puts right is not shown. An event is applied only
+after a press, when the operator pulls to refresh, and when they tap a machine
+on the Machines tab; a read that failed is tried again with growing pauses, up
+to a minute, while it is in front. The Machines tab shows each read on its
+machine and when a failed one is tried again, and the app shows a machine as
+failed only once two reads in a row have failed, so that a failure the next
+read puts right is not shown. An event is applied only
 if it is newer than the notification of its agent, and reading the list puts
 right whatever an event got wrong.
 
@@ -78,7 +80,7 @@ right whatever an event got wrong.
 | Agent → Herdr | `crook` at each turn start and end, and with its `prompt` before a question prompt (`protocol/contract.md`) | No label, or one crook cannot read: the fallback card, or a prompt's card made from the screen |
 | Core → Herdr | `hc` reads of terminals, labels and screens; keys, text and labels written | `ls` and a recompute fail; `act` fails and sends nothing more |
 | Core → GitHub | `gh` reads of a pull request's facts, its merge state and its repo's merge settings; the merge | A fact says what could not be read; Merge's result says why nothing merged |
-| Server → app | The item list and a press's result, over Tailscale | The app keeps the last list, its buttons off, and says why |
+| Server → app | The item list and a press's result, over Tailscale | The app keeps the last list, its buttons off, marks its cards as from a machine it can't reach, and says why on the Machines tab |
 | Server → Google → app | Sealed events, and the phone's registration with each server | No key on the machine: no events. Google keeps an event until the phone can take it, and if it discards some, the app says that cards may have been missed |
 | Mod → core | `ls` and `act` run on each machine | The mod says which machine failed, above its cards |
 
