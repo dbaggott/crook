@@ -5,8 +5,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.updateAndGet
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 
 enum class Theme(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
 
@@ -72,6 +73,19 @@ data class Settings(
     fun renamed(host: String, to: String): Settings = machines[host]?.let { copy(machines = machines - host + (to to it)) } ?: this
 }
 
+/**
+ * [saved] with an alert saved before alerts were by category, by all machines
+ * or by one, as that alert for every category, so that a muted one stays muted.
+ */
+private fun byCategory(saved: JsonObject): JsonObject {
+    fun folded(o: JsonObject): JsonObject {
+        val alert = o["alert"] ?: return o
+        return JsonObject(o - "alert" + ("alerts" to JsonObject(Category.entries.associate { it.name to alert })))
+    }
+    val machines = (saved["machines"] as? JsonObject)?.let { all -> JsonObject(all.mapValues { (_, m) -> (m as? JsonObject)?.let(::folded) ?: m }) }
+    return folded(if (machines == null) saved else JsonObject(saved + ("machines" to machines)))
+}
+
 /** The settings, kept in [file] as they change. */
 class SettingsStore(private val file: File) {
     private val state = MutableStateFlow(load())
@@ -88,8 +102,8 @@ class SettingsStore(private val file: File) {
     private fun load(): Settings {
         if (!file.exists()) return Settings()
         return try {
-            wire.decodeFromString(Settings.serializer(), file.readText())
-        } catch (_: SerializationException) {
+            wire.decodeFromJsonElement(Settings.serializer(), byCategory(wire.parseToJsonElement(file.readText()).jsonObject))
+        } catch (_: IllegalArgumentException) {
             // Written by a version of the app whose settings this one can't read.
             Settings()
         }

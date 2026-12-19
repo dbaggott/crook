@@ -373,10 +373,13 @@ crook serve
   card, with the reason and what was filled in.
 - **A swipe in the app is its card's button.** A swiped Dismiss is pressed
   only once its offer to undo ends, so that an undo sends nothing, and the card
-  stays off while it is held and while its press runs. A dismiss swipe on a
-  card whose Dismiss is missing or off snoozes it instead, since a snooze
-  reaches no machine, with no time limit: such a card may be stuck, so it stays
-  in Snoozed until its agent moves on or the operator wakes it.
+  stays off while it is held and while its press runs. A held dismiss whose
+  screen goes before its offer ends is not sent, since it could no longer be
+  undone, and its card comes back. A dismiss swipe on a card whose Dismiss is
+  missing or off, at the swipe or when its offer ends, snoozes it instead,
+  since a snooze reaches no machine, with no time limit: such a card may be
+  stuck, so it stays in Snoozed until its agent moves on or the operator wakes
+  it.
 - **What the operator filled in and did not get through stays until a press of
   it goes through or they dismiss it**, with the reason when a press of it was
   stale or failed: on its card while the card is listed, and, once the card has

@@ -185,10 +185,13 @@ class Notifications(
     @Synchronized
     fun snoozeUp(host: String, card: Item, time: Long) = notify(host, card, time)
 
-    /** Posts [card] of [host], as of [time], as a new notification, unless its alert is Off. */
+    /** Posts [card] of [host], as of [time], as a new notification, unless its alert is Off, which takes away its agent's earlier one. */
     private fun notify(host: String, card: Item, time: Long) {
         val settings = settings()
-        if (settings.alertOf(host, card) == Alert.OFF) return
+        if (settings.alertOf(host, card) == Alert.OFF) {
+            showing(host)[card.agent.address]?.let(::cancel)
+            return
+        }
         post(Shown(host, card, time, now(), snooze = settings.snooze), alert = true)
     }
 

@@ -49,6 +49,15 @@ class SettingsTest {
     }
 
     @Test
+    fun `an alert saved before alerts were by category holds for every category, for all machines and for one`() {
+        val file = File(folder.root, "settings.json").apply { writeText("""{"alert":"OFF","machines":{"enoki":{"alert":"SILENT","sound":"b"}}}""") }
+        val settings = SettingsStore(file).settings.value
+        assertEquals(Category.entries.map { Alert.OFF }, Category.entries.map { settings.alertOf("cremini", it) })
+        assertEquals(Category.entries.map { Alert.SILENT }, Category.entries.map { settings.alertOf("enoki", it) })
+        assertEquals("b", settings.soundOf("enoki"))
+    }
+
+    @Test
     fun `settings saved before swipes and categories read with their defaults`() {
         val file = File(folder.root, "settings.json").apply { writeText("""{"theme":"LIGHT","sound":"a"}""") }
         assertEquals(Settings(theme = Theme.LIGHT, sound = "a"), SettingsStore(file).settings.value)

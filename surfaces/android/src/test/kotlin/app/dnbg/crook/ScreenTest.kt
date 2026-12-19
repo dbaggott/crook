@@ -311,6 +311,16 @@ class ScreenTest {
     }
 
     @Test
+    fun `a held dismiss on a card whose Dismiss went off meanwhile snoozes it until it changes and presses nothing`() {
+        val item = show("item-list.json", "turn")
+        swipeCard(agentTitle(item.agent), toRight = false)
+        machines = machines.map { it.copy(link = Link.Failed("Unable to resolve host")) }
+        offerEnds()
+        assertEquals(listOf(UNTIL_CHANGED), snoozes)
+        assertTrue(presses.isEmpty())
+    }
+
+    @Test
     fun `a dismiss swipe on a card with no Dismiss snoozes it until it changes and presses nothing`() {
         val item = show("item-list.json", "blocked-b8140e27")
         swipeCard(agentTitle(item.agent), toRight = false)

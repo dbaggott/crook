@@ -133,6 +133,14 @@ class NotificationsTest {
     }
 
     @Test
+    fun `an agent's next card in a category that is off takes its earlier notification away`() {
+        settings = Settings().alerting(Category.DONE, Alert.OFF)
+        cardEvent(card("w1"))
+        cardEvent(card("w2", asks = listOf(Ask("m", "merge", "Merge it", actions = emptyList()))))
+        assertEquals(emptyMap<String, Notification>(), showing())
+    }
+
+    @Test
     fun `a notification's Snooze lasts as long as the settings said when it was posted`() {
         settings = Settings(snooze = 15 * 60_000L)
         cardEvent(card("w1"))

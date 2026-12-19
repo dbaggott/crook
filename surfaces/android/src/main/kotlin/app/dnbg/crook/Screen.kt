@@ -93,6 +93,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -201,7 +202,8 @@ fun InboxScreen(
     val tab = if (machines.isEmpty()) Tab.MACHINES else chosen
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val swipes = remember { Swipes(snackbar, scope) }
+    val latest by rememberUpdatedState(machines)
+    val swipes = remember { Swipes(snackbar, scope) { key -> queue(latest, now()).find { it.key == key } } }
     val cards = queue(machines, now()).filterNot(swipes::hides)
     val asleep = snoozed(machines, now())
     BackHandler(enabled = chosen != Tab.INBOX) { chosen = Tab.INBOX }
@@ -637,6 +639,7 @@ private fun QueueList(machines: List<Machine>, cards: List<Card>, asleep: List<S
  * reaches no machine.
  */
 private fun stuck(card: Card, swipe: Swipe): Boolean = swipe == Swipe.DISMISS && dismissOf(card) == null
+
 /** The card's Dismiss, when it has one and its buttons are on. */
 private fun dismissOf(card: Card): Action? = card.item.actions.find { it.id == "dismiss" }?.takeIf { card.enabled }
 
@@ -679,9 +682,11 @@ private fun Swiped(card: Card, moves: Moves, settings: Settings, onSwipe: (Card,
 
 /**
  * The cards swiped away: a snooze at once, and a dismiss held until its offer
- * to undo ends, and pressed only then, so that an undo sends nothing.
+ * to undo ends, and pressed only then, so that an undo sends nothing. A held
+ * dismiss whose screen goes before its offer ends is not sent, since it could
+ * no longer be undone. [current] is a card as it is now, or null once it left.
  */
-private class Swipes(private val snackbar: SnackbarHostState, private val scope: CoroutineScope) {
+private class Swipes(private val snackbar: SnackbarHostState, private val scope: CoroutineScope, private val current: (Key) -> Card?) {
     private val held = mutableStateListOf<Key>()
 
     // A held dismiss, once pressed, stays off while its press runs, rather than come back to say so.
@@ -696,28 +701,35 @@ private class Swipes(private val snackbar: SnackbarHostState, private val scope:
         if (swipe == Swipe.NONE) return
         // A new offer ends the one showing, whose dismiss goes now.
         snackbar.currentSnackbarData?.dismiss()
-        val (host, item) = card.key.host to card.item
-        val dismiss = dismissOf(card)
-        if (swipe == Swipe.DISMISS && dismiss != null) {
-            held += card.key
-            scope.launch {
-                var undone = false
-                try {
-                    undone = offer("Dismissed")
-                } finally {
-                    if (!undone) {
-                        sent += card.key
-                        on.press(host, item, null, dismiss, Input())
+        when {
+            stuck(card, swipe) -> snooze(card, UNTIL_CHANGED, "Can't be dismissed now, so snoozed until it changes", on)
+            swipe == Swipe.SNOOZE -> snooze(card, snooze, "Snoozed for ${lengthText(snooze)}", on)
+            else -> {
+                held += card.key
+                scope.launch {
+                    try {
+                        if (offer("Dismissed")) return@launch
+                        // The card may have changed while it was held: what was dismissable may be stuck now.
+                        val now = current(card.key) ?: return@launch
+                        val dismiss = dismissOf(now)
+                        if (dismiss == null) {
+                            snooze(now, UNTIL_CHANGED, "Couldn't be dismissed, so snoozed until it changes", on)
+                        } else {
+                            sent += now.key
+                            on.press(now.key.host, now.item, null, dismiss, Input())
+                        }
+                    } finally {
+                        held -= card.key
                     }
-                    held -= card.key
                 }
             }
-        } else {
-            val stuck = stuck(card, swipe)
-            on.snooze(host, item, if (stuck) UNTIL_CHANGED else snooze)
-            val text = if (stuck) "Can't be dismissed now, so snoozed until it changes" else "Snoozed for ${lengthText(snooze)}"
-            scope.launch { if (offer(text)) on.wake(host, item.id) }
         }
+    }
+
+    /** Snoozes [card] for [millis], and says [text] with Undo, which wakes it. */
+    private fun snooze(card: Card, millis: Long, text: String, on: Handlers) {
+        on.snooze(card.key.host, card.item, millis)
+        scope.launch { if (offer(text)) on.wake(card.key.host, card.item.id) }
     }
 
     /** Says [text] with Undo, and returns whether the operator undid. */
