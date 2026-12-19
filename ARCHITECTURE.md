@@ -55,7 +55,10 @@ sequenceDiagram
 **How each part learns of a change.** The server follows `hc events` and reads
 Herdr again when an agent's status, turn or labels change, or a terminal ends.
 The mod watches Herdr's terminals and runs `ls` on each machine that has an
-agent when they change, and once a minute for GitHub's facts. Each server
+agent, or still has cards in its list and is among Herdr's machines, when they
+change, and once a minute for GitHub's facts, so a card leaves its list only
+when its own machine's answer no longer has it or Herdr no longer has the
+machine. Each server
 publishes every change of an agent's card as an event: `card` when the agent's
 card is another one, `gone` when it has none, `facts` when what was read from
 GitHub for it changed, and, once after the server starts, `current`, which

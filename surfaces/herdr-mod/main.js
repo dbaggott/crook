@@ -1,5 +1,5 @@
 // The inbox queue: one card for each agent that needs the operator, from
-// `crook ls --json` on every machine with agents. Navigate actions and
+// `crook ls --json` on every machine with agents or cards. Navigate actions and
 // Snooze run here; effect actions run `crook act` on the agent's machine.
 // Docked by dock.sh as a panel beside Files and Changes (props {part:
 // "panel"}), with a second copy (props {part: "button"}) as the tab-row
@@ -9,8 +9,8 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { exec, run, panes, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentMachines, agentsKey, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, filledIn, kindColor, listPlaces, liveSettled, liveSnoozes, machineKey, messageColor, movedBlocks, navigation, nextAsk, notifierFailure, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, pruneMarks, sendOf, SETTLE_MS, settledBy, settledDue, settles, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, statusColor, subjectLine, subjectRef, takesChoices, toCards, unsettled, whereLine } from "./inbox.js";
+import { exec, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, filledIn, kindColor, listPlaces, liveSettled, liveSnoozes, machineKey, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk, notifierFailure, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, pruneMarks, sendOf, SETTLE_MS, settledBy, settledDue, settles, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, statusColor, subjectLine, subjectRef, takesChoices, toCards, unsettled, whereLine } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -28,7 +28,7 @@ const NOT_STARTED_HINT = "If crook is not installed there, install it into a fol
 const NOTIFIER_MISSING = "No banners: the notifier is not installed. Run surfaces/herdr-mod/notifier.sh from a checkout of crook, as its README says.";
 const HERDR_APP_MISSING = "Banners can't show their agent: herdr-app is not on the login-shell PATH.";
 // The running copy's last fetch, for the drawing copies: { cards, failures,
-// notices, asked, read }, where asked is the refresh request the fetch started
+// notices, asked, read }, or null before its first, where asked is the refresh request the fetch started
 // after, and read when the last good one of each machine began, by machineKey.
 const STATE_KEY = "crook.state";
 // A drawing copy's request for a fetch, a number it counts up.
@@ -170,7 +170,7 @@ export default class Inbox extends View {
     this.fetching = true;
     const asked = shared(REFRESH_KEY) ?? 0;
     const began = this.fetchedAt = Date.now();
-    const machines = agentMachines(terminals());
+    const machines = machinesToAsk(terminals(), this.answered, herdrMachines().map((m) => m.name));
     cx.spawn(async (cx) => {
       try {
         const answers = await Promise.all(machines.map(async (machine) => {
@@ -276,7 +276,8 @@ export default class Inbox extends View {
     return showShellCommand(this.herdrApp, showCommand(terminal, panes()), terminal);
   }
 
-  // A machine whose fetch failed keeps its last good items, under its error.
+  // A machine whose fetch failed keeps its last good items, under its error,
+  // and is asked again for as long as it has them and Herdr has the machine.
   failed(machine, error) {
     return { machine, items: this.answered.get(machine) ?? [], error };
   }
@@ -651,7 +652,7 @@ export default class Inbox extends View {
   // The published state, with the marks, the answer boxes and any pending
   // button brought in line with it when it changed.
   sync(cx) {
-    const state = shared(STATE_KEY) ?? { cards: [], failures: [], notices: [], asked: 0, read: {} };
+    const state = shared(STATE_KEY) ?? { cards: [], failures: [], notices: [], asked: 0, read: {}, loading: true };
     const json = JSON.stringify(state);
     if (json !== this.synced) {
       this.synced = json;
@@ -667,7 +668,7 @@ export default class Inbox extends View {
   render(cx) {
     if (this.runs) this.check(cx);
     if (this.part === "button") return this.renderButton();
-    const { cards: all, failures, notices, read } = this.sync(cx);
+    const { cards: all, failures, notices, read, loading } = this.sync(cx);
     const cards = shown(all, read);
     const t = theme();
     const where = (m) => m ?? "this computer";
@@ -698,7 +699,7 @@ export default class Inbox extends View {
           .when(count > 0, (el) => el.child(div().text_size(12).text_color(t.muted).child(String(count)))))
       .child(v_flex().id("crook-list").flex_1().min_h(0).px(bare ? 14 : 10).pb(10).gap(CARD_GAP).overflow_y_scrollbar().when(this.scroll !== null, (el) => el.track_scroll(this.scroll))
         .children(lines.map(({ key, text }) => this.measured(div().id(key), key).text_size(11.5).text_color(t.blocked).child(text)))
-        .when(!cards.length && !failures.length, (el) => el.child(div().text_size(12).text_color(t.dim).child("Nothing waiting")))
+        .when(!cards.length && !failures.length, (el) => el.child(div().text_size(12).text_color(t.dim).child(loading ? "Loading" : "Nothing waiting")))
         .children(cards.map((c) => this.card(c))));
   }
 
