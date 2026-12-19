@@ -283,7 +283,8 @@ a card right snoozes it for the length set in Settings, an hour to start, and
 swiping it left dismisses it. Settings choose what each direction does. A swipe
 offers Undo for a few seconds, and a swiped Dismiss is sent only once that
 offer ends. A card with no Dismiss, such as a blocked one, or with its buttons
-off, is snoozed by a dismiss swipe instead. Each card's stripe is the color of
+off, is snoozed by a dismiss swipe instead, until its agent moves on or you wake
+it. Each card's stripe is the color of
 its category: waiting on you (blocked, an error, a question or a check),
 stopped without saying what it needs, or done (ready to merge). Each card's place ends on its machine, after a dot in the color of how that machine
 is doing. It reads each machine's cards when it is opened, with their facts

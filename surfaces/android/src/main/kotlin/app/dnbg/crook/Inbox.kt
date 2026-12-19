@@ -135,6 +135,12 @@ const val HOUR = 60 * 60_000L
 /** The lengths of snooze a card offers, by their labels, each in milliseconds. */
 val SNOOZE_LENGTHS = listOf("15 minutes" to 15 * 60_000L, "1 hour" to HOUR, "4 hours" to 4 * HOUR)
 
+/**
+ * The length of a snooze whose time is never up, and the time it ends: only
+ * its agent moving on, or Wake, ends it.
+ */
+const val UNTIL_CHANGED = Long.MAX_VALUE
+
 /** The label of the snooze length [millis], as [SNOOZE_LENGTHS] has it. */
 fun lengthText(millis: Long): String = SNOOZE_LENGTHS.find { it.second == millis }?.first ?: "${millis / 60_000} minutes"
 
@@ -572,9 +578,10 @@ class Inbox(
         change(host) { it.fill(item, action, answers) }
     }
 
-    /** Keeps the card [item] of [host], as of [time], away for [millis], unless its agent moves on, and returns when the time is up. */
+    /** Keeps the card [item] of [host], as of [time], away for [millis], unless its agent moves on, and returns when the time is up: [UNTIL_CHANGED] for a length too long to end. */
     fun snooze(host: String, item: Item, millis: Long, time: Long = machine(host)?.list?.time ?: 0): Long {
-        val until = now() + millis
+        val now = now()
+        val until = if (millis >= UNTIL_CHANGED - now) UNTIL_CHANGED else now + millis
         change(host) { it.snooze(item, until, time) }
         return until
     }

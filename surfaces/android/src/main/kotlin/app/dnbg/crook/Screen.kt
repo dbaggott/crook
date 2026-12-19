@@ -631,7 +631,7 @@ private fun QueueList(machines: List<Machine>, cards: List<Card>, asleep: List<S
     }
 }
 
-/** What a swipe of [swipe] does on [card]: Dismiss snoozes when the card's Dismiss is missing or off, since Snooze reaches no machine. */
+/** What a swipe of [swipe] does on [card]: Dismiss snoozes, until the card changes, when the card's Dismiss is missing or off, since Snooze reaches no machine. */
 private fun swipeOn(card: Card, swipe: Swipe): Swipe =
     if (swipe == Swipe.DISMISS && dismissOf(card) == null) Swipe.SNOOZE else swipe
 
@@ -712,9 +712,11 @@ private class Swipes(private val snackbar: SnackbarHostState, private val scope:
                 }
             }
         } else {
-            on.snooze(host, item, snooze)
-            val why = if (swipe == Swipe.DISMISS) ", since it can't be dismissed now" else ""
-            scope.launch { if (offer("Snoozed for ${lengthText(snooze)}$why")) on.wake(host, item.id) }
+            // A card that can't be dismissed may be stuck: it stays away until it changes.
+            val stuck = swipe == Swipe.DISMISS
+            on.snooze(host, item, if (stuck) UNTIL_CHANGED else snooze)
+            val text = if (stuck) "Can't be dismissed now, so snoozed until it changes" else "Snoozed for ${lengthText(snooze)}"
+            scope.launch { if (offer(text)) on.wake(host, item.id) }
         }
     }
 
@@ -739,7 +741,7 @@ private fun SnoozedRow(one: Snoozed, machine: Machine, moves: ButtonMoves, onWak
             Column(Modifier.weight(1f).padding(start = 16.dp, top = 12.dp, bottom = 12.dp).alpha(0.8f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(agentTitle(item.agent), style = MaterialTheme.typography.titleSmall)
                 PlaceLine(one.card.key.host, item.agent, machine)
-                Muted("Back at ${timeText(one.until)}")
+                Muted(if (one.until == UNTIL_CHANGED) "Until it changes" else "Back at ${timeText(one.until)}")
             }
             item.actions.find { it.target != null && it.target.url == null }?.let { jump ->
                 JumpButton(one.card.key.host, item, jump, moves.button(jump.id))

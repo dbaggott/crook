@@ -311,21 +311,21 @@ class ScreenTest {
     }
 
     @Test
-    fun `a dismiss swipe on a card with no Dismiss snoozes it and presses nothing`() {
+    fun `a dismiss swipe on a card with no Dismiss snoozes it until it changes and presses nothing`() {
         val item = show("item-list.json", "blocked-b8140e27")
         swipeCard(agentTitle(item.agent), toRight = false)
-        screen.onNodeWithText("Snoozed for 1 hour, since it can't be dismissed now").assertIsDisplayed()
+        screen.onNodeWithText("Can't be dismissed now, so snoozed until it changes").assertIsDisplayed()
         offerEnds()
-        assertEquals(listOf(60 * 60_000L), snoozes)
+        assertEquals(listOf(UNTIL_CHANGED), snoozes)
         assertTrue(presses.isEmpty())
     }
 
     @Test
-    fun `a dismiss swipe on a card whose buttons are off snoozes it and presses nothing`() {
+    fun `a dismiss swipe on a card whose buttons are off snoozes it until it changes and presses nothing`() {
         val item = show("item-list.json", "turn") { it.copy(link = Link.Failed("Unable to resolve host")) }
         swipeCard(agentTitle(item.agent), toRight = false)
         offerEnds()
-        assertEquals(listOf(60 * 60_000L), snoozes)
+        assertEquals(listOf(UNTIL_CHANGED), snoozes)
         assertTrue(presses.isEmpty())
     }
 
@@ -357,6 +357,14 @@ class ScreenTest {
         settle()
         swipeCard(agentTitle(second.agent), toRight = true)
         assertEquals(1, snoozes.size)
+    }
+
+    @Test
+    fun `a card snoozed until it changes says so in Snoozed`() {
+        val item = Examples.list("item-list.json").item("turn")
+        show("item-list.json", "turn") { it.copy(snoozes = listOf(Snooze(item.id, item.agent.address, blocked = false, until = UNTIL_CHANGED, card = item))) }
+        click("Snoozed")
+        screen.onNodeWithText("Until it changes").assertIsDisplayed()
     }
 
     @Test

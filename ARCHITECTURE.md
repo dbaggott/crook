@@ -375,7 +375,8 @@ crook serve
   only once its offer to undo ends, so that an undo sends nothing, and the card
   stays off while it is held and while its press runs. A dismiss swipe on a
   card whose Dismiss is missing or off snoozes it instead, since a snooze
-  reaches no machine.
+  reaches no machine, with no time limit: such a card may be stuck, so it stays
+  in Snoozed until its agent moves on or the operator wakes it.
 - **What the operator filled in and did not get through stays until a press of
   it goes through or they dismiss it**, with the reason when a press of it was
   stale or failed: on its card while the card is listed, and, once the card has
