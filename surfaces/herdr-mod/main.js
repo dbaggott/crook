@@ -9,7 +9,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { exec, run, panes, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
+import { exec, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
 import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, filledIn, kindColor, listPlaces, liveSettled, liveSnoozes, machineKey, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk, notifierFailure, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, pruneMarks, sendOf, SETTLE_MS, settledBy, settledDue, settles, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, statusColor, subjectLine, subjectRef, takesChoices, toCards, unsettled, whereLine } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
@@ -170,7 +170,7 @@ export default class Inbox extends View {
     this.fetching = true;
     const asked = shared(REFRESH_KEY) ?? 0;
     const began = this.fetchedAt = Date.now();
-    const machines = machinesToAsk(terminals(), this.answered);
+    const machines = machinesToAsk(terminals(), this.answered, herdrMachines().map((m) => m.name));
     cx.spawn(async (cx) => {
       try {
         const answers = await Promise.all(machines.map(async (machine) => {
@@ -277,7 +277,7 @@ export default class Inbox extends View {
   }
 
   // A machine whose fetch failed keeps its last good items, under its error,
-  // and is asked again for as long as it has them.
+  // and is asked again for as long as it has them and Herdr has the machine.
   failed(machine, error) {
     return { machine, items: this.answered.get(machine) ?? [], error };
   }

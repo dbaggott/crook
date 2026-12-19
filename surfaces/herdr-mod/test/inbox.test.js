@@ -209,10 +209,16 @@ test("machines are those with an agent, by address", () => {
 });
 
 test("a machine with cards is asked while Herdr lists no agent there, until its own answer has none", () => {
-  const terminals = [{ address: "t1", status: "idle" }];
-  assert.deepEqual(machinesToAsk(terminals, new Map([[null, []], ["vps", [{ id: "t3:1:w2:turn" }]]])), [null, "vps"]);
-  assert.deepEqual(machinesToAsk(terminals, new Map([[null, []], ["vps", []]])), [null]);
-  assert.deepEqual(machinesToAsk([], new Map()), []);
+  const terminals = [{ address: "t1", status: "idle" }], known = [null, "vps"];
+  assert.deepEqual(machinesToAsk(terminals, new Map([[null, []], ["vps", [{ id: "t3:1:w2:turn" }]]]), known), [null, "vps"]);
+  assert.deepEqual(machinesToAsk([], new Map([[null, [{ id: "t1:1:w2:turn" }]]]), [null]), [null]);
+  assert.deepEqual(machinesToAsk(terminals, new Map([[null, []], ["vps", []]]), known), [null]);
+  assert.deepEqual(machinesToAsk([], new Map(), known), []);
+});
+
+test("a machine Herdr no longer has is not asked for its cards", () => {
+  assert.deepEqual(machinesToAsk([], new Map([["vps", [{ id: "t3:1:w2:turn" }]]]), [null]), []);
+  assert.deepEqual(machinesToAsk([{ address: "box/t1", status: "idle" }], new Map(), [null]), ["box"]);
 });
 
 test("cards keep their order when Herdr's terminals change theirs", () => {

@@ -30,10 +30,13 @@ export function agentMachines(terminals) {
 
 // The machines to ask `crook ls`: those with an agent among Herdr's terminals,
 // and those whose last answer, in `answered` by machine, still has cards, so
-// that a card leaves only when its own machine's answer no longer has it.
-export function machinesToAsk(terminals, answered) {
+// that a card leaves only when its own machine's answer no longer has it, or
+// when Herdr no longer has its machine. `known` names the machines Herdr has,
+// null for this computer.
+export function machinesToAsk(terminals, answered, known) {
   const machines = new Set(agentMachines(terminals));
-  for (const [machine, items] of answered) if (items.length) machines.add(machine);
+  const has = new Set(known);
+  for (const [machine, items] of answered) if (items.length && (machine === null || has.has(machine))) machines.add(machine);
   return [...machines];
 }
 
