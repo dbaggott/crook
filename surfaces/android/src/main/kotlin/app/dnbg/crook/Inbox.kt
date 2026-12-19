@@ -130,6 +130,8 @@ data class Machine(
     val retryAt: Long? = null,
     /** How many reads of its list have begun while the app runs, so that one too quick to see [reading] is still seen. */
     val reads: Int = 0,
+    /** Whether the last read whose end was shown reached it, or null when none has ended while the app runs. */
+    val reachedLast: Boolean? = null,
 ) {
     val items: List<Item> get() = list?.items.orEmpty()
 
@@ -161,6 +163,7 @@ data class Machine(
             list = list,
             readAt = at,
             link = Link.Reachable,
+            reachedLast = true,
             presses = presses
                 .mapValues { (_, p) -> if (p.number in ended && p.item.id !in list.pressed) p.copy(settled = true) else p }
                 .filter { (id, p) -> !p.settled || id in shown },
@@ -440,7 +443,7 @@ class Inbox(
             pushes?.listed(host, list)
             true
         } catch (e: IOException) {
-            change(host) { it.copy(link = if (shown) Link.Failed(e.text()) else Link.Waiting) }
+            change(host) { it.copy(link = if (shown) Link.Failed(e.text()) else Link.Waiting, reachedLast = if (shown) false else it.reachedLast) }
             false
         }
     }
