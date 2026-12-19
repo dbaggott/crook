@@ -270,7 +270,7 @@ older version wrote matches no id, so it hides nothing.
 A snooze is the surface's own. A surface keeps the card's id, its agent,
 whether it is a blocked card, and when the snooze ends, and leaves the card
 out of its queue and its count until then. A snooze ends when its time is up,
-or when a list has another card for that agent. A card that is only missing
+when the operator wakes it, or when a list has another card for that agent. A card that is only missing
 ends nothing, because `ls` leaves out a terminal it could not read. While a
 blocked card is snoozed, a blocked card of the same agent whose screen could
 not be read, which the list marks `unread`, is hidden too and ends nothing,
