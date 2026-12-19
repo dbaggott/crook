@@ -74,6 +74,7 @@ class MainActivity : ComponentActivity() {
         val now = app.settings.change(to)
         if (now.theme != was.theme) app.applyTheme(now.theme)
         app.notifications.settled(app.inbox.machines.value.map { it.host })
+        notifying = app.notifications.allowed
     }
 
     /** Opens Android's settings of the channel each sound's channel starts from, where vibration and the rest are chosen. */
