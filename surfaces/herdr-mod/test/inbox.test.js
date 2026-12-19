@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, filledIn, kindColor, listPlaces, liveSettled, liveSnoozes, machineOf, messageColor, movedBlocks, navigation, nextAsk,
+  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, filledIn, kindColor, listPlaces, liveSettled, liveSnoozes, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
   notifierFailure, notifierValue, openAction, orderActions, part, pruneMarks, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, settles, showShellCommand, SNOOZE_LENGTHS, snoozeFor, statusColor, subjectRef, takesChoices, toCards, TURN_DELAY_MS, unsettled, whereLine,
 } from "../inbox.js";
 
@@ -23,7 +23,8 @@ for (const file of itemLists) {
   test(`${file}: every agent has one card, with its asks`, () => {
     const items = parseItemList(read(file));
     const cards = toCards([{ machine: null, items }]);
-    assert.deepEqual(cards.map((c) => c.item), items);
+    const byId = (a, b) => (a.id < b.id ? -1 : 1);
+    assert.deepEqual(cards.map((c) => c.item).sort(byId), [...items].sort(byId));
     assert.equal(new Set(cards.map((c) => c.agentKey)).size, cards.length);
     for (const c of cards) {
       assert.ok(c.item.asks.length > 0);
@@ -205,6 +206,21 @@ test("machines are those with an agent, by address", () => {
   assert.deepEqual(ms, [null, "vps"]);
   assert.equal(machineOf("vps/t3"), "vps");
   assert.equal(machineOf("t3"), null);
+});
+
+test("a machine with cards is asked while Herdr lists no agent there, until its own answer has none", () => {
+  const terminals = [{ address: "t1", status: "idle" }];
+  assert.deepEqual(machinesToAsk(terminals, new Map([[null, []], ["vps", [{ id: "t3:1:w2:turn" }]]])), [null, "vps"]);
+  assert.deepEqual(machinesToAsk(terminals, new Map([[null, []], ["vps", []]])), [null]);
+  assert.deepEqual(machinesToAsk([], new Map()), []);
+});
+
+test("cards keep their order when Herdr's terminals change theirs", () => {
+  const item = (address) => ({ id: `${address}:1:w1:turn`, agent: { address }, asks: [], actions: [] });
+  const order = (results) => toCards(results).map((c) => c.agentKey);
+  const want = ["t2", "t12", "lab/t1", "vps/t3", "vps/t10"];
+  assert.deepEqual(order([{ machine: null, items: [item("t2"), item("t12")] }, { machine: "lab", items: [item("t1")] }, { machine: "vps", items: [item("t3"), item("t10")] }]), want);
+  assert.deepEqual(order([{ machine: "vps", items: [item("t10"), item("t3")] }, { machine: "lab", items: [item("t1")] }, { machine: null, items: [item("t12"), item("t2")] }]), want);
 });
 
 test("Jump goes to the terminal as Herdr here names it; Open to the URL", () => {

@@ -220,11 +220,13 @@ Jump, Snooze and Dismiss beside the agent's name, then each ask with its own
 buttons and answer box, then Send. A snooze keeps the card away on this Mac
 until its time is up or the agent moves on. Jump focuses the agent's pane, or, for an agent with none,
 such as a sub-agent, peeks at it, where Keep gives it a tab. It runs
-`crook ls --json` on every machine that has an agent, and each machine's
-core reports only its own agents, leaving out those of any machine added to
-its Herdr. It runs it again whenever an agent's status, turn or labels change
-and once a minute besides, and puts the item count on the Dock icon, as 9+
-past nine.
+`crook ls --json` on every machine that has an agent or still has cards in
+the list, and each machine's core reports only its own agents, leaving out
+those of any machine added to its Herdr. It runs it again whenever an agent's
+status, turn or labels change and once a minute besides, and puts the item
+count on the Dock icon, as 9+ past nine. Cards are listed this computer's
+first, then by machine and agent, so they stay put when Herdr's terminals
+change order.
 
 When a card arrives while Herdr is not the active app, the mod posts a macOS
 banner: the agent, where it runs, and the card's first line. Clicking it shows

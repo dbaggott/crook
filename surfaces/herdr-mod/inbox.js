@@ -28,6 +28,15 @@ export function agentMachines(terminals) {
   return [...machines];
 }
 
+// The machines to ask `crook ls`: those with an agent among Herdr's terminals,
+// and those whose last answer, in `answered` by machine, still has cards, so
+// that a card leaves only when its own machine's answer no longer has it.
+export function machinesToAsk(terminals, answered) {
+  const machines = new Set(agentMachines(terminals));
+  for (const [machine, items] of answered) if (items.length) machines.add(machine);
+  return [...machines];
+}
+
 // What, in Herdr's terminals, a fresh `ls` could answer differently: each
 // agent's status and turn, and its labels, where a dismissal is kept,
 // when the terminal carries them (`hc ls --json` does not). This surface's
@@ -48,12 +57,29 @@ export function parseItemList(stdout) {
   return list.items;
 }
 
-// The machines' items as cards, in the order the machines and then their items
-// came. Keys are machine-qualified, since two machines' cores can both have a
-// `t2`.
+// Compares two strings with their runs of digits as numbers, so `t2` comes
+// before `t12`.
+function naturalCompare(a, b) {
+  const runs = (s) => s.match(/\d+|\D+/g) ?? [];
+  const x = runs(a), y = runs(b);
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    if (x[i] === y[i]) continue;
+    const numeric = /^\d/.test(x[i]) && /^\d/.test(y[i]);
+    if (numeric && Number(x[i]) !== Number(y[i])) return Number(x[i]) - Number(y[i]);
+    return x[i] < y[i] ? -1 : 1;
+  }
+  return x.length - y.length;
+}
+
+// The machines' items as cards: this computer's first, then each machine's by
+// name, and within a machine by agent address, none of which moves when
+// Herdr's terminals change order. Keys are machine-qualified, since two
+// machines' cores can both have a `t2`.
 export function toCards(results) {
-  return results.flatMap(({ machine, items }) => items.map((item) => (
+  const cards = results.flatMap(({ machine, items }) => items.map((item) => (
     { key: qualify(machine, item.id), agentKey: qualify(machine, item.agent.address), machine, item })));
+  const byMachine = (a, b) => (a.machine !== null) - (b.machine !== null) || naturalCompare(a.machine ?? "", b.machine ?? "");
+  return cards.sort((a, b) => byMachine(a, b) || naturalCompare(a.item.agent.address, b.item.agent.address));
 }
 
 // The key of one ask of a card.
