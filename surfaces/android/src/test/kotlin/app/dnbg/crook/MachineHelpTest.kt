@@ -11,6 +11,7 @@ class MachineHelpTest {
     fun `what a machine answered with marks every need before the broken one up`() {
         assertEquals("✓✓✗??", glyphs(Fault.UNPUBLISHED))
         assertEquals("✓✓✓✗?", glyphs(Fault.SERVER))
+        assertEquals("✓✓✓✗?", glyphs(Fault.STUCK))
         assertEquals("✓✓✓✓✗", glyphs(Fault.HERDR))
         assertEquals("✓✓✓✓?", glyphs(Fault.REFUSED))
         assertEquals("✓✓???", glyphs(Fault.STRANGER))
@@ -21,6 +22,8 @@ class MachineHelpTest {
         assertEquals("?????", glyphs(Fault.SILENT))
         assertEquals("✓✗???", glyphs(Fault.SILENT, phone = true))
         assertEquals("✗????", glyphs(Fault.NAME, phone = false))
+        // Tailscale resolves a machine that is off, so a name that doesn't resolve is the name's fault.
+        assertEquals("✓????", glyphs(Fault.NAME, phone = true))
         assertEquals("✓????", glyphs(Fault.UNKNOWN, phone = true))
     }
 

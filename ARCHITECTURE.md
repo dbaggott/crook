@@ -73,7 +73,8 @@ machine and when a failed one is tried again, and the app shows a machine as
 failed only once two reads in a row have failed, so that a failure the next
 read puts right is not shown. How a read failed says where it most likely
 broke: a name that does not resolve or no answer in time, a refused connection
-(nothing published at the port), Tailscale's own 502 (no server behind it), or
+(nothing published at the port), Tailscale's own 502 (no server behind it), a
+connection with no answer in time (the server stuck), or
 the server's own error (Herdr unreadable, the phone refused, another version).
 The app infers the phone's side from the other machines, and when none answers,
 from whether Android routes its traffic through a VPN. An event is applied only

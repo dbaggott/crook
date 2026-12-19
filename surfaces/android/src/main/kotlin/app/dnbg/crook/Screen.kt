@@ -251,23 +251,6 @@ private fun MachineBars(machines: List<Machine>, modifier: Modifier = Modifier) 
 /** Whether a machine is listed as offline: it can't be reached, or it is being reached again after it last couldn't be, so that it does not move while it is. */
 private val Machine.offline: Boolean get() = health == Health.UNREACHABLE || health == Health.CONNECTING && answeredLast == false
 
-/**
- * Whether this phone reaches the tailnet, as its machines show: true when one
- * answered, and null when they can't tell. When every one failed with no
- * answer, false if [onVpn] says the app's traffic goes through no VPN, as when
- * Tailscale is off or leaves the app out; null if it does, since that VPN may
- * well be Tailscale's; and when it can't say, false only when several failed.
- */
-fun phoneOnTailnet(machines: List<Machine>, onVpn: () -> Boolean?): Boolean? = when {
-    machines.any { it.link == Link.Reachable || (it.link as? Link.Failed)?.answered == true } -> true
-    machines.isEmpty() || machines.any { (it.link as? Link.Failed)?.answered != false } -> null
-    else -> when (onVpn()) {
-        false -> false
-        true -> null
-        null -> if (machines.size > 1) false else null
-    }
-}
-
 /** What the Machines tab says of its machines, such as "2 up, 1 unreachable". */
 fun countsText(counts: Map<Health, Int>) = counts.entries.joinToString(", ") { (health, count) -> "$count ${health.word}" }
 

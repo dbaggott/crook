@@ -4,8 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,12 +21,7 @@ import androidx.compose.ui.unit.dp
 
 enum class Mark(val glyph: String, val word: String) { UP("✓", "up"), DOWN("✗", "down"), UNKNOWN("?", "unknown") }
 
-/**
- * How each [Need] of a machine whose read ended in [fault] is doing. [phone]
- * is whether this phone reaches the tailnet, as the other machines show: true
- * when one answered, false when several failed and none answered, and null
- * when they can't tell.
- */
+/** How each [Need] of a machine whose read ended in [fault] is doing, with [phone] as [phoneOnTailnet] has it. */
 fun marks(fault: Fault, phone: Boolean?): Map<Need, Mark> {
     val phoneUp = fault.answered || phone == true
     return Need.entries.associateWith { need ->
@@ -58,11 +53,29 @@ fun hintText(fault: Fault, phone: Boolean?): String? = when {
         Fault.SILENT -> null
         Fault.UNPUBLISHED -> "The machine is up, but nothing is published at port $SERVER_PORT. install.sh --serve on it publishes the server."
         Fault.SERVER -> "Tailscale answered for crook's server, which isn't running. install.sh --serve on it starts it again, and its log says why it stopped."
+        Fault.STUCK -> "crook's server took the request but didn't answer in time, so it may be stuck. Its log says what it was doing, and install.sh --serve on it restarts it."
         Fault.HERDR -> null
         Fault.REFUSED -> "crook serve turned this phone away. It serves only the Tailscale login it was set up with, at the machine's name then: sign this phone in to that login, or after a rename run install.sh --serve on it again."
         Fault.VERSION -> "crook on the machine and this app are of different versions. The error below says which to update."
         Fault.STRANGER -> "Something answered at port $SERVER_PORT that isn't crook's server. Another service on the machine may have the port."
         Fault.UNKNOWN -> "The error below is all the app has to go on."
+    }
+}
+
+/**
+ * Whether this phone reaches the tailnet, as its machines show: true when one
+ * answered, and null when they can't tell. When every one failed with no
+ * answer, false if [onVpn] says the app's traffic goes through no VPN, as when
+ * Tailscale is off or leaves the app out; null if it does, since that VPN may
+ * well be Tailscale's; and when it can't say, false only when several failed.
+ */
+fun phoneOnTailnet(machines: List<Machine>, onVpn: () -> Boolean?): Boolean? = when {
+    machines.any { it.link == Link.Reachable || (it.link as? Link.Failed)?.answered == true } -> true
+    machines.isEmpty() || machines.any { (it.link as? Link.Failed)?.answered != false } -> null
+    else -> when (onVpn()) {
+        false -> false
+        true -> null
+        null -> if (machines.size > 1) false else null
     }
 }
 

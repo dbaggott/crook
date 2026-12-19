@@ -11,6 +11,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.SerializationException
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.Connection
+import okhttp3.EventListener
 import okhttp3.HttpUrl
 import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
@@ -64,7 +66,17 @@ class HttpServer(private val base: HttpUrl, client: OkHttpClient = OkHttpClient(
     private val listClient = pinging.newBuilder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .callTimeout(10, TimeUnit.SECONDS)
+        .eventListenerFactory { call ->
+            object : EventListener() {
+                override fun connectionAcquired(call: Call, connection: Connection) {
+                    call.request().tag(Connected::class.java)?.connected = true
+                }
+            }
+        }
         .build()
+
+    /** Whether a call got a connection: Tailscale publishes the port, so the machine is up. */
+    private class Connected(@Volatile var connected: Boolean = false)
 
     // Merge waits on GitHub before it answers.
     private val pressClient = pinging.newBuilder()
@@ -73,7 +85,14 @@ class HttpServer(private val base: HttpUrl, client: OkHttpClient = OkHttpClient(
         .build()
 
     override suspend fun cards(fresh: Boolean): ItemList {
-        val (status, body) = listClient.newCall(request("v2/cards", fresh).build()).answer()
+        val connected = Connected()
+        val (status, body) = try {
+            listClient.newCall(request("v2/cards", fresh).tag(Connected::class.java, connected).build()).answer()
+        } catch (e: InterruptedIOException) {
+            // A dead connection the call reused is closed by its failed ping, so the read after it connects anew.
+            if (connected.connected) throw NotServing("no answer in time: ${e.text()}", Fault.STUCK, e)
+            throw e
+        }
         if (status != 200) throw notServing(status, body)
         return try {
             parseItemList(body)
@@ -174,14 +193,16 @@ enum class Need { PHONE, MACHINE, PUBLISHED, SERVER, HERDR }
  * when the phone is known to be fine.
  */
 enum class Fault(val reached: Need?, val down: Need? = null) {
-    /** Its name did not resolve: misspelt, or this phone is off the tailnet. */
-    NAME(null, Need.MACHINE),
-    /** Nothing answered in time. */
+    /** Its name did not resolve: misspelt, or this phone is off the tailnet. Tailscale resolves a machine that is off too. */
+    NAME(null),
+    /** Nothing took the connection in time. */
     SILENT(null, Need.MACHINE),
     /** It refused the connection: up, with nothing published at the port. */
     UNPUBLISHED(Need.MACHINE, Need.PUBLISHED),
     /** Tailscale answered for the server, which is not running. */
     SERVER(Need.PUBLISHED, Need.SERVER),
+    /** Tailscale took the request, and the server did not answer in time. */
+    STUCK(Need.PUBLISHED, Need.SERVER),
     /** The server answered that it can't read Herdr. */
     HERDR(Need.SERVER, Need.HERDR),
     /** The server refused this phone. */
@@ -207,7 +228,7 @@ val IOException.fault: Fault get() = when {
     this is NotServing -> fault
     causes().any { it is UnknownHostException } -> Fault.NAME
     causes().any { it is ConnectException && it.message.orEmpty().contains("refused", ignoreCase = true) } -> Fault.UNPUBLISHED
-    // Both a connect that runs out of time and a call that does.
+    // A connect that ran out of time, or a call that did before it connected.
     causes().any { it is InterruptedIOException } -> Fault.SILENT
     else -> Fault.UNKNOWN
 }

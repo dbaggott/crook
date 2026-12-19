@@ -128,6 +128,13 @@ class ServerTest {
     }
 
     @Test
+    fun `a list asked for on a connection that gets no answer in time is the server's fault, not the machine's`() {
+        web.enqueue(MockResponse.Builder().body("{}").headersDelay(15, TimeUnit.SECONDS).build())
+        val failure = assertThrows(IOException::class.java) { runBlocking { server.cards() } }
+        assertEquals(Fault.STUCK, failure.fault)
+    }
+
+    @Test
     fun `a failure with no answer says whether the name resolved and whether anything answered in time`() {
         fun failed(cause: Exception) = IOException("failed", cause)
         assertEquals(Fault.NAME, failed(UnknownHostException("nope.ts.net")).fault)
