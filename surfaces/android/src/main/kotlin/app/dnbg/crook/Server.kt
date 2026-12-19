@@ -1,6 +1,9 @@
 package app.dnbg.crook
 
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.ConnectException
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -71,11 +74,11 @@ class HttpServer(private val base: HttpUrl, client: OkHttpClient = OkHttpClient(
 
     override suspend fun cards(fresh: Boolean): ItemList {
         val (status, body) = listClient.newCall(request("v2/cards", fresh).build()).answer()
-        if (status != 200) throw NotServing(errorMessage(status, body))
+        if (status != 200) throw notServing(status, body)
         return try {
             parseItemList(body)
         } catch (e: SerializationException) {
-            throw NotServing("Unreadable answer: ${e.message}", e)
+            throw NotServing("Unreadable answer: ${e.message}", Fault.STRANGER, e)
         }
     }
 
@@ -118,13 +121,27 @@ class HttpServer(private val base: HttpUrl, client: OkHttpClient = OkHttpClient(
         .url(base.newBuilder().addPathSegments(path).apply { if (fresh) addQueryParameter("fresh", null) }.build())
         .header("Crook-Client", "android")
 
+    private fun errorMessage(status: Int, body: String) = notServing(status, body).text()
+
     // An inbox of another version answers an error in its own version, which
-    // says which side to update.
-    private fun errorMessage(status: Int, body: String) = try {
-        wire.decodeFromString<ActResult>(body).let { versionProblem(it.version) ?: it.message }
-    } catch (_: SerializationException) {
-        null
-    } ?: "HTTP $status"
+    // says which side to update. An answer that is not the server's comes from
+    // Tailscale, whose 502 says the server behind it is not running.
+    private fun notServing(status: Int, body: String): NotServing {
+        val result = try {
+            wire.decodeFromString<ActResult>(body)
+        } catch (_: SerializationException) {
+            null
+        }
+        val version = result?.let { versionProblem(it.version) }
+        val fault = when {
+            result == null -> if (status == 502) Fault.SERVER else Fault.STRANGER
+            version != null -> Fault.VERSION
+            status == 403 -> Fault.REFUSED
+            status == 503 -> Fault.HERDR
+            else -> Fault.STRANGER
+        }
+        return NotServing(version ?: result?.message ?: "HTTP $status", fault)
+    }
 
     companion object {
         private const val PRESS_TIMEOUT_SECONDS = 120L
@@ -146,15 +163,56 @@ private class OnceBody(json: String) : RequestBody() {
     }
 }
 
-/** The failure in words: some exceptions have no message. */
-/**
- * The machine answered, so it is up, but not with its cards: Tailscale's own
- * error when the server is not running, or the server's when it can't read
- * Herdr, refuses the phone, or is of another version.
- */
-class NotServing(message: String, cause: Throwable? = null) : IOException(message, cause)
+/** What has to be up, in order, for the phone to have a machine's cards. */
+enum class Need { PHONE, MACHINE, PUBLISHED, SERVER, HERDR }
 
+/**
+ * Where a read of a machine's cards most likely broke, as far as how it failed
+ * shows: [reached] is the last [Need] known to be up, and [down] the one that
+ * is down, if any. A machine that answered is up. A failure with no answer
+ * can't tell the phone's side from the machine's: [down] is the machine's,
+ * when the phone is known to be fine.
+ */
+enum class Fault(val reached: Need?, val down: Need? = null) {
+    /** Its name did not resolve: misspelt, or this phone is off the tailnet. */
+    NAME(null, Need.MACHINE),
+    /** Nothing answered in time. */
+    SILENT(null, Need.MACHINE),
+    /** It refused the connection: up, with nothing published at the port. */
+    UNPUBLISHED(Need.MACHINE, Need.PUBLISHED),
+    /** Tailscale answered for the server, which is not running. */
+    SERVER(Need.PUBLISHED, Need.SERVER),
+    /** The server answered that it can't read Herdr. */
+    HERDR(Need.SERVER, Need.HERDR),
+    /** The server refused this phone. */
+    REFUSED(Need.SERVER),
+    /** The server is of another version. */
+    VERSION(Need.SERVER),
+    /** Something answered at the port that is not a server this app reads. */
+    STRANGER(Need.MACHINE),
+    UNKNOWN(null),
+    ;
+
+    val answered: Boolean get() = reached != null
+}
+
+/** The machine answered, so it is up, but not with its cards, for [fault]. */
+class NotServing(message: String, val fault: Fault, cause: Throwable? = null) : IOException(message, cause)
+
+/** The failure in words: some exceptions have no message. */
 fun IOException.text(): String = message ?: javaClass.simpleName
+
+/** Where a read that ended in this failure broke. */
+val IOException.fault: Fault get() = when {
+    this is NotServing -> fault
+    causes().any { it is UnknownHostException } -> Fault.NAME
+    causes().any { it is ConnectException && it.message.orEmpty().contains("refused", ignoreCase = true) } -> Fault.UNPUBLISHED
+    // Both a connect that runs out of time and a call that does.
+    causes().any { it is InterruptedIOException } -> Fault.SILENT
+    else -> Fault.UNKNOWN
+}
+
+private fun Throwable.causes() = generateSequence(this) { it.cause }
 
 private suspend fun Call.answer(): Pair<Int, String> = suspendCancellableCoroutine { waiting ->
     waiting.invokeOnCancellation { cancel() }

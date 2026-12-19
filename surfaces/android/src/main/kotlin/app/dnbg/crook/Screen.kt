@@ -246,6 +246,17 @@ private fun MachineBars(machines: List<Machine>, modifier: Modifier = Modifier) 
 /** Whether a machine is listed as offline: it can't be reached, or it is being reached again after it last couldn't be, so that it does not move while it is. */
 private val Machine.offline: Boolean get() = health == Health.UNREACHABLE || health == Health.CONNECTING && answeredLast == false
 
+/**
+ * Whether this phone reaches the tailnet, as its machines show: true when one
+ * answered, false when several failed and none answered, and null when they
+ * can't tell.
+ */
+fun phoneOnTailnet(machines: List<Machine>): Boolean? = when {
+    machines.any { it.link == Link.Reachable || (it.link as? Link.Failed)?.answered == true } -> true
+    machines.size > 1 && machines.all { (it.link as? Link.Failed)?.answered == false } -> false
+    else -> null
+}
+
 /** What the Machines tab says of its machines, such as "2 up, 1 unreachable". */
 fun countsText(counts: Map<Health, Int>) = counts.entries.joinToString(", ") { (health, count) -> "$count ${health.word}" }
 
@@ -274,6 +285,7 @@ private fun MachineList(
             }
         }
     }
+    val phone = phoneOnTailnet(machines)
     // The offline ones rest below the rest, quieter.
     val (offline, online) = machines.sortedBy { it.host }.partition { it.offline }
     // Many offline machines start folded away, and a machine being edited stays in sight.
@@ -299,6 +311,7 @@ private fun MachineList(
                 } else {
                     MachineRow(
                         machine,
+                        phone,
                         clock,
                         onRetry = { onRetry(machine.host) },
                         onEdit = { editing = machine.host; adding = false },
@@ -331,7 +344,7 @@ private fun MachineList(
  * so that a quick one is seen.
  */
 @Composable
-private fun MachineRow(machine: Machine, now: Long, onRetry: () -> Unit, onEdit: () -> Unit, onRemove: () -> Unit) {
+private fun MachineRow(machine: Machine, phone: Boolean?, now: Long, onRetry: () -> Unit, onEdit: () -> Unit, onRemove: () -> Unit) {
     val resting = machine.offline
     val busy = rememberBusy(machine.reads, machine.reading)
     val color by animateColorAsState(if (busy) Health.CONNECTING.color else machine.health.color, label = "stripe")
@@ -342,15 +355,17 @@ private fun MachineRow(machine: Machine, now: Long, onRetry: () -> Unit, onEdit:
         1f
     }
     val stripe = color.copy(alpha = breath)
+    val failed = machine.link as? Link.Failed
+    var helping by rememberSaveable(machine.host) { mutableStateOf(false) }
     Card(
         onClick = onRetry,
         modifier = Modifier.fillMaxWidth().then(if (machine.reading) Modifier.testTag(SYNCING) else Modifier),
         colors = CardDefaults.cardColors(if (resting) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceBright),
     ) {
+      Column(Modifier.fillMaxWidth().drawBehind { drawRect(stripe, size = Size(4.dp.toPx(), size.height)) }) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .drawBehind { drawRect(stripe, size = Size(4.dp.toPx(), size.height)) }
                 .padding(start = 20.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)
                 .alpha(if (resting) 0.7f else 1f),
             verticalAlignment = Alignment.CenterVertically,
@@ -368,9 +383,12 @@ private fun MachineRow(machine: Machine, now: Long, onRetry: () -> Unit, onEdit:
                 )
                 Muted(machineStatus(machine, now))
             }
+            if (failed != null) IconButton({ helping = !helping }) { Icon(painterResource(R.drawable.help), if (helping) "Hide help" else "Help", Modifier.size(20.dp)) }
             IconButton(onEdit) { Icon(painterResource(R.drawable.edit), "Edit", Modifier.size(20.dp)) }
             IconButton(onRemove) { Icon(painterResource(R.drawable.remove), "Remove", Modifier.size(20.dp)) }
         }
+        if (failed != null && helping) MachineHelp(failed.fault, phone, Modifier.padding(start = 20.dp, end = 16.dp, bottom = 12.dp))
+      }
     }
 }
 

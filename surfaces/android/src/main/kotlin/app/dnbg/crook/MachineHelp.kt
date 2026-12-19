@@ -1,0 +1,90 @@
+package app.dnbg.crook
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+
+// Hints say where to look, not the steps to take there, which change with the
+// machine, the phone and their tools.
+
+enum class Mark(val glyph: String, val word: String) { UP("✓", "up"), DOWN("✗", "down"), UNKNOWN("?", "unknown") }
+
+/**
+ * How each [Need] of a machine whose read ended in [fault] is doing. [phone]
+ * is whether this phone reaches the tailnet, as the other machines show: true
+ * when one answered, false when several failed and none answered, and null
+ * when they can't tell.
+ */
+fun marks(fault: Fault, phone: Boolean?): Map<Need, Mark> {
+    val phoneUp = fault.answered || phone == true
+    return Need.entries.associateWith { need ->
+        val reached = fault.reached
+        when {
+            need == Need.PHONE -> if (phoneUp) Mark.UP else if (phone == false) Mark.DOWN else Mark.UNKNOWN
+            need == fault.down -> if (phoneUp) Mark.DOWN else Mark.UNKNOWN
+            reached != null && need <= reached -> Mark.UP
+            else -> Mark.UNKNOWN
+        }
+    }
+}
+
+private fun needText(need: Need) = when (need) {
+    Need.PHONE -> "This phone on Tailscale, with crook allowed to use it"
+    Need.MACHINE -> "The machine awake and on Tailscale"
+    Need.PUBLISHED -> "Tailscale publishing crook's server at port $SERVER_PORT"
+    Need.SERVER -> "crook serve running"
+    Need.HERDR -> "Herdr running"
+}
+
+/** The likeliest cause of [fault], and where to look, with [phone] as [marks] takes it. */
+fun hintText(fault: Fault, phone: Boolean?): String = when {
+    phone == false && !fault.answered ->
+        "No machine answers, so the trouble is likely on this phone. Check that Tailscale is connected, and that its settings for which apps use it let crook through."
+    else -> when (fault) {
+        Fault.NAME -> "The name doesn't resolve. Check that it is the machine's full Tailscale name" +
+            if (phone == true) "." else ", that this phone is connected to Tailscale, and that Tailscale's settings let crook use it."
+        Fault.SILENT -> "Nothing answered. The machine may be asleep or off, or Tailscale may be off on it" +
+            if (phone == true) "." else ", or on this phone, or Tailscale's settings may keep crook from using it."
+        Fault.UNPUBLISHED -> "The machine is up, but nothing is published at port $SERVER_PORT. install.sh --serve on it publishes the server."
+        Fault.SERVER -> "Tailscale answered for crook's server, which isn't running. install.sh --serve on it starts it again, and its log says why it stopped."
+        Fault.HERDR -> "crook serve is running, but can't read Herdr. Check that Herdr is running on it."
+        Fault.REFUSED -> "crook serve turned this phone away. It serves only the Tailscale login it was set up with, at the machine's name then: sign this phone in to that login, or after a rename run install.sh --serve on it again."
+        Fault.VERSION -> "crook on the machine and this app are of different versions. The error above says which to update."
+        Fault.STRANGER -> "Something answered at port $SERVER_PORT that isn't crook's server. Another service on the machine may have the port."
+        Fault.UNKNOWN -> "The error above is all the app has to go on."
+    }
+}
+
+/** What a machine needs for its cards to reach this phone, each marked as [marks] has it, then the likeliest cause. */
+@Composable
+fun MachineHelp(fault: Fault, phone: Boolean?, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("For its cards to reach this phone, it needs:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        for ((need, mark) in marks(fault, phone)) {
+            val color = when (mark) {
+                Mark.UP -> Health.UP.color
+                Mark.DOWN -> MaterialTheme.colorScheme.error
+                Mark.UNKNOWN -> MaterialTheme.colorScheme.outline
+            }
+            Row(Modifier.semantics(mergeDescendants = true) { contentDescription = "${needText(need)}: ${mark.word}" }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(mark.glyph, Modifier.width(16.dp), color = color, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    needText(need),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (mark == Mark.DOWN) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Text(hintText(fault, phone), style = MaterialTheme.typography.bodySmall)
+    }
+}

@@ -31,8 +31,10 @@ sealed interface Link {
     /** No answer yet since the app came to the front, or since a read failed that is being tried again. */
     data object Waiting : Link
     data object Reachable : Link
-    /** [answered] is whether the machine answered, so that it is up, but not with its cards. */
-    data class Failed(val reason: String, val answered: Boolean = false) : Link
+    /** [fault] says whether the machine answered, so that it is up, but not with its cards. */
+    data class Failed(val reason: String, val fault: Fault = Fault.UNKNOWN) : Link {
+        val answered: Boolean get() = fault.answered
+    }
 }
 
 /** A press the operator made, and what came of it. */
@@ -448,8 +450,8 @@ class Inbox(
             pushes?.listed(host, list)
             true
         } catch (e: IOException) {
-            val answered = e is NotServing
-            change(host) { it.copy(link = if (shown) Link.Failed(e.text(), answered) else Link.Waiting, answeredLast = if (shown) answered else it.answeredLast) }
+            val fault = e.fault
+            change(host) { it.copy(link = if (shown) Link.Failed(e.text(), fault) else Link.Waiting, answeredLast = if (shown) fault.answered else it.answeredLast) }
             false
         }
     }
