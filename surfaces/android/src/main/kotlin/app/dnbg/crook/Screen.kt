@@ -51,6 +51,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -64,6 +65,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -104,6 +106,8 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -380,16 +384,26 @@ private fun MachineRow(machine: Machine, phone: Boolean?, now: Long, onRetry: ()
                 SmallIcon(R.drawable.edit, "Edit", onEdit)
                 SmallIcon(R.drawable.remove, "Remove", onRemove)
             }
-            Muted(machineStatus(machine, now), Modifier.padding(end = 12.dp).alpha(if (resting) 0.7f else 1f))
+            // The buttons make the name's line taller than its text: the status rises into the room below the name.
+            Muted(machineStatus(machine, now), Modifier.raised(4.dp).padding(end = 12.dp).alpha(if (resting) 0.7f else 1f))
             if (failed != null && helping) MachineHelp(failed, phone, Modifier.padding(top = 12.dp, end = 12.dp))
         }
     }
 }
 
-/** An icon button drawn smaller than Material's, its touch target still full size. */
+/** Drawn [by] higher, taking that much less room. */
+private fun Modifier.raised(by: Dp) = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    val up = by.roundToPx()
+    layout(placeable.width, (placeable.height - up).coerceAtLeast(0)) { placeable.place(0, -up) }
+}
+
+/** An icon button drawn and touched in less room than Material's, so that several sit close on one line. */
 @Composable
 private fun SmallIcon(icon: Int, description: String, onClick: () -> Unit) =
-    IconButton(onClick, Modifier.size(40.dp)) { Icon(painterResource(icon), description, Modifier.size(18.dp)) }
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 32.dp) {
+        IconButton(onClick, Modifier.size(32.dp)) { Icon(painterResource(icon), description, Modifier.size(18.dp)) }
+    }
 
 /** How long a read shows at least, so that a quick one is seen. */
 private const val BUSY_SHOWN = 700L

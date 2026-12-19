@@ -41,10 +41,10 @@ fun marks(fault: Fault, phone: Boolean?): Map<Need, Mark> {
 }
 
 private fun needText(need: Need) = when (need) {
-    Need.PHONE -> "Tailscale installed on this phone, with crook allowed to use it"
+    Need.PHONE -> "Tailscale connected on this phone, with crook allowed to use it"
     Need.MACHINE -> "The machine awake and connected to Tailscale"
     Need.PUBLISHED -> "Tailscale configured to publish crook's server"
-    Need.SERVER -> "Crook running on the machine"
+    Need.SERVER -> "crook's server running on the machine"
     Need.HERDR -> "Herdr running on the machine"
 }
 
