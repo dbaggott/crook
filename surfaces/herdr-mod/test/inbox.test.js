@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   aboveKey, actArgs, actionWeight, actOutcome, agentMachines, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardsLeft, dismissUnsent, filledIn, kindColor, leftUnsent, listPlaces, liveSettled, liveSnoozes, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
-  notifierFailure, notifierValue, openAction, orderActions, sendOf, part, pressEnded, pressStarted, pruneMarks, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, settles, showShellCommand, SNOOZE_LENGTHS, snoozeFor, statusColor, subjectRef, takesChoices, textHtml, toCards, TURN_DELAY_MS, undoneReason, unsentHeadline, unsentOn, unsettled, whereLine,
+  notifierFailure, notifierValue, openAction, orderActions, sendOf, part, pressEnded, pressStarted, pruneMarks, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, settles, showShellCommand, SNOOZE_LENGTHS, snoozeFor, statusColor, subjectRef, takesChoices, textMarkdown, toCards, TURN_DELAY_MS, undoneReason, unsentHeadline, unsentOn, unsettled, whereLine,
 } from "../inbox.js";
 
 const examples = fileURLToPath(new URL("../../../protocol/examples/", import.meta.url));
@@ -601,6 +601,32 @@ test("a state not yet read, or one listing the card under its machine's failed l
   assert.deepEqual(cardsLeft(failed, kept, drafts), failed);
 });
 
-test("a line shows what was typed as HTML text, its lines kept and its markup inert", () => {
-  assert.equal(textHtml("<b>a</b> & \"b\"\nc"), "<span>&lt;b&gt;a&lt;/b&gt; &amp; &quot;b&quot;<br>c</span>");
+test("a line shows what was typed as a code block, fenced past any backticks in it", () => {
+  assert.equal(textMarkdown("  indented\n*b*"), "```\n  indented\n*b*\n```");
+  assert.equal(textMarkdown("a ```` b"), "`````\na ```` b\n`````");
+});
+
+test("two cards that left keep a line each, also for the same button", () => {
+  const items = parseItemList(read("item-list.json"));
+  const reply = items.find((i) => i.actions.some((a) => a.input === "answers"));
+  const [a, b] = toCards([{ machine: "vps", items: [reply, { ...reply, id: "t9:1:w1:turn" }] }]);
+  const failed = { result: "error", message: "no" };
+  const press = (c) => ({ action: sendOf(c), answers: [{ ask: c.item.asks[0].key, text: `for ${c.key}` }] });
+  const one = pressEnded([], a, press(a), failed, []);
+  const both = pressEnded(one, b, press(b), failed, []);
+  assert.deepEqual(both.map((e) => e.answers[0].text), [`for ${a.key}`, `for ${b.key}`]);
+});
+
+test("what was filled in for an ask that left its listed card is a line; the rest stays", () => {
+  const items = parseItemList(read("item-list.json"));
+  const c = toCards([{ machine: "vps", items }]).find((c) => c.agentKey === "vps/t12");
+  const [first, second] = c.item.asks;
+  const without = toCards([{ machine: "vps", items: items.map((i) => (i === c.item ? { ...i, asks: [first] } : i)) }]);
+  const answers = [{ ask: first.key, text: "Yes" }, { ask: second.key, text: "Drop it" }];
+  const left = cardsLeft([], without, [{ card: c, press: { action: sendOf(c), answers } }]);
+  assert.deepEqual(left.map((e) => [e.on, e.answers.map((a) => a.text)]), [[null, ["Drop it"]]]);
+  const typed = { ask: second.key, action: { id: "say", label: "Say", input: "text" }, text: "Later" };
+  assert.deepEqual(cardsLeft([], without, [{ card: c, press: typed }]).map((e) => [e.on, e.text]), [[null, "Later"]]);
+  const failed = pressEnded([], c, typed, { result: "error", message: "no" }, [c]);
+  assert.deepEqual(cardsLeft(failed, without, [{ card: c, press: typed }]), [{ ...failed[0], on: null }]);
 });

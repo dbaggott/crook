@@ -10,7 +10,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle, TextView } from "gpui-base";
 import { exec, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardsLeft, dismissUnsent, filledIn, kindColor, leftUnsent, listPlaces, liveSettled, liveSnoozes, machineKey, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk, notifierFailure, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, pressEnded, pressStarted, pruneMarks, sendOf, SETTLE_MS, settledBy, settledDue, settles, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, statusColor, subjectLine, subjectRef, takesChoices, textHtml, toCards, unsentHeadline, unsentOn, unsettled, whereLine } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardsLeft, dismissUnsent, filledIn, kindColor, leftUnsent, listPlaces, liveSettled, liveSnoozes, machineKey, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk, notifierFailure, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, pressEnded, pressStarted, pruneMarks, sendOf, SETTLE_MS, settledBy, settledDue, settles, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, statusColor, subjectLine, subjectRef, takesChoices, textMarkdown, toCards, unsentHeadline, unsentOn, unsettled, whereLine } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -63,13 +63,14 @@ export default class Inbox extends View {
     }
     if (this.draws) {
       // What the last press on a card is doing, by the card's key:
-      // { ask?, message?, pressing?, settling? }. ask is the key of the ask it
-      // was pressed on, missing for the card's own buttons; message is what a
-      // press that went through said; pressing is a press whose act has not
-      // returned; settling is the refresh request made by a press that may have
-      // changed the list and left the card, whose buttons stay disabled until a
-      // fetch started after it is published. pruneMarks drops an entry once its
-      // card is gone and it is idle.
+      // { ask?, action?, message?, pressing?, settling? }. ask is the key of the
+      // ask it was pressed on, missing for the card's own buttons; action is the
+      // id of the button pressed; message is what a press that went through
+      // said; pressing is a press whose act has not returned; settling is the
+      // refresh request made by a press that may have changed the list and left
+      // the card, whose buttons stay disabled until a fetch started after it is
+      // published. pruneMarks drops an entry once its card is gone and it is
+      // idle.
       this.marks = new Map();
       // What the operator has not got through, as pressEnded and cardsLeft keep it.
       this.unsent = [];
@@ -296,6 +297,7 @@ export default class Inbox extends View {
     if (action.input !== "text") { this.act(cx, card, { ask: ask?.key, action }); return; }
     this.cancel();
     this.openInput(cx, card, ask, action);
+    this.pending.input.focus();
   }
 
   // Opens the box of a button that takes text, with what is unsent for it.
@@ -304,7 +306,6 @@ export default class Inbox extends View {
     const input = InputState.new({ placeholder: action.label, value });
     input.on("submit", (_e, cx) => this.submitText(cx));
     this.pending = { card, ask, action, input };
-    input.focus();
     cx.notify();
   }
 
@@ -405,7 +406,7 @@ export default class Inbox extends View {
     const text = input.value();
     if (!text.trim()) return;
     this.cancel();
-    this.act(cx, card, { ask: ask.key, action, text });
+    this.act(cx, card, { ask: ask?.key, action, text });
   }
 
   cancel() {
@@ -419,7 +420,7 @@ export default class Inbox extends View {
   }
 
   act(cx, card, press) {
-    this.marks.set(card.key, { ask: press.ask, pressing: true });
+    this.marks.set(card.key, { ask: press.ask, action: press.action.id, pressing: true });
     this.unsent = pressStarted(this.unsent, card, press);
     cx.notify();
     cx.spawn(async (cx) => {
@@ -444,10 +445,12 @@ export default class Inbox extends View {
         m.settling = (shared(REFRESH_KEY) ?? 0) + 1;
         setShared(REFRESH_KEY, m.settling);
       }
-      // A text that did nothing goes back in its box, for the next attempt.
+      // A text that did nothing goes back in its box, for the next attempt,
+      // without taking the keyboard from wherever the operator now types.
       const listed = this.listed.find((c) => c.key === card.key);
-      if (outcome.result !== "ok" && press.action.input === "text" && this.pending === null && listed) {
-        this.openInput(cx, listed, listed.item.asks.find((a) => a.key === press.ask), press.action);
+      const ask = listed?.item.asks.find((a) => a.key === press.ask);
+      if (outcome.result !== "ok" && press.action.input === "text" && this.pending === null && ask) {
+        this.openInput(cx, listed, ask, press.action);
       }
       cx.notify();
     });
@@ -548,12 +551,12 @@ export default class Inbox extends View {
   // copy, and Dismiss.
   unsentLine(entry, key) {
     const t = theme();
-    const selectable = (id, text) => div().text_size(12).text_color(t.foreground).child(TextView.html(`${key}-${id}`, textHtml(text)).selectable(true));
+    const selectable = (id, text) => div().text_size(12).text_color(t.foreground).child(TextView.markdown(`${key}-${id}`, textMarkdown(text)).selectable(true));
     return this.measured(h_flex().id(key), key).gap(8).items_start().px(10).py(8).rounded(8).border_1().border_color(t.blocked).bg(t.popover)
       .child(v_flex().flex_1().min_w_0().gap(6)
         .child(div().text_size(12.5).font_semibold().text_color(t.foreground).child(`${entry.agent} · ${entry.machine ?? "this computer"}`))
         .child(div().text_size(11.5).text_color(t.blocked).child(unsentHeadline(entry)))
-        .when(entry.text !== null, (el) => el.child(selectable("text", entry.text ?? "")))
+        .when(entry.text !== null, (el) => el.child(selectable("text", entry.text)))
         .children(entry.answers.map((a, i) => v_flex().gap(2)
           .child(div().text_size(11.5).text_color(t.muted).child(a.question))
           .child(selectable(`answer-${i}`, a.option ?? a.text)))))
@@ -686,10 +689,13 @@ export default class Inbox extends View {
   }
 
   // What is filled in on the listed cards and not sent, each { card, press }
-  // as cardsLeft takes it: the answers for each card's Send, and the text in the
-  // pending box.
+  // as cardsLeft takes it: the answers for each card's Send, unless a Send of
+  // them is running, which keeps what did not go through itself, and the text
+  // in the pending box.
   drafts() {
-    const drafts = this.listed.filter(sendOf).map((card) => ({ card, press: { action: sendOf(card), answers: this.given(card) } }))
+    const sending = (card) => this.marks.get(card.key)?.pressing && this.marks.get(card.key).action === sendOf(card).id;
+    const drafts = this.listed.filter((card) => sendOf(card) && !sending(card))
+      .map((card) => ({ card, press: { action: sendOf(card), answers: this.given(card) } }))
       .filter(({ press }) => press.answers.length > 0);
     const p = this.pending;
     if (p?.input && p.input.value().trim()) drafts.push({ card: p.card, press: { ask: p.ask?.key, action: p.action, text: p.input.value() } });

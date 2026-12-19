@@ -268,9 +268,10 @@ const onButton = (entry, card, ask, actionId) => entry.on === card.key && entry.
 const filled = (entry) => entry.text !== null || entry.answers.length > 0;
 const sameInput = (a, b) => a.text === b.text && JSON.stringify(a.answers) === JSON.stringify(b.answers);
 
-// The list with `entry` in place of what was there for its button.
+// The list with `entry` in place of what was there for its button on its card.
+// An entry whose card has left is a line of its own.
 function keepUnsent(unsent, entry) {
-  const earlier = unsent.find((e) => e.on === entry.on && e.ask === entry.ask && e.action === entry.action);
+  const earlier = entry.on !== null && unsent.find((e) => e.on === entry.on && e.ask === entry.ask && e.action === entry.action);
   const number = earlier?.number ?? Math.max(0, ...unsent.map((e) => e.number)) + 1;
   return [...unsent.filter((e) => e.number !== number), { number, ...entry }];
 }
@@ -291,21 +292,24 @@ export function pressEnded(unsent, card, press, outcome, cards) {
 }
 
 // A newly published list of `cards`, or null when none has been read: each
-// entry whose card it no longer lists has left. `drafts` is what is filled in
-// on the cards so far, each { card, press } with a press as actArgs takes it;
-// what a card that left held is kept, together with the reason its last press
-// did nothing when it holds the same input.
+// entry whose card, or whose ask, it no longer lists has left. `drafts` is what
+// is filled in on the cards so far, each { card, press } with a press as
+// actArgs takes it; what was filled in for an ask that left is kept, together
+// with the reason its last press did nothing when it holds the same input.
 export function cardsLeft(unsent, cards, drafts) {
   if (cards === null) return unsent;
-  const listed = new Set(cards.map((c) => c.key));
+  const byKey = new Map(cards.map((c) => [c.key, c]));
+  const listed = (key, ask) => byKey.get(key)?.item.asks.some((a) => ask === null || ask === undefined || a.key === ask) ?? false;
   let kept = unsent;
   for (const { card, press } of drafts) {
-    if (listed.has(card.key)) continue;
-    const draft = unsentEntry(card, press, null);
+    const lost = press.answers ? { ...press, answers: press.answers.filter((a) => !listed(card.key, a.ask)) } : press;
+    if (press.answers ? lost.answers.length === 0 : listed(card.key, press.ask)) continue;
+    const draft = unsentEntry(card, lost, null);
     const earlier = kept.find((e) => onButton(e, card, draft.ask, draft.action));
-    if (!earlier || !sameInput(earlier, draft)) kept = keepUnsent(kept, draft);
+    if (earlier && sameInput(earlier, draft)) continue;
+    kept = keepUnsent(kept, byKey.has(card.key) ? { ...draft, on: null } : draft);
   }
-  return kept.map((e) => (e.on === null || listed.has(e.on) ? e : { ...e, on: null }));
+  return kept.map((e) => (e.on === null || listed(e.on, e.ask) ? e : { ...e, on: null }));
 }
 
 export const dismissUnsent = (unsent, number) => unsent.filter((e) => e.number !== number);
@@ -323,10 +327,11 @@ export function unsentHeadline(entry) {
   return `${entry.label}: ${entry.reason ?? "not sent before the card left the list"}`;
 }
 
-// Text as HTML for a TextView, its lines kept.
-export function textHtml(text) {
-  const escaped = text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-  return `<span>${escaped.replaceAll("\n", "<br>")}</span>`;
+// Text as Markdown for a TextView: a code block, so that it reads and copies
+// as it was typed, its fence longer than any run of backticks in it.
+export function textMarkdown(text) {
+  const fence = "`".repeat(Math.max(3, ...(text.match(/`+/g) ?? []).map((run) => run.length + 1)));
+  return `${fence}\n${text}\n${fence}`;
 }
 
 // The color of the message a press left: the theme's error color unless the
