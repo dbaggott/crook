@@ -342,6 +342,8 @@ class ScreenTest {
         val minutes = screen.onNode(hasSetTextAction())
         minutes.performTextReplacement("0")
         assertEquals(20 * 60_000L, settings.snooze)
+        click("Swipe left")
+        screen.onNode(hasSetTextAction() and hasText("20")).assertIsDisplayed()
         minutes.performTextReplacement("90")
         assertEquals(90 * 60_000L, settings.snooze)
         icon("Inbox")

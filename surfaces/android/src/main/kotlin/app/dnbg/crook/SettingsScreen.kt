@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
@@ -42,6 +44,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -54,7 +60,9 @@ fun SettingsList(machines: List<Machine>, on: SettingsHandlers, notifying: Boole
     val pickSound = rememberSoundPicker { host, sound ->
         on.change { s -> if (host == null) s.copy(sound = sound) else s.machine(host) { it.copy(sound = sound) } }
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val focus = LocalFocusManager.current
+    // A tap beside a text field lets go of it: with a hardware keyboard, no keyboard shows its Done.
+    LazyColumn(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { focus.clearFocus() } }, contentPadding = PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Heading("Theme") }
         item {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
@@ -173,8 +181,10 @@ private fun MachineSettingsRow(
  */
 @Composable
 private fun SnoozeRow(millis: Long, onChange: (Long) -> Unit) {
-    var text by rememberSaveable { mutableStateOf((millis / MINUTE).toString()) }
+    val saved = (millis / MINUTE).toString()
+    var text by rememberSaveable { mutableStateOf(saved) }
     val valid = text.toIntOrNull()?.takeIf { it in 1..MAX_SNOOZE_MINUTES } != null
+    val focus = LocalFocusManager.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Snooze for", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
         OutlinedTextField(
@@ -183,12 +193,14 @@ private fun SnoozeRow(millis: Long, onChange: (Long) -> Unit) {
                 text = typed.filter(Char::isDigit).take(5)
                 text.toIntOrNull()?.takeIf { it in 1..MAX_SNOOZE_MINUTES }?.let { onChange(it * MINUTE) }
             },
-            Modifier.width(140.dp).padding(end = 8.dp),
+            // Left with a length it can't take, it shows the one it has.
+            Modifier.width(140.dp).padding(end = 8.dp).onFocusChanged { if (!it.isFocused && !valid) text = saved },
             suffix = { Text("min") },
             supportingText = if (valid) null else { { Text("1 to $MAX_SNOOZE_MINUTES") } },
             isError = !valid,
             singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
         )
     }
 }
