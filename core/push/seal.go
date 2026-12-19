@@ -9,7 +9,7 @@ import (
 )
 
 // sealContext ties a ciphertext to its use. The app opens it with the same.
-const sealContext = "dnbg-inbox push"
+const sealContext = "crook push"
 
 // Seal encrypts plain so that only the holder of the private key of publicKey
 // can read it. publicKey is a Tink public keyset in its binary form.

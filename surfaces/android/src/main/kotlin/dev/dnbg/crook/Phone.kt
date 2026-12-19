@@ -1,4 +1,4 @@
-package dev.dnbg.inbox
+package dev.dnbg.crook
 
 import com.google.crypto.tink.HybridDecrypt
 import com.google.crypto.tink.InsecureSecretKeyAccess
@@ -30,7 +30,7 @@ class Phone private constructor(val id: String, private val keys: KeysetHandle) 
 
     companion object {
         /** Ties a push to its use. The server seals with the same. */
-        private val SEAL_CONTEXT = "dnbg-inbox push".encodeToByteArray()
+        private val SEAL_CONTEXT = "crook push".encodeToByteArray()
 
         init {
             HybridConfig.register()

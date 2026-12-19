@@ -11,8 +11,8 @@ import (
 	"strings"
 )
 
-// AskLabelKey is the terminal label a workflow writes its asks to.
-const AskLabelKey = "inbox.ask"
+// LabelKey is the terminal label an agent's workflow writes the contract to.
+const LabelKey = "crook"
 
 // maxTurn is the schema's maximum for turn, the largest integer a JSON reader
 // that holds numbers as doubles keeps exactly.
@@ -25,17 +25,17 @@ const maxPid = 1<<31 - 1
 // subjectURL is the schema's pattern for an ask's subject.
 var subjectURL = regexp.MustCompile(`^https?://[^/]`)
 
-// labelID is the schemas' pattern for the id a writer gives an ask or a
+// labelID is the schema's pattern for the id a writer gives an ask or a
 // prompt. It holds no `:`, which separates the parts of an item id
 // (ParseItemID).
 var labelID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 
-// headSHA is the ask-label schema's pattern for an ask's head.
+// headSHA is the schema's pattern for an ask's head.
 var headSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-// ParseAskLabel decodes and validates an `inbox.ask` value against
-// protocol/ask-label.schema.json; the tests hold the two to the same cases.
-func ParseAskLabel(value string) (AskLabel, error) {
+// ParseLabel decodes and validates a `crook` value against
+// protocol/label.schema.json; the tests hold the two to the same cases.
+func ParseLabel(value string) (Label, error) {
 	// number reads the raw fields; nil tells a missing one.
 	var wire struct {
 		Version json.RawMessage `json:"version"`
@@ -44,12 +44,13 @@ func ParseAskLabel(value string) (AskLabel, error) {
 		Turn    json.RawMessage `json:"turn"`
 		Ended   json.RawMessage `json:"ended"`
 		Asks    []wireAsk       `json:"asks"`
+		Prompt  json.RawMessage `json:"prompt"`
 	}
-	var l AskLabel
-	if err := decodeLabel(value, &wire); err != nil {
+	var l Label
+	if err := decode(value, &wire); err != nil {
 		return l, err
 	}
-	pid, err := writtenFor(AskLabelVersion, wire.Version, wire.Pid)
+	pid, err := writtenFor(wire.Version, wire.Pid)
 	if err != nil {
 		return l, err
 	}
@@ -67,7 +68,7 @@ func ParseAskLabel(value string) (AskLabel, error) {
 	if err := json.Unmarshal(wire.Ended, &ended); err != nil || string(wire.Ended) == "null" {
 		return l, fmt.Errorf("ended %s is not true or false", wire.Ended)
 	}
-	l = AskLabel{Version: AskLabelVersion, Writer: wire.Writer, Pid: pid, Turn: turn.Num().Uint64(), Ended: ended}
+	l = Label{Version: LabelVersion, Writer: wire.Writer, Pid: pid, Turn: turn.Num().Uint64(), Ended: ended}
 	if l.Writer == "" {
 		return l, errors.New("writer is empty")
 	}
@@ -106,11 +107,61 @@ func ParseAskLabel(value string) (AskLabel, error) {
 			return l, fmt.Errorf("asks[%d]: subject %q is not an http(s) URL", i, a.Subject)
 		}
 	}
+	if wire.Prompt != nil {
+		p, err := parsePrompt(wire.Prompt)
+		if err != nil {
+			return l, fmt.Errorf("prompt: %w", err)
+		}
+		l.Prompt = &p
+	}
 	return l, nil
 }
 
-// decodeLabel decodes a label's value into wire, with no field left over.
-func decodeLabel(value string, wire any) error {
+// parsePrompt decodes and validates a label's prompt.
+func parsePrompt(raw json.RawMessage) (Prompt, error) {
+	// Nil tells a missing field.
+	var wire struct {
+		ID        string `json:"id"`
+		Questions []struct {
+			Text        string    `json:"text"`
+			Header      *string   `json:"header"`
+			Options     []*string `json:"options"`
+			MultiSelect *bool     `json:"multiSelect"`
+			Preview     *bool     `json:"preview"`
+		} `json:"questions"`
+	}
+	var p Prompt
+	if string(raw) == "null" {
+		return p, errors.New("is null")
+	}
+	if err := decode(string(raw), &wire); err != nil {
+		return p, err
+	}
+	if !labelID.MatchString(wire.ID) {
+		return p, fmt.Errorf("id %q does not match %s", wire.ID, labelID)
+	}
+	if len(wire.Questions) == 0 {
+		return p, errors.New("questions is missing or empty")
+	}
+	p.ID = wire.ID
+	for i, w := range wire.Questions {
+		if w.Text == "" || w.Header == nil || w.Options == nil || w.MultiSelect == nil || w.Preview == nil {
+			return p, fmt.Errorf("questions[%d]: text, header, options, multiSelect or preview is missing", i)
+		}
+		q := PromptQuestion{Text: w.Text, Header: *w.Header, Options: []string{}, MultiSelect: *w.MultiSelect, Preview: *w.Preview}
+		for _, o := range w.Options {
+			if o == nil || *o == "" {
+				return p, fmt.Errorf("questions[%d]: an option is empty", i)
+			}
+			q.Options = append(q.Options, *o)
+		}
+		p.Questions = append(p.Questions, q)
+	}
+	return p, nil
+}
+
+// decode decodes a JSON object into wire, with no field left over.
+func decode(value string, wire any) error {
 	dec := json.NewDecoder(strings.NewReader(value))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(wire); err != nil {
@@ -122,15 +173,15 @@ func decodeLabel(value string, wire any) error {
 	return nil
 }
 
-// writtenFor checks a label's version, which must be want, and returns the pid
-// it was written for.
-func writtenFor(want int, version, pid json.RawMessage) (int, error) {
+// writtenFor checks a label's version, which must be LabelVersion, and
+// returns the pid it was written for.
+func writtenFor(version, pid json.RawMessage) (int, error) {
 	v, err := number("version", version)
 	if err != nil {
 		return 0, err
 	}
-	if v.Cmp(big.NewRat(int64(want), 1)) != 0 {
-		return 0, fmt.Errorf("version %s, want %d", version, want)
+	if v.Cmp(big.NewRat(LabelVersion, 1)) != 0 {
+		return 0, fmt.Errorf("version %s, want %d", version, LabelVersion)
 	}
 	p, err := number("pid", pid)
 	if err != nil {

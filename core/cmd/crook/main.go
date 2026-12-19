@@ -1,9 +1,9 @@
-// Command dnbg-inbox lists what each agent under Herdr asks of the operator,
+// Command crook lists what each agent under Herdr asks of the operator,
 // and carries out the operator's presses on those asks.
 //
-//	dnbg-inbox ls [--json]
-//	dnbg-inbox act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]...
-//	dnbg-inbox serve
+//	crook ls [--json]
+//	crook act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]...
+//	crook serve
 package main
 
 import (
@@ -28,9 +28,9 @@ import (
 )
 
 const usage = `usage:
-  dnbg-inbox ls [--json]
-  dnbg-inbox act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]...
-  dnbg-inbox serve
+  crook ls [--json]
+  crook act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]...
+  crook serve
 `
 
 func main() {
@@ -65,7 +65,7 @@ func run(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.
 		fmt.Fprint(stdout, usage)
 		return 0
 	}
-	fmt.Fprintf(stderr, "dnbg-inbox: unknown command %q\n%s", args[0], usage)
+	fmt.Fprintf(stderr, "crook: unknown command %q\n%s", args[0], usage)
 	return 2
 }
 
@@ -78,11 +78,11 @@ func ls(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.W
 	}
 	items, unread, err := in.Items(ctx)
 	if err != nil {
-		fmt.Fprintf(stderr, "dnbg-inbox ls: %v\n", err)
+		fmt.Fprintf(stderr, "crook ls: %v\n", err)
 		return 1
 	}
 	for _, u := range unread {
-		fmt.Fprintf(stderr, "dnbg-inbox ls: could not read a terminal: %v\n", u)
+		fmt.Fprintf(stderr, "crook ls: could not read a terminal: %v\n", u)
 	}
 	if *asJSON {
 		items = inbox.WithReadings(items, in.Read(ctx, inbox.Subjects(items)))
@@ -151,7 +151,7 @@ func serveCards(ctx context.Context, in *inbox.Inbox, args []string, stderr io.W
 		return 2
 	}
 	failed := func(err error) int {
-		fmt.Fprintf(stderr, "dnbg-inbox serve: %v\n", err)
+		fmt.Fprintf(stderr, "crook serve: %v\n", err)
 		return 1
 	}
 	home, err := os.UserHomeDir()
@@ -201,7 +201,7 @@ func newPusher(phonesPath, keyPath, host string, log *slog.Logger) *push.Pusher 
 
 func writeJSON(stdout, stderr io.Writer, v any) int {
 	if err := inbox.WriteJSON(stdout, v); err != nil {
-		fmt.Fprintf(stderr, "dnbg-inbox: %v\n", err)
+		fmt.Fprintf(stderr, "crook: %v\n", err)
 		return 1
 	}
 	return 0

@@ -1,4 +1,4 @@
-package dev.dnbg.inbox
+package dev.dnbg.crook
 
 import android.content.ActivityNotFoundException
 import android.content.Context

@@ -2,7 +2,6 @@ package inbox
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -13,73 +12,16 @@ import (
 	"github.com/dbaggott/crook/core/herdr"
 )
 
-// PromptLabelKey is the terminal label a workflow writes the questions of a
-// prompt to, just before the agent's harness shows it. Nothing clears it.
-const PromptLabelKey = "inbox.prompt"
-
-// ParsePromptLabel decodes and validates an `inbox.prompt` value against
-// protocol/prompt-label.schema.json; the tests hold the two to the same cases.
-func ParsePromptLabel(value string) (PromptLabel, error) {
-	// Nil tells a missing field.
-	var wire struct {
-		Version   json.RawMessage `json:"version"`
-		Writer    string          `json:"writer"`
-		Pid       json.RawMessage `json:"pid"`
-		ID        string          `json:"id"`
-		Questions []struct {
-			Text        string    `json:"text"`
-			Header      *string   `json:"header"`
-			Options     []*string `json:"options"`
-			MultiSelect *bool     `json:"multiSelect"`
-			Preview     *bool     `json:"preview"`
-		} `json:"questions"`
+// shownPrompt returns p, a prompt from the agent's own label, when it is the
+// prompt on screen: one of its pages is on the screen, as h reads it.
+func shownPrompt(h harness, p *Prompt, screen string) (Prompt, bool) {
+	if p == nil {
+		return Prompt{}, false
 	}
-	var l PromptLabel
-	if err := decodeLabel(value, &wire); err != nil {
-		return l, err
+	if _, ok := h.page(screen, p.Questions); !ok {
+		return Prompt{}, false
 	}
-	pid, err := writtenFor(PromptLabelVersion, wire.Version, wire.Pid)
-	if err != nil {
-		return l, err
-	}
-	if wire.Writer == "" {
-		return l, errors.New("writer is empty")
-	}
-	if !labelID.MatchString(wire.ID) {
-		return l, fmt.Errorf("id %q does not match %s", wire.ID, labelID)
-	}
-	if len(wire.Questions) == 0 {
-		return l, errors.New("questions is missing or empty")
-	}
-	l = PromptLabel{Version: PromptLabelVersion, Writer: wire.Writer, Pid: pid, ID: wire.ID}
-	for i, w := range wire.Questions {
-		if w.Text == "" || w.Header == nil || w.Options == nil || w.MultiSelect == nil || w.Preview == nil {
-			return l, fmt.Errorf("questions[%d]: text, header, options, multiSelect or preview is missing", i)
-		}
-		q := PromptQuestion{Text: w.Text, Header: *w.Header, Options: []string{}, MultiSelect: *w.MultiSelect, Preview: *w.Preview}
-		for _, o := range w.Options {
-			if o == nil || *o == "" {
-				return l, fmt.Errorf("questions[%d]: an option is empty", i)
-			}
-			q.Options = append(q.Options, *o)
-		}
-		l.Questions = append(l.Questions, q)
-	}
-	return l, nil
-}
-
-// shownPrompt returns t's `inbox.prompt` label when it is that of the prompt
-// on screen: written for t's agent, and with one of its pages on the screen,
-// as h reads it.
-func shownPrompt(h harness, t herdr.Terminal, screen string) (PromptLabel, bool) {
-	l, err := ParsePromptLabel(t.Labels[PromptLabelKey])
-	if err != nil || l.Pid != t.Pid() {
-		return PromptLabel{}, false
-	}
-	if _, ok := h.page(screen, l.Questions); !ok {
-		return PromptLabel{}, false
-	}
-	return l, true
+	return *p, true
 }
 
 // fillable reports whether one Send can answer all of questions qs: two or
@@ -98,15 +40,15 @@ func fillable(h harness, qs []PromptQuestion) bool {
 	return true
 }
 
-// promptKey is the key of the card of the prompt l labels, whatever the card
-// shows, so that it is the same card on every page of the prompt, however far
-// that is filled in.
-func promptKey(l PromptLabel) string { return KindBlocked + "-" + l.ID }
+// promptKey is the key of the card of prompt p, whatever the card shows, so
+// that it is the same card on every page of the prompt, however far that is
+// filled in.
+func promptKey(p Prompt) string { return KindBlocked + "-" + p.ID }
 
 // promptCard is the card of a whole prompt, with an ask for each question.
-func promptCard(l PromptLabel) card {
-	c := card{source: SourceStatus, key: promptKey(l), prompt: l.Questions}
-	for _, q := range l.Questions {
+func promptCard(p Prompt) card {
+	c := card{source: SourceStatus, key: promptKey(p), prompt: p.Questions}
+	for _, q := range p.Questions {
 		key := digest(append([]string{q.Header, q.Text}, q.Options...)...)
 		c.asks = append(c.asks, Ask{Key: key, Kind: KindBlocked, Text: q.Text, Options: q.Options})
 	}

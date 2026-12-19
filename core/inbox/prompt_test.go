@@ -1,7 +1,6 @@
 package inbox
 
 import (
-	"encoding/json"
 	"fmt"
 	"reflect"
 	"slices"
@@ -31,20 +30,21 @@ func promptLabel(t *testing.T, pid int, qs []PromptQuestion) string {
 	return promptLabelOf(t, pid, promptCall, qs)
 }
 
+// promptTurn is the writer's turn in which a test's prompt is shown.
+const promptTurn = 4
+
+// promptLabelOf is the label of turn promptTurn, still running, in which the
+// tool call id shows the prompt of qs.
 func promptLabelOf(t *testing.T, pid int, id string, qs []PromptQuestion) string {
 	t.Helper()
-	b, err := json.Marshal(PromptLabel{Version: PromptLabelVersion, Writer: "test", Pid: pid, ID: id, Questions: qs})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
+	return labelJSON(t, Label{Version: LabelVersion, Writer: "test", Pid: pid, Turn: promptTurn, Asks: []LabelAsk{}, Prompt: &Prompt{ID: id, Questions: qs}})
 }
 
 // promptOn is an agent at the prompt of qs, whose terminal shows screen.
 func promptOn(t *testing.T, qs []PromptQuestion, screen string) *fakeHC {
 	t.Helper()
 	f := blockedOn(screen)
-	f.terms["t1"].Labels[PromptLabelKey] = promptLabel(t, agentPid, qs)
+	f.terms["t1"].Labels[LabelKey] = promptLabel(t, agentPid, qs)
 	return f
 }
 
@@ -92,7 +92,7 @@ func TestPromptCard(t *testing.T) {
 		t.Errorf("id = %s, want the label's id to name the card", first.ID)
 	}
 	f := blockedOn(readScreen(t, "screen-claude-code-prompt-second.txt"))
-	f.terms["t1"].Labels[PromptLabelKey] = promptLabelOf(t, agentPid, "toolu_02", colourAndSize)
+	f.terms["t1"].Labels[LabelKey] = promptLabelOf(t, agentPid, "toolu_02", colourAndSize)
 	if its := items(t, f); its[0].ID == first.ID || len(its[0].Asks) != 2 {
 		t.Errorf("the same prompt under another call has card %+v, want another one with both questions", its[0])
 	}
@@ -155,18 +155,23 @@ func TestPromptCardOnAnOlderClaudeCode(t *testing.T) {
 }
 
 // In each of these the card is the one the screen alone makes. Where the label
-// is this prompt's, its id names the card, and otherwise the screen's digest.
+// holds this prompt, its id names the card, and otherwise the screen's digest.
+// The turn in the card's id is the label's when the label is the agent's and
+// valid, and Herdr's otherwise.
 func TestPromptCardFromTheScreen(t *testing.T) {
 	screen := readScreen(t, "screen-claude-code-prompt-first.txt")
 	want := items(t, blockedOn(screen))[0]
 	if len(want.Asks) != 1 || len(want.Asks[0].Actions) != 3 {
 		t.Fatalf("the screen's own card = %+v, want one ask with its options as buttons", want)
 	}
+	notTheAgents := map[string]bool{"not valid": true, "no id": true, "another pid": true, "an ask not valid": true}
 	notThisPrompt := map[string]string{
-		"not valid":    "{",
-		"no id":        strings.Replace(promptLabel(t, agentPid, colourAndSize), `"id":"`+promptCall+`",`, "", 1),
-		"another pid":  promptLabel(t, agentPid+1, colourAndSize),
-		"one question": promptLabel(t, agentPid, colourAndSize[:1]),
+		"not valid":        "{",
+		"no id":            strings.Replace(promptLabel(t, agentPid, colourAndSize), `"id":"`+promptCall+`",`, "", 1),
+		"another pid":      promptLabel(t, agentPid+1, colourAndSize),
+		"an ask not valid": strings.Replace(promptLabel(t, agentPid, colourAndSize), `"asks":[]`, `"asks":[{"kind":"check","text":""}]`, 1),
+		"no prompt":        labelJSON(t, Label{Version: LabelVersion, Writer: "test", Pid: agentPid, Turn: promptTurn, Asks: []LabelAsk{}}),
+		"one question":     promptLabel(t, agentPid, colourAndSize[:1]),
 	}
 	thisPrompt := map[string]string{
 		"same texts": promptLabel(t, agentPid, changed(func(qs []PromptQuestion) { qs[1].Text = qs[0].Text })),
@@ -191,11 +196,16 @@ func TestPromptCardFromTheScreen(t *testing.T) {
 		for name, label := range labels {
 			t.Run(name, func(t *testing.T) {
 				f := blockedOn(screen)
-				f.terms["t1"].Labels[PromptLabelKey] = label
+				f.terms["t1"].Labels[LabelKey] = label
 				got, want := items(t, f)[0], want
-				if named {
-					want.ID = strings.TrimSuffix(want.ID, want.Asks[0].Key) + KindBlocked + "-" + promptCall
+				turn, key := WriterTurn(promptTurn), want.Asks[0].Key
+				if notTheAgents[name] {
+					turn = HerdrTurn(7)
 				}
+				if named {
+					key = KindBlocked + "-" + promptCall
+				}
+				want.ID = id("t1", turn, key)
 				if !reflect.DeepEqual(got, want) {
 					t.Errorf("card = %+v, want %+v", got, want)
 				}

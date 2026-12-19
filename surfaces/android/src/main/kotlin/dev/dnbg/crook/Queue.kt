@@ -1,4 +1,4 @@
-package dev.dnbg.inbox
+package dev.dnbg.crook
 
 // How the cards are worded and answered, following
 // surfaces/herdr-mod/inbox.js, so that a card reads the same on

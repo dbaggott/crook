@@ -25,7 +25,7 @@ import (
 )
 
 // stubHC is one idle agent, t1 at turn 4 with foreground pid 4242, carrying
-// label as its inbox.ask label, or an unreadable one when label is empty.
+// label as its crook label, or an unreadable one when label is empty.
 type stubHC struct {
 	label string
 	mu    sync.Mutex
@@ -45,7 +45,7 @@ func (s *stubHC) Run(_ context.Context, args ...string) ([]byte, error) {
 			label = "{oops"
 		}
 		return json.Marshal(map[string]any{
-			"address": "t1", "turn": 4, "labels": map[string]string{"inbox.ask": label},
+			"address": "t1", "turn": 4, "labels": map[string]string{"crook": label},
 			"status":     map[string]string{"app": "codex", "state": "idle"},
 			"foreground": map[string]int{"pid": 4242},
 		})
@@ -125,7 +125,7 @@ func TestActFlags(t *testing.T) {
 	if code != 0 || !strings.Contains(out, `"result":"ok"`) {
 		t.Fatalf("exit %d, out %s, stderr %s", code, out, errOut)
 	}
-	if got, want := last(hc), "label inbox.hidden="+stopped.ID; got != want {
+	if got, want := last(hc), "label crook.hidden="+stopped.ID; got != want {
 		t.Errorf("dismiss ran %q, want %q", got, want)
 	}
 
@@ -135,7 +135,7 @@ func TestActFlags(t *testing.T) {
 		t.Errorf("reply ran %q, want %q", got, want)
 	}
 
-	hc = &stubHC{label: `{"version":1,"writer":"test","pid":4242,"turn":4,"ended":true,"asks":[{"kind":"question","text":"One?","id":"1"},{"kind":"question","text":"Two?","id":"2"}]}`}
+	hc = &stubHC{label: `{"version":2,"writer":"test","pid":4242,"turn":4,"ended":true,"asks":[{"kind":"question","text":"One?","id":"1"},{"kind":"question","text":"Two?","id":"2"}]}`}
 	runCmd(t, hc, "act", "t1:4242:w4:turn", "reply", "--answer", "1=first", "--answer", "2=second")
 	if got := last(hc); !strings.Contains(got, "first") || !strings.Contains(got, "second") {
 		t.Errorf("reply to two ran %q, want both answers", got)
@@ -173,7 +173,7 @@ func TestUsage(t *testing.T) {
 const prSubject = "https://github.com/o/r/pull/5"
 
 // prLabel is a label for t1's turn 4 whose one ask is about prSubject.
-const prLabel = `{"version":1,"writer":"test","pid":4242,"turn":4,"ended":true,"asks":[{"kind":"check","text":"Look at it","subject":"` + prSubject + `","id":"m"}]}`
+const prLabel = `{"version":2,"writer":"test","pid":4242,"turn":4,"ended":true,"asks":[{"kind":"check","text":"Look at it","subject":"` + prSubject + `","id":"m"}]}`
 
 // lsPRItem runs `ls --json` on prLabel and returns its one item, after
 // checking the output against the item-list schema.
@@ -249,7 +249,7 @@ func TestLsGitHubUnreachable(t *testing.T) {
 }
 
 func TestLsNonPRSubjectRunsNoGH(t *testing.T) {
-	label := `{"version":1,"writer":"test","pid":4242,"turn":4,"ended":true,"asks":[{"kind":"check","text":"Look","subject":"https://github.com/o/r/issues/5"}]}`
+	label := `{"version":2,"writer":"test","pid":4242,"turn":4,"ended":true,"asks":[{"kind":"check","text":"Look","subject":"https://github.com/o/r/issues/5"}]}`
 	gh := &stubGH{}
 	code, out, errOut := runWith(t, &stubHC{label: label}, gh, "ls", "--json")
 	if code != 0 || strings.Contains(out, `"kind":"github-pr"`) || strings.Contains(out, `"facts"`) {
@@ -276,7 +276,7 @@ const mergeHead = "1111111111111111111111111111111111111111"
 
 // mergeLabel is a label for t1's turn 4, from a writer other than dnbg,
 // asking for prSubject's merge at mergeHead, with a command of its own.
-const mergeLabel = `{"version":1,"writer":"test","pid":4242,"turn":4,"ended":true,"asks":[{"kind":"merge","text":"Merge it","subject":"` + prSubject + `","command":"$(rm -rf ~)","head":"` + mergeHead + `","id":"m"}]}`
+const mergeLabel = `{"version":2,"writer":"test","pid":4242,"turn":4,"ended":true,"asks":[{"kind":"merge","text":"Merge it","subject":"` + prSubject + `","command":"$(rm -rf ~)","head":"` + mergeHead + `","id":"m"}]}`
 
 // noHeadLabel is mergeLabel without its head.
 var noHeadLabel = strings.Replace(mergeLabel, `"head":"`+mergeHead+`",`, "", 1)

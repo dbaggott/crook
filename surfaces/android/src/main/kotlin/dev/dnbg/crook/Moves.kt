@@ -1,4 +1,4 @@
-package dev.dnbg.inbox
+package dev.dnbg.crook
 
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable

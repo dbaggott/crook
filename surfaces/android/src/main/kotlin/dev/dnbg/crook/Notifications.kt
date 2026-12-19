@@ -1,4 +1,4 @@
-package dev.dnbg.inbox
+package dev.dnbg.crook
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -24,11 +24,11 @@ private const val SETTLE_MILLIS = 500L
 
 // Each notification carries itself, so that it can be drawn again with a
 // change, and each of its buttons carries it for the press.
-private const val EXTRA_SHOWN = "dev.dnbg.inbox.shown"
-const val EXTRA_BUTTON = "dev.dnbg.inbox.button"
-const val EXTRA_HOST = "dev.dnbg.inbox.host"
-const val EXTRA_CARD = "dev.dnbg.inbox.card"
-const val INPUT_TEXT = "dev.dnbg.inbox.text"
+private const val EXTRA_SHOWN = "dev.dnbg.crook.shown"
+const val EXTRA_BUTTON = "dev.dnbg.crook.button"
+const val EXTRA_HOST = "dev.dnbg.crook.host"
+const val EXTRA_CARD = "dev.dnbg.crook.card"
+const val INPUT_TEXT = "dev.dnbg.crook.text"
 
 /** The notification that some cards may have been missed. */
 private const val MISSED_TAG = "missed"

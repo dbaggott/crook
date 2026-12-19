@@ -1,4 +1,4 @@
-package dev.dnbg.inbox
+package dev.dnbg.crook
 
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -115,7 +115,7 @@ class HttpServer(private val base: HttpUrl, client: OkHttpClient = OkHttpClient(
 
     private fun request(path: String, fresh: Boolean = false) = Request.Builder()
         .url(base.newBuilder().addPathSegments(path).apply { if (fresh) addQueryParameter("fresh", null) }.build())
-        .header("Dnbg-Inbox-Client", "android")
+        .header("Crook-Client", "android")
 
     // An inbox of another version answers an error in its own version, which
     // says which side to update.

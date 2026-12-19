@@ -14,4 +14,4 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "dnbg-inbox-android"
+rootProject.name = "crook-android"

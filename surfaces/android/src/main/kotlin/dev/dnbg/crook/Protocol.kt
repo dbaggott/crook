@@ -1,4 +1,4 @@
-package dev.dnbg.inbox
+package dev.dnbg.crook
 
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -155,7 +155,7 @@ private fun requireVersion(version: Int) {
 /** Which side to update when a machine's inbox speaks [version] of the protocol, or null when it speaks this app's. */
 fun versionProblem(version: Int): String? = when {
     version > PROTOCOL_VERSION -> "the machine's inbox is newer than this app. Update the app."
-    version < PROTOCOL_VERSION -> "the machine's inbox is older than this app. Update dnbg-inbox on it, as crook's README says."
+    version < PROTOCOL_VERSION -> "the machine's inbox is older than this app. Update crook on it, as its README says."
     else -> null
 }
 

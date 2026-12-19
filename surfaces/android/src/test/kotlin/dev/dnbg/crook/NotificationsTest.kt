@@ -1,4 +1,4 @@
-package dev.dnbg.inbox
+package dev.dnbg.crook
 
 import android.app.Notification
 import android.app.NotificationManager

@@ -1,4 +1,4 @@
-package dev.dnbg.inbox
+package dev.dnbg.crook
 
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -54,7 +54,7 @@ class ProtocolTest {
     @Test
     fun `another version of the protocol is refused, saying which side to update`() {
         val older = assertThrows(SerializationException::class.java) { parseItemList("""{"version": 1, "items": []}""") }
-        assertTrue(older.message!!.contains("Update dnbg-inbox"))
+        assertTrue(older.message!!.contains("Update crook"))
         val newer = assertThrows(SerializationException::class.java) { parseItemList("""{"version": 3, "items": []}""") }
         assertTrue(newer.message!!.contains("Update the app"))
     }

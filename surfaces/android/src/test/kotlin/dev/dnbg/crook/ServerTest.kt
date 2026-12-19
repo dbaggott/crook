@@ -1,4 +1,4 @@
-package dev.dnbg.inbox
+package dev.dnbg.crook
 
 import java.io.IOException
 import java.net.ServerSocket
@@ -42,7 +42,7 @@ class ServerTest {
         val sent = web.takeRequest()
         assertEquals("GET /v2/cards", "${sent.method} ${sent.url.encodedPath}")
         assertEquals(null, sent.url.queryParameterNames.singleOrNull())
-        assertTrue(sent.headers["Dnbg-Inbox-Client"] != null)
+        assertTrue(sent.headers["Crook-Client"] != null)
     }
 
     @Test
@@ -58,7 +58,7 @@ class ServerTest {
         assertEquals(Outcome.Done(null), server.press(request))
         val sent = web.takeRequest()
         assertEquals("POST /v2/act", "${sent.method} ${sent.url.encodedPath}")
-        assertTrue(sent.headers["Dnbg-Inbox-Client"] != null)
+        assertTrue(sent.headers["Crook-Client"] != null)
         assertTrue(sent.headers["Content-Type"]!!.startsWith("application/json"))
         assertEquals(Json.parseToJsonElement("""{"item": "t1:2:w3:k", "action": "reply", "text": "yes"}"""), Json.parseToJsonElement(sent.body!!.utf8()))
     }
@@ -101,7 +101,7 @@ class ServerTest {
             return assertThrows(IOException::class.java) { runBlocking { server.cards() } }.message
         }
         assertEquals("refused: not the operator's Tailscale login", reason(answer(403, """{"version":2,"result":"error","message":"refused: not the operator's Tailscale login"}""")))
-        assertTrue(reason(answer(404, """{"version":1,"result":"error","message":"no request GET /v2/cards"}"""))!!.contains("Update dnbg-inbox"))
+        assertTrue(reason(answer(404, """{"version":1,"result":"error","message":"no request GET /v2/cards"}"""))!!.contains("Update crook"))
         assertTrue(reason(answer(200, """{"version":3,"items":[]}"""))!!.contains("Update the app"))
         assertEquals("HTTP 502", reason(answer(502, "")))
         assertTrue(reason(answer(200, "<html>"))!!.startsWith("Unreadable answer"))

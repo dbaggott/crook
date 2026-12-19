@@ -182,7 +182,7 @@ func ids(its []Item) []string {
 	return out
 }
 
-func labelJSON(t *testing.T, l AskLabel) string {
+func labelJSON(t *testing.T, l Label) string {
 	t.Helper()
 	b, err := json.Marshal(l)
 	if err != nil {

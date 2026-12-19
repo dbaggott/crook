@@ -26,7 +26,7 @@ func TestActStale(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFakeHC(
-				agent("t1", StateDone, 7, map[string]string{AskLabelKey: labelJSON(t, twoAsks(7))}),
+				agent("t1", StateDone, 7, map[string]string{LabelKey: labelJSON(t, twoAsks(7))}),
 				agent("t2", StateWorking, 7, nil),
 			)
 			plain := agent("t3", StateIdle, 7, map[string]string{})
@@ -55,8 +55,8 @@ func TestActRefusesNavigate(t *testing.T) {
 // result and the text it sent, if any.
 func replyTo(t *testing.T, asks []LabelAsk, answers ...Answer) (ActResult, string) {
 	t.Helper()
-	l := AskLabel{Version: 1, Writer: "test", Pid: agentPid, Turn: 7, Ended: true, Asks: asks}
-	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{AskLabelKey: labelJSON(t, l)}))
+	l := Label{Version: LabelVersion, Writer: "test", Pid: agentPid, Turn: 7, Ended: true, Asks: asks}
+	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: labelJSON(t, l)}))
 	res := f.inbox().Act(t.Context(), Press{ItemID: id("t1", "w7", askCardKey), ActionID: ActReply, Answers: answers})
 	w := f.writes()
 	if len(w) == 0 {
@@ -109,7 +109,7 @@ func TestReply(t *testing.T) {
 // the agent blocks is stale, and Send, which only Reply uses, leaves hc to
 // refuse one that still reaches it.
 func TestReplyToABlockedAgent(t *testing.T) {
-	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{AskLabelKey: labelJSON(t, twoAsks(7))}))
+	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: labelJSON(t, twoAsks(7))}))
 	f.terms["t1"].Status.State = StateBlocked
 	res := f.inbox().Act(t.Context(), Press{ItemID: id("t1", "w7", askCardKey), ActionID: ActReply, Answers: []Answer{{Ask: "q", Text: "go ahead"}}})
 	if res.Result != ResultStale || len(f.writes()) != 0 {
@@ -127,7 +127,7 @@ func TestReplyToABlockedAgent(t *testing.T) {
 // card must pass it to no command, except as the operator's own answer.
 func TestAgentTextNeverReachesACommand(t *testing.T) {
 	const evil = "$(touch /tmp/pwned); `id` | rm -rf ~ && echo"
-	label := labelJSON(t, AskLabel{Version: 1, Writer: "test", Pid: agentPid, Turn: 7, Ended: true, Asks: []LabelAsk{{
+	label := labelJSON(t, Label{Version: LabelVersion, Writer: "test", Pid: agentPid, Turn: 7, Ended: true, Asks: []LabelAsk{{
 		Kind:    KindMerge,
 		Text:    "Merge " + evil,
 		Options: []string{evil},
@@ -137,7 +137,7 @@ func TestAgentTextNeverReachesACommand(t *testing.T) {
 	const reply = "operator's reply"
 	var all [][]string
 	for _, action := range []string{ActReply, ActDismiss, ActJump} {
-		f := newFakeHC(agent("t1", StateDone, 7, map[string]string{AskLabelKey: label}))
+		f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: label}))
 		f.screens["t1"] = evil
 		it := items(t, f)[0]
 		f.inbox().Act(t.Context(), Press{ItemID: it.ID, ActionID: action, Answers: []Answer{{Ask: it.Asks[0].Key, Text: reply}}})

@@ -90,12 +90,12 @@ func (f *fakeHC) Run(ctx context.Context, args ...string) ([]byte, error) {
 			"address": args[3], "turn": 1, "foreground": map[string]int{"pid": 7},
 			"status": map[string]string{"app": "codex", "state": "idle"},
 			"labels": map[string]string{
-				"inbox.ask":    `{"version":1,"writer":"w","pid":7,"turn":1,"ended":true,"asks":[` + asks + `]}`,
-				"inbox.hidden": f.hidden[args[3]],
+				"crook":        `{"version":2,"writer":"w","pid":7,"turn":1,"ended":true,"asks":[` + asks + `]}`,
+				"crook.hidden": f.hidden[args[3]],
 			},
 		})
 	case "label":
-		f.hidden[args[3]] = strings.TrimPrefix(args[4], "inbox.hidden=")
+		f.hidden[args[3]] = strings.TrimPrefix(args[4], "crook.hidden=")
 		f.ran = append(f.ran, "label")
 		return []byte(`{}`), nil
 	case "read":
@@ -671,7 +671,7 @@ func TestBadRequestsFailInTheActResultForm(t *testing.T) {
 
 func TestNeedsALoginAndAHost(t *testing.T) {
 	for _, access := range []config.Server{{}, {Login: login}, {Host: host}} {
-		if _, err := New(nil, nil, access, nil, time.Now, nil); err == nil || !strings.Contains(err.Error(), "install-inbox.sh") {
+		if _, err := New(nil, nil, access, nil, time.Now, nil); err == nil || !strings.Contains(err.Error(), "install.sh") {
 			t.Errorf("%+v: err = %v, want one naming the installer", access, err)
 		}
 	}
@@ -783,12 +783,12 @@ func TestAStoppingServerTakesNoPress(t *testing.T) {
 
 // The installer publishes the port the server listens on.
 func TestInstallerPublishesThePort(t *testing.T) {
-	data, err := os.ReadFile("../../install-inbox.sh")
+	data, err := os.ReadFile("../../install.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := fmt.Sprintf("\nserve_port=%d\n", Port); !strings.Contains(string(data), want) {
-		t.Errorf("install-inbox.sh has no line %q", strings.TrimSpace(want))
+		t.Errorf("install.sh has no line %q", strings.TrimSpace(want))
 	}
 }
 

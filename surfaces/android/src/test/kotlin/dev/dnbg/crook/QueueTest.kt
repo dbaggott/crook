@@ -1,4 +1,4 @@
-package dev.dnbg.inbox
+package dev.dnbg.crook
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

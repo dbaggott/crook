@@ -12,13 +12,14 @@ val keystore = providers.environmentVariable("INBOX_KEYSTORE")
 val keystorePassword = providers.environmentVariable("INBOX_KEYSTORE_PASSWORD")
 
 android {
-    namespace = "dev.dnbg.inbox"
+    namespace = "dev.dnbg.crook"
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
     defaultConfig {
-        // Android ties updates to the id, so it never changes.
-        applicationId = "dev.dnbg.inbox"
+        // Android ties updates to the id: a new one is another app, which every
+        // phone installs again.
+        applicationId = "dev.dnbg.crook"
         // Notification buttons that need the phone unlocked came with 31.
         minSdk = 31
         targetSdk = 37

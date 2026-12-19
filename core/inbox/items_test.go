@@ -9,8 +9,8 @@ import (
 )
 
 // twoAsks is an ended label of two asks, each with an id, at turn.
-func twoAsks(turn uint64) AskLabel {
-	return AskLabel{Version: 1, Writer: "test", Pid: agentPid, Turn: turn, Ended: true, Asks: []LabelAsk{
+func twoAsks(turn uint64) Label {
+	return Label{Version: LabelVersion, Writer: "test", Pid: agentPid, Turn: turn, Ended: true, Asks: []LabelAsk{
 		{Kind: KindMerge, Text: "Merge it", Subject: "https://github.com/o/r/pull/1", Command: "gh pr merge 1", Head: head1, ID: "m"},
 		{Kind: KindQuestion, Text: "Which?", Options: []string{"a", "b"}, ID: "q"},
 	}}
@@ -46,7 +46,7 @@ func askKinds(it Item) []string {
 func TestCardDecision(t *testing.T) {
 	const screen = "SCREEN TEXT"
 	ended := writerLabel(t, 5, true)
-	nothingOwed := labelJSON(t, AskLabel{Version: 1, Writer: "test", Pid: agentPid, Turn: 5, Ended: true, Asks: []LabelAsk{}})
+	nothingOwed := labelJSON(t, Label{Version: LabelVersion, Writer: "test", Pid: agentPid, Turn: 5, Ended: true, Asks: []LabelAsk{}})
 	started := writerLabel(t, 5, false)
 	const invalid = `{"version":1,"writer":`
 	otherPid := twoAsks(5)
@@ -85,7 +85,7 @@ func TestCardDecision(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			labels := map[string]string{}
 			if c.label != "" {
-				labels[AskLabelKey] = c.label
+				labels[LabelKey] = c.label
 			}
 			term := agent("t1", c.state, c.turn, labels)
 			term.Status.Msg = "the status message"
@@ -147,7 +147,7 @@ func TestStatusCards(t *testing.T) {
 	t.Run("the fallback card says the label's validation error", func(t *testing.T) {
 		got := items(t, newFakeHC(
 			agent("t1", StateDone, 3, nil),
-			agent("t2", StateDone, 3, map[string]string{AskLabelKey: `{"version":1,"writer":"w","pid":100,"turn":3,"asks":[]}`}),
+			agent("t2", StateDone, 3, map[string]string{LabelKey: `{"version":2,"writer":"w","pid":100,"turn":3,"asks":[]}`}),
 		))
 		if len(got) != 2 {
 			t.Fatalf("items = %+v", got)
@@ -170,7 +170,7 @@ func TestButtons(t *testing.T) {
 		blocked,
 		agent("t2", StateError, 3, nil),
 		agent("t3", StateDone, 3, nil),
-		agent("t4", StateDone, 3, map[string]string{AskLabelKey: writerLabel(t, 3, true)}),
+		agent("t4", StateDone, 3, map[string]string{LabelKey: writerLabel(t, 3, true)}),
 	)
 	its, _, err := mergeInbox(f, &fakeMerger{}).Items(t.Context())
 	if err != nil || len(its) != 4 {
@@ -199,7 +199,7 @@ func TestButtons(t *testing.T) {
 // A turn that ends with several asks makes one card with all of them, which
 // the blocked card takes the place of while the agent is blocked.
 func TestAskCard(t *testing.T) {
-	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{AskLabelKey: labelJSON(t, twoAsks(7))}))
+	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: labelJSON(t, twoAsks(7))}))
 	its := items(t, f)
 	if want := []string{"t1:100:w7:turn"}; !reflect.DeepEqual(ids(its), want) {
 		t.Fatalf("ids = %v, want %v", ids(its), want)
@@ -221,7 +221,7 @@ func TestAskCard(t *testing.T) {
 	if got := ids(items(t, f)); !reflect.DeepEqual(got, []string{it.ID}) {
 		t.Errorf("no longer blocked: ids = %v, want %s", got, it.ID)
 	}
-	f.terms["t1"].Labels[AskLabelKey] = writerLabel(t, 8, true)
+	f.terms["t1"].Labels[LabelKey] = writerLabel(t, 8, true)
 	if got := ids(items(t, f)); !reflect.DeepEqual(got, []string{"t1:100:w8:turn"}) {
 		t.Errorf("next turn: ids = %v", got)
 	}
@@ -231,8 +231,8 @@ func TestAskCard(t *testing.T) {
 func TestAskKeys(t *testing.T) {
 	asksOf := func(t *testing.T, asks ...LabelAsk) []string {
 		t.Helper()
-		l := AskLabel{Version: 1, Writer: "test", Pid: agentPid, Turn: 7, Ended: true, Asks: asks}
-		its := items(t, newFakeHC(agent("t1", StateDone, 7, map[string]string{AskLabelKey: labelJSON(t, l)})))
+		l := Label{Version: LabelVersion, Writer: "test", Pid: agentPid, Turn: 7, Ended: true, Asks: asks}
+		its := items(t, newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: labelJSON(t, l)})))
 		if len(its) != 1 || its[0].ID != id("t1", "w7", askCardKey) {
 			t.Fatalf("ids = %v, want the turn's card", ids(its))
 		}
@@ -324,7 +324,7 @@ func TestDismiss(t *testing.T) {
 		return f.inbox().Act(t.Context(), Press{ItemID: item, ActionID: ActDismiss})
 	}
 	asking := func(t *testing.T, turn uint64) *fakeHC {
-		return newFakeHC(agent("t1", StateDone, turn, map[string]string{AskLabelKey: writerLabel(t, turn, true)}))
+		return newFakeHC(agent("t1", StateDone, turn, map[string]string{LabelKey: writerLabel(t, turn, true)}))
 	}
 
 	t.Run("a dismissal hides its card for its turn, and the next turn's shows", func(t *testing.T) {
@@ -342,7 +342,7 @@ func TestDismiss(t *testing.T) {
 		if res := dismiss(t, f, card); res.Result != ResultStale {
 			t.Errorf("dismissing it again = %+v, want stale", res)
 		}
-		f.terms["t1"].Labels[AskLabelKey] = writerLabel(t, 8, true)
+		f.terms["t1"].Labels[LabelKey] = writerLabel(t, 8, true)
 		if got, want := ids(items(t, f)), []string{id("t1", "w8", askCardKey)}; !reflect.DeepEqual(got, want) {
 			t.Errorf("next turn: ids = %v, want %v", got, want)
 		}
@@ -354,7 +354,7 @@ func TestDismiss(t *testing.T) {
 		l := twoAsks(7)
 		l.Pid = agentPid + 1
 		f.terms["t1"].Foreground.Pid = l.Pid
-		f.terms["t1"].Labels[AskLabelKey] = labelJSON(t, l)
+		f.terms["t1"].Labels[LabelKey] = labelJSON(t, l)
 		if got := items(t, f); len(got) != 1 {
 			t.Errorf("ids = %v, want its card", ids(got))
 		}
