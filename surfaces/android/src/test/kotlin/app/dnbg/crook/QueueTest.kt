@@ -109,4 +109,14 @@ class QueueTest {
         assertEquals("another agent's", 1, after(Event.GONE, 200, agent = "elsewhere"))
         assertEquals(turn, snoozed.snoozes.single().card)
     }
+
+    @Test
+    fun `a snooze until the morning ends at the next nine o'clock`() {
+        val zone = java.time.ZoneId.of("America/New_York")
+        fun at(day: Int, hour: Int) = java.time.ZonedDateTime.of(2026, 12, day, hour, 0, 0, 0, zone).toInstant().toEpochMilli()
+        fun morning(now: Long) = snoozeChoices(now, zone).last().let { (label, millis) -> label to now + millis }
+        assertEquals("Tomorrow morning" to at(20, 9), morning(at(19, 15)))
+        assertEquals("This morning" to at(19, 9), morning(at(19, 2)))
+        assertEquals("Tomorrow morning" to at(20, 9), morning(at(19, 9)))
+    }
 }

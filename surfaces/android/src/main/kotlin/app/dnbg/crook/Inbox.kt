@@ -1,6 +1,8 @@
 package app.dnbg.crook
 
 import java.io.IOException
+import java.time.Instant
+import java.time.ZoneId
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -114,8 +116,24 @@ data class Snooze(val id: String, val agent: String, val blocked: Boolean, val u
     }
 }
 
-/** The lengths a snooze can have, by their labels. */
-val SNOOZE_LENGTHS = linkedMapOf("15m" to 15 * 60_000L, "1h" to 60 * 60_000L, "4h" to 240 * 60_000L)
+/** The hour of the day a snooze until the morning ends. */
+const val MORNING = 9
+
+/**
+ * The snoozes a card offers at [now], by their labels, each as how long it
+ * lasts: a few lengths, then until the next [MORNING] in [zone].
+ */
+fun snoozeChoices(now: Long, zone: ZoneId = ZoneId.systemDefault()): List<Pair<String, Long>> {
+    val today = Instant.ofEpochMilli(now).atZone(zone)
+    val morning = today.toLocalDate().atTime(MORNING, 0).atZone(zone).let { if (it.isAfter(today)) it else it.plusDays(1) }
+    val label = if (morning.toLocalDate() == today.toLocalDate()) "This morning" else "Tomorrow morning"
+    return listOf(
+        "15 minutes" to 15 * 60_000L,
+        "1 hour" to 60 * 60_000L,
+        "4 hours" to 240 * 60_000L,
+        label to morning.toInstant().toEpochMilli() - now,
+    )
+}
 
 data class Machine(
     val host: String,

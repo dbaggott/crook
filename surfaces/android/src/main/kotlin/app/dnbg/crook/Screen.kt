@@ -51,6 +51,8 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -88,10 +90,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -104,6 +112,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -450,6 +459,26 @@ private fun rememberBusy(reads: Int, reading: Boolean): Boolean {
 }
 
 /**
+ * Keeps what it modifies in sight above the keyboard while something in it has
+ * focus, with [below] more under it, such as the button that sends what was
+ * typed. The list shrinks as the keyboard rises, after the focus moved, so
+ * Compose's own scroll to the focused field leaves the rest covered.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun rememberAboveKeyboard(below: Dp = 0.dp): Modifier {
+    val inSight = remember { BringIntoViewRequester() }
+    var focused by remember { mutableStateOf(false) }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val density = LocalDensity.current
+    val keyboard = WindowInsets.ime.getBottom(density)
+    LaunchedEffect(focused, keyboard) {
+        if (focused && keyboard > 0) inSight.bringIntoView(Rect(0f, 0f, size.width.toFloat(), size.height + with(density) { below.toPx() }))
+    }
+    return Modifier.bringIntoViewRequester(inSight).onSizeChanged { size = it }.onFocusChanged { focused = it.hasFocus }
+}
+
+/**
  * The field a machine's address is typed in, starting at [initial], which
  * takes none of the [taken] ones. [onCancel] is null when there is nothing to
  * go back to. It keeps itself in sight above the keyboard.
@@ -464,11 +493,7 @@ private fun MachineForm(initial: String, save: String, taken: Set<String>, onSav
     val done = { if (host != null && !listed) onSave(host) }
     val focus = remember { FocusRequester() }
     if (onCancel != null) LaunchedEffect(Unit) { focus.requestFocus() }
-    // The list shrinks as the keyboard rises, after the field took focus, so the form is brought back into sight then.
-    val inSight = remember { BringIntoViewRequester() }
-    val keyboard = WindowInsets.ime.getBottom(LocalDensity.current)
-    LaunchedEffect(keyboard) { if (keyboard > 0) inSight.bringIntoView() }
-    Column(Modifier.bringIntoViewRequester(inSight).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(rememberAboveKeyboard().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedTextField(
             value = typed,
             onValueChange = { typed = it },
@@ -670,26 +695,23 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
                 Box(Modifier.size(8.dp).background(statusColor(item.agent.status), CircleShape))
                 Column(Modifier.weight(1f).padding(start = 8.dp, top = 12.dp)) {
                     Text(agentTitle(item.agent), style = MaterialTheme.typography.titleMedium)
-                    Muted(placeLine(host, item.agent))
-                    if (machine.health != Health.UP) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Box(Modifier.size(8.dp).background(machine.health.color, CircleShape))
-                            Muted(listOfNotNull("${machineName(host)} ${machine.health.word}", machine.readAt?.let { "as of ${timeText(it)}" }).joinToString(" · "))
-                        }
-                    }
+                    PlaceLine(host, item.agent, machine)
                 }
                 for (action in item.actions.filter { it.target != null }) {
                     key(action.id) {
-                        TextButton(
-                            { navigate(context, host, item.agent, action.target!!) },
-                            buttons.button(action.id),
-                            enabled = card.enabled,
-                            contentPadding = PaddingValues(horizontal = 8.dp),
-                        ) { Text(action.label) }
+                        val onClick = { navigate(context, host, item.agent, action.target!!) }
+                        if (action.target?.url == null) {
+                            IconButton(onClick, buttons.button(action.id), enabled = card.enabled) { HerdrIcon(action.label, card.enabled) }
+                        } else {
+                            TextButton(onClick, buttons.button(action.id), enabled = card.enabled, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(action.label) }
+                        }
                     }
                 }
-                IconButton({ snoozing = !snoozing }, buttons.button("snooze")) {
-                    Icon(painterResource(R.drawable.snooze), "Snooze", Modifier.size(20.dp))
+                Box {
+                    IconButton({ snoozing = true }, buttons.button("snooze")) {
+                        Icon(painterResource(R.drawable.snooze), "Snooze", Modifier.size(20.dp))
+                    }
+                    SnoozeMenu(snoozing, onClose = { snoozing = false }) { millis -> on.snooze(host, item, millis) }
                 }
                 item.actions.find { it.id == "dismiss" }?.let { dismiss ->
                     IconButton({ on.press(host, item, null, dismiss, Input()) }, buttons.button(dismiss.id), enabled = card.enabled) {
@@ -698,25 +720,9 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
                 }
             }
             Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                if (snoozing) {
-                    FlowRow(
-                        buttons.button("input"),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        itemVerticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Muted("Snooze for")
-                        SNOOZE_LENGTHS.forEach { (label, millis) ->
-                            FilledTonalButton({
-                                snoozing = false
-                                on.snooze(host, item, millis)
-                            }) { Text(label) }
-                        }
-                        TextButton({ snoozing = false }) { Text("Cancel") }
-                    }
-                }
                 item.asks.forEachIndexed { i, ask ->
                     key(ask.key) {
-                        AskBlock(card, ask, if (item.asks.size > 1) i + 1 else null, buttons, filling, on, ::filled)
+                        AskBlock(card, ask, if (item.asks.size > 1) i + 1 else null, buttons, filling, on, ::filled, last = i == item.asks.lastIndex)
                     }
                 }
                 if (send != null) {
@@ -745,10 +751,11 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
  * One ask of a card: its number when it has one, its subject's title over
  * the subject's reference, which opens it, and what it asks; its options; its
  * command; the subject's other facts; its own buttons; and its answer box,
- * when the card's Send answers it.
+ * when the card's Send answers it, which keeps the card's Send in sight above
+ * the keyboard when it is the [last] ask.
  */
 @Composable
-private fun AskBlock(card: Card, ask: Ask, number: Int?, buttons: ButtonMoves, filling: Filling, on: Handlers, filled: () -> Unit) {
+private fun AskBlock(card: Card, ask: Ask, number: Int?, buttons: ButtonMoves, filling: Filling, on: Handlers, filled: () -> Unit, last: Boolean) {
     val item = card.item
     val host = card.key.host
     val context = LocalContext.current
@@ -878,10 +885,64 @@ private fun AskBlock(card: Card, ask: Ask, number: Int?, buttons: ButtonMoves, f
                     if (it.isNotBlank()) filling.chosen.remove(ask.key)
                     filled()
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().then(rememberAboveKeyboard(if (last) SEND_ROW else 0.dp)),
                 label = { Text(if (choices) "Another answer" else "Answer") },
                 maxLines = 8,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            )
+        }
+    }
+}
+
+/**
+ * Where an agent runs, ending on its machine, after a dot in the color of how
+ * the machine is doing; when it is not up, also how, and when its cards were read.
+ */
+@Composable
+private fun PlaceLine(host: String, agent: Agent, machine: Machine) {
+    val health = machine.health
+    val where = whereLine(agent.title, agent.where)
+    val name = machineName(host)
+    val down = health != Health.UP
+    val readAt = machine.readAt?.takeIf { down }?.let { "as of ${timeText(it)}" }
+    Text(
+        buildAnnotatedString {
+            if (where.isNotEmpty()) append("$where · ")
+            withStyle(SpanStyle(color = health.color)) { append("● ") }
+            append(listOfNotNull(if (down) "$name ${health.word}" else name, readAt).joinToString(" · "))
+        },
+        Modifier.semantics { contentDescription = listOfNotNull(where.ifEmpty { null }, "$name ${health.word}", readAt).joinToString(", ") },
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall,
+    )
+}
+
+/** Jump's face: the Herdr app's own icon, or, when it is not installed, a terminal. */
+@Composable
+private fun HerdrIcon(description: String, enabled: Boolean) {
+    val context = LocalContext.current
+    val icon = remember(context) { herdrIcon(context)?.toBitmap()?.asImageBitmap() }
+    if (icon != null) {
+        Image(icon, description, Modifier.size(24.dp).alpha(if (enabled) 1f else 0.38f))
+    } else {
+        Icon(painterResource(R.drawable.jump), description, Modifier.size(20.dp))
+    }
+}
+
+/** The snoozes a card offers, each with the time it ends, as a menu under the card's Snooze. */
+@Composable
+private fun SnoozeMenu(open: Boolean, onClose: () -> Unit, onSnooze: (millis: Long) -> Unit) {
+    DropdownMenu(open, onClose) {
+        val now = System.currentTimeMillis()
+        Text("Snooze until", Modifier.padding(horizontal = 12.dp, vertical = 8.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+        for ((label, millis) in snoozeChoices(now)) {
+            DropdownMenuItem(
+                text = { Text(label) },
+                trailingIcon = { Muted(timeText(now + millis)) },
+                onClick = {
+                    onClose()
+                    onSnooze(millis)
+                },
             )
         }
     }
@@ -912,22 +973,27 @@ private fun TextInput(initial: String, label: String, enabled: Boolean, onType: 
     var text by rememberSaveable { mutableStateOf(initial) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    OutlinedTextField(
-        value = text,
-        onValueChange = {
-            text = it
-            onType(it)
-        },
-        modifier = Modifier.fillMaxWidth().focusRequester(focus),
-        label = { Text(label) },
-        maxLines = 8,
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-    )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button({ onSend(text) }, enabled = enabled && text.isNotBlank()) { Text("Send") }
-        TextButton(onCancel) { Text("Cancel") }
+    Column(rememberAboveKeyboard()) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = {
+                text = it
+                onType(it)
+            },
+            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+            label = { Text(label) },
+            maxLines = 8,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button({ onSend(text) }, enabled = enabled && text.isNotBlank()) { Text("Send") }
+            TextButton(onCancel) { Text("Cancel") }
+        }
     }
 }
+
+/** How much a card's Send takes under the last ask: the gap above it and the button. */
+private val SEND_ROW = 64.dp
 
 @Composable
 private fun PressText(press: Press) {
