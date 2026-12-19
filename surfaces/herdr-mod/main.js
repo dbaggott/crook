@@ -641,10 +641,10 @@ export default class Inbox extends View {
     return h_flex().id("crook-button-row").size_full().items_end()
       .child(h_flex().h(35).items_center().when(present, (el) => el
         .child(h_flex().id("panel-inbox").h(28).px(9).gap(6).flex_none().items_center().rounded(7)
-          .accessibility_label("Inbox").text_size(12.5)
+          .accessibility_label("Crook").text_size(12.5)
           .when(open, (el) => el.bg(t.selected)).text_color(open ? t.foreground : t.muted)
           .hover((s) => s.bg(t.hover)).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(toggle)
-          .child(svg("mods/crook/inbox.svg").size(14)).child("Inbox")
+          .child(svg("mods/crook/crook.svg").size(14)).child("Crook")
           .when(count !== null, (el) => el.child(div().px(6).rounded(8).bg(t.accent).text_size(11).font_medium()
             .text_color(t.background).child(count))))));
   }
@@ -692,10 +692,10 @@ export default class Inbox extends View {
     return v_flex().id("crook").size_full().when(!bare, (el) => el.bg(t.chrome))
       .child(bare
         ? h_flex().h(32).flex_none().px(14).gap(8).items_center().text_size(12.5)
-          .child(div().font_medium().text_color(t.foreground).child("Inbox"))
+          .child(div().font_medium().text_color(t.foreground).child("Crook"))
           .child(div().flex_1().text_right().text_color(t.dim).child(count > 0 ? String(count) : ""))
         : h_flex().px(12).py(10).gap(6).items_center()
-          .child(div().text_size(13).font_semibold().text_color(t.foreground).child("Inbox"))
+          .child(div().text_size(13).font_semibold().text_color(t.foreground).child("Crook"))
           .when(count > 0, (el) => el.child(div().text_size(12).text_color(t.muted).child(String(count)))))
       .child(v_flex().id("crook-list").flex_1().min_h(0).px(bare ? 14 : 10).pb(10).gap(CARD_GAP).overflow_y_scrollbar().when(this.scroll !== null, (el) => el.track_scroll(this.scroll))
         .children(lines.map(({ key, text }) => this.measured(div().id(key), key).text_size(11.5).text_color(t.blocked).child(text)))

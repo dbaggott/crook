@@ -250,7 +250,7 @@ terminal-notifier or Herdr. Without the notifier, or with its notifications
 not allowed, the inbox posts no banners and says why above its cards.
 
 `dock.sh` makes the inbox a panel beside Herdr's Files and Changes, with an
-Inbox button after theirs in the tab row that opens and closes it and shows
+Crook button after theirs in the tab row that opens and closes it and shows
 the card count. As with Files and Changes, each space remembers whether its
 panel was open. Herdr's own layouts are read-only, so it works on a personal
 layout: it clones Herdr's `main` layout as `crook` unless that exists
