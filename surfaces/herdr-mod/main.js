@@ -8,9 +8,9 @@
 // draw; a copy with no part does both, as a block of its own.
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, ScrollHandle, TextView } from "gpui-base";
 import { exec, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, filledIn, kindColor, listPlaces, liveSettled, liveSnoozes, machineKey, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk, notifierFailure, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, pruneMarks, sendOf, SETTLE_MS, settledBy, settledDue, settles, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, statusColor, subjectLine, subjectRef, takesChoices, toCards, unsettled, whereLine } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardsLeft, dismissUnsent, filledIn, kindColor, leftUnsent, listPlaces, liveSettled, liveSnoozes, machineKey, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk, notifierFailure, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, pressEnded, pressStarted, pruneMarks, sendOf, SETTLE_MS, settledBy, settledDue, settles, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, statusColor, subjectLine, subjectRef, takesChoices, textHtml, toCards, unsentHeadline, unsentOn, unsettled, whereLine } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -62,14 +62,17 @@ export default class Inbox extends View {
       if (panels && !checking()) setShared("workspace.panels", panels);
     }
     if (this.draws) {
-      // What the last press on a card left, by the card's key:
-      // { ask?, message?, result?, pressing?, settling? }. ask is the key of
-      // the ask it was pressed on, missing for the card's own buttons; pressing
-      // is a press whose act has not returned; settling is the refresh request
-      // made by a press that may have changed the list and left the card, whose
-      // buttons stay disabled until a fetch started after it is published.
-      // pruneMarks drops an entry once its card is gone and it is idle.
+      // What the last press on a card is doing, by the card's key:
+      // { ask?, message?, pressing?, settling? }. ask is the key of the ask it
+      // was pressed on, missing for the card's own buttons; message is what a
+      // press that went through said; pressing is a press whose act has not
+      // returned; settling is the refresh request made by a press that may have
+      // changed the list and left the card, whose buttons stay disabled until a
+      // fetch started after it is published. pruneMarks drops an entry once its
+      // card is gone and it is idle.
       this.marks = new Map();
+      // What the operator has not got through, as pressEnded and cardsLeft keep it.
+      this.unsent = [];
       // The answer boxes' text states, by askKey, kept for as long as the ask
       // is in the list.
       this.boxes = new Map();
@@ -292,7 +295,13 @@ export default class Inbox extends View {
     }
     if (action.input !== "text") { this.act(cx, card, { ask: ask?.key, action }); return; }
     this.cancel();
-    const input = InputState.new({ placeholder: action.label });
+    this.openInput(cx, card, ask, action);
+  }
+
+  // Opens the box of a button that takes text, with what is unsent for it.
+  openInput(cx, card, ask, action) {
+    const value = unsentOn(this.unsent, card, ask?.key).find((e) => e.action === action.id)?.text ?? "";
+    const input = InputState.new({ placeholder: action.label, value });
     input.on("submit", (_e, cx) => this.submitText(cx));
     this.pending = { card, ask, action, input };
     input.focus();
@@ -411,6 +420,7 @@ export default class Inbox extends View {
 
   act(cx, card, press) {
     this.marks.set(card.key, { ask: press.ask, pressing: true });
+    this.unsent = pressStarted(this.unsent, card, press);
     cx.notify();
     cx.spawn(async (cx) => {
       let outcome;
@@ -428,13 +438,16 @@ export default class Inbox extends View {
       }
       const m = this.mark(card.key);
       delete m.pressing;
-      if (outcome.message) {
-        m.message = outcome.message;
-        m.result = outcome.result;
-      }
+      if (outcome.result === "ok" && outcome.message) m.message = outcome.message;
+      this.unsent = pressEnded(this.unsent, card, press, outcome, this.listed);
       if (outcome.refetch) {
         m.settling = (shared(REFRESH_KEY) ?? 0) + 1;
         setShared(REFRESH_KEY, m.settling);
+      }
+      // A text that did nothing goes back in its box, for the next attempt.
+      const listed = this.listed.find((c) => c.key === card.key);
+      if (outcome.result !== "ok" && press.action.input === "text" && this.pending === null && listed) {
+        this.openInput(cx, listed, listed.item.asks.find((a) => a.key === press.ask), press.action);
       }
       cx.notify();
     });
@@ -520,12 +533,35 @@ export default class Inbox extends View {
     return Input.new(input).flex_1().h(26).px(8).rounded(6).border_1().border_color(t.input).bg(t.background).text_size(12).text_color(t.foreground);
   }
 
-  // The message the last press on a card left, beneath what it was pressed
-  // on: one of its asks, or the card.
+  // What the last press on a card said, beneath what it was pressed on: one of
+  // its asks, or the card. A press that went through says so in its mark; one
+  // that did nothing in its unsent entry.
   message(el, card, ask) {
     const m = this.marks.get(card.key);
-    return el.when(m?.message !== undefined && m.ask === ask?.key, (el) => el.child(div().text_size(11.5)
-      .text_color(messageColor(theme(), m.result)).child(m.message)));
+    const line = (text, result) => div().text_size(11.5).text_color(messageColor(theme(), result)).child(text);
+    return el.when(m?.message !== undefined && m.ask === ask?.key, (el) => el.child(line(m.message, "ok")))
+      .children(unsentOn(this.unsent, card, ask?.key).filter((e) => e.reason !== null).map((e) => line(e.reason, "error")));
+  }
+
+  // A line for what was not sent on a card that has left the list: the agent
+  // and where it ran, the button and why, what was filled in, selectable to
+  // copy, and Dismiss.
+  unsentLine(entry, key) {
+    const t = theme();
+    const selectable = (id, text) => div().text_size(12).text_color(t.foreground).child(TextView.html(`${key}-${id}`, textHtml(text)).selectable(true));
+    return this.measured(h_flex().id(key), key).gap(8).items_start().px(10).py(8).rounded(8).border_1().border_color(t.blocked).bg(t.popover)
+      .child(v_flex().flex_1().min_w_0().gap(6)
+        .child(div().text_size(12.5).font_semibold().text_color(t.foreground).child(`${entry.agent} · ${entry.machine ?? "this computer"}`))
+        .child(div().text_size(11.5).text_color(t.blocked).child(unsentHeadline(entry)))
+        .when(entry.text !== null, (el) => el.child(selectable("text", entry.text ?? "")))
+        .children(entry.answers.map((a, i) => v_flex().gap(2)
+          .child(div().text_size(11.5).text_color(t.muted).child(a.question))
+          .child(selectable(`answer-${i}`, a.option ?? a.text)))))
+      .child(div().id(`${key}-dismiss`).size(20).flex_none().flex().items_center().justify_center().rounded(5)
+        .accessibility_label("Dismiss").tooltip("Dismiss").text_color(t.muted).cursor_pointer()
+        .hover((s) => s.bg(t.selected).text_color(t.foreground))
+        .on_click(this.ifStill(key, (_e, cx) => { cx.stop_propagation(); this.unsent = dismissUnsent(this.unsent, entry.number); cx.notify(); }))
+        .child(svg("mods/crook/dismiss.svg").size(14)));
   }
 
   // One of a card's asks: its number when there are several; its subject's
@@ -649,13 +685,28 @@ export default class Inbox extends View {
             .text_color(t.background).child(count))))));
   }
 
-  // The published state, with the marks, the answer boxes and any pending
-  // button brought in line with it when it changed.
+  // What is filled in on the listed cards and not sent, each { card, press }
+  // as cardsLeft takes it: the answers for each card's Send, and the text in the
+  // pending box.
+  drafts() {
+    const drafts = this.listed.filter(sendOf).map((card) => ({ card, press: { action: sendOf(card), answers: this.given(card) } }))
+      .filter(({ press }) => press.answers.length > 0);
+    const p = this.pending;
+    if (p?.input && p.input.value().trim()) drafts.push({ card: p.card, press: { ask: p.ask?.key, action: p.action, text: p.input.value() } });
+    return drafts;
+  }
+
+  // The published state, with the unsent entries, the marks, the answer boxes
+  // and any pending button brought in line with it when it changed. A state not
+  // yet published changes none of them.
   sync(cx) {
-    const state = shared(STATE_KEY) ?? { cards: [], failures: [], notices: [], asked: 0, read: {}, loading: true };
-    const json = JSON.stringify(state);
+    const published = shared(STATE_KEY);
+    const state = published ?? { cards: [], failures: [], notices: [], asked: 0, read: {}, loading: true };
+    const json = JSON.stringify(published);
     if (json !== this.synced) {
       this.synced = json;
+      if (!published) return state;
+      this.unsent = cardsLeft(this.unsent, state.cards, this.drafts());
       this.listed = state.cards;
       pruneMarks(this.marks, new Set(state.cards.map((c) => c.key)), state.asked);
       const p = this.pending;
@@ -670,6 +721,8 @@ export default class Inbox extends View {
     if (this.part === "button") return this.renderButton();
     const { cards: all, failures, notices, read, loading } = this.sync(cx);
     const cards = shown(all, read);
+    const left = leftUnsent(this.unsent);
+    const unsentKey = (e) => `unsent-${e.number}`;
     const t = theme();
     const where = (m) => m ?? "this computer";
     const count = cards.length;
@@ -678,6 +731,7 @@ export default class Inbox extends View {
       ...notices.map((text) => ({ key: `notice-${text}`, text })),
     ];
     this.setBlocks([
+      ...left.map((e) => ({ key: unsentKey(e), gap: CARD_GAP })),
       ...lines.map(({ key }) => ({ key, gap: CARD_GAP })),
       ...cards.flatMap((c) => [
         // The gap also holds what is under the card before it, and both borders.
@@ -698,8 +752,9 @@ export default class Inbox extends View {
           .child(div().text_size(13).font_semibold().text_color(t.foreground).child("Inbox"))
           .when(count > 0, (el) => el.child(div().text_size(12).text_color(t.muted).child(String(count)))))
       .child(v_flex().id("crook-list").flex_1().min_h(0).px(bare ? 14 : 10).pb(10).gap(CARD_GAP).overflow_y_scrollbar().when(this.scroll !== null, (el) => el.track_scroll(this.scroll))
+        .children(left.map((e) => this.unsentLine(e, unsentKey(e))))
         .children(lines.map(({ key, text }) => this.measured(div().id(key), key).text_size(11.5).text_color(t.blocked).child(text)))
-        .when(!cards.length && !failures.length, (el) => el.child(div().text_size(12).text_color(t.dim).child(loading ? "Loading" : "Nothing waiting")))
+        .when(!cards.length && !failures.length && !left.length, (el) => el.child(div().text_size(12).text_color(t.dim).child(loading ? "Loading" : "Nothing waiting")))
         .children(cards.map((c) => this.card(c))));
   }
 
