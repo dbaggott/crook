@@ -51,7 +51,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -65,7 +64,6 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -106,8 +104,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -150,6 +146,8 @@ fun InboxScreen(
     now: () -> Long = System::currentTimeMillis,
     /** Whether Android shows the app's notifications. */
     notifying: Boolean = true,
+    /** Whether the app's traffic goes through a VPN, or null when Android can't say. */
+    onVpn: () -> Boolean? = { null },
 ) {
     var machinesTab by rememberSaveable { mutableStateOf(false) }
     val showMachines = machinesTab || machines.isEmpty()
@@ -192,7 +190,7 @@ fun InboxScreen(
         // The keyboard covers the bottom bar, so only what it rises above that bar pads the content.
         Box(Modifier.padding(insets).consumeWindowInsets(insets).imePadding().fillMaxSize()) {
             Pulled(on.refresh) {
-                if (showMachines) MachineList(machines, onAdd, onReplace, onRemove, on.retry, now) else QueueList(machines, cards, on, notifying)
+                if (showMachines) MachineList(machines, onAdd, onReplace, onRemove, on.retry, onVpn, now) else QueueList(machines, cards, on, notifying)
             }
         }
     }
@@ -252,13 +250,19 @@ private val Machine.offline: Boolean get() = health == Health.UNREACHABLE || hea
 
 /**
  * Whether this phone reaches the tailnet, as its machines show: true when one
- * answered, false when several failed and none answered, and null when they
- * can't tell.
+ * answered, and null when they can't tell. When every one failed with no
+ * answer, false if [onVpn] says the app's traffic goes through no VPN, as when
+ * Tailscale is off or leaves the app out; null if it does, since that VPN may
+ * well be Tailscale's; and when it can't say, false only when several failed.
  */
-fun phoneOnTailnet(machines: List<Machine>): Boolean? = when {
+fun phoneOnTailnet(machines: List<Machine>, onVpn: () -> Boolean?): Boolean? = when {
     machines.any { it.link == Link.Reachable || (it.link as? Link.Failed)?.answered == true } -> true
-    machines.size > 1 && machines.all { (it.link as? Link.Failed)?.answered == false } -> false
-    else -> null
+    machines.isEmpty() || machines.any { (it.link as? Link.Failed)?.answered != false } -> null
+    else -> when (onVpn()) {
+        false -> false
+        true -> null
+        null -> if (machines.size > 1) false else null
+    }
 }
 
 /** What the Machines tab says of its machines, such as "2 up, 1 unreachable". */
@@ -274,6 +278,7 @@ private fun MachineList(
     onReplace: (String, String) -> Unit,
     onRemove: (String) -> Unit,
     onRetry: (String) -> Unit,
+    onVpn: () -> Boolean?,
     now: () -> Long,
 ) {
     var adding by rememberSaveable { mutableStateOf(false) }
@@ -289,7 +294,7 @@ private fun MachineList(
             }
         }
     }
-    val phone = phoneOnTailnet(machines)
+    val phone = phoneOnTailnet(machines, onVpn)
     // The offline ones rest below the rest, quieter.
     val (offline, online) = machines.sortedBy { it.host }.partition { it.offline }
     // Many offline machines start folded away, and a machine being edited stays in sight.
@@ -366,44 +371,34 @@ private fun MachineRow(machine: Machine, phone: Boolean?, now: Long, onRetry: ()
         modifier = Modifier.fillMaxWidth().then(if (machine.reading) Modifier.testTag(SYNCING) else Modifier),
         colors = CardDefaults.cardColors(if (resting) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceBright),
     ) {
-        Column(Modifier.fillMaxWidth().drawBehind { drawRect(stripe, size = Size(4.dp.toPx(), size.height)) }.padding(start = 20.dp, top = 4.dp, bottom = 12.dp, end = 4.dp)) {
-            // The buttons share the name's line, so that the status has the card's width.
+        Column(Modifier.fillMaxWidth().drawBehind { drawRect(stripe, size = Size(4.dp.toPx(), size.height)) }.padding(start = 20.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)) {
             Row(Modifier.fillMaxWidth().alpha(if (resting) 0.7f else 1f), verticalAlignment = Alignment.CenterVertically) {
-                val name = machineName(machine.host)
-                Text(
-                    buildAnnotatedString {
-                        append(name)
-                        withStyle(MaterialTheme.typography.bodySmall.toSpanStyle().copy(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
-                            append(machine.host.removePrefix(name))
-                        }
-                    },
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                if (failed != null) SmallIcon(R.drawable.help, if (helping) "Hide help" else "Help") { helping = !helping }
-                SmallIcon(R.drawable.edit, "Edit", onEdit)
-                SmallIcon(R.drawable.remove, "Remove", onRemove)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val name = machineName(machine.host)
+                    Text(
+                        buildAnnotatedString {
+                            append(name)
+                            withStyle(MaterialTheme.typography.bodySmall.toSpanStyle().copy(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
+                                append(machine.host.removePrefix(name))
+                            }
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Muted(machineStatus(machine, now))
+                }
+                if (failed != null) MachineButton(R.drawable.help, if (helping) "Hide help" else "Help") { helping = !helping }
+                MachineButton(R.drawable.edit, "Edit", onEdit)
+                MachineButton(R.drawable.remove, "Remove", onRemove)
             }
-            // The buttons make the name's line taller than its text: the status rises into the room below the name.
-            Muted(machineStatus(machine, now), Modifier.raised(4.dp).padding(end = 12.dp).alpha(if (resting) 0.7f else 1f))
             if (failed != null && helping) MachineHelp(failed, phone, Modifier.padding(top = 12.dp, end = 12.dp))
         }
     }
 }
 
-/** Drawn [by] higher, taking that much less room. */
-private fun Modifier.raised(by: Dp) = layout { measurable, constraints ->
-    val placeable = measurable.measure(constraints)
-    val up = by.roundToPx()
-    layout(placeable.width, (placeable.height - up).coerceAtLeast(0)) { placeable.place(0, -up) }
-}
-
-/** An icon button drawn and touched in less room than Material's, so that several sit close on one line. */
+// Icons larger than Material's in its touch targets, which leaves less space between them.
 @Composable
-private fun SmallIcon(icon: Int, description: String, onClick: () -> Unit) =
-    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 32.dp) {
-        IconButton(onClick, Modifier.size(32.dp)) { Icon(painterResource(icon), description, Modifier.size(18.dp)) }
-    }
+private fun MachineButton(icon: Int, description: String, onClick: () -> Unit) =
+    IconButton(onClick) { Icon(painterResource(icon), description, Modifier.size(26.dp)) }
 
 /** How long a read shows at least, so that a quick one is seen. */
 private const val BUSY_SHOWN = 700L
