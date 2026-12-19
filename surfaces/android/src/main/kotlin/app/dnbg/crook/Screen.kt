@@ -2,27 +2,16 @@ package app.dnbg.crook
 
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.ui.draw.alpha
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,10 +20,12 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,14 +34,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Badge
-import kotlinx.coroutines.delay
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -65,17 +57,18 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,6 +77,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -95,17 +89,23 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** What the cards do with the operator's presses and input. */
@@ -194,21 +194,23 @@ fun InboxScreen(
     }
 }
 
-/** The test tag of a machine's dot while its list is read. */
+/** The test tag of a machine's card on the Machines tab while its list is read. */
 const val SYNCING = "syncing"
 
-/** How a machine's link reads at a glance. */
+/** How a machine's link reads at a glance, in the order its bars are drawn. */
 enum class Health(val word: String, val color: Color) {
     UP("up", Color(0xFF4CAF50)),
     CONNECTING("connecting", Color(0xFFFFC107)),
+    // Up but not serving its cards: something on it needs the operator.
+    NOT_SERVING("not serving", Color(0xFFFF9800)),
     // A machine that is off may well be meant to be: grey, not an alarm.
     UNREACHABLE("unreachable", Color(0xFF9E9E9E)),
 }
 
-val Machine.health: Health get() = when (link) {
+val Machine.health: Health get() = when (val link = link) {
     Link.Reachable -> Health.UP
     Link.Waiting -> Health.CONNECTING
-    is Link.Failed -> Health.UNREACHABLE
+    is Link.Failed -> if (link.answered) Health.NOT_SERVING else Health.UNREACHABLE
 }
 
 /**
@@ -242,9 +244,9 @@ private fun MachineBars(machines: List<Machine>, modifier: Modifier = Modifier) 
 }
 
 /** Whether a machine is listed as offline: it can't be reached, or it is being reached again after it last couldn't be, so that it does not move while it is. */
-private val Machine.offline: Boolean get() = health == Health.UNREACHABLE || health == Health.CONNECTING && reachedLast == false
+private val Machine.offline: Boolean get() = health == Health.UNREACHABLE || health == Health.CONNECTING && answeredLast == false
 
-/** What the Machines tab says of its machines, such as "2 up, 1 down". */
+/** What the Machines tab says of its machines, such as "2 up, 1 unreachable". */
 fun countsText(counts: Map<Health, Int>) = counts.entries.joinToString(", ") { (health, count) -> "$count ${health.word}" }
 
 /** The most offline machines shown before they are folded away. */
@@ -272,9 +274,10 @@ private fun MachineList(
             }
         }
     }
-    // A machine that is off may well be meant to be, so the offline ones rest below the rest, quieter.
+    // The offline ones rest below the rest, quieter.
     val (offline, online) = machines.sortedBy { it.host }.partition { it.offline }
     // Many offline machines start folded away, and a machine being edited stays in sight.
+    val taken = machines.map { it.host }.toSet()
     var offlineOpen by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val open = offlineOpen ?: (offline.size <= OFFLINE_SHOWN) || offline.any { it.host == editing }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -292,7 +295,7 @@ private fun MachineList(
             if (!shown) continue
             items(group, key = { it.host }) { machine ->
                 if (editing == machine.host) {
-                    MachineForm(machine.host, "Save", onSave = { onReplace(machine.host, it); editing = null }, onCancel = { editing = null })
+                    MachineForm(machine.host, "Save", taken - machine.host, onSave = { onReplace(machine.host, it); editing = null }, onCancel = { editing = null })
                 } else {
                     MachineRow(
                         machine,
@@ -306,7 +309,7 @@ private fun MachineList(
         }
         item {
             if (adding || machines.isEmpty()) {
-                MachineForm("", "Add", onSave = { onAdd(it); adding = false }, onCancel = { adding = false }.takeIf { machines.isNotEmpty() })
+                MachineForm("", "Add", taken, onSave = { onAdd(it); adding = false }, onCancel = { adding = false }.takeIf { machines.isNotEmpty() })
             } else {
                 TextButton({ adding = true; editing = null }, Modifier.padding(horizontal = 8.dp)) { Text("+ Add machine") }
             }
@@ -389,17 +392,18 @@ private fun rememberBusy(reads: Int, reading: Boolean): Boolean {
 }
 
 /**
- * The field a machine's address is typed in, starting at [initial]. [onCancel]
- * is null when there is nothing to go back to. It keeps itself in sight above
- * the keyboard.
+ * The field a machine's address is typed in, starting at [initial], which
+ * takes none of the [taken] ones. [onCancel] is null when there is nothing to
+ * go back to. It keeps itself in sight above the keyboard.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MachineForm(initial: String, save: String, onSave: (String) -> Unit, onCancel: (() -> Unit)?) {
+private fun MachineForm(initial: String, save: String, taken: Set<String>, onSave: (String) -> Unit, onCancel: (() -> Unit)?) {
     // The cursor starts at the end, where an address is changed.
     var typed by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(initial, TextRange(initial.length))) }
     val host = hostOf(typed.text)
-    val done = { if (host != null) onSave(host) }
+    val listed = host in taken
+    val done = { if (host != null && !listed) onSave(host) }
     val focus = remember { FocusRequester() }
     if (onCancel != null) LaunchedEffect(Unit) { focus.requestFocus() }
     // The list shrinks as the keyboard rises, after the field took focus, so the form is brought back into sight then.
@@ -414,7 +418,8 @@ private fun MachineForm(initial: String, save: String, onSave: (String) -> Unit,
             singleLine = true,
             label = { Text("Address") },
             placeholder = { Text("mac.tail1234.ts.net") },
-            supportingText = { Text("The machine's full Tailscale name, as copied from the Tailscale app. It must run the inbox server.") },
+            isError = listed,
+            supportingText = { Text(if (listed) "Already added" else "The machine's full Tailscale name, as copied from the Tailscale app. It must run the inbox server.") },
             keyboardOptions = KeyboardOptions(
                 capitalization = KeyboardCapitalization.None,
                 autoCorrectEnabled = false,
@@ -424,7 +429,7 @@ private fun MachineForm(initial: String, save: String, onSave: (String) -> Unit,
             keyboardActions = KeyboardActions(onDone = { done() }),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = done, enabled = host != null) { Text(save) }
+            Button(onClick = done, enabled = host != null && !listed) { Text(save) }
             if (onCancel != null) TextButton(onCancel) { Text("Cancel") }
         }
     }
@@ -479,8 +484,10 @@ private fun QueueList(machines: List<Machine>, cards: List<Card>, on: Handlers, 
             UnsentLine(host, what, rememberButtonMoves(moves, unsentKey(of), setOf("dismiss"))) { on.dismiss(host, what) }
         }
         if (cards.isEmpty() && unsent.isEmpty()) {
+            // Only machines that answered can say nothing waits on them.
+            val all = machines.all { it.health == Health.UP }
             item {
-                Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) { Muted("Nothing waiting") }
+                Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) { Muted(if (all) "Nothing waiting" else "Nothing waiting from the machines that answered") }
             }
         }
         items(cards, key = ::itemKey) { card ->

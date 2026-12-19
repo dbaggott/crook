@@ -19,6 +19,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -105,6 +106,18 @@ class ServerTest {
         assertTrue(reason(answer(200, """{"version":3,"items":[]}"""))!!.contains("Update the app"))
         assertEquals("HTTP 502", reason(answer(502, "")))
         assertTrue(reason(answer(200, "<html>"))!!.startsWith("Unreadable answer"))
+    }
+
+    @Test
+    fun `a list that can't be read says whether the machine answered`() {
+        fun failure(response: MockResponse?): IOException {
+            if (response == null) web.close() else web.enqueue(response)
+            return assertThrows(IOException::class.java) { runBlocking { server.cards() } }
+        }
+        assertTrue(failure(answer(502, "")) is NotServing)
+        assertTrue(failure(answer(503, """{"version":2,"result":"error","message":"could not reach Herdr"}""")) is NotServing)
+        assertTrue(failure(answer(200, "<html>")) is NotServing)
+        assertFalse(failure(null) is NotServing)
     }
 
     // OkHttp would repeat the request after each of these by itself.

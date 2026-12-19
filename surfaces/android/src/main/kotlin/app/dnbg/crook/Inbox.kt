@@ -31,7 +31,8 @@ sealed interface Link {
     /** No answer yet since the app came to the front, or since a read failed that is being tried again. */
     data object Waiting : Link
     data object Reachable : Link
-    data class Failed(val reason: String) : Link
+    /** [answered] is whether the machine answered, so that it is up, but not with its cards. */
+    data class Failed(val reason: String, val answered: Boolean = false) : Link
 }
 
 /** A press the operator made, and what came of it. */
@@ -130,8 +131,8 @@ data class Machine(
     val retryAt: Long? = null,
     /** How many reads of its list have begun while the app runs, so that one too quick to see [reading] is still seen. */
     val reads: Int = 0,
-    /** Whether the last read whose end was shown reached it, or null when none has ended while the app runs. */
-    val reachedLast: Boolean? = null,
+    /** Whether the machine answered the last read whose end was shown, or null when none has ended while the app runs. */
+    val answeredLast: Boolean? = null,
 ) {
     val items: List<Item> get() = list?.items.orEmpty()
 
@@ -163,7 +164,7 @@ data class Machine(
             list = list,
             readAt = at,
             link = Link.Reachable,
-            reachedLast = true,
+            answeredLast = true,
             presses = presses
                 .mapValues { (_, p) -> if (p.number in ended && p.item.id !in list.pressed) p.copy(settled = true) else p }
                 .filter { (id, p) -> !p.settled || id in shown },
@@ -275,8 +276,8 @@ private val LAST_RETRY = 1.minutes
  * The machines' cards and the operator's presses. It draws nothing and decides
  * nothing about cards: the servers do. It reads a machine's list only when
  * something asks it to: the app coming to the front, an event, a press, a pull
- * to refresh, and a read that failed. A machine is shown as failed only once
- * [FAILURES_SHOWN] reads in a row have failed.
+ * to refresh, a tap on the machine, and a read that failed. A machine is shown
+ * as failed only once [FAILURES_SHOWN] reads in a row have failed.
  */
 class Inbox(
     private val store: Store,
@@ -332,17 +333,21 @@ class Inbox(
         removed.update { it - host }
     }
 
-    /** Puts [to] in [host]'s place: a machine of its own, as if [host] were removed and [to] added there. */
+    /** Puts [to] in [host]'s place: a machine of its own, as if [host] were removed and [to] added there. Nothing changes when [to] is already listed. */
     fun replace(host: String, to: String) {
-        if (to == host) return
-        state.update { all -> all.filter { it.host != to }.map { if (it.host == host) Machine(to) else it } }
-        removed.update { it - to + if (pushes != null) setOf(host) else emptySet() }
-        pushes?.removed(host)
+        if (state.value.any { it.host == to }) return
+        state.update { all -> all.map { if (it.host == host) Machine(to) else it } }
+        removed.update { it - to }
+        dropped(host)
     }
 
     /** Removes [host], which is asked to drop this phone whenever the app is in front until it has answered. */
     fun remove(host: String) {
         state.update { all -> all.filter { it.host != host } }
+        dropped(host)
+    }
+
+    private fun dropped(host: String) {
         if (pushes != null) removed.update { it + host }
         pushes?.removed(host)
     }
@@ -443,7 +448,8 @@ class Inbox(
             pushes?.listed(host, list)
             true
         } catch (e: IOException) {
-            change(host) { it.copy(link = if (shown) Link.Failed(e.text()) else Link.Waiting, reachedLast = if (shown) false else it.reachedLast) }
+            val answered = e is NotServing
+            change(host) { it.copy(link = if (shown) Link.Failed(e.text(), answered) else Link.Waiting, answeredLast = if (shown) answered else it.answeredLast) }
             false
         }
     }

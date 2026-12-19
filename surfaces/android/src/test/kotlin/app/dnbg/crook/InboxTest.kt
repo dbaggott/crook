@@ -151,7 +151,7 @@ class InboxTest {
         inbox.refresh()
         val failed = inbox.until { all -> all.any { it.link is Link.Failed } }
         val cremini = failed.first { it.host == "cremini" }
-        assertEquals(Link.Failed("could not reach Herdr"), cremini.link)
+        assertEquals(Link.Failed("could not reach Herdr", answered = true), cremini.link)
         assertEquals(1_000L, cremini.readAt)
         assertFalse(failed.card("turn", "cremini").enabled)
         assertTrue(failed.card("turn", "enoki").enabled)
@@ -161,6 +161,8 @@ class InboxTest {
         inbox.refresh()
         val gone = inbox.until { all -> all.first { it.host == "enoki" }.readAt == 2_000L && all.first { it.host == "cremini" }.link != cremini.link }
         assertEquals(1_000L, gone.first { it.host == "cremini" }.readAt)
+        // No answer at all: the machine itself can't be reached.
+        assertEquals(false, (gone.first { it.host == "cremini" }.link as Link.Failed).answered)
         assertTrue(gone.card("turn", "enoki").enabled)
     }
 
@@ -511,19 +513,21 @@ class InboxTest {
         val failed = inbox.until { all -> all.first { it.host == "cremini" }.link is Link.Failed }.first { it.host == "cremini" }
         // Shown at the second failure, whose pause is the second one.
         assertEquals(clock + 4_000, failed.retryAt)
-        assertEquals(false, failed.reachedLast)
+        assertEquals(true, failed.answeredLast)
         assertEquals(reads + 2, failed.reads)
         assertEquals(1, server("enoki").reads.size)
         server("cremini").list = Examples.list("item-list.json")
         inbox.refresh("cremini")
         val back = inbox.until { all -> all.first { it.host == "cremini" }.link == Link.Reachable }.first { it.host == "cremini" }
         assertEquals(null, back.retryAt)
-        assertEquals(true, back.reachedLast)
+        assertEquals(true, back.answeredLast)
     }
 
     @Test
-    fun `a machine replaced by another is a new one in its place`() = following("enoki", "cremini") { inbox ->
+    fun `a machine replaced by another is a new one in its place, unless that one is listed`() = following("enoki", "cremini") { inbox ->
         inbox.read()
+        inbox.replace("enoki", "cremini")
+        assertEquals(listOf("enoki", "cremini"), inbox.machines.value.map { it.host })
         inbox.replace("enoki", "mushroom")
         val now = inbox.until { all -> all.first().link == Link.Reachable }
         assertEquals(listOf("mushroom", "cremini"), now.map { it.host })

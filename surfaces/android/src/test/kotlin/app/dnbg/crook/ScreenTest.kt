@@ -470,12 +470,44 @@ class ScreenTest {
         screen.waitForIdle()
         screen.onNodeWithText("cremini", substring = true).assertDoesNotExist()
         tab("1 up, 1 unreachable")
+        machines = machines.map { if (it.host == "cremini.ts.net") it.copy(link = Link.Failed("HTTP 502", answered = true)) else it }
+        screen.waitForIdle()
+        tab("1 up, 1 not serving")
+    }
+
+    @Test
+    fun `a machine that answers but not with its cards is listed online, and says why`() {
+        show("item-list.json", "turn") { it.copy(link = Link.Failed("HTTP 502", answered = true)) }
+        screen.onNodeWithText("enoki not serving · as of", substring = true).assertIsDisplayed()
+        icon("Machines")
+        screen.onNodeWithText("Online").assertIsDisplayed()
+        screen.onNodeWithText("Offline").assertDoesNotExist()
+        screen.onNodeWithText("HTTP 502", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the inbox says nothing waits only of the machines that answered`() {
+        show("item-list.json", "turn") { it.copy(list = ItemList(items = emptyList())) }
+        screen.onNodeWithText("Nothing waiting").assertIsDisplayed()
+        machines = machines + Machine("cremini.ts.net", link = Link.Failed("timeout"))
+        screen.waitForIdle()
+        screen.onNodeWithText("Nothing waiting from the machines that answered").assertIsDisplayed()
+    }
+
+    @Test
+    fun `an address already listed can't be added again`() {
+        show("item-list.json", "turn")
+        icon("Machines")
+        click("+ Add machine")
+        screen.onNode(hasSetTextAction()).performTextInput("enoki.ts.net")
+        screen.onNodeWithText("Already added").assertIsDisplayed()
+        screen.onNodeWithText("Add").assertIsNotEnabled()
     }
 
     @Test
     fun `the Machines tab lists those online first, each group by name, and folds many offline away`() {
         show("item-list.json", "turn")
-        val offline = listOf("delta", "alpha", "charlie", "bravo").map { Machine("$it.ts.net", link = Link.Failed("timeout"), reachedLast = false) }
+        val offline = listOf("delta", "alpha", "charlie", "bravo").map { Machine("$it.ts.net", link = Link.Failed("timeout"), answeredLast = false) }
         machines = machines + Machine("aardvark.ts.net", link = Link.Reachable) + offline
         icon("Machines")
         fun top(text: String) = screen.onNodeWithText(text, substring = true).fetchSemanticsNode().boundsInRoot.top
