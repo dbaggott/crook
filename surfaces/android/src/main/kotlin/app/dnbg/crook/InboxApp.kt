@@ -85,10 +85,10 @@ class InboxApp : Application(), CoroutineScope by MainScope() {
         receive(event, inbox, notifications, this)
     }
 
-    /** Snoozes the card of [shown] for an hour, from its notification. It makes no request. */
+    /** Snoozes the card of [shown] for as long as its Snooze says, from its notification. It makes no request. */
     fun snooze(shown: Shown) {
         notifications.remove(shown.host, shown.card.id)
-        val until = inbox.snooze(shown.host, shown.card, SNOOZE_MILLIS, shown.time)
+        val until = inbox.snooze(shown.host, shown.card, shown.snooze, shown.time)
         SnoozeWorker.start(this, shown.host, shown.card.id, until)
     }
 

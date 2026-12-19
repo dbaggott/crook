@@ -46,7 +46,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 
-/** The Settings tab: the theme, how cards notify, and how each machine's cards notify. */
+/** The Settings tab: the theme, what a swipe does, how cards notify, by category, and how each machine's cards notify. */
 @Composable
 fun SettingsList(machines: List<Machine>, on: SettingsHandlers, notifying: Boolean) {
     val settings = on.settings
@@ -63,6 +63,16 @@ fun SettingsList(machines: List<Machine>, on: SettingsHandlers, notifying: Boole
                         onClick = { on.change { it.copy(theme = theme) } },
                         shape = SegmentedButtonDefaults.itemShape(i, Theme.entries.size),
                     ) { Text(theme.label) }
+                }
+            }
+        }
+        item { Heading("Cards") }
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)) {
+                    ChoiceRow("Swipe right", settings.swipeRight.label, Swipe.entries.map { swipe -> swipe.label to { on.change { it.copy(swipeRight = swipe) } } })
+                    ChoiceRow("Swipe left", settings.swipeLeft.label, Swipe.entries.map { swipe -> swipe.label to { on.change { it.copy(swipeLeft = swipe) } } })
+                    ChoiceRow("Snooze for", lengthText(settings.snooze), SNOOZE_LENGTHS.map { (label, millis) -> label to { on.change { it.copy(snooze = millis) } } })
                 }
             }
         }
@@ -86,6 +96,17 @@ fun SettingsList(machines: List<Machine>, on: SettingsHandlers, notifying: Boole
                     ) {
                         RadioButton(settings.alert == alert, onClick = null, Modifier.padding(8.dp))
                         Text(alert.label, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+                HorizontalDivider()
+                Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)) {
+                    Category.entries.forEach { category ->
+                        val all = "Uses app default"
+                        ChoiceRow(
+                            category.label,
+                            settings.categories[category]?.label ?: all,
+                            listOf(all to { on.change { it.category(category, null) } }) + Alert.entries.map { alert -> alert.label to { on.change { it.category(category, alert) } } },
+                        )
                     }
                 }
                 HorizontalDivider()
@@ -144,16 +165,19 @@ private fun MachineSettingsRow(
     val all = "Uses app default"
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp)) {
         MachineTitle(host)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Muted("Notify", Modifier.weight(1f))
-            Choice(own.alert?.label ?: all, listOf(all to { onAlert(null) }) + Alert.entries.map { alert -> alert.label to { onAlert(alert) } })
+        ChoiceRow("Notify", own.alert?.label ?: all, listOf(all to { onAlert(null) }) + Alert.entries.map { alert -> alert.label to { onAlert(alert) } }, muted = true)
+        if (settings.sounds(host)) {
+            ChoiceRow("Sound", own.sound?.let(soundTitle) ?: all, listOf(all to { onSound(null) }, "Choose…" to onPickSound), muted = true)
         }
-        if (settings.alertOf(host) == Alert.SOUND) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Muted("Sound", Modifier.weight(1f))
-                Choice(own.sound?.let(soundTitle) ?: all, listOf(all to { onSound(null) }, "Choose…" to onPickSound))
-            }
-        }
+    }
+}
+
+/** [label], quieter when [muted], and beside it a [Choice]. */
+@Composable
+private fun ChoiceRow(label: String, current: String, options: List<Pair<String, () -> Unit>>, muted: Boolean = false) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (muted) Muted(label, Modifier.weight(1f)) else Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Choice(current, options)
     }
 }
 
