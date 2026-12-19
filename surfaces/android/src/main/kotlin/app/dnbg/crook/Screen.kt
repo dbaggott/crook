@@ -362,15 +362,9 @@ private fun MachineRow(machine: Machine, phone: Boolean?, now: Long, onRetry: ()
         modifier = Modifier.fillMaxWidth().then(if (machine.reading) Modifier.testTag(SYNCING) else Modifier),
         colors = CardDefaults.cardColors(if (resting) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceBright),
     ) {
-      Column(Modifier.fillMaxWidth().drawBehind { drawRect(stripe, size = Size(4.dp.toPx(), size.height)) }) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)
-                .alpha(if (resting) 0.7f else 1f),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.fillMaxWidth().drawBehind { drawRect(stripe, size = Size(4.dp.toPx(), size.height)) }.padding(start = 20.dp, top = 4.dp, bottom = 12.dp, end = 4.dp)) {
+            // The buttons share the name's line, so that the status has the card's width.
+            Row(Modifier.fillMaxWidth().alpha(if (resting) 0.7f else 1f), verticalAlignment = Alignment.CenterVertically) {
                 val name = machineName(machine.host)
                 Text(
                     buildAnnotatedString {
@@ -379,18 +373,23 @@ private fun MachineRow(machine: Machine, phone: Boolean?, now: Long, onRetry: ()
                             append(machine.host.removePrefix(name))
                         }
                     },
+                    Modifier.weight(1f),
                     style = MaterialTheme.typography.titleMedium,
                 )
-                Muted(machineStatus(machine, now))
+                if (failed != null) SmallIcon(R.drawable.help, if (helping) "Hide help" else "Help") { helping = !helping }
+                SmallIcon(R.drawable.edit, "Edit", onEdit)
+                SmallIcon(R.drawable.remove, "Remove", onRemove)
             }
-            if (failed != null) IconButton({ helping = !helping }) { Icon(painterResource(R.drawable.help), if (helping) "Hide help" else "Help", Modifier.size(20.dp)) }
-            IconButton(onEdit) { Icon(painterResource(R.drawable.edit), "Edit", Modifier.size(20.dp)) }
-            IconButton(onRemove) { Icon(painterResource(R.drawable.remove), "Remove", Modifier.size(20.dp)) }
+            Muted(machineStatus(machine, now), Modifier.padding(end = 12.dp).alpha(if (resting) 0.7f else 1f))
+            if (failed != null && helping) MachineHelp(failed.fault, phone, Modifier.padding(top = 12.dp, end = 12.dp))
         }
-        if (failed != null && helping) MachineHelp(failed.fault, phone, Modifier.padding(start = 20.dp, end = 16.dp, bottom = 12.dp))
-      }
     }
 }
+
+/** An icon button drawn smaller than Material's, its touch target still full size. */
+@Composable
+private fun SmallIcon(icon: Int, description: String, onClick: () -> Unit) =
+    IconButton(onClick, Modifier.size(40.dp)) { Icon(painterResource(icon), description, Modifier.size(18.dp)) }
 
 /** How long a read shows at least, so that a quick one is seen. */
 private const val BUSY_SHOWN = 700L

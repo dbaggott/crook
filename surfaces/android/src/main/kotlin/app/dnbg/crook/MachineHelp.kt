@@ -39,25 +39,24 @@ fun marks(fault: Fault, phone: Boolean?): Map<Need, Mark> {
 }
 
 private fun needText(need: Need) = when (need) {
-    Need.PHONE -> "This phone on Tailscale, with crook allowed to use it"
-    Need.MACHINE -> "The machine awake and on Tailscale"
-    Need.PUBLISHED -> "Tailscale publishing crook's server at port $SERVER_PORT"
-    Need.SERVER -> "crook serve running"
-    Need.HERDR -> "Herdr running"
+    Need.PHONE -> "Tailscale installed on this phone, with crook allowed to use it"
+    Need.MACHINE -> "The machine awake and connected to Tailscale"
+    Need.PUBLISHED -> "Tailscale configured to publish crook's server"
+    Need.SERVER -> "Crook running on the machine"
+    Need.HERDR -> "Herdr running on the machine"
 }
 
-/** The likeliest cause of [fault], and where to look, with [phone] as [marks] takes it. */
-fun hintText(fault: Fault, phone: Boolean?): String = when {
+/** Where to look for [fault], with [phone] as [marks] takes it, or null when the checklist says it all. */
+fun hintText(fault: Fault, phone: Boolean?): String? = when {
     phone == false && !fault.answered ->
         "No machine answers, so the trouble is likely on this phone. Check that Tailscale is connected, and that its settings for which apps use it let crook through."
     else -> when (fault) {
         Fault.NAME -> "The name doesn't resolve. Check that it is the machine's full Tailscale name" +
             if (phone == true) "." else ", that this phone is connected to Tailscale, and that Tailscale's settings let crook use it."
-        Fault.SILENT -> "Nothing answered. The machine may be asleep or off, or Tailscale may be off on it" +
-            if (phone == true) "." else ", or on this phone, or Tailscale's settings may keep crook from using it."
+        Fault.SILENT -> null
         Fault.UNPUBLISHED -> "The machine is up, but nothing is published at port $SERVER_PORT. install.sh --serve on it publishes the server."
         Fault.SERVER -> "Tailscale answered for crook's server, which isn't running. install.sh --serve on it starts it again, and its log says why it stopped."
-        Fault.HERDR -> "crook serve is running, but can't read Herdr. Check that Herdr is running on it."
+        Fault.HERDR -> null
         Fault.REFUSED -> "crook serve turned this phone away. It serves only the Tailscale login it was set up with, at the machine's name then: sign this phone in to that login, or after a rename run install.sh --serve on it again."
         Fault.VERSION -> "crook on the machine and this app are of different versions. The error above says which to update."
         Fault.STRANGER -> "Something answered at port $SERVER_PORT that isn't crook's server. Another service on the machine may have the port."
@@ -85,6 +84,6 @@ fun MachineHelp(fault: Fault, phone: Boolean?, modifier: Modifier = Modifier) {
                 )
             }
         }
-        Text(hintText(fault, phone), style = MaterialTheme.typography.bodySmall)
+        hintText(fault, phone)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     }
 }
