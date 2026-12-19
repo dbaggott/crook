@@ -278,8 +278,14 @@ herdr-app do layout.switch --name crook
 [the server](#the-server) as one queue, drawn as the mod draws them. A snooze
 there keeps the card away on the phone alone, for a few lengths, until
 tomorrow morning or until a time you pick, and folds it into Snoozed at the
-bottom of the queue, which says when it comes back and wakes it early. Each
-card's place ends on its machine, after a dot in the color of how that machine
+bottom of the queue, which says when it comes back and wakes it early. Swiping
+a card right snoozes it for the length set in Settings, an hour to start, and
+swiping it left dismisses it. Settings choose what each direction does. A swipe
+offers Undo for a few seconds, and a swiped Dismiss is sent only once that
+offer ends. A card with no Dismiss, such as a blocked one, or with its buttons
+off, is snoozed by a dismiss swipe instead. Each card's stripe is the color of
+its category: waiting on you (blocked, an error, a question or a check),
+stopped without saying what it needs, or done (ready to merge). Each card's place ends on its machine, after a dot in the color of how that machine
 is doing. It reads each machine's cards when it is opened, with their facts
 read again, when a machine says that something changed, after a press, and
 when you pull the queue down, which also has the facts read again. While it is
@@ -325,7 +331,7 @@ place and what it asks, which you expand to read beyond its start, with up to
 three of the card's buttons, which ask you to unlock the phone. A card with one
 question has a reply box. One with several has none, and tapping it opens the
 card. A question with more choices than fit has none of them as buttons. Snooze
-is for an hour, and the notification comes back with a sound when it is up,
+lasts the length set in Settings, and the notification comes back with a sound when it is up,
 unless the agent has moved on. Tapping the notification opens the app. It goes
 away when the card is settled anywhere. While the app is in front, a card gets
 none, unless the app cannot read its machine's list. A reply typed on a
@@ -333,8 +339,10 @@ notification that got no answer is kept in the app, which warns that it may
 already have reached the agent.
 
 The Settings tab chooses whether cards notify with a sound, silently or not at
-all, and with which sound, and a machine can have its own of either, so that
-one can be silenced or told apart by ear. It also chooses the app's theme,
+all, and with which sound. Each category can have its own alert, and done cards
+start silent. A machine can have its own alert and sound, so that one can be
+silenced or told apart by ear. A machine's own alert wins over its cards'
+categories, which win over the app's. It also chooses the app's theme,
 which starts dark.
 
 Very little is stored, so a notification is now and then wrong: after a server
