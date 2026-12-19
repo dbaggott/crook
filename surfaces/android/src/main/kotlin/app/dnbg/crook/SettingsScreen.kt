@@ -37,9 +37,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -176,28 +178,30 @@ private fun MachineSettingsRow(
 }
 
 /**
- * How long a swiped or notification snooze lasts, [millis], typed in minutes:
- * each number from 1 to [MAX_SNOOZE_MINUTES] goes to [onChange] as it is typed.
+ * How long a swiped or notification snooze lasts, [millis], typed in minutes.
+ * The number goes to [onChange] when the field is let go of, so that the
+ * numbers on the way to it are not kept; one it can't take shows [millis] again.
  */
 @Composable
 private fun SnoozeRow(millis: Long, onChange: (Long) -> Unit) {
     val saved = (millis / MINUTE).toString()
     var text by rememberSaveable { mutableStateOf(saved) }
-    val valid = text.toIntOrNull()?.takeIf { it in 1..MAX_SNOOZE_MINUTES } != null
+    val minutes = text.toIntOrNull()?.takeIf { it in 1..MAX_SNOOZE_MINUTES }
     val focus = LocalFocusManager.current
+    val letGo by rememberUpdatedState {
+        if (minutes == null) text = saved else if (minutes * MINUTE != millis) onChange(minutes * MINUTE)
+    }
+    // Leaving the tab lets go of it too.
+    DisposableEffect(Unit) { onDispose { letGo() } }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Snooze for", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
         OutlinedTextField(
             text,
-            { typed ->
-                text = typed.filter(Char::isDigit).take(5)
-                text.toIntOrNull()?.takeIf { it in 1..MAX_SNOOZE_MINUTES }?.let { onChange(it * MINUTE) }
-            },
-            // Left with a length it can't take, it shows the one it has.
-            Modifier.width(140.dp).padding(end = 8.dp).onFocusChanged { if (!it.isFocused && !valid) text = saved },
+            { typed -> text = typed.filter(Char::isDigit).take(5) },
+            Modifier.width(140.dp).padding(end = 8.dp).onFocusChanged { if (!it.isFocused) letGo() },
             suffix = { Text("min") },
-            supportingText = if (valid) null else { { Text("1 to $MAX_SNOOZE_MINUTES") } },
-            isError = !valid,
+            supportingText = if (minutes != null) null else { { Text("1 to $MAX_SNOOZE_MINUTES") } },
+            isError = minutes == null,
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
