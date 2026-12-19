@@ -382,7 +382,7 @@ func TestDnbgTurnEndLabels(t *testing.T) {
 // The label dnbg-workflow's question hook is tested to write, in
 // dnbg-plugins' tests/hooks.bats: it validates, and parses with its prompt.
 func TestDnbgPromptLabel(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join(writerFixtures(t), "crook-prompt", "label.json"))
+	data, err := os.ReadFile(filepath.Join(writerFixtures(t), "inbox-prompt", "label.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
