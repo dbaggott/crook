@@ -165,6 +165,30 @@ class InboxTest {
     }
 
     @Test
+    fun `one failed read is not shown while the next one is on its way`() = following("enoki") { inbox ->
+        inbox.read()
+        val links = CopyOnWriteArrayList<Link>()
+        val watching = launch { inbox.machines.collect { all -> links += all.single().link } }
+        server("enoki").list = null
+        inbox.refresh()
+        withTimeout(5.seconds) { while (server("enoki").reads.size < 2) delay(10) }
+        assertTrue(inbox.machines.value.single().reading)
+        server("enoki").list = Examples.list("item-list.json")
+        val read = inbox.until { all -> !all.single().reading }
+        assertEquals(Link.Reachable, read.single().link)
+        watching.cancel()
+        assertTrue("links seen: $links", links.none { it is Link.Failed })
+    }
+
+    @Test
+    fun `a pull to refresh is reading at once, until its read ends`() = following("enoki") { inbox ->
+        inbox.until { all -> all.single().link == Link.Reachable && !all.single().reading }
+        inbox.refresh()
+        assertTrue(inbox.machines.value.single().reading)
+        inbox.until { all -> !all.single().reading }
+    }
+
+    @Test
     fun `a slow machine does not hold up another`() = following("enoki", "slow") { inbox ->
         server("slow").web.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest) = MockResponse.Builder().headersDelay(30, TimeUnit.SECONDS).build()

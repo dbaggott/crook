@@ -123,6 +123,8 @@ data class Machine(
     val presses: Map<String, Press> = emptyMap(),
     val unsent: List<Unsent> = emptyList(),
     val snoozes: List<Snooze> = emptyList(),
+    /** Whether its list is being read, or is about to be read again. */
+    val reading: Boolean = false,
 ) {
     val items: List<Item> get() = list?.items.orEmpty()
 
@@ -154,6 +156,7 @@ data class Machine(
             list = list,
             readAt = at,
             link = Link.Reachable,
+            reading = false,
             presses = presses
                 .mapValues { (_, p) -> if (p.number in ended && p.item.id !in list.pressed) p.copy(settled = true) else p }
                 .filter { (id, p) -> !p.settled || id in shown },
@@ -252,6 +255,13 @@ interface Pushes {
 private val PRESSED_PAUSE = 1.seconds
 private const val PRESSED_READS = 5
 
+/**
+ * How many reads in a row fail before the machine is shown as failed. One
+ * failure alone is more often the phone's network waking than the machine
+ * being away, and the read after it is soon.
+ */
+private const val FAILURES_SHOWN = 2
+
 /** The longest pause between reads of a machine that failed, while the app is in front. */
 private val LAST_RETRY = 1.minutes
 
@@ -259,7 +269,8 @@ private val LAST_RETRY = 1.minutes
  * The machines' cards and the operator's presses. It draws nothing and decides
  * nothing about cards: the servers do. It reads a machine's list only when
  * something asks it to: the app coming to the front, an event, a press, a pull
- * to refresh, and a read that failed.
+ * to refresh, and a read that failed. A machine is shown as failed only once
+ * [FAILURES_SHOWN] reads in a row have failed.
  */
 class Inbox(
     private val store: Store,
@@ -345,6 +356,7 @@ class Inbox(
         scope.launch { register(host) }
         try {
             var retry = firstRetry
+            var failures = 0
             var afterPress = 0
             while (true) {
                 if (connection.pressed) {
@@ -353,27 +365,32 @@ class Inbox(
                 }
                 val fresh = connection.fresh
                 connection.fresh = false
-                val wait = when (read(host, connection.server, fresh)) {
-                    false -> {
-                        connection.fresh = connection.fresh || fresh
-                        retry.also { retry = minOf(retry * 2, LAST_RETRY) }
-                    }
-                    true -> {
-                        retry = firstRetry
-                        val stillPressed = machine(host)?.list?.pressed.orEmpty().isNotEmpty()
-                        if (stillPressed && afterPress-- > 0) PRESSED_PAUSE else null
-                    }
+                change(host) { it.copy(reading = true) }
+                val read = read(host, connection.server, fresh, shown = failures + 1 >= FAILURES_SHOWN)
+                failures = if (read) 0 else failures + 1
+                val wait = if (read) {
+                    retry = firstRetry
+                    val stillPressed = machine(host)?.list?.pressed.orEmpty().isNotEmpty()
+                    if (stillPressed && afterPress-- > 0) PRESSED_PAUSE else null
+                } else {
+                    connection.fresh = connection.fresh || fresh
+                    retry.also { retry = minOf(retry * 2, LAST_RETRY) }
                 }
+                // A read already asked for comes at once, and a failure not yet shown is still being read.
+                if (connection.wake.tryReceive().isSuccess) continue
+                if (failures == 0 || failures >= FAILURES_SHOWN) change(host) { it.copy(reading = false) }
                 if (wait == null) connection.wake.receive() else withTimeoutOrNull(wait) { connection.wake.receive() }
             }
         } finally {
-            if (connection.following.decrementAndGet() == 0) change(host) { it.copy(link = Link.Waiting) }
+            if (connection.following.decrementAndGet() == 0) change(host) { it.copy(link = Link.Waiting, reading = false) }
         }
     }
 
     /** Reads every machine's cards now, and has each server read GitHub again. */
     fun refresh() {
         for (host in state.value.map { it.host }) {
+            // Marked here, so that whoever asked sees the read begin before this returns.
+            if (inFront(host)) change(host) { it.copy(reading = true) }
             val connection = connection(host)
             connection.fresh = true
             connection.wake.trySend(Unit)
@@ -381,10 +398,10 @@ class Inbox(
     }
 
     /** Reads [host]'s cards now, and reports whether that worked. */
-    suspend fun readNow(host: String): Boolean = read(host, connection(host).server, fresh = false)
+    suspend fun readNow(host: String): Boolean = read(host, connection(host).server, fresh = false, shown = true)
 
-    /** Reads [host]'s list, and reports whether that worked. */
-    private suspend fun read(host: String, server: Server, fresh: Boolean): Boolean {
+    /** Reads [host]'s list, and reports whether that worked. A failure changes its link only when [shown]. */
+    private suspend fun read(host: String, server: Server, fresh: Boolean, shown: Boolean): Boolean {
         val ended = machine(host)?.presses?.values.orEmpty().filter { it.outcome != null }.map { it.number }.toSet()
         return try {
             val list = server.cards(fresh)
@@ -392,7 +409,7 @@ class Inbox(
             pushes?.listed(host, list)
             true
         } catch (e: IOException) {
-            change(host) { it.copy(link = Link.Failed(e.text())) }
+            if (shown) change(host) { it.copy(link = Link.Failed(e.text())) }
             false
         }
     }
