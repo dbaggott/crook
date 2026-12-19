@@ -644,7 +644,7 @@ export default class Inbox extends View {
           .accessibility_label("Crook").text_size(12.5)
           .when(open, (el) => el.bg(t.selected)).text_color(open ? t.foreground : t.muted)
           .hover((s) => s.bg(t.hover)).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(toggle)
-          .child(svg("mods/crook/crook.svg").size(14)).child("Crook")
+          .child(svg("mods/crook/crook.svg").w(7).h(14)).child("Crook")
           .when(count !== null, (el) => el.child(div().px(6).rounded(8).bg(t.accent).text_size(11).font_medium()
             .text_color(t.background).child(count))))));
   }
