@@ -28,7 +28,7 @@ class StoreTest {
     }
 
     @Test
-    fun `snoozes and what was not sent outlive the app`() {
+    fun `snoozes, what was not sent, presence and when the app was opened outlive the app`() {
         val store = Store(folder.root.resolve("inbox.json"))
         val saved = Saved(
             listOf(
@@ -39,8 +39,10 @@ class StoreTest {
                         Snooze("t1:2:w3:turn", "t1", blocked = false, until = 5),
                         Snooze("t2:2:w3:turn", "t2", blocked = false, until = 5, card = Examples.list("item-list.json").items.first(), time = 4),
                     ),
+                    presence = Presence(present = true, until = 9, time = 3, heard = 4),
                 ),
             ),
+            opened = 2,
         )
         store.save(saved)
         assertEquals(saved, store.load())

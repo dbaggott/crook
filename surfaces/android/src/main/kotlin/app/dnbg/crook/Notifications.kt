@@ -103,6 +103,8 @@ data class Shown(
     val result: String? = null,
     /** How long its Snooze lasts, in milliseconds, as its button says. */
     val snooze: Long = HOUR,
+    /** Whether it was posted silently because someone was at a machine, and its sound is still owed. */
+    val quiet: Boolean = false,
 ) {
     enum class State { NONE, RUNNING, ENDED }
 
@@ -116,12 +118,19 @@ data class Shown(
  * late, twice and in any order. Each notification keeps its card and the time
  * of the event it came from, and nothing else is stored: reading the list puts
  * right what an event got wrong.
+ *
+ * While the machines say someone is at one, a card that would sound posts
+ * silently instead. When that ends, the newest of them sounds once.
  */
 class Notifications(
     private val context: Context,
     /** How the cards of each machine notify. */
     private val settings: () -> Settings = { Settings() },
     private val now: () -> Long = System::currentTimeMillis,
+    /** When the quiet that the machines' presence makes ends, or null when it makes none. */
+    private val quietUntil: () -> Long? = { null },
+    /** Has [settleQuiet] run again at the given time, in Unix milliseconds. */
+    private val wakeAt: (Long) -> Unit = {},
 ) {
     private val manager = context.getSystemService(NotificationManager::class.java).also {
         it.createNotificationChannel(NotificationChannel(CHANNEL, "Cards", NotificationManager.IMPORTANCE_HIGH))
@@ -185,15 +194,45 @@ class Notifications(
     @Synchronized
     fun snoozeUp(host: String, card: Item, time: Long) = notify(host, card, time)
 
-    /** Posts [card] of [host], as of [time], as a new notification, unless its alert is Off, which takes away its agent's earlier one. */
+    /**
+     * Posts [card] of [host], as of [time], as a new notification, unless its
+     * alert is Off, which takes away its agent's earlier one. One whose alert
+     * is Sound posts silently while someone is at a machine, and otherwise its
+     * sound pays what the quiet cards owe.
+     */
     private fun notify(host: String, card: Item, time: Long) {
         val settings = settings()
-        if (settings.alertOf(host, card) == Alert.OFF) {
+        val alert = settings.alertOf(host, card)
+        if (alert == Alert.OFF) {
             showing(host)[card.agent.address]?.let(::cancel)
             return
         }
-        post(Shown(host, card, time, now(), snooze = settings.snooze), alert = true)
+        val end = quietEnd().takeIf { alert == Alert.SOUND }
+        // The card owes its sound until the quiet ends, which no event may say.
+        if (end != null) wakeAt(end) else if (alert == Alert.SOUND) unmark()
+        val quiet = end != null
+        post(Shown(host, card, time, now(), snooze = settings.snooze, quiet = quiet), alert = true)
     }
+
+    /** When the quiet ends, or null when there is none. */
+    private fun quietEnd(): Long? = if (settings().quietAtComputer) quietUntil() else null
+
+    /**
+     * Brings the notifications in line with the machines' presence: while it
+     * quiets the phone, has this run again when that ends, and once it no
+     * longer does, posts the newest quiet card whose alert is Sound again with
+     * its sound, and the other quiet cards stay silent.
+     */
+    @Synchronized
+    fun settleQuiet() {
+        quietEnd()?.let { return wakeAt(it) }
+        val quiet = all().filter { it.quiet }
+        val loud = quiet.filter { settings().alertOf(it.host, it.card) == Alert.SOUND }.maxByOrNull { it.posted }
+        quiet.forEach { post(it.copy(quiet = false), alert = it === loud) }
+    }
+
+    /** Clears every quiet mark without a sound. */
+    private fun unmark() = all().filter { it.quiet }.forEach { post(it.copy(quiet = false)) }
 
     /** Takes away the notification of [card] of [host], as a snooze does. */
     @Synchronized
@@ -256,8 +295,16 @@ class Notifications(
         manager.notify(MISSED_TAG, 0, built.build())
     }
 
-    /** Takes away the notification that cards may have been missed: the open app reads every list. */
-    fun opened() = manager.cancel(MISSED_TAG, 0)
+    /**
+     * Takes away the notification that cards may have been missed, since the
+     * open app reads every list, and owes no sound for a quiet card, since the
+     * operator sees it.
+     */
+    @Synchronized
+    fun opened() {
+        manager.cancel(MISSED_TAG, 0)
+        unmark()
+    }
 
     /**
      * Shows that a press of [button] on [shown] runs, and reports whether it
@@ -290,17 +337,29 @@ class Notifications(
         .mapNotNull { shownIn(it.notification.extras) }
         .associateBy { it.card.agent.address }
 
+    /** The cards' notifications that show, of every machine. */
+    private fun all(): List<Shown> = manager.activeNotifications.mapNotNull { shownIn(it.notification.extras) }
+
     // No host has a space in it.
     private fun tag(host: String, agent: String) = "$host $agent"
 
     private fun cancel(shown: Shown) = manager.cancel(tag(shown.host, shown.card.agent.address), 0)
 
-    /** Posts [shown], which makes a sound if [alert]: a change to one that shows makes none. */
+    /**
+     * Posts [shown], which alerts as its channel does if [alert]: a change to
+     * one that shows makes no sound, and stays on its channel.
+     */
     private fun post(shown: Shown, alert: Boolean = false) {
         val (host, card) = shown
         val text = notificationText(card)
         val extras = Bundle().apply { putString(EXTRA_SHOWN, wire.encodeToString(Shown.serializer(), shown)) }
-        val built = Notification.Builder(context, channelOf(host, card))
+        val tag = tag(host, card.agent.address)
+        val channel = when {
+            shown.quiet -> SILENT_CHANNEL
+            alert -> channelOf(host, card)
+            else -> manager.activeNotifications.find { it.tag == tag }?.notification?.channelId ?: channelOf(host, card)
+        }
+        val built = Notification.Builder(context, channel)
             .setSmallIcon(R.drawable.notification)
             .setOnlyAlertOnce(!alert)
             .setContentIntent(
@@ -318,7 +377,7 @@ class Notifications(
             .setWhen(shown.posted)
             .addExtras(extras)
         shown.buttons.forEachIndexed { i, button -> built.addAction(action(shown, i, button)) }
-        manager.notify(tag(host, card.agent.address), 0, built.build())
+        manager.notify(tag, 0, built.build())
     }
 
     private fun action(shown: Shown, index: Int, button: Button): Notification.Action {

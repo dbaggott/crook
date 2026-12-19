@@ -429,6 +429,7 @@ private fun MachineRow(machine: Machine, phone: Boolean?, now: Long, onRetry: ()
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     MachineTitle(machine.host)
                     Muted(machineStatus(machine, now))
+                    machine.presence?.takeIf { it.at(now) }?.let { Muted("You're at this machine · until ${timeText(it.until)}") }
                 }
                 if (failed != null) MachineButton(R.drawable.help, if (helping) "Hide help" else "Help") { helping = !helping }
                 MachineButton(R.drawable.edit, "Edit", onEdit)

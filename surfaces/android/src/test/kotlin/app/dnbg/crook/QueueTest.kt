@@ -121,7 +121,7 @@ class QueueTest {
         val turn = cards.item("turn")
         val snoozed = machine("m", cards).snooze(turn, until = 1_000, time = 100)
         fun after(kind: String, at: Long, card: Item? = null, agent: String? = null, agents: List<String> = emptyList()) =
-            snoozed.heard(Event(PROTOCOL_VERSION, "m", at, kind, card, agent, agents)).snoozes.size
+            snoozed.heard(Event(PROTOCOL_VERSION, "m", at, kind, card, agent, agents), at = 0).snoozes.size
         val other = turn.copy(id = turn.id + "0")
         assertEquals("another card", 0, after(Event.CARD, 200, other))
         assertEquals("gone", 0, after(Event.GONE, 200, agent = turn.agent.address))

@@ -43,9 +43,15 @@ class NotificationsTest {
 
     private var settings = Settings()
 
+    /** When the quiet the machines' presence makes ends, or null for none. */
+    private var quietUntil: () -> Long? = { null }
+
+    /** The times the quiet was to be settled again at. */
+    private val wakes = mutableListOf<Long>()
+
     @Before
     fun start() {
-        notifications = Notifications(context, settings = { settings }, now = { clock })
+        notifications = Notifications(context, settings = { settings }, now = { clock }, quietUntil = { quietUntil() }, wakeAt = { wakes += it })
     }
 
     private val reply = Action("reply", "Reply", "effect", "answers")
@@ -74,6 +80,110 @@ class NotificationsTest {
 
     /** Whether posting [n] over one that shows makes no sound. */
     private fun silent(n: Notification) = n.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0
+
+    /** Whether [n] is on a channel that makes a sound, alerting when posted. */
+    private fun sounds(n: Notification) = !silent(n) && manager.getNotificationChannel(n.channelId).importance == NotificationManager.IMPORTANCE_HIGH
+
+    @Test
+    fun `while someone is at a machine a card posts silently, and when that ends the newest quiet card sounds once`() {
+        quietUntil = { 50_000 }
+        cardEvent(card("w1"))
+        clock += 1
+        cardEvent(card("w1", agent = "t2"))
+        assertEquals(listOf(false, false), showing().values.map(::sounds))
+        assertEquals("cards-silent", showing().getValue("t1").channelId)
+        assertTrue(shown("t1").quiet && shown("t2").quiet)
+
+        notifications.settleQuiet()
+        // Each quiet card asked for the wake too.
+        assertEquals(listOf(50_000L, 50_000L, 50_000L), wakes)
+        assertEquals(listOf(false, false), showing().values.map(::sounds))
+
+        quietUntil = { null }
+        notifications.settleQuiet()
+        assertTrue(sounds(showing().getValue("t2")))
+        assertFalse(sounds(showing().getValue("t1")))
+        assertEquals("cards-silent", showing().getValue("t1").channelId)
+        assertFalse(shown("t1").quiet || shown("t2").quiet)
+
+        // Nothing is owed any more.
+        cardEvent(card("w2", agent = "t3"))
+        val before = showing().mapValues { it.value.`when` to it.value.channelId }
+        notifications.settleQuiet()
+        assertEquals(before, showing().mapValues { it.value.`when` to it.value.channelId })
+    }
+
+    @Test
+    fun `a quiet card has the quiet settled when it ends, though no presence event asked for that`() {
+        quietUntil = { 50_000 }
+        cardEvent(card("w1"))
+        assertEquals(listOf(50_000L), wakes)
+    }
+
+    @Test
+    fun `the catch-up sounds only a card whose machine has a sound, and nothing when none has`() {
+        quietUntil = { 50_000 }
+        cardEvent(card("w1"))
+        settings = Settings().machine(HOST) { it.alerting(Category.WAITING, Alert.SILENT) }
+        quietUntil = { null }
+        notifications.settleQuiet()
+        assertFalse(sounds(showing().getValue("t1")))
+        assertFalse(shown().quiet)
+    }
+
+    @Test
+    fun `opening the app clears the quiet marks with no sound`() {
+        quietUntil = { 50_000 }
+        cardEvent(card("w1"))
+        notifications.opened()
+        assertFalse(shown().quiet)
+        assertFalse(sounds(showing().getValue("t1")))
+        quietUntil = { null }
+        notifications.settleQuiet()
+        assertFalse(sounds(showing().getValue("t1")))
+    }
+
+    @Test
+    fun `a card that sounds after the quiet pays what the quiet cards owe`() {
+        quietUntil = { 50_000 }
+        cardEvent(card("w1"))
+        quietUntil = { null }
+        cardEvent(card("w1", agent = "t2"))
+        assertTrue(sounds(showing().getValue("t2")))
+        assertFalse(shown("t1").quiet)
+    }
+
+    @Test
+    fun `presence leaves Silent and Off machines as they are`() {
+        quietUntil = { 50_000 }
+        settings = Settings().machine(HOST) { it.alerting(Category.WAITING, Alert.SILENT) }
+        cardEvent(card("w1"))
+        assertEquals("cards-silent", showing().getValue("t1").channelId)
+        assertFalse(shown().quiet)
+        settings = Settings().machine(HOST) { it.alerting(Category.WAITING, Alert.OFF) }
+        notifications.forget(HOST)
+        cardEvent(card("w2"))
+        assertTrue(showing().isEmpty())
+    }
+
+    @Test
+    fun `with the switch off, a card sounds whoever is at a machine`() {
+        quietUntil = { 50_000 }
+        settings = Settings(quietAtComputer = false)
+        cardEvent(card("w1"))
+        assertTrue(sounds(showing().getValue("t1")))
+        assertFalse(shown().quiet)
+        notifications.settleQuiet()
+        assertEquals(emptyList<Long>(), wakes)
+    }
+
+    @Test
+    fun `a snooze that is up while someone is at a machine posts silently`() {
+        quietUntil = { 50_000 }
+        notifications.snoozeUp(HOST, card("w1"), 5)
+        assertFalse(sounds(showing().getValue("t1")))
+        assertTrue(shown().quiet)
+    }
 
     @Test
     fun `a machine's own sound has a channel of its own, which goes once no machine has that sound and nothing shows on it`() {
@@ -347,6 +457,24 @@ class NotificationsTest {
         server.cards = { throw IOException("no route") }
         take(inbox, event(Event.CARD, card("w2")))
         assertEquals(card("w2").id, shown().card.id)
+    }
+
+    @Test
+    fun `a presence event quiets the cards with the app closed, reads no list, and its away sounds the catch-up`() {
+        Store(inboxFile).save(Saved(listOf(SavedMachine(HOST))))
+        val server = FakeServer(Outcome.Done(null))
+        process(server) { inbox, _ ->
+            quietUntil = { inbox.quietUntil() }
+            // The inbox goes by the phone's clock.
+            val until = System.currentTimeMillis() + 1_800_000
+            take(inbox, Event(PROTOCOL_VERSION, HOST, ++time, Event.PRESENCE, present = true, until = until))
+            assertEquals(listOf(until), wakes)
+            take(inbox, event(Event.CARD, card("w1")))
+            assertFalse(sounds(showing().getValue("t1")))
+            take(inbox, Event(PROTOCOL_VERSION, HOST, ++time, Event.PRESENCE, present = false))
+            assertTrue(sounds(showing().getValue("t1")))
+            assertTrue(server.reads.isEmpty())
+        }
     }
 
     @Test

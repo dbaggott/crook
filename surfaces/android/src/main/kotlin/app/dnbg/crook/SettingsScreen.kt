@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Card
@@ -33,6 +34,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,6 +48,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
@@ -113,6 +116,19 @@ fun SettingsList(machines: List<Machine>, on: SettingsHandlers, notifying: Boole
                 ) {
                     Text("Sound", style = MaterialTheme.typography.bodyLarge)
                     Muted(on.soundTitle(settings.sound))
+                }
+                HorizontalDivider()
+                Row(
+                    Modifier.fillMaxWidth()
+                        .toggleable(settings.quietAtComputer, role = Role.Switch) { quiet -> on.change { it.copy(quietAtComputer = quiet) } }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Quiet while I'm at my computer", style = MaterialTheme.typography.bodyLarge)
+                        Muted("Cards post silently while a Mac running crook serve is in use, and one sounds when you leave it")
+                    }
+                    Switch(settings.quietAtComputer, onCheckedChange = null, Modifier.padding(start = 8.dp))
                 }
                 HorizontalDivider()
                 Column(Modifier.fillMaxWidth().clickable(onClick = on.more).padding(horizontal = 16.dp, vertical = 12.dp)) {

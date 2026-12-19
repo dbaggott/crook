@@ -68,7 +68,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        // The open app reads every list, which says what was missed.
+        app.inbox.opened()
         app.notifications.opened()
         app.notifications.settled(app.inbox.machines.value.map { it.host })
         notifying = app.notifications.allowed

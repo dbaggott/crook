@@ -262,6 +262,8 @@ const (
 	EventCurrent = "current"
 	// EventFacts is a change in what was read from GitHub for an agent's card.
 	EventFacts = "facts"
+	// EventPresence says whether someone is at the machine.
+	EventPresence = "presence"
 )
 
 // Event is what a push holds: one change to a machine's cards.
@@ -270,7 +272,8 @@ type Event struct {
 	// Machine is the machine's tailnet name.
 	Machine string `json:"machine"`
 	// Time is when the server began to compute the list the event came from,
-	// in Unix milliseconds. Within a run of the server it never goes back.
+	// or for EventPresence, when it read the machine's input, in Unix
+	// milliseconds. Within a run of the server it never goes back.
 	Time int64  `json:"time"`
 	Kind string `json:"kind"`
 	// Card is the agent's card, its texts cut short to fit a push, for
@@ -282,6 +285,13 @@ type Event struct {
 	// for EventCurrent.
 	Agents []string `json:"agents,omitempty"`
 	Unread []string `json:"unread,omitempty"`
+	// Present is whether someone is at the machine, Until when that ends
+	// unless renewed, Input when the last input was, and Locked whether
+	// nobody is because the screen is locked, for EventPresence.
+	Present *bool `json:"present,omitempty"`
+	Until   int64 `json:"until,omitempty"`
+	Input   int64 `json:"input,omitempty"`
+	Locked  bool  `json:"locked,omitempty"`
 }
 
 // WriteJSON writes v as one line of JSON, as `ls --json` and `act` print it.

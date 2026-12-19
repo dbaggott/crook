@@ -21,6 +21,7 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
 	"github.com/dbaggott/crook/core/inbox"
+	"github.com/dbaggott/crook/core/presence"
 )
 
 const machine = "enoki.tail1234.ts.net"
@@ -72,13 +73,20 @@ type harness struct {
 // it inside synctest.Test.
 func start(t *testing.T, ph testPhone) harness {
 	t.Helper()
+	return startReading(t, ph, nil)
+}
+
+// startReading is start with a pusher that reads whether someone is at the
+// machine with read.
+func startReading(t *testing.T, ph testPhone, read presence.Reader) harness {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "state", "phones.json")
 	phones, err := OpenPhones(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	fcm := &fakeFirebase{}
-	p := NewPusher(phones, fcm, machine, slog.New(slog.DiscardHandler))
+	p := NewPusher(phones, fcm, machine, read, slog.New(slog.DiscardHandler))
 	if err := p.Register(ph.RegisterRequest); err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +111,8 @@ func (h harness) list(t *testing.T, items []inbox.Item, unread ...string) []stri
 // told returns what the messages sent since the last call told the phone:
 // `card <id>`, with ` unread` when its card says so, ending in ! when sent at
 // high priority, `gone <agent>`, `facts
-// <agent>` or `current <agents> unread <agents>`.
+// <agent>`, `current <agents> unread <agents>`, or `present until <+ms> input
+// <-ms>` or `away input <-ms>`, with ` locked` when it says so.
 func (h harness) told(t *testing.T) []string {
 	t.Helper()
 	var out []string
@@ -124,6 +133,14 @@ func (h harness) told(t *testing.T) []string {
 			}
 		case inbox.EventCurrent:
 			s = fmt.Sprintf("current %v unread %v", e.Agents, e.Unread)
+		case inbox.EventPresence:
+			s = fmt.Sprintf("away input %+d", e.Input-e.Time)
+			if *e.Present {
+				s = fmt.Sprintf("present until %+d input %+d", e.Until-e.Time, e.Input-e.Time)
+			}
+			if e.Locked {
+				s += " locked"
+			}
 		default:
 			s = e.Kind + " " + e.Agent
 		}
@@ -190,6 +207,49 @@ func TestPublishesEachChange(t *testing.T) {
 		unread := func(it *inbox.Item) { it.Unread = true }
 		want(t, "an unread card", h.list(t, []inbox.Item{kept, card("t2", "w3", unread)}, "t2"), "card t2:7:w3:card unread!")
 		want(t, "a new agent", h.list(t, []inbox.Item{card("t3", "w1")}), "card t3:7:w1:card!", "gone t1", "gone t2")
+	})
+}
+
+// readings returns a reader that gives what set last gave it.
+func readings(first presence.Reading) (presence.Reader, func(presence.Reading)) {
+	var mu sync.Mutex
+	now := first
+	read := func(context.Context) (presence.Reading, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return now, nil
+	}
+	return read, func(r presence.Reading) {
+		mu.Lock()
+		now = r
+		mu.Unlock()
+	}
+}
+
+func TestTellsWhetherSomeoneIsAtTheMachine(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		read, set := readings(presence.Reading{Idle: time.Second})
+		h := startReading(t, newPhone(t, "p"), read)
+		synctest.Wait()
+		want(t, "at the start", h.told(t), "present until +1800000 input -1000")
+		set(presence.Reading{Idle: time.Second, Locked: true})
+		time.Sleep(presence.ReadEvery)
+		synctest.Wait()
+		want(t, "a lock", h.told(t), "away input -1000 locked")
+	})
+}
+
+func TestNoKeyReadsNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		read := func(context.Context) (presence.Reading, error) {
+			t.Error("read whether someone is at the machine")
+			return presence.Reading{}, nil
+		}
+		p := NewPusher(&Phones{}, nil, machine, read, slog.New(slog.DiscardHandler))
+		ctx, cancel := context.WithCancel(t.Context())
+		go p.Run(ctx)
+		synctest.Wait()
+		cancel()
 	})
 }
 
@@ -297,7 +357,7 @@ func TestARefusedSendOrADroppedPhoneEndsTheRetry(t *testing.T) {
 }
 
 func TestNoKeyNoSends(t *testing.T) {
-	p := NewPusher(&Phones{}, nil, machine, slog.New(slog.DiscardHandler))
+	p := NewPusher(&Phones{}, nil, machine, nil, slog.New(slog.DiscardHandler))
 	p.Listed([]inbox.Item{card("t1", "w1")}, nil, 1)
 	p.Run(t.Context())
 }
@@ -531,8 +591,16 @@ func eventSchema(t *testing.T) *jsonschema.Schema {
 func TestEventsFollowTheSchema(t *testing.T) {
 	schema := eventSchema(t)
 	synctest.Test(t, func(t *testing.T) {
-		h := start(t, newPhone(t, "p"))
+		read, set := readings(presence.Reading{Idle: time.Second})
+		h := startReading(t, newPhone(t, "p"), read)
+		synctest.Wait()
+		set(presence.Reading{Idle: time.Second, Locked: true})
+		time.Sleep(presence.ReadEvery)
+		synctest.Wait()
 		var events []inbox.Event
+		for _, m := range h.fcm.take() {
+			events = append(events, h.ph.event(t, m.Data))
+		}
 		for _, items := range [][]inbox.Item{
 			{card("t1", "w1"), card("t2", "w1")},
 			{card("t1", "w1", withFacts("passed"))},
@@ -553,7 +621,7 @@ func TestEventsFollowTheSchema(t *testing.T) {
 				t.Errorf("%v\n%s", err, data)
 			}
 		}
-		if len(kinds) != 4 {
+		if len(kinds) != 5 {
 			t.Errorf("only kinds %v", kinds)
 		}
 	})
