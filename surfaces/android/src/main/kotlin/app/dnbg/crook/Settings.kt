@@ -17,6 +17,14 @@ enum class Alert(val label: String) { SOUND("Sound"), SILENT("Silent"), OFF("Off
 /** What a swipe across a card does. */
 enum class Swipe(val label: String) { SNOOZE("Snooze"), DISMISS("Dismiss"), NONE("Nothing") }
 
+/** How each category of card alerts to start with: those that need no answer, silently. */
+private val DEFAULT_ALERTS = mapOf(
+    Category.WAITING to Alert.SOUND,
+    Category.UNKNOWN to Alert.SOUND,
+    Category.LIMITED to Alert.SILENT,
+    Category.DONE to Alert.SILENT,
+)
+
 /** [alerts] with [category]'s set to [alert], or taken out when that is null. */
 private fun alerting(alerts: Map<Category, Alert>, category: Category, alert: Alert?) =
     if (alert == null) alerts - category else alerts + (category to alert)
@@ -40,7 +48,7 @@ data class MachineSettings(val alerts: Map<Category, Alert> = emptyMap(), val so
 @Serializable
 data class Settings(
     val theme: Theme = Theme.DARK,
-    val alerts: Map<Category, Alert> = mapOf(Category.WAITING to Alert.SOUND, Category.UNKNOWN to Alert.SOUND, Category.DONE to Alert.SILENT),
+    val alerts: Map<Category, Alert> = DEFAULT_ALERTS,
     val sound: String? = null,
     val machines: Map<String, MachineSettings> = emptyMap(),
     val swipeRight: Swipe = Swipe.SNOOZE,
@@ -48,8 +56,8 @@ data class Settings(
     val snooze: Long = 20 * MINUTE,
     val quietAtComputer: Boolean = true,
 ) {
-    // A category the saved settings predate sounds.
-    fun alertOf(category: Category): Alert = alerts[category] ?: Alert.SOUND
+    // A category the saved settings predate alerts as it does to start with.
+    fun alertOf(category: Category): Alert = alerts[category] ?: DEFAULT_ALERTS.getValue(category)
 
     fun alertOf(host: String, category: Category): Alert = machines[host]?.alerts?.get(category) ?: alertOf(category)
 

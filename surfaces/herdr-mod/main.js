@@ -10,7 +10,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle, TextView } from "gpui-base";
 import { exec, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardsLeft, dismissUnsent, filledIn, kindColor, leftUnsent, listPlaces, liveSettled, liveSnoozes, machineKey, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk, notifierFailure, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, pressEnded, pressStarted, pruneMarks, sendOf, SETTLE_MS, settledBy, settledDue, settles, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, statusColor, subjectLine, subjectRef, takesChoices, textMarkdown, toCards, unsentHeadline, unsentOn, unsettled, whereLine } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardsLeft, categoryColor, categoryOf, confirms, dismissUnsent, filledIn, leftUnsent, listPlaces, liveSettled, liveSnoozes, machineKey, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk, notifierFailure, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, pressEnded, pressStarted, pruneMarks, sendOf, SETTLE_MS, settledBy, settledDue, settles, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, statusColor, subjectLine, subjectRef, takesChoices, textMarkdown, toCards, unsentHeadline, unsentOn, unsettled, whereLine } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -294,6 +294,12 @@ export default class Inbox extends View {
       else cx.open_url(to.url);
       return;
     }
+    if (confirms(action)) {
+      this.cancel();
+      this.pending = { card, ask, action, confirm: true };
+      cx.notify();
+      return;
+    }
     if (action.input !== "text") { this.act(cx, card, { ask: ask?.key, action }); return; }
     this.cancel();
     this.openInput(cx, card, ask, action);
@@ -519,6 +525,12 @@ export default class Inbox extends View {
     const p = this.pending;
     if (p?.card.key !== card.key || p.ask?.key !== ask?.key) return null;
     const close = this.button(`${key}-cancel`, "Cancel", this.ifStill(key, (_e, cx) => { this.cancel(); cx.notify(); }), false, "quiet");
+    if (p.confirm) {
+      return h_flex().gap(6).flex_wrap().items_center()
+        .child(div().text_size(11.5).text_color(t.muted).child("End the agent and remove its terminal?"))
+        .child(this.button(`${key}-confirm`, p.action.label, this.ifStill(key, (_e, cx) => { this.cancel(); this.act(cx, card, { ask: ask?.key, action: p.action }); }), this.busy(card), "primary"))
+        .child(close);
+    }
     if (p.action === SNOOZE) {
       return h_flex().gap(6).flex_wrap().items_center()
         .child(div().text_size(11.5).text_color(t.muted).child("Snooze for"))
@@ -652,16 +664,19 @@ export default class Inbox extends View {
         .child(this.corner(card)))
       .when(pending !== null, (el) => el.child(pending));
     const send = sendOf(card);
+    const closeTerminal = actions.find(confirms);
     const ready = !takesChoices(card) || canSend(card, this.given(card));
     // Right padding 7: a corner icon's glyph sits 3 inside its box, so the
     // glyph is 10 from the edge, as the text is from the stripe.
     const body = v_flex().flex_1().min_w_0().gap(BLOCK_GAP).py(CARD_PAD).pl(10).pr(7)
       .child(header)
       .children(asks.map((a) => this.ask(card, a)))
-      .when(Boolean(send), (el) => el.child(this.measured(h_flex().id(sendKey(card)), sendKey(card)).justify_end()
-        .child(this.button(`${card.key}-${send?.id}`, "Send", this.ifStill(sendKey(card), (_e, cx) => { cx.stop_propagation(); this.send(cx, card); }), this.busy(card) || !ready, "primary"))));
+      .when(Boolean(send || closeTerminal), (el) => el.child(this.measured(h_flex().id(sendKey(card)), sendKey(card)).gap(6).justify_end()
+        .when(Boolean(closeTerminal), (el) => el.child(this.button(`${card.key}-${closeTerminal?.id}`, closeTerminal?.label,
+          this.ifStill(sendKey(card), (_e, cx) => { cx.stop_propagation(); this.press(cx, card, undefined, closeTerminal); }), this.busy(card))))
+        .when(Boolean(send), (el) => el.child(this.button(`${card.key}-${send?.id}`, "Send", this.ifStill(sendKey(card), (_e, cx) => { cx.stop_propagation(); this.send(cx, card); }), this.busy(card) || !ready, "primary")))));
     return h_flex().id(`${card.key}-card`).items_stretch().rounded(8).border_1().border_color(t.input).bg(t.popover).shadow_sm().overflow_hidden()
-      .child(div().w(3).flex_none().bg(kindColor(t, asks[0].kind)))
+      .child(div().w(3).flex_none().bg(categoryColor(t, categoryOf(asks))))
       .child(this.message(body, card, undefined));
   }
 

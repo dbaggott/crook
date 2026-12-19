@@ -227,6 +227,18 @@ class ScreenTest {
     }
 
     @Test
+    fun `Close terminal asks first, and presses only once confirmed`() {
+        val item = show("item-list.done.json", "w12:turn")
+        click("Close terminal")
+        screen.onNodeWithText("Close ${item.agent.title}?").assertIsDisplayed()
+        click("Cancel")
+        assertEquals(emptyList<Any>(), presses)
+        click("Close terminal")
+        click("Close")
+        assertEquals(listOf(listOf(item.id, null, "close", null)), presses)
+    }
+
+    @Test
     fun `a picker's typed option asks for its text first`() {
         val item = show("item-list.picker.json", "blocked-82893dd6")
         screen.onNodeWithText("Send").assertDoesNotExist()
