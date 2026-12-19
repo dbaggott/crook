@@ -126,11 +126,19 @@ fun InboxScreen(
     var machinesTab by rememberSaveable { mutableStateOf(false) }
     val showMachines = machinesTab || machines.isEmpty()
     val cards = queue(machines, now())
+    val scope = rememberCoroutineScope()
     BackHandler(enabled = machinesTab) { machinesTab = false }
     Scaffold(
         topBar = {
             Column {
-                TopAppBar(title = { Text(if (showMachines) "Machines" else if (cards.isNotEmpty()) "Inbox (${cards.size})" else "Inbox") })
+                TopAppBar(
+                    title = { Text(if (showMachines) "Machines" else if (cards.isNotEmpty()) "Inbox (${cards.size})" else "Inbox") },
+                    actions = {
+                        if (showMachines && machines.isNotEmpty()) {
+                            IconButton(onClick = { scope.launch { on.refresh() } }) { Icon(painterResource(R.drawable.refresh), "Refresh") }
+                        }
+                    },
+                )
                 // Its height is kept while nothing is read, so that the list below does not move.
                 Box(Modifier.fillMaxWidth().height(4.dp)) {
                     if (machines.any { it.reading }) LinearProgressIndicator(Modifier.fillMaxWidth().testTag(SYNCING))
@@ -148,12 +156,18 @@ fun InboxScreen(
                         },
                         label = { Text("Inbox") },
                     )
-                    val failed = machines.any { it.link is Link.Failed }
+                    val counts = Health.entries.associateWith { health -> machines.count { it.health == health } }.filterValues { it > 0 }
                     NavigationBarItem(
                         selected = showMachines,
                         onClick = { machinesTab = true },
-                        icon = { BadgedBox(badge = { if (failed) Badge() }) { Icon(painterResource(R.drawable.machines), null) } },
-                        modifier = Modifier.semantics { if (failed) stateDescription = MACHINE_FAILED },
+                        icon = {
+                            BadgedBox(badge = {
+                                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    counts.forEach { (health, count) -> Badge(containerColor = health.color, contentColor = Color.Black) { Text("$count") } }
+                                }
+                            }) { Icon(painterResource(R.drawable.machines), null) }
+                        },
+                        modifier = Modifier.semantics { stateDescription = countsText(counts) },
                         label = { Text("Machines") },
                     )
                 }
@@ -170,8 +184,21 @@ fun InboxScreen(
 /** The test tag of the bar shown while a machine's list is read. */
 const val SYNCING = "syncing"
 
-/** What the Machines tab says when one of them failed. */
-const val MACHINE_FAILED = "A machine can't be reached"
+/** How a machine's link reads at a glance. */
+enum class Health(val word: String, val color: Color) {
+    UP("up", Color(0xFF4CAF50)),
+    CONNECTING("connecting", Color(0xFFFFC107)),
+    DOWN("down", Color(0xFFF44336)),
+}
+
+val Machine.health: Health get() = when (link) {
+    Link.Reachable -> Health.UP
+    Link.Waiting -> Health.CONNECTING
+    is Link.Failed -> Health.DOWN
+}
+
+/** What the Machines tab says of its machines, such as "2 up, 1 down". */
+fun countsText(counts: Map<Health, Int>) = counts.entries.joinToString(", ") { (health, count) -> "$count ${health.word}" }
 
 @Composable
 private fun MachineList(machines: List<Machine>, onAdd: (String) -> Unit, onRemove: (String) -> Unit) {
@@ -185,7 +212,8 @@ private fun MachineList(machines: List<Machine>, onAdd: (String) -> Unit, onRemo
     }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         items(machines, key = { it.host }) { machine ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(12.dp).background(machine.health.color, CircleShape))
                 Column(Modifier.weight(1f)) {
                     Text(machine.host)
                     Muted(machineStatus(machine))
@@ -238,10 +266,9 @@ private fun Queue(machines: List<Machine>, cards: List<Card>, on: Handlers, noti
 @Composable
 private fun QueueList(machines: List<Machine>, cards: List<Card>, on: Handlers, notifying: Boolean) {
     val list = rememberLazyListState()
-    // A machine still being reached is shown by the bar above, and on the Machines tab.
-    val away = machines.filter { it.link is Link.Failed }
+    // How each machine is doing is on the Machines tab, and counted on the tab itself.
     val unsent = machines.flatMap { machine -> machine.left.map { machine.host to it } }
-    val keys = unsent.map(::unsentKey) + away.map(::itemKey) + cards.map(::itemKey)
+    val keys = unsent.map(::unsentKey) + cards.map(::itemKey)
     val moves = rememberMoves(list, keys.toSet())
     StayAtTop(list, keys.firstOrNull())
     LazyColumn(
@@ -264,15 +291,7 @@ private fun QueueList(machines: List<Machine>, cards: List<Card>, on: Handlers, 
             val (host, what) = of
             UnsentLine(host, what, rememberButtonMoves(moves, unsentKey(of), setOf("dismiss"))) { on.dismiss(host, what) }
         }
-        items(away, key = ::itemKey) { machine ->
-            Text(
-                "${machineName(machine.host)}: ${linkText(machine)}",
-                Modifier.padding(horizontal = 8.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
-        if (cards.isEmpty() && unsent.isEmpty() && machines.all { it.link == Link.Reachable }) {
+        if (cards.isEmpty() && unsent.isEmpty()) {
             item {
                 Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) { Muted("Nothing waiting") }
             }
@@ -293,7 +312,6 @@ private fun StayAtTop(list: LazyListState, first: Any?) {
 }
 
 private fun unsentKey(of: Pair<String, Unsent>) = "unsent ${of.first} ${of.second.number}"
-private fun itemKey(machine: Machine) = "machine ${machine.host}"
 private fun itemKey(card: Card) = "card ${card.key}"
 
 /** The warning on text whose press got no answer. */
