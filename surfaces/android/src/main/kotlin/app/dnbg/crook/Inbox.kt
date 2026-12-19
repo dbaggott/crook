@@ -121,19 +121,22 @@ const val MORNING = 9
 
 /**
  * The snoozes a card offers at [now], by their labels, each as how long it
- * lasts: a few lengths, then until the next [MORNING] in [zone].
+ * lasts: [SNOOZE_LENGTHS], then until the next [MORNING] in [zone].
  */
 fun snoozeChoices(now: Long, zone: ZoneId = ZoneId.systemDefault()): List<Pair<String, Long>> {
     val morning = untilNext(now, MORNING, 0, zone)
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
     val label = if (Instant.ofEpochMilli(now + morning).atZone(zone).toLocalDate() == today) "This morning" else "Tomorrow morning"
-    return listOf(
-        "15 minutes" to 15 * 60_000L,
-        "1 hour" to 60 * 60_000L,
-        "4 hours" to 240 * 60_000L,
-        label to morning,
-    )
+    return SNOOZE_LENGTHS + (label to morning)
 }
+
+const val HOUR = 60 * 60_000L
+
+/** The lengths of snooze a card offers, by their labels, each in milliseconds. */
+val SNOOZE_LENGTHS = listOf("15 minutes" to 15 * 60_000L, "1 hour" to HOUR, "4 hours" to 4 * HOUR)
+
+/** The label of the snooze length [millis], as [SNOOZE_LENGTHS] has it. */
+fun lengthText(millis: Long): String = SNOOZE_LENGTHS.find { it.second == millis }?.first ?: "${millis / 60_000} minutes"
 
 /** How long from [now] until the clock in [zone] next shows [hour]:[minute], today or else tomorrow. */
 fun untilNext(now: Long, hour: Int, minute: Int, zone: ZoneId = ZoneId.systemDefault()): Long {
