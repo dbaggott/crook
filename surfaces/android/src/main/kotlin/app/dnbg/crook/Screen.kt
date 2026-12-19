@@ -2,6 +2,9 @@ package app.dnbg.crook
 
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.alpha
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.unit.Dp
@@ -23,7 +26,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -158,25 +160,24 @@ fun InboxScreen(
                         selected = !showMachines,
                         onClick = { machinesTab = false },
                         icon = {
-                            BadgedBox(badge = { if (cards.isNotEmpty()) Badge { Text("${cards.size}") } }) { Icon(painterResource(R.drawable.inbox), null) }
+                            // Room below it as below the Machines icon, so that the two line up.
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                BadgedBox(badge = { if (cards.isNotEmpty()) Badge { Text("${cards.size}") } }) { Icon(painterResource(R.drawable.inbox), "Inbox") }
+                                Box(Modifier.height(4.dp))
+                            }
                         },
-                        label = { Text("Inbox") },
                     )
                     val counts = Health.entries.associateWith { health -> machines.count { it.health == health } }.filterValues { it > 0 }
                     NavigationBarItem(
                         selected = showMachines,
                         onClick = { machinesTab = true },
                         icon = {
-                            BadgedBox(badge = {
-                                Row(Modifier.offset(x = 6.dp, y = (-4).dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    for (health in listOf(Health.UP, Health.UNREACHABLE)) {
-                                        if (health in counts) Box(Modifier.size(9.dp).background(health.color, CircleShape))
-                                    }
-                                }
-                            }) { Icon(painterResource(R.drawable.machines), null) }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(painterResource(R.drawable.machines), "Machines")
+                                MachineBars(machines)
+                            }
                         },
                         modifier = Modifier.semantics { stateDescription = countsText(counts) },
-                        label = { Text("Machines") },
                     )
                 }
             }
@@ -206,6 +207,19 @@ val Machine.health: Health get() = when (link) {
     is Link.Failed -> Health.UNREACHABLE
 }
 
+/** The most machines [MachineBars] draws a bar for. */
+private const val MOST_BARS = 6
+
+/** A bar for each machine, in the color of how it is doing, up first: how many are up, read without a number. */
+@Composable
+private fun MachineBars(machines: List<Machine>, modifier: Modifier = Modifier) {
+    val healths = machines.map { it.health }.sortedBy { it.ordinal }
+    Row(modifier.height(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+        healths.take(MOST_BARS).forEach { Box(Modifier.size(7.dp, 3.dp).background(it.color, RoundedCornerShape(2.dp))) }
+        if (healths.size > MOST_BARS) Text("+", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 /** What the Machines tab says of its machines, such as "2 up, 1 down". */
 fun countsText(counts: Map<Health, Int>) = counts.entries.joinToString(", ") { (health, count) -> "$count ${health.word}" }
 
@@ -231,18 +245,26 @@ private fun MachineList(
             }
         }
     }
-    LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
-        items(machines, key = { it.host }) { machine ->
-            if (editing == machine.host) {
-                MachineForm(
-                    machine.host,
-                    "Save",
-                    onSave = { onReplace(machine.host, it); editing = null },
-                    onCancel = { editing = null },
-                    onRemove = { removing = machine.host },
-                )
-            } else {
-                MachineRow(machine, clock, onRetry = { onRetry(machine.host) }, onEdit = { editing = machine.host; adding = false })
+    // A machine that is off may well be meant to be, so the offline ones rest below the rest, quieter.
+    val (offline, online) = machines.partition { it.health == Health.UNREACHABLE }
+    LazyColumn(contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((title, group) in listOf("Online" to online, "Offline" to offline)) {
+            if (group.isEmpty()) continue
+            item(key = title) {
+                Text(title, Modifier.padding(start = 8.dp, top = 8.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+            }
+            items(group, key = { it.host }) { machine ->
+                if (editing == machine.host) {
+                    MachineForm(
+                        machine.host,
+                        "Save",
+                        onSave = { onReplace(machine.host, it); editing = null },
+                        onCancel = { editing = null },
+                        onRemove = { removing = machine.host },
+                    )
+                } else {
+                    MachineRow(machine, clock, onRetry = { onRetry(machine.host) }, onEdit = { editing = machine.host; adding = false })
+                }
             }
         }
         item {
@@ -264,45 +286,67 @@ private fun MachineList(
     }
 }
 
+/** A machine as a card, like an agent's, with a stripe in the color of how it is doing. */
 @Composable
 private fun MachineRow(machine: Machine, now: Long, onRetry: () -> Unit, onEdit: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClickLabel = "Retry", onClick = onRetry).padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    val resting = machine.health == Health.UNREACHABLE
+    val sweep = rememberSweep(machine.reads, machine.reading)
+    val stripe = machine.health.color
+    Card(
+        onClick = onRetry,
+        modifier = Modifier.fillMaxWidth().then(if (machine.reading) Modifier.testTag(SYNCING) else Modifier),
+        colors = CardDefaults.cardColors(if (resting) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceBright),
     ) {
-        StatusDot(machine.health, machine.reads, machine.reading, 12.dp)
-        Column(Modifier.weight(1f)) {
-            Text(machineName(machine.host), style = MaterialTheme.typography.titleMedium)
-            Muted(machine.host)
-            Muted(machineStatus(machine, now))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .drawBehind {
+                    val width = 4.dp.toPx()
+                    drawRect(stripe, size = Size(width, size.height))
+                    // While a read runs, a light runs down the stripe.
+                    val t = sweep.value
+                    if (t < 1f) {
+                        val band = size.height * 0.5f
+                        clipRect(right = width) {
+                            drawRect(
+                                Brush.verticalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.8f), Color.Transparent), startY = -band + t * (size.height + band), endY = t * (size.height + band)),
+                                size = Size(width, size.height),
+                            )
+                        }
+                    }
+                }
+                .padding(start = 20.dp, top = 12.dp, bottom = 12.dp, end = 8.dp)
+                .alpha(if (resting) 0.7f else 1f),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(machineName(machine.host), style = MaterialTheme.typography.titleMedium)
+                Muted(machine.host)
+                Muted(machineStatus(machine, now))
+            }
+            TextButton(onClick = onEdit) { Text("Edit") }
         }
-        TextButton(onClick = onEdit) { Text("Edit") }
     }
 }
 
-/** A dot in [health]'s color that sends out a ring at each of its machine's [reads], and goes on while [reading]. */
+/**
+ * Goes from 0 to 1 at each of a machine's [reads], and again while it is
+ * [reading]; 1 when at rest. Reads that ended before the screen showed play
+ * nothing, and one still going does.
+ */
 @Composable
-private fun StatusDot(health: Health, reads: Int, reading: Boolean, diameter: Dp) {
-    val ping = remember { Animatable(1f) }
+private fun rememberSweep(reads: Int, reading: Boolean): Animatable<Float, *> {
+    val sweep = remember { Animatable(1f) }
     val stillReading by rememberUpdatedState(reading)
-    // Reads that ended before the screen showed need no ring; one still going does.
     val seen = remember { reads }
     LaunchedEffect(reads) {
         if (reads == seen && !stillReading) return@LaunchedEffect
         do {
-            ping.snapTo(0f)
-            ping.animateTo(1f, tween(1200, easing = LinearOutSlowInEasing))
+            sweep.snapTo(0f)
+            sweep.animateTo(1f, tween(1000, easing = LinearOutSlowInEasing))
         } while (stillReading)
     }
-    Box(
-        Modifier.size(diameter).then(if (reading) Modifier.testTag(SYNCING) else Modifier).drawBehind {
-            val radius = size.minDimension / 2
-            val t = ping.value
-            if (t < 1f) drawCircle(health.color.copy(alpha = 0.8f * (1 - t)), radius * (1 + t * 1.5f), style = Stroke(2.dp.toPx()))
-            drawCircle(health.color, radius)
-        },
-    )
+    return sweep
 }
 
 /**
