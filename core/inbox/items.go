@@ -224,10 +224,10 @@ func fallbackCard(labelErr error) card {
 // blockedCard is a blocked agent's card: what its status says, with the
 // picker on its screen when its harness's reader recognises one, and the
 // picker's question when it has one, or the card of the whole prompt when the
-// screen shows a page of prompt, the one in the agent's own label, and Send
+// screen shows a page of prompt, the prompt in the agent's own label, and Send
 // can answer its questions together. A card of that prompt on the screen is
-// named by the prompt's id, whatever it shows. A picker's options are its buttons alone, never also
-// the ask's options, so a surface shows each once. The screen is read only for
+// named by its id, whatever the card shows. A picker's options are its buttons
+// alone, never also the ask's options, so a surface shows each once. The screen is read only for
 // a harness with a reader. A screen that cannot be read costs the card its
 // options, not the card: a blocked agent with no card is stuck unseen.
 func (in *Inbox) blockedCard(ctx context.Context, t herdr.Terminal, prompt *Prompt) card {
