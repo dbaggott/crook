@@ -16,13 +16,20 @@ enum class Alert(val label: String) { SOUND("Sound"), SILENT("Silent"), OFF("Off
 /** What a swipe across a card does. */
 enum class Swipe(val label: String) { SNOOZE("Snooze"), DISMISS("Dismiss"), NONE("Nothing") }
 
-/** What a machine changes of how all machines' cards notify: null keeps what all do. */
+/** [alerts] with [category]'s set to [alert], or taken out when that is null. */
+private fun alerting(alerts: Map<Category, Alert>, category: Category, alert: Alert?) =
+    if (alert == null) alerts - category else alerts + (category to alert)
+
+/** What a machine changes of how all machines' cards notify, by category: what it leaves out is as all do. */
 @Serializable
-data class MachineSettings(val alert: Alert? = null, val sound: String? = null)
+data class MachineSettings(val alerts: Map<Category, Alert> = emptyMap(), val sound: String? = null) {
+    /** With [category]'s own alert set to [alert], or, when that is null, to all machines'. */
+    fun alerting(category: Category, alert: Alert?) = copy(alerts = alerting(alerts, category, alert))
+}
 
 /**
- * The operator's choices. A card's alert is its machine's own in [machines],
- * else its category's in [categories], else [alert]; its sound is its
+ * The operator's choices. A card's alert is its machine's own for its
+ * category in [machines], else its category's in [alerts]; its sound is its
  * machine's own, else [sound]. A sound is the URI of one Android can play,
  * null for Android's default notification sound. [snooze] is how long a
  * swipe's or a notification's Snooze lasts, in milliseconds.
@@ -30,24 +37,25 @@ data class MachineSettings(val alert: Alert? = null, val sound: String? = null)
 @Serializable
 data class Settings(
     val theme: Theme = Theme.DARK,
-    val alert: Alert = Alert.SOUND,
+    val alerts: Map<Category, Alert> = mapOf(Category.WAITING to Alert.SOUND, Category.UNKNOWN to Alert.SOUND, Category.DONE to Alert.SILENT),
     val sound: String? = null,
     val machines: Map<String, MachineSettings> = emptyMap(),
-    val categories: Map<Category, Alert> = mapOf(Category.DONE to Alert.SILENT),
     val swipeRight: Swipe = Swipe.SNOOZE,
     val swipeLeft: Swipe = Swipe.DISMISS,
-    val snooze: Long = HOUR,
+    val snooze: Long = 20 * MINUTE,
 ) {
-    fun alertOf(host: String, category: Category): Alert = machines[host]?.alert ?: categories[category] ?: alert
+    // A category the saved settings predate sounds.
+    fun alertOf(category: Category): Alert = alerts[category] ?: Alert.SOUND
+
+    fun alertOf(host: String, category: Category): Alert = machines[host]?.alerts?.get(category) ?: alertOf(category)
 
     fun alertOf(host: String, card: Item): Alert = alertOf(host, categoryOf(card))
 
     /** Whether some card of [host] notifies with a sound. */
     fun sounds(host: String): Boolean = Category.entries.any { alertOf(host, it) == Alert.SOUND }
 
-    /** With [category]'s own alert set to [alert], or, when that is null, to the app's. */
-    fun category(category: Category, alert: Alert?): Settings =
-        copy(categories = if (alert == null) categories - category else categories + (category to alert))
+    /** With all machines' alert for [category] set to [alert]. */
+    fun alerting(category: Category, alert: Alert): Settings = copy(alerts = alerting(alerts, category, alert))
 
     fun soundOf(host: String): String? = machines[host]?.sound ?: sound
 

@@ -279,7 +279,7 @@ herdr-app do layout.switch --name crook
 there keeps the card away on the phone alone, for a few lengths, until
 tomorrow morning or until a time you pick, and folds it into Snoozed at the
 bottom of the queue, which says when it comes back and wakes it early. Swiping
-a card right snoozes it for the length set in Settings, an hour to start, and
+a card right snoozes it for the minutes set in Settings, 20 to start, and
 swiping it left dismisses it. Settings choose what each direction does. A swipe
 offers Undo for a few seconds, and a swiped Dismiss is sent only once that
 offer ends. A card with no Dismiss, such as a blocked one, or with its buttons
@@ -339,11 +339,11 @@ none, unless the app cannot read its machine's list. A reply typed on a
 notification that got no answer is kept in the app, which warns that it may
 already have reached the agent.
 
-The Settings tab chooses whether cards notify with a sound, silently or not at
-all, and with which sound. Each category can have its own alert, and done cards
-start silent. A machine can have its own alert and sound, so that one can be
-silenced or told apart by ear. A machine's own alert wins over its cards'
-categories, which win over the app's. It also chooses the app's theme,
+The Settings tab chooses, for each category of card, whether it notifies with a
+sound, silently or not at all, and with which sound. Done cards start silent,
+and the others with a sound. A machine can change any category's alert, and
+its sound, for its own cards, so that one can be silenced or told apart by
+ear. It also chooses the app's theme,
 which starts dark.
 
 Very little is stored, so a notification is now and then wrong: after a server

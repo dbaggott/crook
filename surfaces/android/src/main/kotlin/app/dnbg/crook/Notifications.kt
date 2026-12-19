@@ -135,7 +135,7 @@ class Notifications(
     /** The channels the settings post cards to. One not made yet is made as it is first needed. */
     private fun used(): Set<String> {
         val now = settings()
-        val alerts = listOf(now.alert) + now.machines.values.mapNotNull { it.alert } + now.categories.values
+        val alerts = now.alerts.values + now.machines.values.flatMap { it.alerts.values }
         val sounds = listOf(now.sound) + now.machines.values.map { it.sound }
         return sounds.map(::soundChannel).toSet() + (if (Alert.SILENT in alerts) setOf(SILENT_CHANNEL) else emptySet())
     }

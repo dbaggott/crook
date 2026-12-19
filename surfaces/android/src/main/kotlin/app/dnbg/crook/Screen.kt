@@ -631,10 +631,12 @@ private fun QueueList(machines: List<Machine>, cards: List<Card>, asleep: List<S
     }
 }
 
-/** What a swipe of [swipe] does on [card]: Dismiss snoozes, until the card changes, when the card's Dismiss is missing or off, since Snooze reaches no machine. */
-private fun swipeOn(card: Card, swipe: Swipe): Swipe =
-    if (swipe == Swipe.DISMISS && dismissOf(card) == null) Swipe.SNOOZE else swipe
-
+/**
+ * Whether a swipe of [swipe] would dismiss [card], whose Dismiss is missing or
+ * off: the card may be stuck, so it snoozes until it changes, since a snooze
+ * reaches no machine.
+ */
+private fun stuck(card: Card, swipe: Swipe): Boolean = swipe == Swipe.DISMISS && dismissOf(card) == null
 /** The card's Dismiss, when it has one and its buttons are on. */
 private fun dismissOf(card: Card): Action? = card.item.actions.find { it.id == "dismiss" }?.takeIf { card.enabled }
 
@@ -661,7 +663,7 @@ private fun Swiped(card: Card, moves: Moves, settings: Settings, onSwipe: (Card,
                     Modifier.fillMaxSize().clip(CardDefaults.shape).background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 24.dp),
                     contentAlignment = if (start) Alignment.CenterStart else Alignment.CenterEnd,
                 ) {
-                    Text(swipeOn(card, swipeOf(direction)).label, color = MaterialTheme.colorScheme.onSecondaryContainer, style = MaterialTheme.typography.labelLarge)
+                    Text(swipeOf(direction).label, color = MaterialTheme.colorScheme.onSecondaryContainer, style = MaterialTheme.typography.labelLarge)
                 }
             }
         },
@@ -691,13 +693,12 @@ private class Swipes(private val snackbar: SnackbarHostState, private val scope:
 
     /** Runs [swipe] on [card] with [on]'s handlers, snoozing for [snooze] milliseconds, and offers to undo it. */
     fun run(card: Card, swipe: Swipe, snooze: Long, on: Handlers) {
-        val did = swipeOn(card, swipe)
-        if (did == Swipe.NONE) return
+        if (swipe == Swipe.NONE) return
         // A new offer ends the one showing, whose dismiss goes now.
         snackbar.currentSnackbarData?.dismiss()
         val (host, item) = card.key.host to card.item
         val dismiss = dismissOf(card)
-        if (did == Swipe.DISMISS && dismiss != null) {
+        if (swipe == Swipe.DISMISS && dismiss != null) {
             held += card.key
             scope.launch {
                 var undone = false
@@ -712,8 +713,7 @@ private class Swipes(private val snackbar: SnackbarHostState, private val scope:
                 }
             }
         } else {
-            // A card that can't be dismissed may be stuck: it stays away until it changes.
-            val stuck = swipe == Swipe.DISMISS
+            val stuck = stuck(card, swipe)
             on.snooze(host, item, if (stuck) UNTIL_CHANGED else snooze)
             val text = if (stuck) "Can't be dismissed now, so snoozed until it changes" else "Snoozed for ${lengthText(snooze)}"
             scope.launch { if (offer(text)) on.wake(host, item.id) }

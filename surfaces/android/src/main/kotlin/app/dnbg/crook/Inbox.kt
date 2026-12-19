@@ -130,10 +130,14 @@ fun snoozeChoices(now: Long, zone: ZoneId = ZoneId.systemDefault()): List<Pair<S
     return SNOOZE_LENGTHS + (label to morning)
 }
 
-const val HOUR = 60 * 60_000L
+const val MINUTE = 60_000L
+const val HOUR = 60 * MINUTE
+
+/** The longest snooze the settings take, in minutes: a week. */
+const val MAX_SNOOZE_MINUTES = 7 * 24 * 60
 
 /** The lengths of snooze a card offers, by their labels, each in milliseconds. */
-val SNOOZE_LENGTHS = listOf("15 minutes" to 15 * 60_000L, "1 hour" to HOUR, "4 hours" to 4 * HOUR)
+val SNOOZE_LENGTHS = listOf(15 * MINUTE, HOUR, 4 * HOUR).map { lengthText(it) to it }
 
 /**
  * The length of a snooze whose time is never up, and the time it ends: only
@@ -141,8 +145,11 @@ val SNOOZE_LENGTHS = listOf("15 minutes" to 15 * 60_000L, "1 hour" to HOUR, "4 h
  */
 const val UNTIL_CHANGED = Long.MAX_VALUE
 
-/** The label of the snooze length [millis], as [SNOOZE_LENGTHS] has it. */
-fun lengthText(millis: Long): String = SNOOZE_LENGTHS.find { it.second == millis }?.first ?: "${millis / 60_000} minutes"
+/** A snooze length of [millis], such as "20 minutes" or "4 hours": in hours when it is whole hours. */
+fun lengthText(millis: Long): String {
+    val (count, unit) = if (millis % HOUR == 0L) millis / HOUR to "hour" else millis / MINUTE to "minute"
+    return "$count $unit${if (count == 1L) "" else "s"}"
+}
 
 /** How long from [now] until the clock in [zone] next shows [hour]:[minute], today or else tomorrow. */
 fun untilNext(now: Long, hour: Int, minute: Int, zone: ZoneId = ZoneId.systemDefault()): Long {

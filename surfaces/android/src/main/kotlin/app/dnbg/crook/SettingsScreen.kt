@@ -17,16 +17,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -41,7 +42,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
@@ -72,7 +73,7 @@ fun SettingsList(machines: List<Machine>, on: SettingsHandlers, notifying: Boole
                 Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)) {
                     ChoiceRow("Swipe right", settings.swipeRight.label, Swipe.entries.map { swipe -> swipe.label to { on.change { it.copy(swipeRight = swipe) } } })
                     ChoiceRow("Swipe left", settings.swipeLeft.label, Swipe.entries.map { swipe -> swipe.label to { on.change { it.copy(swipeLeft = swipe) } } })
-                    ChoiceRow("Snooze for", lengthText(settings.snooze), SNOOZE_LENGTHS.map { (label, millis) -> label to { on.change { it.copy(snooze = millis) } } })
+                    SnoozeRow(settings.snooze) { millis -> on.change { it.copy(snooze = millis) } }
                 }
             }
         }
@@ -87,25 +88,12 @@ fun SettingsList(machines: List<Machine>, on: SettingsHandlers, notifying: Boole
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
-                Alert.entries.forEach { alert ->
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .selectable(settings.alert == alert, role = Role.RadioButton) { on.change { it.copy(alert = alert) } }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(settings.alert == alert, onClick = null, Modifier.padding(8.dp))
-                        Text(alert.label, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyLarge)
-                    }
-                }
-                HorizontalDivider()
                 Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)) {
                     Category.entries.forEach { category ->
-                        val all = "Uses app default"
                         ChoiceRow(
                             category.label,
-                            settings.categories[category]?.label ?: all,
-                            listOf(all to { on.change { it.category(category, null) } }) + Alert.entries.map { alert -> alert.label to { on.change { it.category(category, alert) } } },
+                            settings.alertOf(category).label,
+                            Alert.entries.map { alert -> alert.label to { on.change { it.alerting(category, alert) } } },
                         )
                     }
                 }
@@ -133,7 +121,7 @@ fun SettingsList(machines: List<Machine>, on: SettingsHandlers, notifying: Boole
                             machine.host,
                             settings,
                             on.soundTitle,
-                            onAlert = { alert -> on.change { s -> s.machine(machine.host) { it.copy(alert = alert) } } },
+                            onAlert = { category, alert -> on.change { s -> s.machine(machine.host) { it.alerting(category, alert) } } },
                             onSound = { sound -> on.change { s -> s.machine(machine.host) { it.copy(sound = sound) } } },
                             onPickSound = { pickSound(machine.host, settings.soundOf(machine.host), "Sound for ${machineName(machine.host)}") },
                         )
@@ -149,15 +137,15 @@ private fun Heading(text: String) =
     Text(text, Modifier.padding(start = 8.dp, top = 12.dp, bottom = 4.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
 
 /**
- * A machine and how its cards notify: [onAlert] and [onSound] change that, and
- * null is as all machines do.
+ * A machine and how its cards of each category notify: [onAlert] and [onSound]
+ * change that, and null is as all machines do.
  */
 @Composable
 private fun MachineSettingsRow(
     host: String,
     settings: Settings,
     soundTitle: (String?) -> String,
-    onAlert: (Alert?) -> Unit,
+    onAlert: (Category, Alert?) -> Unit,
     onSound: (String?) -> Unit,
     onPickSound: () -> Unit,
 ) {
@@ -165,10 +153,43 @@ private fun MachineSettingsRow(
     val all = "Uses app default"
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp)) {
         MachineTitle(host)
-        ChoiceRow("Notify", own.alert?.label ?: all, listOf(all to { onAlert(null) }) + Alert.entries.map { alert -> alert.label to { onAlert(alert) } }, muted = true)
+        Category.entries.forEach { category ->
+            ChoiceRow(
+                category.label,
+                own.alerts[category]?.label ?: all,
+                listOf(all to { onAlert(category, null) }) + Alert.entries.map { alert -> alert.label to { onAlert(category, alert) } },
+                muted = true,
+            )
+        }
         if (settings.sounds(host)) {
             ChoiceRow("Sound", own.sound?.let(soundTitle) ?: all, listOf(all to { onSound(null) }, "Choose…" to onPickSound), muted = true)
         }
+    }
+}
+
+/**
+ * How long a swiped or notification snooze lasts, [millis], typed in minutes:
+ * each number from 1 to [MAX_SNOOZE_MINUTES] goes to [onChange] as it is typed.
+ */
+@Composable
+private fun SnoozeRow(millis: Long, onChange: (Long) -> Unit) {
+    var text by rememberSaveable { mutableStateOf((millis / MINUTE).toString()) }
+    val valid = text.toIntOrNull()?.takeIf { it in 1..MAX_SNOOZE_MINUTES } != null
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Snooze for", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        OutlinedTextField(
+            text,
+            { typed ->
+                text = typed.filter(Char::isDigit).take(5)
+                text.toIntOrNull()?.takeIf { it in 1..MAX_SNOOZE_MINUTES }?.let { onChange(it * MINUTE) }
+            },
+            Modifier.width(140.dp).padding(end = 8.dp),
+            suffix = { Text("min") },
+            supportingText = if (valid) null else { { Text("1 to $MAX_SNOOZE_MINUTES") } },
+            isError = !valid,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        )
     }
 }
 

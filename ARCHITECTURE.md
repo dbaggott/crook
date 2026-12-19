@@ -95,7 +95,7 @@ right whatever an event got wrong.
 | Herdr's labels | `crook`, the agent's, and `crook.hidden`, the dismissed card's id |
 | Server | The registered phones, in a file of their own. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, and the cards last published, all of it a copy it can lose |
 | Herdr mod | Its snoozes, in a value Herdr keeps for it |
-| Android app | Its machines, their last lists, its snoozes, each with its card, what the operator did not get through, and the machines removed that have yet to drop the phone, in its saved file; its settings (theme, how cards notify and with which sound, each machine's own of those, each card category's own alert, what a swipe each way does, and how long a swiped or notification snooze lasts), in a file of their own; its key pair and id; each notification keeps its own card and the time of its event |
+| Android app | Its machines, their last lists, its snoozes, each with its card, what the operator did not get through, and the machines removed that have yet to drop the phone, in its saved file; its settings (theme, how each category of card notifies and with which sound, each machine's own of those, what a swipe each way does, and how long a swiped or notification snooze lasts), in a file of their own; its key pair and id; each notification keeps its own card and the time of its event |
 
 **What the agents are given**, by dnbg-workflow: the closing line its skills
 end a turn on, which says what the turn asks of the operator; the turn hooks

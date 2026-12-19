@@ -95,7 +95,7 @@ class NotificationsTest {
 
     @Test
     fun `notifications are not allowed when a channel the settings post to is blocked`() {
-        settings = Settings(alert = Alert.SILENT)
+        settings = Settings().alerting(Category.WAITING, Alert.SILENT)
         assertTrue(notifications.allowed)
         manager.createNotificationChannel(manager.getNotificationChannel("cards-silent").apply { importance = NotificationManager.IMPORTANCE_NONE })
         assertFalse(notifications.allowed)
@@ -103,10 +103,10 @@ class NotificationsTest {
 
     @Test
     fun `a silent machine's cards show without a sound, and an off one's not at all`() {
-        settings = Settings().machine(HOST) { it.copy(alert = Alert.SILENT) }
+        settings = Settings().machine(HOST) { it.alerting(Category.WAITING, Alert.SILENT) }
         cardEvent(card("w1"))
         assertEquals(NotificationManager.IMPORTANCE_LOW, manager.getNotificationChannel(showing().getValue("t1").channelId).importance)
-        settings = settings.machine(HOST) { it.copy(alert = Alert.OFF) }
+        settings = settings.machine(HOST) { it.alerting(Category.WAITING, Alert.OFF) }
         notifications.settled(listOf(HOST))
         assertEquals(emptyMap<String, Notification>(), showing())
         cardEvent(card("w2"))
@@ -114,17 +114,17 @@ class NotificationsTest {
     }
 
     @Test
-    fun `a card notifies with its machine's own alert, else its category's, else the app's, on the channels there were`() {
+    fun `a card notifies with its machine's own alert for its category, else all machines', on the channels there were`() {
         val merge = card("w1", asks = listOf(Ask("m", "merge", "Merge it", actions = emptyList())))
         fun channelOf(agent: String) = showing().getValue(agent).channelId
         cardEvent(merge)
         cardEvent(card("w1", agent = "t2"))
         assertEquals("cards-silent", channelOf("t1"))
         assertEquals("cards", channelOf("t2"))
-        settings = Settings().machine(HOST) { it.copy(alert = Alert.SOUND) }
+        settings = Settings().machine(HOST) { it.alerting(Category.DONE, Alert.SOUND) }
         cardEvent(merge.copy(id = "t1:7:w2:card"))
         assertEquals("cards", channelOf("t1"))
-        settings = Settings().category(Category.DONE, Alert.OFF)
+        settings = Settings().alerting(Category.DONE, Alert.OFF)
         notifications.settled(listOf(HOST))
         assertEquals(setOf("t2"), showing().keys)
         cardEvent(merge.copy(id = "t1:7:w3:card"))
@@ -147,7 +147,7 @@ class NotificationsTest {
         val first = showing().getValue("t1")
         assertEquals("orchard", first.extras.getString(Notification.EXTRA_TITLE))
         assertEquals("tab 1 · enoki", first.extras.getCharSequence(Notification.EXTRA_SUB_TEXT).toString())
-        assertEquals(listOf("Reply", "Dismiss", "Snooze 1 hour"), labels(first))
+        assertEquals(listOf("Reply", "Dismiss", "Snooze 20 minutes"), labels(first))
         assertTrue(first.actions.all { it.isAuthenticationRequired })
         cardEvent(card("w2"))
         assertEquals(setOf("t1"), showing().keys)
