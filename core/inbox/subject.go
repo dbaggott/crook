@@ -25,20 +25,19 @@ type SubjectProvider interface {
 // than holding up `ls`.
 const FactsTimeout = 10 * time.Second
 
-// Performer is the installed merge performer, ARCHITECTURE.md's "The merge
-// performer".
-type Performer interface {
-	// Installed reports whether a performer is installed.
-	Installed() bool
+// Merger is the core's merge of a pull request, ARCHITECTURE.md's "The
+// merge". head is the commit the ask names, empty when it names none.
+type Merger interface {
 	// Compose returns the merge command for a pull request as GitHub's state
-	// stands.
-	Compose(ctx context.Context, prURL string) (MergeCommand, error)
-	// Merge merges a pull request when the operator presses Merge.
-	Merge(ctx context.Context, prURL string) ActResult
+	// stands, pinned to head.
+	Compose(ctx context.Context, prURL, head string) (MergeCommand, error)
+	// Merge merges head of a pull request when the operator presses Merge,
+	// if the merge works now.
+	Merge(ctx context.Context, prURL, head string) ActResult
 }
 
-// MergeCommand is what the performer composes for a pull request: its form,
-// the reason for a FormNone, and otherwise the command.
+// MergeCommand is what the Merger composes for a pull request: its form, the
+// reason for a FormNone, and otherwise the command.
 type MergeCommand struct {
 	Form, Reason, Command string
 }
@@ -71,17 +70,19 @@ func (in *Inbox) provider(url string) (kind string, p SubjectProvider, actions [
 }
 
 // isMerge reports whether an ask is for the merge of a GitHub PR. Every such
-// ask shows a composed command or why it has none, and offers Merge when a
-// performer is installed.
+// ask shows a composed command or why it has none, and offers Merge when it
+// names a head.
 func (a *Ask) isMerge() bool {
 	return a.Kind == KindMerge && a.Subject != nil && a.Subject.Kind == SubjectGitHubPR
 }
 
 // SubjectRef names what there is to read about one card's subject: its facts,
-// and its merge command when one of the card's asks is for its merge.
+// and its merge command when one of the card's asks is for its merge, pinned
+// to that ask's head.
 type SubjectRef struct {
 	ItemID, URL string
 	Merge       bool
+	Head        string
 }
 
 // Subjects returns what there is to read about items, each once.
@@ -103,20 +104,24 @@ func (it *Item) subject(a *Ask) (SubjectRef, bool) {
 	if a.Subject == nil || a.Subject.Kind == "" {
 		return SubjectRef{}, false
 	}
-	return SubjectRef{ItemID: it.ID, URL: a.Subject.URL, Merge: a.isMerge()}, true
+	ref := SubjectRef{ItemID: it.ID, URL: a.Subject.URL, Merge: a.isMerge()}
+	if ref.Merge {
+		ref.Head = a.head
+	}
+	return ref, true
 }
 
 // Reading is what Read found about a subject.
 type Reading struct {
 	facts []Fact
 	merge MergeCommand
-	// mergeErr is why the performer composed no command, if it failed.
+	// mergeErr is why the Merger composed no command, if it failed.
 	mergeErr error
 }
 
 // Read reads the facts of every subject in refs, and composes the command of
-// every merge, reading each distinct URL once, all at the same time, within
-// the read timeout.
+// every merge, reading each distinct URL's facts once and composing each
+// distinct merge once, all at the same time, within the read timeout.
 func (in *Inbox) Read(ctx context.Context, refs []SubjectRef) map[SubjectRef]Reading {
 	timeout := in.ReadTimeout
 	if timeout == 0 {
@@ -124,40 +129,49 @@ func (in *Inbox) Read(ctx context.Context, refs []SubjectRef) map[SubjectRef]Rea
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	byURL := map[string]*Reading{}
-	composing := map[string]bool{}
+	type merge struct{ url, head string }
+	type composed struct {
+		cmd MergeCommand
+		err error
+	}
+	facts := map[string]*[]Fact{}
+	merges := map[merge]*composed{}
 	var wg sync.WaitGroup
 	for _, ref := range refs {
-		r := byURL[ref.URL]
-		if r == nil {
-			r = &Reading{}
-			byURL[ref.URL] = r
+		if facts[ref.URL] == nil {
+			var f []Fact
+			facts[ref.URL] = &f
 			if _, p, _ := in.provider(ref.URL); p != nil {
-				wg.Go(func() { r.facts = p.Facts(ctx, ref.URL) })
+				wg.Go(func() { f = p.Facts(ctx, ref.URL) })
 			}
 		}
-		if ref.Merge && !composing[ref.URL] {
-			composing[ref.URL] = true
-			wg.Go(func() { r.merge, r.mergeErr = in.compose(ctx, ref.URL) })
+		if m := (merge{ref.URL, ref.Head}); ref.Merge && merges[m] == nil {
+			c := &composed{}
+			merges[m] = c
+			wg.Go(func() { c.cmd, c.err = in.compose(ctx, m.url, m.head) })
 		}
 	}
 	wg.Wait()
 	out := make(map[SubjectRef]Reading, len(refs))
 	for _, ref := range refs {
-		out[ref] = *byURL[ref.URL]
+		r := Reading{facts: *facts[ref.URL]}
+		if c := merges[merge{ref.URL, ref.Head}]; ref.Merge {
+			r.merge, r.mergeErr = c.cmd, c.err
+		}
+		out[ref] = r
 	}
 	return out
 }
 
-// errNoPerformer is why an inbox with no Performer composes nothing.
-var errNoPerformer = errors.New("no merge performer is installed")
+// errNoMerger is why an inbox with no Merger composes nothing.
+var errNoMerger = errors.New("this inbox has no merge")
 
-// compose asks the performer for prURL's merge command.
-func (in *Inbox) compose(ctx context.Context, prURL string) (MergeCommand, error) {
-	if in.Performer == nil {
-		return MergeCommand{}, errNoPerformer
+// compose asks the Merger for prURL's merge command, pinned to head.
+func (in *Inbox) compose(ctx context.Context, prURL, head string) (MergeCommand, error) {
+	if in.Merger == nil {
+		return MergeCommand{}, errNoMerger
 	}
-	return in.Performer.Compose(ctx, prURL)
+	return in.Merger.Compose(ctx, prURL, head)
 }
 
 // WithReadings returns a copy of items in which every subject that readings

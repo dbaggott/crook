@@ -47,6 +47,10 @@ turn.
   - `merge`: merging a pull request, named by `subject`.
 - **`text`** says the ask in a line the operator can act on. `subject` is the
   URL the ask is about, and `command` is shown to the operator, never run.
+- **`head`** is optional, on a `merge` ask whose `subject` is a GitHub pull
+  request: the 40-character lowercase hex SHA of the PR head the writer judged
+  ready to merge. The card offers Merge only on a merge ask that has one, and
+  Merge merges that commit and no other.
 - **A turn's asks are one card**, which shows them in the label's order and
   sends the operator's answers to them back as one message.
 - **`id`** is optional: the writer's own key for the ask, which names it on its
@@ -54,7 +58,7 @@ turn.
   the ask's text within a turn. It is 1 to 64 letters, digits, `.`, `_` and
   `-`, and should be shared with no other ask of the label: the inbox keys a
   later ask that repeats an `id` on its content instead.
-- **Asks identical in kind, subject, text and command are one ask.**
+- **Asks identical in kind, subject, text, command and head are one ask.**
 
 ## The prompt label
 

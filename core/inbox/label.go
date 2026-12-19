@@ -30,6 +30,9 @@ var subjectURL = regexp.MustCompile(`^https?://[^/]`)
 // (ParseItemID).
 var labelID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 
+// headSHA is the ask-label schema's pattern for an ask's head.
+var headSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
 // ParseAskLabel decodes and validates an `inbox.ask` value against
 // protocol/ask-label.schema.json; the tests hold the two to the same cases.
 func ParseAskLabel(value string) (AskLabel, error) {
@@ -82,6 +85,14 @@ func ParseAskLabel(value string) (AskLabel, error) {
 				return l, fmt.Errorf("asks[%d]: id %q does not match %s", i, a.ID, labelID)
 			}
 		}
+		if w.Head != nil {
+			if err := json.Unmarshal(w.Head, &a.Head); err != nil || string(w.Head) == "null" {
+				return l, fmt.Errorf("asks[%d]: head %s is not a string", i, w.Head)
+			}
+			if !headSHA.MatchString(a.Head) {
+				return l, fmt.Errorf("asks[%d]: head %q does not match %s", i, a.Head, headSHA)
+			}
+		}
 		l.Asks[i] = a
 		switch a.Kind {
 		case KindQuestion, KindCheck, KindMerge:
@@ -131,11 +142,12 @@ func writtenFor(want int, version, pid json.RawMessage) (int, error) {
 	return int(p.Num().Int64()), nil
 }
 
-// wireAsk is an ask as the label holds it. Its id is read raw, so that a null
-// or a number is refused rather than read as no id.
+// wireAsk is an ask as the label holds it. Its id and head are read raw, so
+// that a null or a number is refused rather than read as none.
 type wireAsk struct {
 	LabelAsk
-	ID json.RawMessage `json:"id"`
+	ID   json.RawMessage `json:"id"`
+	Head json.RawMessage `json:"head"`
 }
 
 // number reads the JSON number raw holds by value, as the schema's validator

@@ -32,7 +32,7 @@ func TestActStale(t *testing.T) {
 			plain := agent("t3", StateIdle, 7, map[string]string{})
 			plain.Status = nil
 			f.terms["t3"] = &plain
-			res := mergeInbox(f, &fakePerformer{}).Act(t.Context(), c.press)
+			res := mergeInbox(f, &fakeMerger{}).Act(t.Context(), c.press)
 			if res.Result != ResultStale {
 				t.Errorf("result = %+v, want stale", res)
 			}

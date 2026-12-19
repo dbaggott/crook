@@ -54,8 +54,8 @@ func Failed(err error) ActResult {
 
 // Act recomputes the pressed item and, if it and the action still exist,
 // carries out the action's effect. Every command it runs is built from typed
-// fields. Text an agent wrote reaches a command only as Merge's PR URL, which
-// the performer checks against the PR URL pattern, and as the asks that a
+// fields. Text an agent wrote reaches a command only as Merge's PR URL and
+// head, which the Merger checks against their patterns, and as the asks that a
 // Reply to several quotes back to the agent that wrote them. Other text typed
 // into a terminal is the operator's own, and a picker option's key is the
 // number its harness's reader read.
@@ -108,7 +108,7 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 	case ActDismiss:
 		err = in.Herdr.Label(ctx, address, HiddenKey, item.ID)
 	case ActMerge:
-		return in.Performer.Merge(ctx, ask.Subject.URL)
+		return in.Merger.Merge(ctx, ask.Subject.URL, ask.head)
 	default:
 		o, ok := item.option(action.ID)
 		if !ok {

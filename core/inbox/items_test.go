@@ -11,7 +11,7 @@ import (
 // twoAsks is an ended label of two asks, each with an id, at turn.
 func twoAsks(turn uint64) AskLabel {
 	return AskLabel{Version: 1, Writer: "test", Pid: agentPid, Turn: turn, Ended: true, Asks: []LabelAsk{
-		{Kind: KindMerge, Text: "Merge it", Subject: "https://github.com/o/r/pull/1", Command: "gh pr merge 1", ID: "m"},
+		{Kind: KindMerge, Text: "Merge it", Subject: "https://github.com/o/r/pull/1", Command: "gh pr merge 1", Head: head1, ID: "m"},
 		{Kind: KindQuestion, Text: "Which?", Options: []string{"a", "b"}, ID: "q"},
 	}}
 }
@@ -172,7 +172,7 @@ func TestButtons(t *testing.T) {
 		agent("t3", StateDone, 3, nil),
 		agent("t4", StateDone, 3, map[string]string{AskLabelKey: writerLabel(t, 3, true)}),
 	)
-	its, _, err := mergeInbox(f, &fakePerformer{}).Items(t.Context())
+	its, _, err := mergeInbox(f, &fakeMerger{}).Items(t.Context())
 	if err != nil || len(its) != 4 {
 		t.Fatalf("ids = %v, %v", ids(its), err)
 	}
@@ -206,7 +206,7 @@ func TestAskCard(t *testing.T) {
 	}
 	it := its[0]
 	want := []Ask{
-		{Key: "m", Kind: KindMerge, Text: "Merge it", Command: "gh pr merge 1", Subject: &Subject{URL: "https://github.com/o/r/pull/1"}, Actions: []Action{}},
+		{Key: "m", Kind: KindMerge, Text: "Merge it", Command: "gh pr merge 1", Subject: &Subject{URL: "https://github.com/o/r/pull/1"}, Actions: []Action{}, head: head1},
 		{Key: "q", Kind: KindQuestion, Text: "Which?", Options: []string{"a", "b"}, Actions: []Action{}},
 	}
 	if !reflect.DeepEqual(it.Asks, want) || it.Source != SourceLabel {

@@ -9,7 +9,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -22,7 +21,6 @@ import (
 	"github.com/dbaggott/crook/core/inbox"
 	"github.com/dbaggott/crook/core/push"
 	"github.com/dbaggott/crook/core/serve"
-	"github.com/dbaggott/crook/core/workflow"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
@@ -57,18 +55,31 @@ func (s *stubHC) Run(_ context.Context, args ...string) ([]byte, error) {
 	return nil, fmt.Errorf("unexpected %q", args)
 }
 
-// stubGH answers every gh call with out, or fails when out is empty.
+// stubGH answers `gh api` with repo and every other gh call with out, or
+// fails when the answer is empty. A `gh pr merge` answers {}. With hang set,
+// `gh api` answers only when its context ends.
 type stubGH struct {
-	out   string
-	calls [][]string
+	out, repo string
+	hang      bool
+	calls     [][]string
 }
 
-func (s *stubGH) Run(_ context.Context, args ...string) ([]byte, error) {
+func (s *stubGH) Run(ctx context.Context, args ...string) ([]byte, error) {
 	s.calls = append(s.calls, args)
-	if s.out == "" {
+	answer := s.out
+	switch {
+	case args[0] == "api" && s.hang:
+		<-ctx.Done()
+		return nil, ctx.Err()
+	case args[0] == "api":
+		answer = s.repo
+	case len(args) > 1 && args[0] == "pr" && args[1] == "merge":
+		answer = "{}"
+	}
+	if answer == "" {
 		return nil, errors.New("gh pr: exit status 1: could not resolve host: api.github.com")
 	}
-	return []byte(s.out), nil
+	return []byte(answer), nil
 }
 
 func runCmd(t *testing.T, hc *stubHC, args ...string) (int, string, string) {
@@ -79,21 +90,8 @@ func runCmd(t *testing.T, hc *stubHC, args ...string) (int, string, string) {
 func runWith(t *testing.T, hc *stubHC, gh *stubGH, args ...string) (int, string, string) {
 	t.Helper()
 	var out, errOut strings.Builder
-	code := run(t.Context(), newInbox(hc, gh, workflow.Performer{Runner: &stubScript{}, Scripts: noScripts}), args, &out, &errOut)
+	code := run(t.Context(), newInbox(hc, gh), args, &out, &errOut)
 	return code, out.String(), errOut.String()
-}
-
-func noScripts() (string, error) { return "", errors.New("no merge performer is installed") }
-
-// stubScript prints out for every script it runs, and records each argv.
-type stubScript struct {
-	out   string
-	calls [][]string
-}
-
-func (s *stubScript) Run(_ context.Context, path string, args ...string) ([]byte, error) {
-	s.calls = append(s.calls, append([]string{path}, args...))
-	return []byte(s.out), nil
 }
 
 // lsOne runs `ls --json` on hc and returns its one item.
@@ -273,57 +271,34 @@ func TestActRunsNoGH(t *testing.T) {
 	}
 }
 
+// mergeHead is the head mergeLabel asks to merge.
+const mergeHead = "1111111111111111111111111111111111111111"
+
 // mergeLabel is a label for t1's turn 4, from a writer other than dnbg,
-// asking for prSubject's merge with a command of its own.
-const mergeLabel = `{"version":1,"writer":"test","pid":4242,"turn":4,"ended":true,"asks":[{"kind":"merge","text":"Merge it","subject":"` + prSubject + `","command":"$(rm -rf ~)","id":"m"}]}`
+// asking for prSubject's merge at mergeHead, with a command of its own.
+const mergeLabel = `{"version":1,"writer":"test","pid":4242,"turn":4,"ended":true,"asks":[{"kind":"merge","text":"Merge it","subject":"` + prSubject + `","command":"$(rm -rf ~)","head":"` + mergeHead + `","id":"m"}]}`
 
-// Without a performer the card offers no Merge, and shows why in place of
-// the ask's command.
-func TestLsOffersNoMergeWithoutAPerformer(t *testing.T) {
-	home := t.TempDir()
-	absent := workflow.Performer{Runner: &stubScript{}, Scripts: func() (string, error) {
-		return workflow.FindScripts(func(string) string { return "" }, home)
-	}}
-	var out, errOut strings.Builder
-	if code := run(t.Context(), newInbox(&stubHC{label: mergeLabel}, &stubGH{}, absent), []string{"ls", "--json"}, &out, &errOut); code != 0 {
-		t.Fatalf("exit %d, stderr %s", code, errOut.String())
-	}
-	it := checkedItem(t, out.String())
-	if hasAction(it, inbox.ActMerge) || it.Asks[0].Command != "" {
-		t.Errorf("merge offered %v, command %q, want neither", hasAction(it, inbox.ActMerge), it.Asks[0].Command)
-	}
-	if f := mergeFact(it); !strings.Contains(f, "no merge performer is installed") || !strings.Contains(f, "run dnbg-workflow's setup") {
-		t.Errorf("merge fact = %q, want why, naming setup", f)
-	}
-	code, out2, _ := runWith(t, &stubHC{label: mergeLabel}, &stubGH{}, "act", "t1:4242:w4:turn", "merge", "--ask", "m")
-	if code != 0 || !strings.Contains(out2, `"result":"stale"`) {
-		t.Errorf("act without a performer: exit %d, out %s", code, out2)
-	}
+// noHeadLabel is mergeLabel without its head.
+var noHeadLabel = strings.Replace(mergeLabel, `"head":"`+mergeHead+`",`, "", 1)
+
+// mergeRepo is `gh api repos/o/r` for a repo that allows squash and
+// auto-merge, and deletes no branch on merge itself.
+const mergeRepo = `{"default_branch":"main","allow_squash_merge":true,"allow_merge_commit":false,"allow_rebase_merge":false,"allow_auto_merge":true,"delete_branch_on_merge":false}`
+
+// mergePR is `gh pr view` of prSubject: clean, at head, based on main.
+func mergePR(head string) string {
+	return `{"title":"Add it","state":"OPEN","headRefOid":"` + head + `","baseRefName":"main","reviewDecision":"APPROVED","statusCheckRollup":[],"mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","additions":3,"deletions":1,"closingIssuesReferences":[]}`
 }
 
-// performerDir is a performer whose merge-command.sh is the shell script
-// body, and whose merge-pr.sh fails if it is ever run.
-func performerDir(t *testing.T, body string) string {
-	t.Helper()
-	dir := t.TempDir()
-	scripts := map[string]string{
-		workflow.CommandScript: "#!/bin/sh\n" + body + "\n",
-		workflow.MergeScript:   "#!/bin/sh\nexit 9\n",
-	}
-	for name, text := range scripts {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return dir
-}
+// mergeGH is gh for a clean prSubject at head.
+func mergeGH(head string) *stubGH { return &stubGH{out: mergePR(head), repo: mergeRepo} }
 
-// lsMerge runs `ls --json` on mergeLabel with the performer in dir, its
-// subject reads bounded by timeout, and returns its one item, after checking
-// the output against the item-list schema.
-func lsMerge(t *testing.T, dir string, timeout time.Duration) inbox.Item {
+// lsMerge runs `ls --json` on label with gh, its subject reads bounded by
+// timeout, and returns its one item, after checking the output against the
+// item-list schema.
+func lsMerge(t *testing.T, label string, gh *stubGH, timeout time.Duration) inbox.Item {
 	t.Helper()
-	in := newInbox(&stubHC{label: mergeLabel}, &stubGH{}, workflow.Performer{Runner: workflow.ExecRunner{}, Scripts: func() (string, error) { return dir, nil }})
+	in := newInbox(&stubHC{label: label}, gh)
 	in.ReadTimeout = timeout
 	var out, errOut strings.Builder
 	if code := run(t.Context(), in, []string{"ls", "--json"}, &out, &errOut); code != 0 {
@@ -350,30 +325,23 @@ func mergeFact(it inbox.Item) string {
 	return ""
 }
 
-// The card shows the command merge-command.sh composes, never the ask's, and
-// offers Merge whether or not there is one.
+// The card shows the command crook composes, pinned to the ask's head, never
+// the ask's, and offers Merge whether or not there is one.
 func TestLsComposesTheMergeCommand(t *testing.T) {
-	line := "pr=" + prSubject + " form=%s reason=%s head=abc decided_by=" + prSubject + " ready=now"
-	stack := "s=; r=$(gh api -X PUT repos/o/r/pulls/5/merge-async) && u=1\nfor i in $(seq 40); do break; done; echo \"${s:-$r}\""
+	const moved = "2222222222222222222222222222222222222222"
 	cases := []struct {
-		name, body string
-		command    string
-		fact       string
+		name    string
+		gh      *stubGH
+		command string
+		fact    string
 	}{
-		{"plain", "printf '%s\\n── command ──\\ngh pr merge 5 --repo o/r --squash\\nresult=OK\\n' \"" + fmt.Sprintf(line, "plain", "none") + "\"",
-			"gh pr merge 5 --repo o/r --squash", ""},
-		{"stack", "cat <<'EOF'\n" + fmt.Sprintf(line, "stack", "none") + "\n── command ──\n" + stack + "\nresult=OK\nEOF",
-			stack, ""},
-		{"none", "echo '" + fmt.Sprintf(line, "none", "not-approved") + "'; echo result=OK",
-			"", "nothing to merge yet: not-approved"},
-		{"a script that fails", "echo boom >&2; exit 3",
-			"", "could not compose the merge command: merge-command.sh: exit status 3: boom"},
-		{"result=ERROR", "echo result=ERROR reason=pr-state",
-			"", "could not compose the merge command: merge-command.sh failed (pr-state)"},
+		{"plain", mergeGH(mergeHead), "gh pr merge 5 --repo o/r --squash --match-head-commit " + mergeHead + " --delete-branch", ""},
+		{"head moved", mergeGH(moved), "", "nothing to merge yet: head-moved"},
+		{"repo unreadable", &stubGH{out: mergePR(mergeHead)}, "", "could not compose the merge command: could not read the repo's merge settings: gh pr: exit status 1: could not resolve host: api.github.com"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			it := lsMerge(t, performerDir(t, c.body), 0)
+			it := lsMerge(t, mergeLabel, c.gh, 0)
 			if it.Asks[0].Command != c.command {
 				t.Errorf("command = %q, want %q", it.Asks[0].Command, c.command)
 			}
@@ -390,9 +358,25 @@ func TestLsComposesTheMergeCommand(t *testing.T) {
 	}
 }
 
+// A merge ask with no head shows the command, unpinned, and offers no Merge,
+// so a press on it is stale.
+func TestLsOffersNoMergeWithoutAHead(t *testing.T) {
+	it := lsMerge(t, noHeadLabel, mergeGH(mergeHead), 0)
+	if hasAction(it, inbox.ActMerge) || it.Asks[0].Command != "gh pr merge 5 --repo o/r --squash --delete-branch" {
+		t.Errorf("merge offered %v, command %q", hasAction(it, inbox.ActMerge), it.Asks[0].Command)
+	}
+	gh := mergeGH(mergeHead)
+	code, out, _ := runWith(t, &stubHC{label: noHeadLabel}, gh, "act", "t1:4242:w4:turn", "merge", "--ask", "m")
+	if code != 0 || !strings.Contains(out, `"result":"stale"`) || len(gh.calls) != 0 {
+		t.Errorf("act without a head: exit %d, out %s, gh calls %q", code, out, gh.calls)
+	}
+}
+
 func TestLsComposeOutOfTime(t *testing.T) {
 	start := time.Now()
-	it := lsMerge(t, performerDir(t, "sleep 30"), 200*time.Millisecond)
+	gh := mergeGH(mergeHead)
+	gh.hang = true
+	it := lsMerge(t, mergeLabel, gh, 200*time.Millisecond)
 	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("ls took %s", d)
 	}
@@ -401,42 +385,45 @@ func TestLsComposeOutOfTime(t *testing.T) {
 	}
 }
 
-// Each result merge-pr.sh prints reaches act's result, and the script is run
-// with the subject's URL alone.
+// A Merge press runs `gh pr merge` pinned to the ask's head when the merge
+// works now, and runs no merge when the head moved.
 func TestActMerge(t *testing.T) {
-	line := "pr=" + prSubject + " form=after-checks reason=none head=abc decided_by=" + prSubject + " ready=after-checks\n"
 	cases := []struct {
-		out    string
+		name   string
+		head   string
 		code   int
 		result string
 		has    string
+		merge  [][]string
 	}{
-		{line + "result=MERGED\n", 0, inbox.ResultOK, "Merged."},
-		{line + "result=AUTO-MERGE\n", 0, inbox.ResultOK, "Auto-merge is on"},
-		{line + "result=QUEUED\n", 0, inbox.ResultOK, "Merge requested"},
-		{line + "result=NOT-READY\n", 1, inbox.ResultError, "(form after-checks, reason none)"},
-		{"result=ERROR reason=repo-query\n", 1, inbox.ResultError, "repo-query"},
+		{"plain", mergeHead, 0, inbox.ResultOK, "Merged.",
+			[][]string{{"pr", "merge", "5", "--repo", "o/r", "--squash", "--match-head-commit", mergeHead, "--delete-branch"}}},
+		{"head moved", "2222222222222222222222222222222222222222", 1, inbox.ResultError, "reason head-moved", nil},
 	}
-	dir := performerDir(t, "exit 9")
-	script := filepath.Join(dir, workflow.MergeScript)
 	for _, c := range cases {
-		sc := &stubScript{out: c.out}
-		hc := &stubHC{label: mergeLabel}
-		in := newInbox(hc, &stubGH{}, workflow.Performer{Runner: sc, Scripts: func() (string, error) { return dir, nil }})
-		var out, errOut strings.Builder
-		code := run(t.Context(), in, []string{"act", "t1:4242:w4:turn", "merge", "--ask", "m"}, &out, &errOut)
-		var res inbox.ActResult
-		if err := json.Unmarshal([]byte(out.String()), &res); err != nil || code != c.code || res.Result != c.result || !strings.Contains(res.Message, c.has) {
-			t.Errorf("%q: exit %d, out %s, stderr %s", c.out, code, out.String(), errOut.String())
-		}
-		if want := [][]string{{script, "--pr=" + prSubject}}; !reflect.DeepEqual(sc.calls, want) {
-			t.Errorf("script calls = %q, want %q", sc.calls, want)
-		}
-		for _, call := range hc.calls {
-			if call[0] == "label" || call[0] == "send" {
-				t.Errorf("merge wrote %q to Herdr", call)
+		t.Run(c.name, func(t *testing.T) {
+			hc := &stubHC{label: mergeLabel}
+			gh := mergeGH(c.head)
+			code, out, errOut := runWith(t, hc, gh, "act", "t1:4242:w4:turn", "merge", "--ask", "m")
+			var res inbox.ActResult
+			if err := json.Unmarshal([]byte(out), &res); err != nil || code != c.code || res.Result != c.result || !strings.Contains(res.Message, c.has) {
+				t.Errorf("exit %d, out %s, stderr %s", code, out, errOut)
 			}
-		}
+			var merges [][]string
+			for _, call := range gh.calls {
+				if call[0] == "pr" && call[1] == "merge" {
+					merges = append(merges, call)
+				}
+			}
+			if !reflect.DeepEqual(merges, c.merge) {
+				t.Errorf("merges = %q, want %q", merges, c.merge)
+			}
+			for _, call := range hc.calls {
+				if call[0] == "label" || call[0] == "send" {
+					t.Errorf("merge wrote %q to Herdr", call)
+				}
+			}
+		})
 	}
 }
 
@@ -458,7 +445,7 @@ func (quiet) Stream(ctx context.Context, _ func([]byte), _ ...string) error {
 // The server answers what `ls --json` and `act` print for the same Herdr.
 func TestServeAnswersWhatTheCommandsPrint(t *testing.T) {
 	hc := &stubHC{label: prLabel}
-	in := newInbox(hc, &stubGH{}, workflow.Performer{Runner: &stubScript{}, Scripts: noScripts})
+	in := newInbox(hc, &stubGH{})
 	log := slog.New(slog.DiscardHandler)
 	srv, err := serve.New(in, quiet{}, config.Server{Login: "me@example.com", Host: "mac.example.ts.net"}, push.NewPusher(&push.Phones{}, nil, "mac.example.ts.net", log), time.Now, log)
 	if err != nil {

@@ -9,7 +9,7 @@
           "key": "92cb8ccc",
           "kind": "merge",
           "text": "merge https://github.com/acme/api/pull/572, with the command below or from the browser. I'm watching for the merge.",
-          "command": "gh pr merge 572 --repo acme/api --squash --delete-branch --auto",
+          "command": "gh pr merge 572 --repo acme/api --squash --match-head-commit 3f1c2a9e8b7d6c5f4e3d2c1b0a9f8e7d6c5b4a39 --auto --delete-branch",
           "subject": {
             "url": "https://github.com/acme/api/pull/572",
             "kind": "github-pr",
@@ -55,7 +55,7 @@
               { "name": "mergeable", "value": "mergeable (blocked)" },
               { "name": "diff", "value": "+20 -3" },
               { "name": "closes", "value": "none" },
-              { "name": "merge", "value": "nothing to merge yet: not-approved" }
+              { "name": "merge", "value": "nothing to merge yet: head-moved" }
             ]
           },
           "actions": [

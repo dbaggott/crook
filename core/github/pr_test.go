@@ -160,3 +160,16 @@ func TestFactsUnreadablePR(t *testing.T) {
 		}
 	}
 }
+
+// Every variable gh takes a token from is left out of its environment, and
+// nothing else is.
+func TestIsToken(t *testing.T) {
+	for kv, want := range map[string]bool{
+		"GH_TOKEN=x": true, "GITHUB_TOKEN=x": true, "GH_ENTERPRISE_TOKEN=x": true, "GITHUB_ENTERPRISE_TOKEN=": true,
+		"GH_TOKEN_X=x": false, "PATH=/bin": false, "GH_HOST=github.com": false,
+	} {
+		if got := isToken(kv); got != want {
+			t.Errorf("isToken(%q) = %v, want %v", kv, got, want)
+		}
+	}
+}

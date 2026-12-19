@@ -1,7 +1,6 @@
 // Package config names dnbg-inbox's files on this machine, and reads the one
-// that says how it is set up. The core writes none of that one: dnbg-workflow's
-// scripts/record-merge-performer.sh and install-inbox.sh each
-// write their own keys and keep the rest.
+// that says how it is set up. The core writes none of that one:
+// install-inbox.sh writes its own keys and keeps the rest.
 package config
 
 import (
@@ -24,8 +23,6 @@ var PhonesFile = filepath.Join("dnbg-inbox", "phones.json")
 
 // Config is the config file. A key nobody has recorded is empty.
 type Config struct {
-	// Performer is the merge performer's directory.
-	Performer string `json:"performer"`
 	// Server is who may use this machine's inbox server, and where.
 	Server Server `json:"server"`
 }

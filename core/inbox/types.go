@@ -93,6 +93,8 @@ type Ask struct {
 	Subject *Subject `json:"subject,omitempty"`
 	// Actions are the buttons of this ask alone.
 	Actions []Action `json:"actions"`
+	// head is the label's head: the only commit Merge merges.
+	head string
 }
 
 // SubjectGitHubPR is the subject kind of a GitHub pull request.
@@ -169,6 +171,9 @@ type LabelAsk struct {
 	Options []string `json:"options,omitempty"`
 	Subject string   `json:"subject,omitempty"`
 	Command string   `json:"command,omitempty"`
+	// Head is the SHA of the pull request head the writer judged ready to
+	// merge, on a merge ask.
+	Head string `json:"head,omitempty"`
 	// ID is the writer's own key for the ask, if it gave one.
 	ID string `json:"id,omitempty"`
 }
