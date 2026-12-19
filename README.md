@@ -293,8 +293,9 @@ To install it, on a phone with Android 12 or later, signed in to your tailnet:
 2. Open the app, type a machine's full Tailscale name, such as
    `mac.tail1234.ts.net`, and press Add. The Machines tab, at the bottom,
    adds, edits and removes more, and says how each machine is doing: its
-   icon has a bar for each machine, green when up and grey when it can't be
-   reached, and the tab says why and when it is tried again. Tap a machine to
+   icon has a bar for each machine: green when up, amber when it answers but
+   serves no cards, as when the server is stopped or can't read Herdr, and
+   grey when it can't be reached. The tab says why, and when it is tried again. Tap a machine to
    try it now. Allow notifications when Android asks.
 
 To update it, install the newest release the same way. It installs over the
