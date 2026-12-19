@@ -10,10 +10,11 @@ import kotlinx.serialization.json.JsonObject
 
 /**
  * What outlives the app: the machines, each with its last cards, what the
- * operator did not get through, and their snoozes, and the hosts of the
- * removed machines that have yet to drop this phone.
+ * operator did not get through, their snoozes and their presence, the hosts of
+ * the removed machines that have yet to drop this phone, and when the app was
+ * last in front.
  */
-data class Saved(val machines: List<SavedMachine> = emptyList(), val removed: Set<String> = emptySet())
+data class Saved(val machines: List<SavedMachine> = emptyList(), val removed: Set<String> = emptySet(), val opened: Long = 0)
 
 data class SavedMachine(
     val host: String,
@@ -21,6 +22,7 @@ data class SavedMachine(
     val readAt: Long? = null,
     val unsent: List<Unsent> = emptyList(),
     val snoozes: List<Snooze> = emptyList(),
+    val presence: Presence? = null,
 )
 
 class Store(private val file: File) {
@@ -29,7 +31,7 @@ class Store(private val file: File) {
      * that the machines can still be read after the protocol changed.
      */
     @Serializable
-    private data class Stored(val machines: List<StoredMachine>, val removed: Set<String> = emptySet())
+    private data class Stored(val machines: List<StoredMachine>, val removed: Set<String> = emptySet(), val opened: Long = 0)
 
     @Serializable
     private data class StoredMachine(
@@ -39,6 +41,7 @@ class Store(private val file: File) {
         val unsent: List<Unsent> = emptyList(),
         /** Each snooze holds a card, so each is decoded on its own, as [cards] is. */
         val snoozes: List<JsonElement> = emptyList(),
+        val presence: Presence? = null,
     )
 
     /** What was saved, without the cards an earlier version of the app wrote that this one can't read. */
@@ -46,15 +49,16 @@ class Store(private val file: File) {
         if (!file.exists()) return Saved()
         val stored = wire.decodeFromString(Stored.serializer(), file.readText())
         return Saved(
-            stored.machines.map { (host, cards, readAt, unsent, snoozes) ->
+            stored.machines.map { (host, cards, readAt, unsent, snoozes, presence) ->
                 val list = try {
                     cards?.let(::parseItemList)
                 } catch (_: SerializationException) {
                     null
                 }
-                SavedMachine(host, list, readAt.takeIf { list != null }, unsent, snoozes.mapNotNull(::snoozeOf))
+                SavedMachine(host, list, readAt.takeIf { list != null }, unsent, snoozes.mapNotNull(::snoozeOf), presence)
             },
             stored.removed,
+            stored.opened,
         )
     }
 
@@ -62,10 +66,11 @@ class Store(private val file: File) {
     @Synchronized
     fun save(saved: Saved) {
         val stored = Stored(
-            saved.machines.map { (host, list, readAt, unsent, snoozes) ->
-                StoredMachine(host, list?.let { wire.encodeToString(ItemList.serializer(), it) }, readAt, unsent, snoozes.map { wire.encodeToJsonElement(Snooze.serializer(), it) })
+            saved.machines.map { (host, list, readAt, unsent, snoozes, presence) ->
+                StoredMachine(host, list?.let { wire.encodeToString(ItemList.serializer(), it) }, readAt, unsent, snoozes.map { wire.encodeToJsonElement(Snooze.serializer(), it) }, presence)
             },
             saved.removed,
+            saved.opened,
         )
         file.replace(wire.encodeToString(Stored.serializer(), stored))
     }

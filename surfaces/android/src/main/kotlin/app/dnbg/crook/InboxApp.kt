@@ -31,7 +31,9 @@ class InboxApp : Application(), CoroutineScope by MainScope() {
 
     val settings by lazy { SettingsStore(File(filesDir, "settings.json")) }
 
-    val notifications by lazy { Notifications(this, settings = { settings.settings.value }) }
+    val notifications by lazy {
+        Notifications(this, settings = { settings.settings.value }, quietUntil = { inbox.quietUntil() }, wakeAt = { QuietWorker.start(this, it) })
+    }
 
     val inbox by lazy {
         val http = OkHttpClient()
@@ -99,13 +101,14 @@ class InboxApp : Application(), CoroutineScope by MainScope() {
 
 /**
  * Applies [event] to the machine it names, and ignores one from a machine the
- * app does not have. With the app in front, an event makes it read that
- * machine's list at once, in [scope], and a card notifies only if that read
- * fails.
+ * app does not have. With the app in front, an event about the cards makes it
+ * read that machine's list at once, in [scope], and a card notifies only if
+ * that read fails.
  */
 fun receive(event: Event, inbox: Inbox, notifications: Notifications, scope: CoroutineScope) {
     val host = inbox.machines.value.find { it.host.equals(event.machine, ignoreCase = true) }?.host ?: return
     inbox.heard(host, event)
+    if (event.kind == Event.PRESENCE) return notifications.settleQuiet()
     val snoozed = { inbox.machines.value.find { it.host == host }?.snoozes?.find { it.agent == event.about } }
     if (!inbox.inFront(host)) return notifications.apply(host, event, snoozed())
     scope.launch {
@@ -144,6 +147,27 @@ class SnoozeWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
                 OneTimeWorkRequestBuilder<SnoozeWorker>()
                     .setInputData(workDataOf(HOST to host, CARD to card))
                     .setInitialDelay(maxOf(0, until - System.currentTimeMillis()), TimeUnit.MILLISECONDS)
+                    .build(),
+            )
+        }
+    }
+}
+
+/** Settles the quiet when the machines' presence ends it without a word, which no event says. */
+class QuietWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+    override suspend fun doWork(): Result {
+        (applicationContext as InboxApp).notifications.settleQuiet()
+        return Result.success()
+    }
+
+    companion object {
+        /** Settles the quiet at [at], in Unix milliseconds, in place of any time asked for before. */
+        fun start(context: Context, at: Long) {
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                "quiet",
+                ExistingWorkPolicy.REPLACE,
+                OneTimeWorkRequestBuilder<QuietWorker>()
+                    .setInitialDelay(maxOf(0, at - System.currentTimeMillis()), TimeUnit.MILLISECONDS)
                     .build(),
             )
         }

@@ -101,12 +101,12 @@ data class ActRequest(
 @Serializable
 data class ActResult(val version: Int, val result: String, val message: String? = null)
 
-/** What a push holds: one change to one machine's cards. */
+/** What a push holds: one change to one machine's cards, or whether someone is at the machine. */
 @Serializable
 data class Event(
     val version: Int,
     val machine: String,
-    /** When the server began to compute the list it came from, in Unix milliseconds. */
+    /** When the server began to compute the list it came from, or for a [PRESENCE], when it read the machine's input, in Unix milliseconds. */
     val time: Long,
     val kind: String,
     /** For a [CARD]: the agent's card, cut short to fit. */
@@ -116,8 +116,11 @@ data class Event(
     /** For [CURRENT]: the agents that have a card, and those that could not be read. */
     val agents: List<String> = emptyList(),
     val unread: List<String> = emptyList(),
+    /** For a [PRESENCE]: whether someone is at the machine, and if so, until when unless renewed. */
+    val present: Boolean? = null,
+    val until: Long? = null,
 ) {
-    /** The agent it is about, or null for a [CURRENT]. */
+    /** The agent it is about, or null for a [CURRENT] or a [PRESENCE]. */
     val about: String? get() = card?.agent?.address ?: agent
 
     companion object {
@@ -125,6 +128,7 @@ data class Event(
         const val GONE = "gone"
         const val CURRENT = "current"
         const val FACTS = "facts"
+        const val PRESENCE = "presence"
     }
 }
 

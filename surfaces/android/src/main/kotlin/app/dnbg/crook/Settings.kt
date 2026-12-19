@@ -34,6 +34,8 @@ data class MachineSettings(val alerts: Map<Category, Alert> = emptyMap(), val so
  * machine's own, else [sound]. A sound is the URI of one Android can play,
  * null for Android's default notification sound. [snooze] is how long a
  * swipe's or a notification's Snooze lasts, in milliseconds.
+ * [quietAtComputer] has cards post silently while a machine says someone is
+ * at it.
  */
 @Serializable
 data class Settings(
@@ -44,6 +46,7 @@ data class Settings(
     val swipeRight: Swipe = Swipe.SNOOZE,
     val swipeLeft: Swipe = Swipe.DISMISS,
     val snooze: Long = 20 * MINUTE,
+    val quietAtComputer: Boolean = true,
 ) {
     // A category the saved settings predate sounds.
     fun alertOf(category: Category): Alert = alerts[category] ?: Alert.SOUND
