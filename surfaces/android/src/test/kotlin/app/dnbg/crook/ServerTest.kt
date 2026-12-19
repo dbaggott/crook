@@ -1,9 +1,13 @@
 package app.dnbg.crook
 
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.ConnectException
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -109,15 +113,29 @@ class ServerTest {
     }
 
     @Test
-    fun `a list that can't be read says whether the machine answered`() {
-        fun failure(response: MockResponse?): IOException {
+    fun `a list that can't be read says where it broke`() {
+        fun fault(response: MockResponse?): Fault {
             if (response == null) web.close() else web.enqueue(response)
-            return assertThrows(IOException::class.java) { runBlocking { server.cards() } }
+            return assertThrows(IOException::class.java) { runBlocking { server.cards() } }.fault
         }
-        assertTrue(failure(answer(502, "")) is NotServing)
-        assertTrue(failure(answer(503, """{"version":2,"result":"error","message":"could not reach Herdr"}""")) is NotServing)
-        assertTrue(failure(answer(200, "<html>")) is NotServing)
-        assertFalse(failure(null) is NotServing)
+        assertEquals(Fault.SERVER, fault(answer(502, "")))
+        assertEquals(Fault.HERDR, fault(answer(503, """{"version":2,"result":"error","message":"could not reach Herdr"}""")))
+        assertEquals(Fault.REFUSED, fault(answer(403, """{"version":2,"result":"error","message":"refused: not the operator's Tailscale login"}""")))
+        assertEquals(Fault.VERSION, fault(answer(404, """{"version":1,"result":"error","message":"no request GET /v2/cards"}""")))
+        assertEquals(Fault.STRANGER, fault(answer(200, "<html>")))
+        assertEquals(Fault.STRANGER, fault(answer(404, "not found")))
+        assertEquals(Fault.UNPUBLISHED, fault(null))
+    }
+
+    @Test
+    fun `a failure with no answer says whether the name resolved and whether anything answered in time`() {
+        fun failed(cause: Exception) = IOException("failed", cause)
+        assertEquals(Fault.NAME, failed(UnknownHostException("nope.ts.net")).fault)
+        assertEquals(Fault.SILENT, SocketTimeoutException("connect timed out").fault)
+        assertEquals(Fault.SILENT, InterruptedIOException("timeout").fault)
+        assertEquals(Fault.UNPUBLISHED, failed(ConnectException("Connection refused")).fault)
+        assertEquals(Fault.UNKNOWN, failed(ConnectException("Network is unreachable")).fault)
+        assertEquals(Fault.UNKNOWN, IOException("closed").fault)
     }
 
     // OkHttp would repeat the request after each of these by itself.

@@ -151,7 +151,7 @@ class InboxTest {
         inbox.refresh()
         val failed = inbox.until { all -> all.any { it.link is Link.Failed } }
         val cremini = failed.first { it.host == "cremini" }
-        assertEquals(Link.Failed("could not reach Herdr", answered = true), cremini.link)
+        assertEquals(Link.Failed("could not reach Herdr", Fault.HERDR), cremini.link)
         assertEquals(1_000L, cremini.readAt)
         assertFalse(failed.card("turn", "cremini").enabled)
         assertTrue(failed.card("turn", "enoki").enabled)
@@ -161,8 +161,8 @@ class InboxTest {
         inbox.refresh()
         val gone = inbox.until { all -> all.first { it.host == "enoki" }.readAt == 2_000L && all.first { it.host == "cremini" }.link != cremini.link }
         assertEquals(1_000L, gone.first { it.host == "cremini" }.readAt)
-        // No answer at all: the machine itself can't be reached.
-        assertEquals(false, (gone.first { it.host == "cremini" }.link as Link.Failed).answered)
+        // Nothing listens at the port any more: the machine refuses the connection.
+        assertEquals(Fault.UNPUBLISHED, (gone.first { it.host == "cremini" }.link as Link.Failed).fault)
         assertTrue(gone.card("turn", "enoki").enabled)
     }
 

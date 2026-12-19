@@ -390,8 +390,32 @@ class ScreenTest {
         for (label in listOf("Merge", "Jump")) screen.onNodeWithText(label).assertIsNotEnabled()
         screen.onNodeWithContentDescription("Dismiss").assertIsNotEnabled()
         icon("Machines")
-        screen.onNodeWithText("Unable to resolve host · last read", substring = true).assertIsDisplayed()
-        screen.onNodeWithText("retrying in 40s", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("Unreachable · retrying in 40s").assertIsDisplayed()
+        screen.onNodeWithText("Unable to resolve host").assertDoesNotExist()
+        icon("Help")
+        screen.onNodeWithText("Unable to resolve host").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a failing machine's help marks what is up, what is down, and what can't be told, and says where to look`() {
+        show("item-list.json", "turn") { it.copy(link = Link.Failed("HTTP 502", Fault.SERVER)) }
+        icon("Machines")
+        screen.onNodeWithContentDescription("Help").assertIsDisplayed()
+        screen.onNodeWithText("crook's server running on the machine").assertDoesNotExist()
+        icon("Help")
+        screen.onNodeWithContentDescription("Tailscale configured to publish crook's server: up").assertIsDisplayed()
+        screen.onNodeWithContentDescription("crook's server running on the machine: down").assertIsDisplayed()
+        screen.onNodeWithContentDescription("Herdr running on the machine: unknown").assertIsDisplayed()
+        screen.onNodeWithText("install.sh --serve", substring = true).assertIsDisplayed()
+        icon("Hide help")
+        screen.onNodeWithText("HTTP 502").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a machine that is up has no help`() {
+        show("item-list.json", "turn")
+        icon("Machines")
+        screen.onNodeWithContentDescription("Help").assertDoesNotExist()
     }
 
     @Test
@@ -470,19 +494,19 @@ class ScreenTest {
         screen.waitForIdle()
         screen.onNodeWithText("cremini", substring = true).assertDoesNotExist()
         tab("1 up, 1 unreachable")
-        machines = machines.map { if (it.host == "cremini.ts.net") it.copy(link = Link.Failed("HTTP 502", answered = true)) else it }
+        machines = machines.map { if (it.host == "cremini.ts.net") it.copy(link = Link.Failed("HTTP 502", Fault.SERVER)) else it }
         screen.waitForIdle()
         tab("1 up, 1 not serving")
     }
 
     @Test
     fun `a machine that answers but not with its cards is listed online, and says why`() {
-        show("item-list.json", "turn") { it.copy(link = Link.Failed("HTTP 502", answered = true)) }
+        show("item-list.json", "turn") { it.copy(link = Link.Failed("HTTP 502", Fault.SERVER)) }
         screen.onNodeWithText("enoki not serving · as of", substring = true).assertIsDisplayed()
         icon("Machines")
         screen.onNodeWithText("Online").assertIsDisplayed()
         screen.onNodeWithText("Offline").assertDoesNotExist()
-        screen.onNodeWithText("HTTP 502", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("Not serving").assertIsDisplayed()
     }
 
     @Test

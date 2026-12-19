@@ -295,15 +295,17 @@ To install it, on a phone with Android 12 or later, signed in to your tailnet:
    adds, edits and removes more, and says how each machine is doing: its
    icon has a bar for each machine: green when up, amber when it answers but
    serves no cards, as when the server is stopped or can't read Herdr, and
-   grey when it can't be reached. The tab says why, and when it is tried again. Tap a machine to
-   try it now. Allow notifications when Android asks.
+   grey when it can't be reached. The tab says when a failing machine is tried
+   again, and its help button lists what the machine needs, from Tailscale on
+   the phone to Herdr on the machine, marks the likely break, and shows the
+   error. Tap a machine to try it now. Allow notifications when Android asks.
 
 To update it, install the newest release the same way. It installs over the
 old one and keeps your machines.
 
 A machine the app can't reach keeps its last cards, marked with the time
 they were read, and with their buttons off; the Machines tab says why the
-request failed. Jump opens the
+request failed, in the machine's help. Jump opens the
 Herdr app and says which agent to look for, since Herdr has no link to one
 agent. The app never sends a press again by itself: when the answer is lost, it
 says so, and the card's buttons come back once the machine's list shows that the
