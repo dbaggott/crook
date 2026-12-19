@@ -32,7 +32,8 @@ sealed interface Outcome {
 interface Server {
     /**
      * The machine's cards, with their facts read again when [fresh]. Throws
-     * [IOException], whose message is for the operator, when they can't be read.
+     * [IOException], whose message is for the operator, when they can't be read:
+     * [NotServing] when the machine answered, but not with them.
      */
     suspend fun cards(fresh: Boolean = false): ItemList
 
@@ -70,11 +71,11 @@ class HttpServer(private val base: HttpUrl, client: OkHttpClient = OkHttpClient(
 
     override suspend fun cards(fresh: Boolean): ItemList {
         val (status, body) = listClient.newCall(request("v2/cards", fresh).build()).answer()
-        if (status != 200) throw IOException(errorMessage(status, body))
+        if (status != 200) throw NotServing(errorMessage(status, body))
         return try {
             parseItemList(body)
         } catch (e: SerializationException) {
-            throw IOException("Unreadable answer: ${e.message}", e)
+            throw NotServing("Unreadable answer: ${e.message}", e)
         }
     }
 
@@ -146,6 +147,13 @@ private class OnceBody(json: String) : RequestBody() {
 }
 
 /** The failure in words: some exceptions have no message. */
+/**
+ * The machine answered, so it is up, but not with its cards: Tailscale's own
+ * error when the server is not running, or the server's when it can't read
+ * Herdr, refuses the phone, or is of another version.
+ */
+class NotServing(message: String, cause: Throwable? = null) : IOException(message, cause)
+
 fun IOException.text(): String = message ?: javaClass.simpleName
 
 private suspend fun Call.answer(): Pair<Int, String> = suspendCancellableCoroutine { waiting ->
