@@ -292,13 +292,17 @@ To install it, on a phone with Android 12 or later, signed in to your tailnet:
    browser to install apps when Android asks.
 2. Open the app, type a machine's full Tailscale name, such as
    `mac.tail1234.ts.net`, and press Add. The Machines tab, at the bottom,
-   adds and removes more, and says how each machine is doing. Allow notifications when Android asks.
+   adds, edits and removes more, and says how each machine is doing: its
+   icon has a bar for each machine, green when up and grey when it can't be
+   reached, and the tab says why and when it is tried again. Tap a machine to
+   try it now. Allow notifications when Android asks.
 
 To update it, install the newest release the same way. It installs over the
 old one and keeps your machines.
 
-A machine the app can't reach keeps its last cards, with the time they were
-read and why the request failed, and with their buttons off. Jump opens the
+A machine the app can't reach keeps its last cards, marked with the time
+they were read, and with their buttons off; the Machines tab says why the
+request failed. Jump opens the
 Herdr app and says which agent to look for, since Herdr has no link to one
 agent. The app never sends a press again by itself: when the answer is lost, it
 says so, and the card's buttons come back once the machine's list shows that the
