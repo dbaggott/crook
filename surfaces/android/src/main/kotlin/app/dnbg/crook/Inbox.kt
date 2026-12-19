@@ -327,6 +327,14 @@ class Inbox(
         removed.update { it - host }
     }
 
+    /** Puts [to] in [host]'s place: a machine of its own, as if [host] were removed and [to] added there. */
+    fun replace(host: String, to: String) {
+        if (to == host) return
+        state.update { all -> all.filter { it.host != to }.map { if (it.host == host) Machine(to) else it } }
+        removed.update { it - to + if (pushes != null) setOf(host) else emptySet() }
+        pushes?.removed(host)
+    }
+
     /** Removes [host], which is asked to drop this phone whenever the app is in front until it has answered. */
     fun remove(host: String) {
         state.update { all -> all.filter { it.host != host } }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -124,6 +125,8 @@ fun InboxScreen(
     onAdd: (host: String) -> Unit,
     onRemove: (host: String) -> Unit,
     on: Handlers,
+    /** Puts the second host in the first's place. */
+    onReplace: (host: String, to: String) -> Unit = { _, _ -> },
     now: () -> Long = System::currentTimeMillis,
     /** Whether Android shows the app's notifications. */
     notifying: Boolean = true,
@@ -162,17 +165,15 @@ fun InboxScreen(
                         label = { Text("Inbox") },
                     )
                     val counts = Health.entries.associateWith { health -> machines.count { it.health == health } }.filterValues { it > 0 }
-                    val down = counts[Health.DOWN]
                     NavigationBarItem(
                         selected = showMachines,
                         onClick = { machinesTab = true },
                         icon = {
-                            // Only what needs the operator is marked: a machine down, or else one still connecting.
                             BadgedBox(badge = {
-                                if (down != null) {
-                                    Badge(containerColor = Health.DOWN.color, contentColor = Color.White) { Text("$down") }
-                                } else if (Health.CONNECTING in counts) {
-                                    Badge(containerColor = Health.CONNECTING.color)
+                                Row(Modifier.offset(x = 6.dp, y = (-4).dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    for (health in listOf(Health.UP, Health.UNREACHABLE)) {
+                                        if (health in counts) Box(Modifier.size(9.dp).background(health.color, CircleShape))
+                                    }
                                 }
                             }) { Icon(painterResource(R.drawable.machines), null) }
                         },
@@ -185,7 +186,7 @@ fun InboxScreen(
     ) { insets ->
         // The keyboard covers the bottom bar, so only what it rises above that bar pads the content.
         Box(Modifier.padding(insets).consumeWindowInsets(insets).imePadding().fillMaxSize()) {
-            if (showMachines) MachineList(machines, onAdd, onRemove, on.retry, now) else Queue(machines, cards, on, notifying)
+            if (showMachines) MachineList(machines, onAdd, onReplace, onRemove, on.retry, now) else Queue(machines, cards, on, notifying)
         }
     }
 }
@@ -197,21 +198,30 @@ const val SYNCING = "syncing"
 enum class Health(val word: String, val color: Color) {
     UP("up", Color(0xFF4CAF50)),
     CONNECTING("connecting", Color(0xFFFFC107)),
-    DOWN("down", Color(0xFFF44336)),
+    // A machine that is off may well be meant to be: grey, not an alarm.
+    UNREACHABLE("unreachable", Color(0xFF9E9E9E)),
 }
 
 val Machine.health: Health get() = when (link) {
     Link.Reachable -> Health.UP
     Link.Waiting -> Health.CONNECTING
-    is Link.Failed -> Health.DOWN
+    is Link.Failed -> Health.UNREACHABLE
 }
 
 /** What the Machines tab says of its machines, such as "2 up, 1 down". */
 fun countsText(counts: Map<Health, Int>) = counts.entries.joinToString(", ") { (health, count) -> "$count ${health.word}" }
 
 @Composable
-private fun MachineList(machines: List<Machine>, onAdd: (String) -> Unit, onRemove: (String) -> Unit, onRetry: (String) -> Unit, now: () -> Long) {
+private fun MachineList(
+    machines: List<Machine>,
+    onAdd: (String) -> Unit,
+    onReplace: (String, String) -> Unit,
+    onRemove: (String) -> Unit,
+    onRetry: (String) -> Unit,
+    now: () -> Long,
+) {
     var adding by rememberSaveable { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var removing by rememberSaveable { mutableStateOf<String?>(null) }
     // The countdown to each retry moves only while one waits.
     var clock by remember { mutableLongStateOf(now()) }
@@ -225,25 +235,23 @@ private fun MachineList(machines: List<Machine>, onAdd: (String) -> Unit, onRemo
     }
     LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
         items(machines, key = { it.host }) { machine ->
-            Row(
-                Modifier.fillMaxWidth().clickable(onClickLabel = "Retry") { onRetry(machine.host) }.padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(Modifier.size(12.dp).background(machine.health.color, CircleShape))
-                Column(Modifier.weight(1f)) {
-                    Text(machineName(machine.host), style = MaterialTheme.typography.titleMedium)
-                    Muted(machine.host)
-                    Muted(machineStatus(machine, clock))
-                }
-                TextButton(onClick = { removing = machine.host }) { Text("Remove") }
+            if (editing == machine.host) {
+                MachineForm(
+                    machine.host,
+                    "Save",
+                    onSave = { onReplace(machine.host, it); editing = null },
+                    onCancel = { editing = null },
+                    onRemove = { removing = machine.host },
+                )
+            } else {
+                MachineRow(machine, clock, onRetry = { onRetry(machine.host) }, onEdit = { editing = machine.host; adding = false })
             }
         }
         item {
             if (adding || machines.isEmpty()) {
-                AddMachine(onAdd = { onAdd(it); adding = false }, onCancel = { adding = false }.takeIf { machines.isNotEmpty() })
+                MachineForm("", "Add", onSave = { onAdd(it); adding = false }, onCancel = { adding = false }.takeIf { machines.isNotEmpty() })
             } else {
-                TextButton({ adding = true }, Modifier.padding(horizontal = 8.dp)) { Text("+ Add machine") }
+                TextButton({ adding = true; editing = null }, Modifier.padding(horizontal = 8.dp)) { Text("+ Add machine") }
             }
         }
     }
@@ -252,18 +260,39 @@ private fun MachineList(machines: List<Machine>, onAdd: (String) -> Unit, onRemo
             onDismissRequest = { removing = null },
             title = { Text("Remove ${machineName(host)}?") },
             text = { Text("Its cards leave the inbox, and it no longer notifies this phone.") },
-            confirmButton = { TextButton({ onRemove(host); removing = null }) { Text("Remove") } },
+            confirmButton = { TextButton({ onRemove(host); removing = null; editing = null }) { Text("Remove") } },
             dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
         )
     }
 }
 
-/** The field a machine is added by. [onCancel] is null when there is nothing to go back to. */
 @Composable
-private fun AddMachine(onAdd: (String) -> Unit, onCancel: (() -> Unit)?) {
-    var typed by rememberSaveable { mutableStateOf("") }
+private fun MachineRow(machine: Machine, now: Long, onRetry: () -> Unit, onEdit: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClickLabel = "Retry", onClick = onRetry).padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(12.dp).background(machine.health.color, CircleShape))
+        Column(Modifier.weight(1f)) {
+            Text(machineName(machine.host), style = MaterialTheme.typography.titleMedium)
+            Muted(machine.host)
+            Muted(machineStatus(machine, now))
+        }
+        TextButton(onClick = onEdit) { Text("Edit") }
+    }
+}
+
+/**
+ * The field a machine's address is typed in, starting at [initial]. [onCancel]
+ * is null when there is nothing to go back to, and [onRemove] when the machine
+ * is not added yet.
+ */
+@Composable
+private fun MachineForm(initial: String, save: String, onSave: (String) -> Unit, onCancel: (() -> Unit)?, onRemove: (() -> Unit)? = null) {
+    var typed by rememberSaveable { mutableStateOf(initial) }
     val host = hostOf(typed)
-    val add = { if (host != null) onAdd(host) }
+    val done = { if (host != null) onSave(host) }
     val focus = remember { FocusRequester() }
     if (onCancel != null) LaunchedEffect(Unit) { focus.requestFocus() }
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -272,20 +301,24 @@ private fun AddMachine(onAdd: (String) -> Unit, onCancel: (() -> Unit)?) {
             onValueChange = { typed = it },
             modifier = Modifier.fillMaxWidth().focusRequester(focus),
             singleLine = true,
-            label = { Text("Machine's Tailscale name") },
+            label = { Text("Address") },
             placeholder = { Text("mac.tail1234.ts.net") },
-            supportingText = { Text("Its full name, from the Tailscale app. The machine must run the inbox server.") },
+            supportingText = { Text("The machine's full Tailscale name, as copied from the Tailscale app. It must run the inbox server.") },
             keyboardOptions = KeyboardOptions(
                 capitalization = KeyboardCapitalization.None,
                 autoCorrectEnabled = false,
                 keyboardType = KeyboardType.Uri,
                 imeAction = ImeAction.Done,
             ),
-            keyboardActions = KeyboardActions(onDone = { add() }),
+            keyboardActions = KeyboardActions(onDone = { done() }),
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = add, enabled = host != null) { Text("Add") }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = done, enabled = host != null) { Text(save) }
             if (onCancel != null) TextButton(onCancel) { Text("Cancel") }
+            if (onRemove != null) {
+                Box(Modifier.weight(1f))
+                TextButton(onRemove) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+            }
         }
     }
 }

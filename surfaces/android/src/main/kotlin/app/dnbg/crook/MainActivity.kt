@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
                     inbox::add,
                     inbox::remove,
                     Handlers(inbox::press, inbox::draft, inbox::fill, snooze, inbox::dismiss, inbox::refreshed, inbox::refresh),
+                    onReplace = inbox::replace,
                     notifying = notifying,
                 )
             }
