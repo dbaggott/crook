@@ -56,10 +56,10 @@ jq '
   | walk(if type == "object" and .id? == "inbox-button" then .size = width | .content = button.content else . end)
 ' "$file" >"$tmp"
 if cmp -s "$tmp" <(jq . "$file"); then
-  echo "dock.sh: $name already shows crook"
+  echo "dock.sh: the layout $name already shows the crook mod"
 else
   mv "$tmp" "$file"
-  echo "dock.sh: docked crook in $name"
+  echo "dock.sh: docked the crook mod in the layout $name"
 fi
 
 herdr-app "do" layout.switch "$(jq -cn --arg n "$name" '{name: $n}')" >/dev/null

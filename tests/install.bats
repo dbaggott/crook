@@ -147,11 +147,11 @@ link() { readlink "$HERDR_APP_HOME/mods/crook"; }
   jq '(.. | objects | select(.id? == "inbox" or .id? == "inbox-button") | .content.mod) = "old"' "$file" > "$T/layout" && mv "$T/layout" "$file"
   run "$R/main/install.sh"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"docked crook in crook"* ]]
+  [[ "$output" == *"docked the crook mod in the layout crook"* ]]
   jq -e '[.. | objects | select(.content.mod? == "crook")] | length == 2' "$file"
   jq -e '[.. | objects | select(.id? == "inbox-button")] | length == 1' "$file"
   run "$R/main/install.sh"
-  [[ "$output" == *"crook already shows crook"* ]]
+  [[ "$output" == *"the layout crook already shows the crook mod"* ]]
 }
 
 @test "--here links the worktree's mod" {
