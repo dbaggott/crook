@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 2.1.1 — 2026-12-20
+
+- The Herdr mod keeps the banners of cards still in the inbox when Herdr's app restarts or the mod reloads, instead of removing every banner on its first fetch. A banner goes once its machine answers without its card, or Herdr no longer has that machine.
+
 ## 2.1.0 — 2026-12-20
 
 - The Herdr mod prints its version at the bottom right of its pane, and when no card is waiting shows the Android app's empty screen, its icon and line and how many machines did not answer.

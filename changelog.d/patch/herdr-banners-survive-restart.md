@@ -1,1 +1,0 @@
-- The Herdr mod keeps the banners of cards still in the inbox when Herdr's app restarts or the mod reloads, instead of removing every banner on its first fetch. A banner goes once its machine answers without its card, or Herdr no longer has that machine.
