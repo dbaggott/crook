@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 2.1.2 — 2026-12-20
+
+- In the Android app, a reply or press that was not sent no longer goes unnoticed when the inbox is scrolled down: a "Not sent" notice appears over the top of the list without moving any card, and tapping it scrolls up to what was not sent.
+
 ## 2.1.1 — 2026-12-20
 
 - The Herdr mod keeps the banners of cards still in the inbox when Herdr's app restarts or the mod reloads, instead of removing every banner on its first fetch. A banner goes once its machine answers without its card, or Herdr no longer has that machine.
