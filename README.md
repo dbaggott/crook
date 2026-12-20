@@ -148,8 +148,9 @@ crook self-upgrade
 It upgrades `crook` the way it was installed, with `brew upgrade` for a
 Homebrew copy, or the newest release's curl installer into the same folder,
 and then runs the new build's `crook setup`, the one on the login shell's
-`PATH`, exiting as that does. It refuses a `dev` build, and a copy that is
-neither Homebrew's nor in a `bin` folder you can write.
+`PATH`, exiting as that does. It refuses, before changing anything, a `dev`
+build, a copy that is neither Homebrew's nor in a `bin` folder you can write,
+and one that is not the `crook` on the login shell's `PATH`.
 
 #### Versions
 

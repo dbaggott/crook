@@ -76,7 +76,15 @@ func Run(ctx context.Context, env Env) int {
 		fmt.Fprintf(env.Err, "crook self-upgrade: %v\n", err)
 		return 1
 	}
-	r, err := env.route()
+	exe, err := filepath.EvalSymlinks(env.Executable)
+	if err != nil {
+		return failed(err)
+	}
+	r, err := env.route(exe)
+	if err != nil {
+		return failed(err)
+	}
+	crook, err := env.loginCrook(exe)
 	if err != nil {
 		return failed(err)
 	}
@@ -89,11 +97,7 @@ func Run(ctx context.Context, env Env) int {
 		return failed(err)
 	}
 	// The running process is the old build, carrying the old mod; the crook
-	// on the login shell's PATH is the one the upgrade replaced.
-	crook, ok := setup.Look(env.LoginPath, "crook")
-	if !ok {
-		return failed(errors.New("crook is not on your login shell's PATH; put the folder it is in on that PATH and run crook setup"))
-	}
+	// on the login shell's PATH now leads to the upgraded copy.
 	fmt.Fprintf(env.Out, "crook self-upgrade: running %s setup\n", crook)
 	code, err := env.run(ctx, nil, crook, "setup")
 	if err != nil {
@@ -102,13 +106,29 @@ func Run(ctx context.Context, env Env) int {
 	return code
 }
 
-func (env Env) route() (route, error) {
+// loginCrook is the crook on the login shell's PATH, which setup runs as
+// (D10), when it is the running copy exe, so that the setup after the
+// upgrade is the upgraded build's.
+func (env Env) loginCrook(exe string) (string, error) {
+	crook, ok := setup.Look(env.LoginPath, "crook")
+	if !ok {
+		return "", errors.New("crook is not on your login shell's PATH; put the folder it is in on that PATH and run crook self-upgrade again")
+	}
+	resolved, err := filepath.EvalSymlinks(crook)
+	if err != nil {
+		return "", err
+	}
+	if resolved != exe {
+		return "", fmt.Errorf("this crook (%s) is not the one on your login shell's PATH (%s), whose setup would run after the upgrade; run %s self-upgrade, or put this one's folder first on that PATH", exe, crook, crook)
+	}
+	return crook, nil
+}
+
+// route is how exe, the running copy with its symlinks resolved, was
+// installed.
+func (env Env) route(exe string) (route, error) {
 	if !releaseVersion.MatchString(env.Version) {
 		return route{}, fmt.Errorf("this crook is a %s build, not a release; %s", env.Version, routes)
-	}
-	exe, err := filepath.EvalSymlinks(env.Executable)
-	if err != nil {
-		return route{}, err
 	}
 	if brewPrefix, _, ok := strings.Cut(exe, "/Cellar/crook/"); ok {
 		return route{brewPrefix: brewPrefix}, nil

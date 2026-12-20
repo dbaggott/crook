@@ -13,14 +13,16 @@ import (
 
 const latest = "v1.3.0"
 
-// fixture is a machine with a fake Homebrew under homebrew/, a decoy brew and
-// a fake upgraded crook on the login shell's PATH, and a fake release server
-// whose installer, like the fakes, logs what it was run with.
+// fixture is a machine with a fake Homebrew under homebrew/, a decoy brew on
+// the login shell's PATH, and a fake release server, whose installer, like
+// the fakes and the installed crook, logs what it was run with.
 type fixture struct {
 	t        *testing.T
 	root     string
 	loginBin string
 	log      string
+	// setup is what the installed crook logs when its setup runs.
+	setup    string
 	env      Env
 	out, err bytes.Buffer
 }
@@ -38,7 +40,6 @@ func newFixture(t *testing.T) *fixture {
 	// running copy, whose own brew is under homebrew/.
 	f.script(filepath.Join(f.loginBin, "brew"), `echo "wrong brew $*" >>"$FAKE_LOG"`)
 	f.script(filepath.Join(root, "homebrew", "bin", "brew"), `echo "brew $* secs=$HOMEBREW_AUTO_UPDATE_SECS" >>"$FAKE_LOG"`)
-	f.script(filepath.Join(f.loginBin, "crook"), `echo "$0 $*" >>"$FAKE_LOG"; exit "${SETUP_CODE:-0}"`)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/releases/latest", func(w http.ResponseWriter, r *http.Request) {
@@ -75,12 +76,15 @@ func (f *fixture) script(path, body string) {
 	}
 }
 
-// installed puts the running crook at path, under the fixture's root.
+// installed puts the running crook at path, under the fixture's root, and
+// its folder on the login shell's PATH, after the decoy brew's.
 func (f *fixture) installed(path string) string {
 	f.t.Helper()
 	path = filepath.Join(f.root, path)
-	f.script(path, "exit 0")
+	f.script(path, `echo "$0 $*" >>"$FAKE_LOG"; exit "${SETUP_CODE:-0}"`)
 	f.env.Executable = path
+	f.env.LoginPath = f.loginBin + string(filepath.ListSeparator) + filepath.Dir(path)
+	f.setup = path + " setup"
 	return path
 }
 
@@ -109,8 +113,6 @@ func (f *fixture) wantLogged(want ...string) {
 	}
 }
 
-func (f *fixture) setup() string { return filepath.Join(f.loginBin, "crook") + " setup" }
-
 func TestBrewInstallUpgradesThroughBrewThenRunsLoginPathSetup(t *testing.T) {
 	f := newFixture(t)
 	cellar := f.installed("homebrew/Cellar/crook/1.2.0/bin/crook")
@@ -122,11 +124,13 @@ func TestBrewInstallUpgradesThroughBrewThenRunsLoginPathSetup(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.env.Executable = link
+	f.env.LoginPath = f.loginBin + string(filepath.ListSeparator) + filepath.Dir(link)
+	f.setup = link + " setup"
 
 	if code := f.run(); code != 0 {
 		t.Fatalf("exit %d, stderr: %s", code, f.err.String())
 	}
-	f.wantLogged("brew upgrade dbaggott/tap/crook secs=0", f.setup())
+	f.wantLogged("brew upgrade dbaggott/tap/crook secs=0", f.setup)
 }
 
 func TestCurlInstallRerunsTheInstallerIntoItsPrefixThenRunsSetup(t *testing.T) {
@@ -136,7 +140,7 @@ func TestCurlInstallRerunsTheInstallerIntoItsPrefixThenRunsSetup(t *testing.T) {
 	if code := f.run(); code != 0 {
 		t.Fatalf("exit %d, stderr: %s", code, f.err.String())
 	}
-	f.wantLogged("install PREFIX="+filepath.Join(f.root, "prefix")+" CROOK_VERSION="+latest, f.setup())
+	f.wantLogged("install PREFIX="+filepath.Join(f.root, "prefix")+" CROOK_VERSION="+latest, f.setup)
 }
 
 func TestCurlInstallAtTheLatestReleaseSaysSoAndStillRunsSetup(t *testing.T) {
@@ -147,7 +151,7 @@ func TestCurlInstallAtTheLatestReleaseSaysSoAndStillRunsSetup(t *testing.T) {
 	if code := f.run(); code != 0 {
 		t.Fatalf("exit %d, stderr: %s", code, f.err.String())
 	}
-	f.wantLogged(f.setup())
+	f.wantLogged(f.setup)
 	if !strings.Contains(f.out.String(), "is the latest release") {
 		t.Errorf("stdout %q does not say it is the latest release", f.out.String())
 	}
@@ -209,5 +213,22 @@ func TestRefusesACopyNoRouteInstalled(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestRefusesWhenTheLoginPathCrookIsAnotherCopy(t *testing.T) {
+	f := newFixture(t)
+	exe := f.installed("prefix/bin/crook")
+	other := filepath.Join(f.loginBin, "crook")
+	f.script(other, `echo "other $*" >>"$FAKE_LOG"`)
+
+	if code := f.run(); code != 1 {
+		t.Fatalf("exit %d, want 1", code)
+	}
+	f.wantLogged()
+	for _, path := range []string{exe, other} {
+		if !strings.Contains(f.err.String(), path) {
+			t.Errorf("stderr %q does not name %s", f.err.String(), path)
+		}
 	}
 }
