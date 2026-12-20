@@ -202,7 +202,9 @@ func (s *run) setUpHerdr(ctx context.Context) {
 		return
 	}
 	if err := s.dock(ctx, herdrApp, s.opts.Layout); err != nil {
-		s.todo("docking failed: %v; with a Herdr window open, run: %s", err, s.rerun())
+		s.todo("docking failed: %v; run: %s", err, s.rerun())
+	} else if err := s.herdr(ctx, herdrApp, "layout.switch", map[string]string{"name": s.opts.Layout}); err != nil {
+		s.say("could not switch Herdr to the layout %s (%v); open it in Herdr", s.opts.Layout, err)
 	}
 	bannersFor(s.OS).setUp(ctx, s, app)
 }
@@ -316,7 +318,7 @@ func (s *run) installMod(ctx context.Context, herdrApp string) bool {
 	}
 	s.say("linked %s -> %s", link, target)
 	// Herdr reports a mod whose link moved as missing until the layout is
-	// switched away and back; docking switches back.
+	// switched away and back; setUpHerdr switches back.
 	if old != "" && old != target {
 		_, _ = s.Runner.Run(ctx, herdrApp, "do", "layout.switch", `{"name":"main"}`)
 	}

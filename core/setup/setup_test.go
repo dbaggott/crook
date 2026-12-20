@@ -46,8 +46,12 @@ type fixture struct {
 	notifyStderr string
 	// Whether tailscale refuses a change from a user who is not its operator.
 	notOperator bool
-	calls       []string
-	out, err    bytes.Buffer
+	// How herdr-app do layout.clone and layout.switch exit, and what a
+	// failed switch prints.
+	cloneCode, switchCode int
+	switchStderr          string
+	calls                 []string
+	out, err              bytes.Buffer
 }
 
 var mod = fstest.MapFS{
@@ -122,10 +126,18 @@ func (f *fixture) Run(_ context.Context, path string, args ...string) (Result, e
 	f.calls = append(f.calls, strings.Join(append([]string{name}, args...), " "))
 	switch name {
 	case "herdr-app":
-		if args[1] == "layout.clone" {
+		switch args[1] {
+		case "layout.clone":
+			if f.cloneCode != 0 {
+				return Result{Code: f.cloneCode, Stderr: "herdr-app: no Herdr window"}, nil
+			}
 			var a struct{ As string }
 			json.Unmarshal([]byte(args[2]), &a)
 			f.write(filepath.Join(f.appHome, "layouts", a.As+".json"), mainLayout)
+		case "layout.switch":
+			if f.switchCode != 0 {
+				return Result{Code: f.switchCode, Stderr: f.switchStderr}, nil
+			}
 		}
 	case "brew":
 		return Result{Stdout: filepath.Dir(f.notifierSrc) + "\n"}, nil
@@ -285,7 +297,7 @@ func TestSetupInstallsStampsLinksAndDocks(t *testing.T) {
 	if n := modsIn(f.layout("crook")); n != 2 {
 		t.Errorf("%d blocks show the mod, want 2", n)
 	}
-	// A first link has no stale mod to clear, so only docking's switch runs.
+	// A first link has no stale mod to clear, so only setUpHerdr's switch runs.
 	if s := f.switches(); !slices.Equal(s, []string{`herdr-app do layout.switch {"name":"crook"}`}) {
 		t.Errorf("switches %q", s)
 	}
@@ -347,6 +359,31 @@ func TestDockingPointsADockedPanelAndButtonAtTheModOnce(t *testing.T) {
 	}
 	f.run()
 	f.wantStdout(t, "the layout crook already shows the crook mod")
+}
+
+func TestASwitchThatFailsIsANoteNotAStepLeft(t *testing.T) {
+	f := newFixture(t)
+	f.run()
+	f.switchCode = 1
+	f.switchStderr = "herdr-app: no Herdr window"
+	if code := f.run(); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if strings.Contains(f.err.String(), "TODO:") {
+		t.Errorf("stderr has a TODO: %q", f.err.String())
+	}
+	f.wantStdout(t, "could not switch Herdr to the layout crook")
+	f.wantStdout(t, "open it in Herdr")
+}
+
+func TestACloneThatFailsNeedsAHerdrWindow(t *testing.T) {
+	f := newFixture(t)
+	f.cloneCode = 1
+	if code := f.run(); code != 1 {
+		t.Fatalf("exit %d", code)
+	}
+	f.wantStderr(t, "TODO: docking failed: could not clone Herdr's main layout as crook, which needs a Herdr window open")
+	f.wantStderr(t, "run: crook setup")
 }
 
 func TestDockingNeedsTheMainLayoutsNodes(t *testing.T) {
