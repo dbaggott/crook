@@ -170,10 +170,9 @@ const postedPrefix = "posted, id "
 
 // hold is the detached copy: it posts the notification, says on the report
 // pipe whether it did, then runs the click command when the notification is
-// clicked, until it closes. It acts for the group only while the group's file
-// names it: a later post for the group replaces its notification, keeping the
-// id on a server that follows the spec, and from then on the clicks and the
-// file are the later copy's.
+// clicked, and closes it when asked, until it closes. It acts for the group
+// only while the group's file names it: a later post for the group closes its
+// notification through it, and from then on the file is the later copy's.
 func (c *cmd) hold(ctx context.Context, args []string) int {
 	report := os.NewFile(3, "report")
 	// The click command is not the copy.
@@ -228,24 +227,33 @@ func (c *cmd) hold(ctx context.Context, args []string) int {
 	if p.execute != "" {
 		actions = []string{"default", "Show"}
 	}
-	// Under the lock from reading the group's id to writing the new one, so
-	// that two posts for a group don't both post anew.
+	// Under the lock from reading the group's record to writing the new one,
+	// so that two posts for a group don't both post anew.
 	unlock, err := lock(dir)
 	if err != nil {
 		say(fmt.Sprintf("could not keep the notification's id: %v", err))
 		return 1
 	}
-	var replaces uint32
-	if rec, ok := readRecord(dir, p.group); ok {
-		replaces = rec.id
+	if old, ok := readRecord(dir, p.group); ok {
+		if err := closeThrough(ctx, conn, old); err != nil {
+			unlock()
+			say(fmt.Sprintf("could not close the group's notification to replace it: %v", err))
+			return 1
+		}
 	}
-	id, err := svc.notify(ctx, replaces, p.title, body, actions)
+	id, err := svc.notify(ctx, p.title, body, actions)
 	if err != nil {
 		unlock()
 		say(err.Error())
 		return 1
 	}
-	me := record{id: id, pid: os.Getpid()}
+	if err := conn.Export(closer{svc, id}, closerPath, closerIface); err != nil {
+		unlock()
+		_ = svc.close(ctx, id)
+		say(fmt.Sprintf("could not offer to close the notification: %v", err))
+		return 1
+	}
+	me := record{id: id, pid: os.Getpid(), bus: conn.Names()[0]}
 	err = writeRecord(dir, p.group, me)
 	unlock()
 	if err != nil {
@@ -318,7 +326,7 @@ func (c *cmd) remove(ctx context.Context, group string) int {
 			return c.fail(err)
 		}
 		defer conn.Close()
-		if err := (service{conn}).close(ctx, rec.id); err != nil && !closedAlready(err) {
+		if err := closeThrough(ctx, conn, rec); err != nil {
 			return c.fail(fmt.Errorf("the notification service did not close it: %v", err))
 		}
 	}
@@ -328,10 +336,53 @@ func (c *cmd) remove(ctx context.Context, group string) int {
 	return 0
 }
 
-// closedAlready reports whether an error from CloseNotification means the
-// notification is not showing: the service is gone, or, as the spec has it
-// do, it answered that it has no such notification. Only a call that got no
-// answer leaves that open.
+// A copy closes its notification when asked over the bus, through closer:
+// GNOME's notification service takes a close, or a replace, only from the
+// connection that posted the notification.
+const (
+	closerPath  = dbus.ObjectPath("/app/dnbg/crook/notify")
+	closerIface = "app.dnbg.crook.Notify"
+)
+
+type closer struct {
+	svc service
+	id  uint32
+}
+
+func (c closer) Close() *dbus.Error {
+	if err := c.svc.close(context.Background(), c.id); err != nil {
+		var e dbus.Error
+		if errors.As(err, &e) {
+			return &e
+		}
+		return dbus.MakeFailedError(err)
+	}
+	return nil
+}
+
+// closeThrough has the copy of rec close its notification. Nil when it is
+// closed, or was not showing.
+func closeThrough(ctx context.Context, conn *dbus.Conn, rec record) error {
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	err := conn.Object(rec.bus, closerPath).CallWithContext(ctx, closerIface+".Close", 0).Err
+	if err == nil || closedAlready(err) {
+		return nil
+	}
+	// The copy ends with its notification, which may be before its answer
+	// to the close is sent.
+	var owned bool
+	if conn.BusObject().CallWithContext(ctx, "org.freedesktop.DBus.NameHasOwner", 0, rec.bus).Store(&owned) == nil && !owned {
+		return nil
+	}
+	return err
+}
+
+// closedAlready reports whether an error from a close means the notification
+// is not showing: its copy is gone, and with it the connection that alone may
+// close it, or the service is gone, or, as the spec has it do, the service
+// answered that it has no such notification. Only a call that got no answer
+// leaves that open.
 func closedAlready(err error) bool {
 	var e dbus.Error
 	if !errors.As(err, &e) {
@@ -411,13 +462,12 @@ func (s service) bodyMarkup(ctx context.Context) (bool, error) {
 }
 
 // notify posts a notification shown as Herdr's, through Herdr's launcher
-// entry and icon, which Herdr's Linux installer installs, replacing the one
-// with id replaces unless that is 0, and returns its id. The service picks
-// how long it shows.
-func (s service) notify(ctx context.Context, replaces uint32, title, body string, actions []string) (uint32, error) {
+// entry and icon, which Herdr's Linux installer installs, and returns its id.
+// The service picks how long it shows.
+func (s service) notify(ctx context.Context, title, body string, actions []string) (uint32, error) {
 	hints := map[string]dbus.Variant{"desktop-entry": dbus.MakeVariant("herdr-app")}
 	var id uint32
-	if err := s.call(ctx, "Notify", "Crook", replaces, "herdr-app", title, body, actions, hints, int32(-1)).Store(&id); err != nil {
+	if err := s.call(ctx, "Notify", "Crook", uint32(0), "herdr-app", title, body, actions, hints, int32(-1)).Store(&id); err != nil {
 		return 0, fmt.Errorf("the notification service did not post it: %v", err)
 	}
 	return id, nil

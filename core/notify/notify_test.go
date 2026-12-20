@@ -74,18 +74,19 @@ func privateBus(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 }
 
-// fakeService is a notification service on the private bus.
+// fakeService is a notification service on the private bus. Like GNOME 46's,
+// it closes or replaces a notification only for the connection that posted
+// it.
 type fakeService struct {
 	conn *dbus.Conn
-	// markup is whether it says it reads bodies as markup; newIDs whether a
-	// replacing post gets a new id and the replaced notification a close,
-	// rather than the spec's keeping the id.
-	markup, newIDs bool
+	// markup is whether it says it reads bodies as markup.
+	markup bool
 
 	mu     sync.Mutex
 	last   uint32
 	posted []posted
 	closed []uint32
+	poster map[uint32]dbus.Sender
 }
 
 type posted struct {
@@ -120,27 +121,44 @@ func (f *fakeService) GetCapabilities() ([]string, *dbus.Error) {
 	return caps, nil
 }
 
-func (f *fakeService) Notify(app string, replaces uint32, icon, title, body string, actions []string, hints map[string]dbus.Variant, timeout int32) (uint32, *dbus.Error) {
+var invalidID = dbus.NewError("org.freedesktop.DBus.Error.InvalidArgs", []any{"Invalid notification ID"})
+
+func (f *fakeService) Notify(sender dbus.Sender, app string, replaces uint32, icon, title, body string, actions []string, hints map[string]dbus.Variant, timeout int32) (uint32, *dbus.Error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	id := replaces
-	if id == 0 || f.newIDs {
+	if id != 0 && f.poster[id] != sender {
+		return 0, invalidID
+	}
+	if id == 0 {
 		f.last++
 		id = f.last
 	}
-	f.posted = append(f.posted, posted{replaces, title, body, actions, id})
-	if replaces != 0 && f.newIDs {
-		go f.emit("NotificationClosed", replaces, uint32(3))
+	if f.poster == nil {
+		f.poster = map[uint32]dbus.Sender{}
 	}
+	f.poster[id] = sender
+	f.posted = append(f.posted, posted{replaces, title, body, actions, id})
 	return id, nil
 }
 
-func (f *fakeService) CloseNotification(id uint32) *dbus.Error {
+func (f *fakeService) CloseNotification(sender dbus.Sender, id uint32) *dbus.Error {
 	f.mu.Lock()
+	if f.poster[id] != sender {
+		f.mu.Unlock()
+		return invalidID
+	}
+	delete(f.poster, id)
 	f.closed = append(f.closed, id)
 	f.mu.Unlock()
 	f.emit("NotificationClosed", id, uint32(3))
 	return nil
+}
+
+func (f *fakeService) closedIDs() []uint32 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]uint32(nil), f.closed...)
 }
 
 func (f *fakeService) emit(name string, args ...any) {
@@ -324,10 +342,7 @@ func TestRemoveClosesTheNotification(t *testing.T) {
 	if _, stderr, code := crook(t, "remove", "crook-a"); code != 0 {
 		t.Fatalf("remove: exit %d: %s", code, stderr)
 	}
-	f.mu.Lock()
-	closed := append([]uint32(nil), f.closed...)
-	f.mu.Unlock()
-	if len(closed) != 1 || closed[0] != rec.id {
+	if closed := f.closedIDs(); len(closed) != 1 || closed[0] != rec.id {
 		t.Errorf("closed %v, want [%d]", closed, rec.id)
 	}
 	if _, ok := recordOf(t, "crook-a"); ok {
@@ -367,35 +382,18 @@ func TestAPostForAGroupShowingReplacesIt(t *testing.T) {
 	first, _ := recordOf(t, "crook-a")
 	post(t, "crook-a", "echo second >> "+clicked)
 	second, _ := recordOf(t, "crook-a")
-	posts := f.posts()
-	if posts[1].replaces != first.id || second.id != first.id || second.pid == first.pid {
-		t.Fatalf("the second post replaced %d and is %+v, after %+v", posts[1].replaces, second, first)
+	if closed := f.closedIDs(); len(closed) != 1 || closed[0] != first.id {
+		t.Errorf("closed %v, want the first, %d", closed, first.id)
 	}
-	f.emit("ActionInvoked", second.id, "default")
+	if second.id == first.id || second.pid == first.pid {
+		t.Fatalf("the second post is %+v, after %+v", second, first)
+	}
 	eventually(t, "the replaced copy exited", func() bool { return exited(first.pid) })
+	f.emit("ActionInvoked", second.id, "default")
 	eventually(t, "the click command ran", func() bool {
 		b, _ := os.ReadFile(clicked)
 		return string(b) == "second\n"
 	})
-	if rec, ok := recordOf(t, "crook-a"); !ok || rec != second {
-		t.Errorf("the group's file holds %+v (%v), want %+v", rec, ok, second)
-	}
-}
-
-// A service that closes the replaced notification under its old id, which
-// the spec does not ask for, ends the replaced copy without taking the
-// group's file from the copy that replaced it.
-func TestAReplacedNotificationsCloseLeavesTheNewFile(t *testing.T) {
-	privateBus(t)
-	startService(t, &fakeService{newIDs: true})
-	post(t, "crook-a", "")
-	first, _ := recordOf(t, "crook-a")
-	post(t, "crook-a", "")
-	second, _ := recordOf(t, "crook-a")
-	if second.id == first.id {
-		t.Fatalf("the fake kept the id")
-	}
-	eventually(t, "the replaced copy exited", func() bool { return exited(first.pid) })
 	if rec, ok := recordOf(t, "crook-a"); !ok || rec != second {
 		t.Errorf("the group's file holds %+v (%v), want %+v", rec, ok, second)
 	}
@@ -433,16 +431,11 @@ func TestAFileWhoseCopyIsGoneIsNotShowing(t *testing.T) {
 		t.Errorf("list: %q", stdout)
 	}
 	post(t, "crook-a", "")
-	if p := f.posts()[1]; p.replaces != 0 {
-		t.Errorf("replaced %d, the id of a copy that is gone", p.replaces)
-	}
 	if _, stderr, code := crook(t, "remove", "crook-a"); code != 0 {
 		t.Errorf("remove: exit %d: %s", code, stderr)
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if len(f.closed) != 1 || f.closed[0] != f.posted[1].id {
-		t.Errorf("closed %v, want only the live one", f.closed)
+	if closed := f.closedIDs(); len(closed) != 1 || closed[0] != f.posts()[1].id {
+		t.Errorf("closed %v, want only the live one", closed)
 	}
 }
 
@@ -454,11 +447,14 @@ func TestPostsForOneGroupAtOnceShowOneNotification(t *testing.T) {
 		wg.Go(func() { post(t, "crook-a", "") })
 	}
 	wg.Wait()
-	ids := map[uint32]bool{}
+	showing := map[uint32]bool{}
 	for _, p := range f.posts() {
-		ids[p.id] = true
+		showing[p.id] = true
 	}
-	if len(ids) != 1 {
-		t.Errorf("%d notifications for one group: %+v", len(ids), f.posts())
+	for _, id := range f.closedIDs() {
+		delete(showing, id)
+	}
+	if len(showing) != 1 {
+		t.Errorf("%d notifications showing for one group, of %+v", len(showing), f.posts())
 	}
 }

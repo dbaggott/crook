@@ -10,13 +10,14 @@ import (
 	"syscall"
 )
 
-// A record is a group's file: the id of its notification, and the pid of the
-// copy that posted it and acts for it. The pid tells two copies apart where
-// the id does not: a post that replaces a group's notification gets the same
-// id back.
+// A record is a group's file: the id of its notification, and the pid and
+// unique bus name of the copy that posted it and acts for it. The pid says
+// whether that copy still runs; the bus name, never reused while the bus
+// runs, is how to ask it to close the notification.
 type record struct {
 	id  uint32
 	pid int
+	bus string
 }
 
 // fileName is the group's file in Dir. A group is any text, such as a card
@@ -67,7 +68,7 @@ func readRecord(dir, group string) (record, bool) {
 		return record{}, false
 	}
 	var r record
-	if _, err := fmt.Sscanf(string(b), "%d %d\n", &r.id, &r.pid); err != nil {
+	if _, err := fmt.Sscanf(string(b), "%d %d %s\n", &r.id, &r.pid, &r.bus); err != nil {
 		return record{}, false
 	}
 	return r, syscall.Kill(r.pid, 0) == nil
@@ -81,7 +82,7 @@ func writeRecord(dir, group string, r record) error {
 		return err
 	}
 	defer os.Remove(tmp.Name())
-	if _, err := fmt.Fprintf(tmp, "%d %d\n", r.id, r.pid); err != nil {
+	if _, err := fmt.Fprintf(tmp, "%d %d %s\n", r.id, r.pid, r.bus); err != nil {
 		tmp.Close()
 		return err
 	}
