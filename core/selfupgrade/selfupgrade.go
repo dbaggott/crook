@@ -62,11 +62,11 @@ type Env struct {
 	Err   io.Writer
 }
 
-// route is how the running copy was installed: by brew, or by the curl
-// installer into prefix's bin folder.
+// route is how the running copy was installed: by the Homebrew whose prefix
+// is brewPrefix, or by the curl installer into prefix's bin folder.
 type route struct {
-	brew   bool
-	prefix string
+	brewPrefix string
+	prefix     string
 }
 
 // Run upgrades crook and runs the new build's setup, returning setup's exit
@@ -80,8 +80,8 @@ func Run(ctx context.Context, env Env) int {
 	if err != nil {
 		return failed(err)
 	}
-	if r.brew {
-		err = env.brewUpgrade(ctx)
+	if r.brewPrefix != "" {
+		err = env.brewUpgrade(ctx, r.brewPrefix)
 	} else {
 		err = env.reinstall(ctx, r.prefix)
 	}
@@ -110,8 +110,8 @@ func (env Env) route() (route, error) {
 	if err != nil {
 		return route{}, err
 	}
-	if strings.Contains(exe, "/Cellar/crook/") {
-		return route{brew: true}, nil
+	if brewPrefix, _, ok := strings.Cut(exe, "/Cellar/crook/"); ok {
+		return route{brewPrefix: brewPrefix}, nil
 	}
 	dir := filepath.Dir(exe)
 	if filepath.Base(dir) != "bin" {
@@ -123,10 +123,12 @@ func (env Env) route() (route, error) {
 	return route{prefix: filepath.Dir(dir)}, nil
 }
 
-func (env Env) brewUpgrade(ctx context.Context) error {
-	brew, ok := setup.Look(env.LoginPath, "brew")
+// brewUpgrade upgrades crook through the brew of the Homebrew at prefix, the
+// one that installed it, which need not be the first on PATH.
+func (env Env) brewUpgrade(ctx context.Context, prefix string) error {
+	brew, ok := setup.Look(filepath.Join(prefix, "bin"), "brew")
 	if !ok {
-		return errors.New("this crook was installed by brew, which is not on your login shell's PATH")
+		return fmt.Errorf("this crook was installed by the Homebrew in %s, but %s is not there", prefix, filepath.Join(prefix, "bin", "brew"))
 	}
 	fmt.Fprintf(env.Out, "crook self-upgrade: running brew upgrade %s\n", Formula)
 	// brew updates its taps once a day before an upgrade by default, so a

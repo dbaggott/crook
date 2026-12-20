@@ -13,9 +13,9 @@ import (
 
 const latest = "v1.3.0"
 
-// fixture is a machine with a fake brew and a fake upgraded crook on the
-// login shell's PATH, and a fake release server whose installer, like the
-// fakes, logs what it was run with.
+// fixture is a machine with a fake Homebrew under homebrew/, a decoy brew and
+// a fake upgraded crook on the login shell's PATH, and a fake release server
+// whose installer, like the fakes, logs what it was run with.
 type fixture struct {
 	t        *testing.T
 	root     string
@@ -34,7 +34,10 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	f := &fixture{t: t, root: root, loginBin: filepath.Join(root, "login-bin"), log: filepath.Join(root, "log")}
-	f.script(filepath.Join(f.loginBin, "brew"), `echo "brew $* secs=$HOMEBREW_AUTO_UPDATE_SECS" >>"$FAKE_LOG"`)
+	// A brew first on the login PATH that is not the Homebrew of the
+	// running copy, whose own brew is under homebrew/.
+	f.script(filepath.Join(f.loginBin, "brew"), `echo "wrong brew $*" >>"$FAKE_LOG"`)
+	f.script(filepath.Join(root, "homebrew", "bin", "brew"), `echo "brew $* secs=$HOMEBREW_AUTO_UPDATE_SECS" >>"$FAKE_LOG"`)
 	f.script(filepath.Join(f.loginBin, "crook"), `echo "$0 $*" >>"$FAKE_LOG"; exit "${SETUP_CODE:-0}"`)
 
 	mux := http.NewServeMux()
