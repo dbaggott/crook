@@ -1,0 +1,1 @@
+- In the Android app, a reply or press that was not sent no longer goes unnoticed when the inbox is scrolled down: a "Not sent" notice appears over the top of the list without moving any card, and tapping it scrolls up to what was not sent.
