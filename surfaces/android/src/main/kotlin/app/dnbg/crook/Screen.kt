@@ -757,7 +757,7 @@ private fun SnoozedRow(one: Snoozed, machine: Machine, moves: ButtonMoves, onWak
         ) {
             Column(Modifier.weight(1f).padding(start = 16.dp, top = 12.dp, bottom = 12.dp).alpha(0.8f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(agentTitle(item.agent), style = MaterialTheme.typography.titleSmall)
-                PlaceLine(one.card.key.host, item.agent, machine)
+                PlaceLine(one.card.key.host, item.agent, machine, cardLayout(item).header)
                 Muted(if (one.until == UNTIL_CHANGED) "Until it changes" else "Back at ${timeText(one.until)}")
             }
             item.actions.find { it.target != null && it.target.url == null }?.let { jump ->
@@ -844,11 +844,10 @@ private class Filling(start: List<Answer>, typing: String?) {
 }
 
 /**
- * An agent's card, laid out as herdr-mod/main.js's: a stripe in the color of
- * how much it needs; the agent's title and place; in the top-right corner its
- * info, which shows what crook read of the agent, Jump, Snooze and Dismiss;
- * each ask, numbered when there are several; and Send, for all the answers
- * given.
+ * An agent's card, as [cardLayout] lays it out: a stripe in the color of how
+ * much it needs; the agent's title and place beside the corner row, whose info
+ * shows what crook read of the agent; each ask; and the bottom row, with Send
+ * for all the answers given.
  */
 @Composable
 private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) {
@@ -856,6 +855,7 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
     val host = card.key.host
     val context = LocalContext.current
     val send = sendOf(item)
+    val layout = cardLayout(item)
     val ids = buildSet {
         item.actions.forEach { add(it.id) }
         add("snooze")
@@ -892,59 +892,61 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
         ) {
             Row(Modifier.padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(top = 12.dp)) {
-                    Text(agentTitle(item.agent), style = MaterialTheme.typography.titleMedium)
-                    PlaceLine(host, item.agent, machine)
+                    if (HeaderPart.TITLE in layout.header) Text(agentTitle(item.agent), style = MaterialTheme.typography.titleMedium)
+                    PlaceLine(host, item.agent, machine, layout.header)
                 }
-                if (item.debug != null) {
-                    val label = if (showInfo) "Hide what crook read" else "What crook read"
-                    CloseIconButton({ showInfo = !showInfo }, buttons.button("info")) {
-                        Icon(painterResource(R.drawable.info), label, Modifier.size(18.dp), tint = if (showInfo) LocalContentColor.current else MaterialTheme.colorScheme.outline)
-                    }
-                }
-                for (action in item.actions.filter { it.target != null }) {
-                    key(action.id) {
-                        if (action.target?.url == null) {
-                            JumpButton(host, item, action, buttons.button(action.id), card.enabled)
-                        } else {
-                            TextButton({ navigate(context, host, item.agent, action.target!!) }, buttons.button(action.id), enabled = card.enabled, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(action.label) }
+                for (entry in layout.corner) {
+                    key(entry) {
+                        val action = item.actions.find { it.id == entry }
+                        when {
+                            entry == "info" -> {
+                                val label = if (showInfo) "Hide what crook read" else "What crook read"
+                                CloseIconButton({ showInfo = !showInfo }, buttons.button("info")) {
+                                    Icon(painterResource(R.drawable.info), label, Modifier.size(18.dp), tint = if (showInfo) LocalContentColor.current else MaterialTheme.colorScheme.outline)
+                                }
+                            }
+                            entry == "snooze" -> Box {
+                                CloseIconButton({ snoozing = true }, buttons.button("snooze")) {
+                                    Icon(painterResource(R.drawable.snooze), "Snooze", Modifier.size(ICON))
+                                }
+                                SnoozeMenu(snoozing, onClose = { snoozing = false }, onPick = { picking = true }) { millis -> on.snooze(host, item, millis) }
+                                if (picking) {
+                                    SnoozeTime(onCancel = { picking = false }) { millis ->
+                                        picking = false
+                                        on.snooze(host, item, millis)
+                                    }
+                                }
+                            }
+                            action?.target?.url != null -> TextButton({ navigate(context, host, item.agent, action.target) }, buttons.button(action.id), enabled = card.enabled, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(action.label) }
+                            action?.target != null -> JumpButton(host, item, action, buttons.button(action.id), card.enabled)
+                            action != null -> CloseIconButton({ on.press(host, item, null, action, Input()) }, buttons.button(action.id), card.enabled) {
+                                Icon(painterResource(R.drawable.dismiss), action.label, Modifier.size(ICON))
+                            }
                         }
-                    }
-                }
-                Box {
-                    CloseIconButton({ snoozing = true }, buttons.button("snooze")) {
-                        Icon(painterResource(R.drawable.snooze), "Snooze", Modifier.size(ICON))
-                    }
-                    SnoozeMenu(snoozing, onClose = { snoozing = false }, onPick = { picking = true }) { millis -> on.snooze(host, item, millis) }
-                    if (picking) {
-                        SnoozeTime(onCancel = { picking = false }) { millis ->
-                            picking = false
-                            on.snooze(host, item, millis)
-                        }
-                    }
-                }
-                item.actions.find { it.id == "dismiss" }?.let { dismiss ->
-                    CloseIconButton({ on.press(host, item, null, dismiss, Input()) }, buttons.button(dismiss.id), card.enabled) {
-                        Icon(painterResource(R.drawable.dismiss), dismiss.label, Modifier.size(ICON))
                     }
                 }
             }
             Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                item.asks.forEachIndexed { i, ask ->
+                layout.asks.forEachIndexed { i, ask ->
                     key(ask.key) {
-                        AskBlock(card, ask, if (item.asks.size > 1) i + 1 else null, buttons, filling, on, ::filled, last = i == item.asks.lastIndex)
+                        AskBlock(card, item.asks[i], ask, buttons, filling, on, ::filled, last = i == item.asks.lastIndex)
                     }
                 }
-                if (send != null || close != null) {
+                if (layout.bottom.isNotEmpty()) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                        if (close != null) {
-                            OutlinedButton({ closing = true }, buttons.button(close.id), enabled = card.enabled) { Text(close.label) }
-                        }
-                        if (send != null) {
-                            Button(
-                                { on.press(host, item, null, send, Input(answers = answers)) },
-                                buttons.button(send.id),
-                                enabled = card.enabled && canSend(item, answers),
-                            ) { Text("Send") }
+                        for (id in layout.bottom) {
+                            val action = item.actions.first { it.id == id }
+                            key(id) {
+                                if (action == send) {
+                                    Button(
+                                        { on.press(host, item, null, send, Input(answers = answers)) },
+                                        buttons.button(send.id),
+                                        enabled = card.enabled && canSend(item, answers),
+                                    ) { Text("Send") }
+                                } else {
+                                    OutlinedButton({ closing = true }, buttons.button(action.id), enabled = card.enabled) { Text(action.label) }
+                                }
+                            }
                         }
                     }
                 }
@@ -985,48 +987,38 @@ private fun DebugBlock(info: DebugInfo) = Inset {
 }
 
 /**
- * One ask of a card: its number when it has one, its subject's title over
- * the subject's reference, which opens it, and what it asks; its options; its
- * command; the subject's other facts; its own buttons; and its answer box,
- * when the card's Send answers it, which keeps the card's Send in sight above
- * the keyboard when it is the [last] ask.
+ * One ask of a card, its parts as its [layout] has them: its number, when it
+ * has one, beside its subject, which opens it, and its text; then the rest,
+ * the box for a button's text after its buttons. The answer box keeps the
+ * card's Send in sight above the keyboard when this is the [last] ask.
  */
 @Composable
-private fun AskBlock(card: Card, ask: Ask, number: Int?, buttons: ButtonMoves, filling: Filling, on: Handlers, filled: () -> Unit, last: Boolean) {
+private fun AskBlock(card: Card, ask: Ask, layout: AskLayout, buttons: ButtonMoves, filling: Filling, on: Handlers, filled: () -> Unit, last: Boolean) {
     val item = card.item
     val host = card.key.host
     val context = LocalContext.current
-    val facts = ask.subject?.facts.orEmpty()
-    val title = facts.find { it.name == "title" }
+    val title = ask.subject?.facts.orEmpty().find { it.name == "title" }
     val open = openAction(ask.actions)
-    val choices = takesChoices(item)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (number != null) {
-                Box(Modifier.size(20.dp).background(MaterialTheme.colorScheme.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-                    Text("$number", style = MaterialTheme.typography.labelSmall)
-                }
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (ask.subject != null) {
-                    Column {
-                        if (title != null) Text(title.value, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                        Reference(ask.subject, open, buttons.button("${ask.key}/open")) {
-                            open?.target?.let { navigate(context, host, item.agent, it) }
-                        }
+
+    @Composable
+    fun part(part: AskPart) {
+        when (part) {
+            AskPart.SUBJECT -> ask.subject?.let { subject ->
+                Column {
+                    if (title != null) Text(title.value, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Reference(subject, open, buttons.button("${ask.key}/open")) {
+                        open?.target?.let { navigate(context, host, item.agent, it) }
                     }
                 }
-                SelectionContainer {
-                    Text(
-                        ask.text,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (title != null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                    )
-                }
             }
-        }
-        if (ask.options.isNotEmpty() && choices) {
-            Column {
+            AskPart.TEXT -> SelectionContainer {
+                Text(
+                    ask.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (title != null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            AskPart.CHOICES -> Column {
                 ask.options.forEachIndexed { i, option ->
                     val chosen = filling.chosen[ask.key] == option
                     Row(
@@ -1049,8 +1041,7 @@ private fun AskBlock(card: Card, ask: Ask, number: Int?, buttons: ButtonMoves, f
                     }
                 }
             }
-        } else if (ask.options.isNotEmpty()) {
-            Column {
+            AskPart.NUMBERED -> Column {
                 ask.options.forEachIndexed { i, option ->
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Muted("${i + 1}.")
@@ -1058,64 +1049,57 @@ private fun AskBlock(card: Card, ask: Ask, number: Int?, buttons: ButtonMoves, f
                     }
                 }
             }
-        }
-        if (ask.command != null) {
-            Inset { SelectionContainer { Muted(ask.command, fontFamily = FontFamily.Monospace) } }
-        }
-        val shown = facts.filter { it != title && it.name != "closes" }
-        if (shown.isNotEmpty()) {
-            Inset {
-                shown.forEach { fact ->
+            AskPart.COMMAND -> ask.command?.let { command -> Inset { SelectionContainer { Muted(command, fontFamily = FontFamily.Monospace) } } }
+            AskPart.FACTS -> Inset {
+                shownFacts(ask.subject).forEach { fact ->
                     Row {
                         Muted(fact.name, Modifier.width(88.dp))
                         Muted(subjectRef(fact.value), Modifier.weight(1f))
                     }
                 }
             }
-        }
-        val own = orderActions(ask.actions.filter { it != open })
-        if (own.isNotEmpty()) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (action in own) {
-                    key(action.id) {
-                        val onClick = {
-                            when {
-                                action.target != null -> navigate(context, host, item.agent, action.target)
-                                action.input == "text" -> filling.typing = buttonId(ask, action)
-                                else -> on.press(host, item, ask, action, Input())
+            AskPart.BUTTONS -> {
+                val own = layout.buttons.map { id -> ask.actions.first { it.id == id } }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (action in own) {
+                        key(action.id) {
+                            val onClick = {
+                                when {
+                                    action.target != null -> navigate(context, host, item.agent, action.target)
+                                    action.input == "text" -> filling.typing = buttonId(ask, action)
+                                    else -> on.press(host, item, ask, action, Input())
+                                }
                             }
-                        }
-                        val modifier = buttons.button(buttonId(ask, action))
-                        if (actionWeight(action) == Weight.PRIMARY) {
-                            Button(onClick, modifier, card.enabled) { Text(action.label) }
-                        } else {
-                            FilledTonalButton(onClick, modifier, card.enabled) { Text(action.label) }
+                            val modifier = buttons.button(buttonId(ask, action))
+                            if (actionWeight(action) == Weight.PRIMARY) {
+                                Button(onClick, modifier, card.enabled) { Text(action.label) }
+                            } else {
+                                FilledTonalButton(onClick, modifier, card.enabled) { Text(action.label) }
+                            }
                         }
                     }
                 }
+                own.find { it.input == "text" && filling.typing == buttonId(ask, it) }?.let { typed ->
+                    Column(buttons.button("${buttonId(ask, typed)}/input")) {
+                        TextInput(
+                            initial = card.drafts.find { it.ask == ask.key && it.action == typed.id }?.text
+                                ?: card.press?.takeIf { it.action == typed && it.outcome is Outcome.Lost }?.input?.text.orEmpty(),
+                            label = typed.label,
+                            enabled = card.enabled,
+                            onType = { on.draft(host, item, ask, typed, it) },
+                            onSend = {
+                                filling.typing = null
+                                on.press(host, item, ask, typed, Input(text = it))
+                            },
+                            onCancel = {
+                                on.draft(host, item, ask, typed, "")
+                                filling.typing = null
+                            },
+                        )
+                    }
+                }
             }
-        }
-        own.find { it.input == "text" && filling.typing == buttonId(ask, it) }?.let { typed ->
-            Column(buttons.button("${buttonId(ask, typed)}/input")) {
-                TextInput(
-                    initial = card.drafts.find { it.ask == ask.key && it.action == typed.id }?.text
-                        ?: card.press?.takeIf { it.action == typed && it.outcome is Outcome.Lost }?.input?.text.orEmpty(),
-                    label = typed.label,
-                    enabled = card.enabled,
-                    onType = { on.draft(host, item, ask, typed, it) },
-                    onSend = {
-                        filling.typing = null
-                        on.press(host, item, ask, typed, Input(text = it))
-                    },
-                    onCancel = {
-                        on.draft(host, item, ask, typed, "")
-                        filling.typing = null
-                    },
-                )
-            }
-        }
-        if (sendOf(item) != null) {
-            OutlinedTextField(
+            AskPart.BOX -> OutlinedTextField(
                 value = filling.texts[ask.key].orEmpty(),
                 onValueChange = {
                     filling.texts[ask.key] = it
@@ -1123,32 +1107,65 @@ private fun AskBlock(card: Card, ask: Ask, number: Int?, buttons: ButtonMoves, f
                     filled()
                 },
                 modifier = Modifier.fillMaxWidth().then(rememberAboveKeyboard(if (last) SEND_ROW else 0.dp)),
-                label = { Text(if (choices) "Another answer" else "Answer") },
+                label = { Text(if (takesChoices(item)) "Another answer" else "Answer") },
                 maxLines = 8,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             )
         }
     }
+
+    val beside = setOf(AskPart.SUBJECT, AskPart.TEXT)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (layout.number != null) {
+                Box(Modifier.size(20.dp).background(MaterialTheme.colorScheme.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+                    Text("${layout.number}", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                layout.parts.filter { it in beside }.forEach { part(it) }
+            }
+        }
+        layout.parts.filter { it !in beside }.forEach { part(it) }
+    }
 }
 
 /**
- * Where an agent runs, ending on its machine, after a dot in the color of how
- * the machine is doing; when it is not up, also how, and when its cards were read.
+ * The place line's [parts] of the card's header: where an agent runs, and its
+ * machine, after a dot in the color of how the machine is doing; when it is not
+ * up, also how, and when its cards were read.
  */
 @Composable
-private fun PlaceLine(host: String, agent: Agent, machine: Machine) {
+private fun PlaceLine(host: String, agent: Agent, machine: Machine, parts: List<HeaderPart>) {
     val health = machine.health
     val where = whereLine(agent.title, agent.where)
     val name = machineName(host)
     val down = health != Health.UP
     val readAt = machine.readAt?.takeIf { down }?.let { "as of ${timeText(it)}" }
+    val place = parts.filter { it != HeaderPart.TITLE }
     Text(
         buildAnnotatedString {
-            if (where.isNotEmpty()) append("$where · ")
-            withStyle(SpanStyle(color = health.color)) { append("● ") }
-            append(listOfNotNull(if (down) "$name ${health.word}" else name, readAt).joinToString(" · "))
+            place.forEachIndexed { i, part ->
+                if (i > 0) append(" · ")
+                when (part) {
+                    HeaderPart.WHERE -> append(where)
+                    HeaderPart.MACHINE -> {
+                        withStyle(SpanStyle(color = health.color)) { append("● ") }
+                        append(listOfNotNull(if (down) "$name ${health.word}" else name, readAt).joinToString(" · "))
+                    }
+                    HeaderPart.TITLE -> Unit
+                }
+            }
         },
-        Modifier.semantics { contentDescription = listOfNotNull(where.ifEmpty { null }, "$name ${health.word}", readAt).joinToString(", ") },
+        Modifier.semantics {
+            contentDescription = place.joinToString(", ") { part ->
+                when (part) {
+                    HeaderPart.WHERE -> where
+                    HeaderPart.MACHINE -> listOfNotNull("$name ${health.word}", readAt).joinToString(", ")
+                    HeaderPart.TITLE -> ""
+                }
+            }
+        },
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.bodySmall,
     )

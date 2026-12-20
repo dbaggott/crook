@@ -627,7 +627,7 @@ export function cardLayout(item) {
       a.subject && "subject",
       "text",
       a.options?.length > 0 && (takesChoices(card) ? "choices" : "numbered"),
-      a.command && "command",
+      a.command != null && "command",
       shownFacts(a.subject).length > 0 && "facts",
       buttons.length > 0 && "buttons",
       send && "box",

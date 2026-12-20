@@ -1,0 +1,84 @@
+package app.dnbg.crook
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/**
+ * What an item's card shows and in what order, by id and kind, which the card
+ * draws in its own look: the [header]'s lines; the [corner] row's entries,
+ * `info`, the card's navigate actions by id, `snooze` and `dismiss`; each ask's
+ * parts; and the [bottom] row's buttons by action id. surfaces/card-layout/
+ * holds it in common with herdr-mod/inbox.js's cardLayout.
+ */
+@Serializable
+data class CardLayout(
+    val header: List<HeaderPart>,
+    val corner: List<String>,
+    val asks: List<AskLayout>,
+    val bottom: List<String>,
+)
+
+@Serializable
+enum class HeaderPart {
+    @SerialName("title") TITLE,
+    @SerialName("where") WHERE,
+    @SerialName("machine") MACHINE,
+}
+
+/** One ask's [parts], top to bottom, its [number] when the card has several, and its [buttons] by action id. */
+@Serializable
+data class AskLayout(
+    val key: String,
+    val number: Int? = null,
+    val parts: List<AskPart>,
+    val buttons: List<String> = emptyList(),
+)
+
+@Serializable
+enum class AskPart {
+    @SerialName("subject") SUBJECT,
+    @SerialName("text") TEXT,
+    @SerialName("numbered") NUMBERED,
+    @SerialName("choices") CHOICES,
+    @SerialName("command") COMMAND,
+    @SerialName("facts") FACTS,
+    @SerialName("buttons") BUTTONS,
+    @SerialName("box") BOX,
+}
+
+/** The facts of [subject] laid out as label and value: all but its title, its headline, and the issues it closes, which follow its reference. */
+fun shownFacts(subject: Subject?): List<Fact> = subject?.facts.orEmpty().filter { it.name != "title" && it.name != "closes" }
+
+fun cardLayout(item: Item): CardLayout {
+    val send = sendOf(item)
+    val several = item.asks.size > 1
+    return CardLayout(
+        header = listOfNotNull(
+            HeaderPart.TITLE,
+            HeaderPart.WHERE.takeIf { whereLine(item.agent.title, item.agent.where).isNotEmpty() },
+            HeaderPart.MACHINE,
+        ),
+        corner = listOfNotNull("info".takeIf { item.debug != null }) +
+            item.actions.filter { it.kind == "navigate" }.map { it.id } +
+            listOfNotNull("snooze", "dismiss".takeIf { item.actions.any { it.id == "dismiss" } }),
+        asks = item.asks.mapIndexed { i, ask ->
+            val open = openAction(ask.actions)
+            val buttons = orderActions(ask.actions.filter { it != open }).map { it.id }
+            AskLayout(
+                key = ask.key,
+                number = if (several) i + 1 else null,
+                parts = listOfNotNull(
+                    AskPart.SUBJECT.takeIf { ask.subject != null },
+                    AskPart.TEXT,
+                    (if (takesChoices(item)) AskPart.CHOICES else AskPart.NUMBERED).takeIf { ask.options.isNotEmpty() },
+                    AskPart.COMMAND.takeIf { ask.command != null },
+                    AskPart.FACTS.takeIf { shownFacts(ask.subject).isNotEmpty() },
+                    AskPart.BUTTONS.takeIf { buttons.isNotEmpty() },
+                    AskPart.BOX.takeIf { send != null },
+                ),
+                buttons = buttons,
+            )
+        },
+        bottom = listOfNotNull(item.actions.find { it.id == "close" }?.id, send?.id),
+    )
+}
