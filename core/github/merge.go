@@ -35,6 +35,8 @@ const (
 const (
 	reasonHeadMoved   = "head-moved"
 	reasonWaitsOnBase = "waits-on-base"
+	// reasonMerged is the reason choose gives a PR whose state is MERGED.
+	reasonMerged = "merged"
 )
 
 // statusIndeterminate is the merge status GitHub answers while it recomputes
@@ -59,8 +61,8 @@ func (m Merger) Compose(ctx context.Context, prURL, head string) (inbox.MergeCom
 }
 
 // Merge merges head of the PR at prURL, under the operator's own `gh` login,
-// when its merge is plain or auto now, and otherwise merges nothing and says
-// why. GitHub refuses the merge if the PR's head is no longer head.
+// when its merge is plain or auto now. A PR already merged is the press's
+// goal met, so it answers ok; any other form merges nothing and says why. GitHub refuses the merge if the PR's head is no longer head.
 func (m Merger) Merge(ctx context.Context, prURL, head string) inbox.ActResult {
 	if !headSHA.MatchString(head) {
 		return failed("Not merged: the ask names no head commit to merge (%q).", head)
@@ -69,8 +71,10 @@ func (m Merger) Merge(ctx context.Context, prURL, head string) inbox.ActResult {
 	if err != nil {
 		return failed("Not merged: %v", err)
 	}
-	switch mg.form {
-	case formPlain, formAuto:
+	switch {
+	case mg.form == formPlain || mg.form == formAuto:
+	case mg.reason == reasonMerged:
+		return ok("Already merged.")
 	default:
 		return failed("Not merged (form %s, reason %s).", mg.form, orNone(mg.reason))
 	}

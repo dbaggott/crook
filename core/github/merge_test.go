@@ -203,7 +203,6 @@ func TestMergePress(t *testing.T) {
 		{"after checks", pr("BLOCKED"), nil, "Not merged (form after-checks, reason none)."},
 		{"not mergeable", pr("DIRTY"), nil, "Not merged (form none, reason dirty)."},
 		{"head moved", pr("CLEAN").with(func(s *prState) { s.HeadRefOid = otherSHA }), nil, "Not merged (form none, reason head-moved)."},
-		{"merged", pr("UNKNOWN").with(func(s *prState) { s.State = "MERGED" }), nil, "Not merged (form none, reason merged)."},
 		{"closed", pr("UNKNOWN").with(func(s *prState) { s.State = "CLOSED" }), nil, "Not merged (form none, reason closed)."},
 	}
 	for _, c := range cases {
@@ -231,6 +230,16 @@ func TestMergePress(t *testing.T) {
 				t.Errorf("merges = %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+// A press on a PR already merged, as one is once auto-merge has run, finds
+// the press's goal met: it answers ok after one PR read and merges nothing.
+func TestMergePressAlreadyMerged(t *testing.T) {
+	g := gh(pr("UNKNOWN").with(func(s *prState) { s.State = "MERGED" }))
+	res := Merger{Runner: g}.Merge(t.Context(), mergeURL, head)
+	if res.Result != inbox.ResultOK || res.Message != "Already merged." || len(g.views()) != 1 || len(g.merges()) != 0 {
+		t.Errorf("result = %+v, PR reads %d, merges %q", res, len(g.views()), g.merges())
 	}
 }
 

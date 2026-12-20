@@ -480,7 +480,8 @@ writer decides that the operator should merge, and which commit: the ask's
   its error. An ask with no head gets the command unpinned, and no Merge.
 - **A Merge press** reads both again, waiting up to 30 seconds for a merge
   status GitHub is still computing, and runs the command under the operator's
-  own `gh` login only at `plain` or `auto`. Otherwise it merges nothing, and
+  own `gh` login only at `plain` or `auto`. A PR already merged answers ok,
+  since what the press asked for is done. Otherwise it merges nothing, and
   its result gives the form and reason. GitHub refuses the merge if the head
   moved after the read. Merge does not check the review: the ask is the
   approval, and the head keeps it true.
