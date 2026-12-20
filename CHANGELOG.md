@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 2.0.3 — 2026-12-20
+
+- A merge ask on a pull request that has merged or closed reads `nothing to merge: merged` (or `closed`) instead of `nothing to merge yet: indeterminate`, and a Merge press on it answers at once instead of after 30 seconds: `Already merged.` for a merged one.
+
 ## 2.0.2 — 2026-12-20
 
 - `crook setup` no longer reports a TODO or exits 1 when docking worked and only switching Herdr's window to the layout failed, as when Herdr has no window open; it notes the layout to open instead, and still needs a running Herdr window only on the first run, which clones `main`.
