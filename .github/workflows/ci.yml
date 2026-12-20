@@ -176,6 +176,9 @@ jobs:
           out=$RUNNER_TEMP/goreleaser-check
           if goreleaser check >"$out" 2>&1; then cat "$out"; exit 0; fi
           cat "$out"
+          # On a runner check colours its output, splitting the words the
+          # greps below match with escape codes.
+          sed -i 's/\x1b\[[0-9;]*m//g' "$out"
           grep -qF 'configuration is valid, but uses deprecated properties' "$out"
           if grep -F 'DEPRECATED:' "$out" | grep -vE 'DEPRECATED: +brews +should not be used'; then
             echo "::error::goreleaser check found a deprecation other than brews'"
