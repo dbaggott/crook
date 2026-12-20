@@ -33,7 +33,7 @@ class PresenceTest {
     @Test
     fun `a machine keeps its newest presence, whatever order the events come in`() {
         fun event(time: Long, present: Boolean, locked: Boolean? = null) =
-            Event(PROTOCOL_VERSION, "a", time, Event.PRESENCE, present = present, until = if (present) 100 else null, input = time - 1, locked = locked)
+            Event(PROTOCOL_VERSION, "a", time, Event.PRESENCE, present = present, presentUntilMs = if (present) 100 else null, lastInputAtMs = time - 1, locked = locked)
         val m = Machine("a").heard(event(5, true)).heard(event(3, false))
         assertEquals(Presence(true, 100, 5, input = 4), m.presence)
         assertEquals(Presence(false, 0, 6, input = 5, locked = true), m.heard(event(6, false, locked = true)).presence)

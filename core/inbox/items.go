@@ -94,7 +94,7 @@ const (
 	labelEnded
 )
 
-// wire is the state as Debug's LabelState names it.
+// wire is the state as Report's State names it.
 func (s labelState) wire() string {
 	return [...]string{"none", "refused", "otherAgent", "started", "ended"}[s]
 }
@@ -156,7 +156,7 @@ func (in *Inbox) TerminalItem(ctx context.Context, t herdr.Terminal) (Item, bool
 	}
 	made := func(c card) (Item, bool) {
 		it := in.item(t, turn, c)
-		it.Debug = debugOf(t, state, labelErr)
+		it.Report = reportOf(t, state, labelErr)
 		return it, true
 	}
 	switch s := t.Status.State; {
@@ -187,14 +187,14 @@ func (in *Inbox) TerminalItem(ctx context.Context, t herdr.Terminal) (Item, bool
 	return made(c)
 }
 
-// debugOf is what was read of t, which has a status, to decide its card,
-// with state, its label's state, and labelErr, the label's validation error.
-func debugOf(t herdr.Terminal, state labelState, labelErr error) *Debug {
-	d := &Debug{Pid: t.Pid(), Turn: t.Turn, Message: t.Status.Msg, Label: t.Labels[LabelKey], LabelState: state.wire()}
+// reportOf is what the decision made of t's label: state, its state, and
+// labelErr, its validation error.
+func reportOf(t herdr.Terminal, state labelState, labelErr error) *Report {
+	r := &Report{Raw: t.Labels[LabelKey], State: state.wire()}
 	if labelErr != nil {
-		d.LabelError = labelErr.Error()
+		r.Error = labelErr.Error()
 	}
-	return d
+	return r
 }
 
 // hasAsk reports whether asks has one of kind.
@@ -347,6 +347,9 @@ func (in *Inbox) item(t herdr.Terminal, turn string, c card) Item {
 			Title:   t.Title,
 			Harness: t.Status.App,
 			Status:  t.Status.State,
+			Pid:     t.Pid(),
+			Turn:    t.Turn,
+			Message: t.Status.Msg,
 		},
 		Asks:    c.asks,
 		Actions: cardActions(t, c),

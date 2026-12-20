@@ -127,7 +127,7 @@ func ls(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.W
 	}
 	if *asJSON {
 		items = inbox.WithReadings(items, in.Read(ctx, inbox.Subjects(items)))
-		return writeJSON(stdout, stderr, inbox.ItemList{Version: inbox.ProtocolVersion, Items: items})
+		return writeJSON(stdout, stderr, inbox.ItemList{ProtocolVersion: inbox.ProtocolVersion, CrookVersion: version, Items: items})
 	}
 	for _, it := range items {
 		for _, a := range it.Asks {
@@ -211,7 +211,7 @@ func serveCards(ctx context.Context, in *inbox.Inbox, args []string, stderr io.W
 	}
 	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
 	pusher := newPusher(config.PhonesPath(os.Getenv, home), config.KeyPath(os.Getenv, home), c.Server.Host, log)
-	srv, err := serve.New(in, herdr.ExecRunner{}, c.Server, pusher, time.Now, log)
+	srv, err := serve.New(in, herdr.ExecRunner{}, c.Server, pusher, version, time.Now, log)
 	if err != nil {
 		return failed(err)
 	}

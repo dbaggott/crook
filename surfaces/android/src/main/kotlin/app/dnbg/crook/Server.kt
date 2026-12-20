@@ -151,7 +151,7 @@ class HttpServer(private val base: HttpUrl, client: OkHttpClient = OkHttpClient(
         } catch (_: SerializationException) {
             null
         }
-        val version = result?.let { versionProblem(it.version) }
+        val version = result?.let { versionProblem(it.protocolVersion) }
         val fault = when {
             result == null -> if (status == 502) Fault.SERVER else Fault.STRANGER
             version != null -> Fault.VERSION

@@ -59,7 +59,7 @@ class NotificationsTest {
 
     /** The card [turn] of the agent [agent], with [asks]. */
     private fun card(turn: String, agent: String = "t1", asks: List<Ask> = listOf(Ask("q", "question", "Text of $turn", actions = emptyList())), actions: List<Action> = listOf(reply, dismiss), unread: Boolean = false) =
-        Item("$agent:7:$turn:card", Agent(agent, "orchard / 1", "orchard", "claude-code", "done"), asks, actions, "label", unread)
+        Item("$agent:7:$turn:card", Agent(agent, "orchard / 1", "orchard", "claude-code", "done", 7, 1), asks, actions, "label", unread)
 
     private fun blocked(turn: String, agent: String = "t1", unread: Boolean = false) =
         card(turn, agent, listOf(Ask("blocked-$turn", "blocked", "Allow it?", actions = emptyList())), emptyList(), unread)
@@ -350,7 +350,7 @@ class NotificationsTest {
         cardEvent(card("w1", agent = "t2"), at = 300)
         cardEvent(blocked("3", agent = "t3"), at = 100)
         cardEvent(card("w1", agent = "t4"), at = 100)
-        notifications.listed(HOST, ItemList(items = listOf(card("w1", agent = "t4"), blocked("4", agent = "t3", unread = true), card("w9", agent = "t5")), time = 200))
+        notifications.listed(HOST, ItemList(PROTOCOL_VERSION, "dev", items = listOf(card("w1", agent = "t4"), blocked("4", agent = "t3", unread = true), card("w9", agent = "t5")), observedAtMs = 200))
         assertEquals(setOf("t2", "t3", "t4"), showing().keys)
     }
 
@@ -406,7 +406,7 @@ class NotificationsTest {
         val presses = CopyOnWriteArrayList<ActRequest>()
         val reads = CopyOnWriteArrayList<Boolean>()
 
-        @Volatile var cards: suspend () -> ItemList = { ItemList(items = emptyList(), time = 1) }
+        @Volatile var cards: suspend () -> ItemList = { ItemList(PROTOCOL_VERSION, "dev", items = emptyList(), observedAtMs = 1) }
         override suspend fun cards(fresh: Boolean) = this.cards.invoke().also { reads += fresh }
         override suspend fun press(request: ActRequest) = outcome.also { presses += request }
         override suspend fun register(request: RegisterRequest) = Unit
@@ -449,7 +449,7 @@ class NotificationsTest {
 
     @Test
     fun `a card with the app in front reads the list at once, and notifies only when that read fails`() = inFront { inbox, server ->
-        server.cards = { ItemList(items = listOf(card("w1")), time = 500) }
+        server.cards = { ItemList(PROTOCOL_VERSION, "dev", items = listOf(card("w1")), observedAtMs = 500) }
         take(inbox, event(Event.CARD, card("w1")))
         assertEquals(card("w1").id, inbox.machines.value.single().items.single().id)
         assertTrue(showing().isEmpty())
@@ -467,7 +467,7 @@ class NotificationsTest {
             quietUntil = { inbox.quietUntil(settings.awayAfter) }
             // The inbox goes by the phone's clock.
             val until = System.currentTimeMillis() + 1_800_000
-            take(inbox, Event(PROTOCOL_VERSION, HOST, ++time, Event.PRESENCE, present = true, until = until))
+            take(inbox, Event(PROTOCOL_VERSION, HOST, ++time, Event.PRESENCE, present = true, presentUntilMs = until))
             assertEquals(listOf(until), wakes)
             take(inbox, event(Event.CARD, card("w1")))
             assertFalse(sounds(showing().getValue("t1")))
@@ -493,7 +493,7 @@ class NotificationsTest {
     /** Takes a presence of [host] whose last input was at [input]: present for 30 minutes, or away. */
     private suspend fun presence(inbox: Inbox, present: Boolean, input: Long, host: String = HOST, locked: Boolean? = null) = take(
         inbox,
-        Event(PROTOCOL_VERSION, host, ++time, Event.PRESENCE, present = present, until = if (present) clock + 30 * MINUTE else null, input = input, locked = locked),
+        Event(PROTOCOL_VERSION, host, ++time, Event.PRESENCE, present = present, presentUntilMs = if (present) clock + 30 * MINUTE else null, lastInputAtMs = input, locked = locked),
     )
 
     @Test
@@ -598,7 +598,7 @@ class NotificationsTest {
     }
 
     private fun keptWhenClosed(outcome: Outcome, reason: String, mayHaveArrived: Boolean = false) {
-        Store(inboxFile).save(Saved(listOf(SavedMachine(HOST, ItemList(items = emptyList()), 1))))
+        Store(inboxFile).save(Saved(listOf(SavedMachine(HOST, ItemList(PROTOCOL_VERSION, "dev", items = emptyList()), 1))))
         cardEvent(card("w1"))
         val server = FakeServer(outcome)
         process(server) { _, presses -> presses.run(presses.accept(typed)) }
@@ -629,7 +629,7 @@ class NotificationsTest {
 
     @Test
     fun `a lost reply fills in its card's answer box, marked, while the card is there`() {
-        Store(inboxFile).save(Saved(listOf(SavedMachine(HOST, ItemList(items = listOf(card("w1"))), 1))))
+        Store(inboxFile).save(Saved(listOf(SavedMachine(HOST, ItemList(PROTOCOL_VERSION, "dev", items = listOf(card("w1"))), 1))))
         process(FakeServer(Outcome.Lost("timeout"))) { inbox, presses ->
             presses.run(presses.accept(typed))
             val drafts = inbox.machines.value.single().drafts(card("w1").id)
@@ -639,7 +639,7 @@ class NotificationsTest {
 
     @Test
     fun `a press that was done leaves nothing in the queue, and clears an earlier failure`() {
-        Store(inboxFile).save(Saved(listOf(SavedMachine(HOST, ItemList(items = listOf(card("w1"))), 1))))
+        Store(inboxFile).save(Saved(listOf(SavedMachine(HOST, ItemList(PROTOCOL_VERSION, "dev", items = listOf(card("w1"))), 1))))
         process(FakeServer(Outcome.Failed("no Herdr"))) { inbox, presses ->
             presses.run(presses.accept(typed))
             assertEquals(1, inbox.machines.value.single().unsent.size)
@@ -716,7 +716,7 @@ class NotificationsTest {
 
     @Test
     fun `a snooze whose time is up with the app in front puts its card back in the queue and posts none`() = inFront { inbox, server ->
-        server.cards = { ItemList(items = listOf(card("w1")), time = 5) }
+        server.cards = { ItemList(PROTOCOL_VERSION, "dev", items = listOf(card("w1")), observedAtMs = 5) }
         inbox.refresh()
         inbox.machines.first { it.single().items.isNotEmpty() }
         inbox.snooze(HOST, card("w1"), millis = 50)

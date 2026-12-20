@@ -1,9 +1,10 @@
 {
-  "version": 3,
+  "protocolVersion": 4,
+  "crookVersion": "3.0.0",
   "items": [
     {
       "id": "t12:48810:w9:turn",
-      "agent": { "address": "t12", "where": "api / 1", "title": "api", "harness": "codex", "status": "done" },
+      "agent": { "address": "t12", "where": "api / 1", "title": "api", "harness": "codex", "status": "done", "pid": 48810, "turn": 31 },
       "asks": [
         {
           "key": "463d3892",

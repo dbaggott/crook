@@ -1,9 +1,10 @@
 {
-  "version": 3,
+  "protocolVersion": 4,
+  "crookVersion": "3.0.0",
   "items": [
     {
       "id": "t12:48810:w12:turn",
-      "agent": { "address": "t12", "where": "acme / 1", "title": "acme api issue 214", "harness": "claude-code", "status": "idle" },
+      "agent": { "address": "t12", "where": "acme / 1", "title": "acme api issue 214", "harness": "claude-code", "status": "idle", "pid": 48810, "turn": 31 },
       "asks": [
         {
           "key": "fb92ce12",
@@ -25,7 +26,7 @@
     },
     {
       "id": "t14:50112:w13:turn",
-      "agent": { "address": "t14", "where": "acme / 2", "title": "acme web", "harness": "claude-code", "status": "error" },
+      "agent": { "address": "t14", "where": "acme / 2", "title": "acme web", "harness": "claude-code", "status": "error", "pid": 50112, "turn": 31 },
       "asks": [
         {
           "key": "bd2fbd02",

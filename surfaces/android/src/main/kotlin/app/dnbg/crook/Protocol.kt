@@ -1,15 +1,13 @@
 package app.dnbg.crook
 
-import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
 // The server's messages, as protocol/ describes them.
 
-const val PROTOCOL_VERSION = 3
+const val PROTOCOL_VERSION = 4
 
 @OptIn(ExperimentalSerializationApi::class)
 val wire = Json {
@@ -19,11 +17,13 @@ val wire = Json {
 
 @Serializable
 data class ItemList(
-    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault val version: Int = PROTOCOL_VERSION,
+    val protocolVersion: Int,
+    /** The release version of the crook that sent it, or dev. */
+    val crookVersion: String,
     val items: List<Item>,
     val pressed: List<String> = emptyList(),
     /** When the server began to compute it, in Unix milliseconds on the clock of its events, or 0 from `ls`. */
-    val time: Long = 0,
+    val observedAtMs: Long = 0,
 )
 
 /** One agent's card. */
@@ -37,23 +37,18 @@ data class Item(
     val source: String,
     /** A blocked card whose screen could not be read, which may be any prompt of its agent. */
     val unread: Boolean = false,
-    /** What the core read of the agent to decide the card, from a crook that sends it. */
-    val debug: Debug? = null,
+    /** What the core made of the agent's `crook` label to decide the card, from a crook that sends it. */
+    val report: Report? = null,
 )
 
-/** What the core read of an agent to decide its card, for the operator to look into. Nothing decides by it. */
+/** What the core made of an agent's `crook` label to decide its card, for the operator to look into. Nothing decides by it. */
 @Serializable
-data class Debug(
-    /** The terminal's foreground pid, and Herdr's turn. */
-    val pid: Int,
-    val turn: Long,
-    /** Herdr's status message. */
-    val message: String? = null,
-    /** The agent's `crook` label as read, and why it was refused. */
-    val label: String? = null,
-    val labelError: String? = null,
+data class Report(
+    /** The label as read, and why it was refused. */
+    val raw: String? = null,
+    val error: String? = null,
     /** What the card decision made of the label: none, refused, otherAgent, started or ended. */
-    val labelState: String,
+    val state: String,
 )
 
 /** Whether it is a blocked agent's card, which answers a prompt on its screen. */
@@ -66,6 +61,11 @@ data class Agent(
     val title: String,
     val harness: String,
     val status: String,
+    /** The terminal's foreground pid, and the host's turn count. */
+    val pid: Int,
+    val turn: Long,
+    /** The host's status message. */
+    val message: String? = null,
 )
 
 @Serializable
@@ -116,15 +116,15 @@ data class ActRequest(
 )
 
 @Serializable
-data class ActResult(val version: Int, val result: String, val message: String? = null)
+data class ActResult(val protocolVersion: Int, val result: String, val message: String? = null)
 
 /** What a push holds: one change to one machine's cards, or whether someone is at the machine. */
 @Serializable
 data class Event(
-    val version: Int,
+    val protocolVersion: Int,
     val machine: String,
     /** When the server began to compute the list it came from, or for a [PRESENCE], when it read the machine's input, in Unix milliseconds. */
-    val time: Long,
+    val observedAtMs: Long,
     val kind: String,
     /** For a [CARD]: the agent's card, cut short to fit. */
     val card: Item? = null,
@@ -136,11 +136,11 @@ data class Event(
     /**
      * For a [PRESENCE]: whether someone is at the machine, and if so, until
      * when unless renewed; when its last input was; and, when away, whether
-     * that is because its screen is locked.
+     * that is because its screen is locked. Times are Unix milliseconds.
      */
     val present: Boolean? = null,
-    val until: Long? = null,
-    val input: Long? = null,
+    val presentUntilMs: Long? = null,
+    val lastInputAtMs: Long? = null,
     val locked: Boolean? = null,
 ) {
     /** The agent it is about, or null for a [CURRENT] or a [PRESENCE]. */
@@ -160,23 +160,26 @@ data class RegisterRequest(
     val phone: String,
     val token: String,
     /** A Tink public keyset, in base64 as JSON has it. */
-    @SerialName("public_key") val publicKey: String,
+    val publicKey: String,
 )
 
 @Serializable
 data class UnregisterRequest(val phone: String)
 
-fun parseEvent(json: String): Event =
-    wire.decodeFromString<Event>(json).also { requireVersion(it.version) }
+fun parseEvent(json: String): Event = parseVersioned(json)
 
-fun parseItemList(json: String): ItemList =
-    wire.decodeFromString<ItemList>(json).also { requireVersion(it.version) }
+fun parseItemList(json: String): ItemList = parseVersioned(json)
 
-fun parseActResult(json: String): ActResult =
-    wire.decodeFromString<ActResult>(json).also { requireVersion(it.version) }
+fun parseActResult(json: String): ActResult = parseVersioned(json)
 
-private fun requireVersion(version: Int) {
-    versionProblem(version)?.let { throw SerializationException(it) }
+/** The part of every document the server sends that every version of the protocol keeps. */
+@Serializable
+private data class Versioned(val protocolVersion: Int)
+
+/** [json] as a [T], read only once its version is this app's, so that one of another version says which side to update whatever else changed. */
+private inline fun <reified T> parseVersioned(json: String): T {
+    versionProblem(wire.decodeFromString<Versioned>(json).protocolVersion)?.let { throw SerializationException(it) }
+    return wire.decodeFromString<T>(json)
 }
 
 /** Which side to update when a machine's inbox speaks [version] of the protocol, or null when it speaks this app's. */

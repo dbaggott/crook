@@ -119,7 +119,7 @@ func TestPromptIDNamesTheScreensCard(t *testing.T) {
 			}
 			// The two agents' labels differ, so what was read of them does.
 			want.ID, got.ID = "", ""
-			want.Debug, got.Debug = nil, nil
+			want.Report, got.Report = nil, nil
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("card = %+v, want the screen's, %+v", got, want)
 			}
@@ -208,7 +208,7 @@ func TestPromptCardFromTheScreen(t *testing.T) {
 					key = KindBlocked + "-" + promptCall
 				}
 				want.ID = id("t1", turn, key)
-				got.Debug, want.Debug = nil, nil
+				got.Report, want.Report = nil, nil
 				if !reflect.DeepEqual(got, want) {
 					t.Errorf("card = %+v, want %+v", got, want)
 				}

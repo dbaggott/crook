@@ -108,7 +108,7 @@ data class Snooze(val id: String, val agent: String, val blocked: Boolean, val u
     fun liveAt(now: Long, items: List<Item>) = until > now && items.none { it.agent.address == agent && !covers(it) }
 
     /** Whether [event], from its machine, says that the agent moved on: it ends the snooze for good. */
-    fun endedBy(event: Event): Boolean = event.time > time && when (event.kind) {
+    fun endedBy(event: Event): Boolean = event.observedAtMs > time && when (event.kind) {
         Event.CARD -> event.card!!.agent.address == agent && !covers(event.card)
         Event.GONE -> event.agent == agent
         Event.CURRENT -> agent !in event.agents && agent !in event.unread
@@ -599,7 +599,7 @@ class Inbox(
     }
 
     /** Keeps the card [item] of [host], as of [time], away for [millis], unless its agent moves on, and returns when the time is up: [UNTIL_CHANGED] for a length too long to end. */
-    fun snooze(host: String, item: Item, millis: Long, time: Long = machine(host)?.list?.time ?: 0): Long {
+    fun snooze(host: String, item: Item, millis: Long, time: Long = machine(host)?.list?.observedAtMs ?: 0): Long {
         val now = now()
         val until = if (millis >= UNTIL_CHANGED - now) UNTIL_CHANGED else now + millis
         change(host) { it.snooze(item, until, time) }

@@ -1,9 +1,10 @@
 {
-  "version": 3,
+  "protocolVersion": 4,
+  "crookVersion": "3.0.0",
   "items": [
     {
       "id": "t8:51234:22:blocked-b8140e27",
-      "agent": { "address": "t8", "where": "macelium / 1", "title": "macelium", "harness": "claude-code", "status": "blocked" },
+      "agent": { "address": "t8", "where": "macelium / 1", "title": "macelium", "harness": "claude-code", "status": "blocked", "pid": 51234, "turn": 22, "message": "Needs input" },
       "asks": [
         {
           "key": "blocked-b8140e27",
@@ -16,11 +17,11 @@
         { "id": "jump", "label": "Jump", "kind": "navigate", "target": { "terminal": "t8" } }
       ],
       "source": "status",
-      "debug": { "pid": 51234, "turn": 22, "message": "Needs input", "labelState": "none" }
+      "report": { "state": "none" }
     },
     {
       "id": "cremini/t2:6120:46:stopped-90686715",
-      "agent": { "address": "cremini/t2", "where": "dnbg-plugins / 1", "title": "dnbg-plugins", "harness": "codex", "status": "done" },
+      "agent": { "address": "cremini/t2", "where": "dnbg-plugins / 1", "title": "dnbg-plugins", "harness": "codex", "status": "done", "pid": 6120, "turn": 46 },
       "asks": [
         {
           "key": "stopped-90686715",
@@ -35,11 +36,11 @@
         { "id": "close", "label": "Close terminal", "kind": "effect" }
       ],
       "source": "status",
-      "debug": { "pid": 6120, "turn": 46, "labelState": "none" }
+      "report": { "state": "none" }
     },
     {
       "id": "t12:48810:w9:turn",
-      "agent": { "address": "t12", "where": "herdr & dnbg-plugins / 1", "title": "dnbg-plugins issue 214", "harness": "claude-code", "status": "idle" },
+      "agent": { "address": "t12", "where": "herdr & dnbg-plugins / 1", "title": "dnbg-plugins issue 214", "harness": "claude-code", "status": "idle", "pid": 48810, "turn": 31 },
       "asks": [
         {
           "key": "90aecfa2",

@@ -7,7 +7,7 @@
   "required": [
     "phone",
     "token",
-    "public_key"
+    "publicKey"
   ],
   "additionalProperties": false,
   "properties": {
@@ -21,7 +21,7 @@
       "type": "string",
       "minLength": 1
     },
-    "public_key": {
+    "publicKey": {
       "description": "The key the phone's pushes are sealed for: a Tink public keyset for hybrid encryption, in its binary form, in base64.",
       "type": "string",
       "contentEncoding": "base64",

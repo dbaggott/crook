@@ -6,7 +6,7 @@
 // The protocol is protocol/; nothing here decides what an agent
 // needs.
 
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 // Herdr names a terminal on another machine `<machine>/<id>`; null is this
 // computer, which is how `exec`'s `on` names it too.
@@ -61,16 +61,17 @@ export function agentsKey(terminals) {
   return JSON.stringify(terminals.filter((t) => t.status).map((t) => [t.address, t.status, t.turn ?? null, t.labels ?? null]));
 }
 
-// The items of an `ls --json`. Its error says which side to update when the
-// versions differ.
+// An `ls --json`: its items, and the version of the crook that sent it, or
+// null when it names none. Its error says which side to update when the
+// protocol versions differ.
 export function parseItemList(stdout) {
   const list = JSON.parse(stdout);
-  const version = list?.version;
+  const version = list?.protocolVersion;
   if (!Number.isInteger(version)) throw new Error("not an item list");
   if (version > PROTOCOL_VERSION) throw new Error("its crook is newer than this mod. Upgrade crook on this computer with brew or the curl installer, then run crook setup.");
   if (version < PROTOCOL_VERSION) throw new Error("its crook is older than this mod. Upgrade crook there with brew or the curl installer.");
   if (!Array.isArray(list.items)) throw new Error("not an item list");
-  return list.items;
+  return { items: list.items, crookVersion: typeof list.crookVersion === "string" ? list.crookVersion : null };
 }
 
 // Compares two strings with their runs of digits as numbers, so `t2` comes
@@ -681,14 +682,14 @@ export function cardLayout(item) {
   return {
     header: ["title", whereLine(item.agent.where, item.agent.title) && "where", "machine"].filter(Boolean),
     corner: [
-      item.debug && "info",
+      item.report && "info",
       ...item.actions.filter((a) => a.kind === "navigate").map((a) => a.id),
       "snooze",
       item.actions.some((a) => a.id === "dismiss") && "dismiss",
     ].filter(Boolean),
     asks: item.asks.map(ask),
     bottom: [item.actions.find(confirms)?.id, send?.id].filter(Boolean),
-    footer: [item.debug && "info", "message"].filter(Boolean),
+    footer: [item.report && "info", "message"].filter(Boolean),
   };
 }
 
@@ -734,28 +735,31 @@ export function movedBlocks(before, after, view) {
 }
 
 // What a card's info shows of what the core read of its agent, or null when
-// its crook sends none: readable lines, the label as written, laid out when it
-// is JSON, and the card as listed, without what was read. `fetched` is when the
-// list holding it was asked for, and `now` the time to count back from, both
-// in Unix milliseconds.
-export function debugInfo(item, fetched, now) {
-  const d = item.debug;
-  if (!d) return null;
+// its crook sends no report: readable lines, the label as written, laid out
+// when it is JSON, and the card as listed, without the report. `list` is what
+// is known of the list holding it: `fetched`, when it was asked for, and
+// `crookVersion`, the crook that sent it. Times are Unix milliseconds, `now`
+// the one to count back from.
+export function debugInfo(item, { fetched, crookVersion } = {}, now) {
+  const r = item.report;
+  if (!r) return null;
+  const a = item.agent;
   let label = null;
-  if (d.label !== undefined) try { label = JSON.parse(d.label); } catch { /* shown as written */ }
+  if (r.raw !== undefined) try { label = JSON.parse(r.raw); } catch { /* shown as written */ }
   const valid = label !== null && typeof label === "object" && !Array.isArray(label);
   const lines = [];
   if (valid && Number.isInteger(label.time)) lines.push(`Agent reported ${clock(label.time)}, ${ago(now - label.time)}`);
   if (fetched !== undefined) lines.push(`Cards fetched ${clock(fetched)}, ${ago(now - fetched)}`);
-  lines.push(`Terminal pid ${d.pid}, Herdr turn ${d.turn}, ${item.agent.status}`);
-  if (d.message) lines.push(`Herdr says: ${d.message}`);
-  if (d.labelState === "none") lines.push("The agent has reported nothing");
-  else if (d.labelState === "otherAgent") lines.push(`Reported by another agent, pid ${label.pid}`);
-  else if (d.labelState === "refused") lines.push(`Report refused: ${d.labelError}`);
-  const { debug: _read, ...card } = item;
+  if (crookVersion) lines.push(`crook ${crookVersion}`);
+  lines.push(`Terminal pid ${a.pid}, Herdr turn ${a.turn}, ${a.status}`);
+  if (a.message) lines.push(`Herdr says: ${a.message}`);
+  if (r.state === "none") lines.push("The agent has reported nothing");
+  else if (r.state === "otherAgent") lines.push(`Reported by another agent, pid ${label.pid}`);
+  else if (r.state === "refused") lines.push(`Report refused: ${r.error}`);
+  const { report: _read, ...card } = item;
   return {
     lines,
-    label: d.label === undefined ? null : valid ? JSON.stringify(label, null, 2) : d.label,
+    label: r.raw === undefined ? null : valid ? JSON.stringify(label, null, 2) : r.raw,
     card: JSON.stringify(card, null, 2),
   };
 }

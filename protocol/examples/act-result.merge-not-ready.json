@@ -1,1 +1,1 @@
-{ "version": 3, "result": "error", "message": "Not merged (form after-checks, reason none)." }
+{ "protocolVersion": 4, "result": "error", "message": "Not merged (form after-checks, reason none)." }

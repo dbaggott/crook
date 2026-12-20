@@ -278,11 +278,11 @@ func (m Merger) readRepo(ctx context.Context, repo string) (repoSettings, error)
 }
 
 func ok(msg string) inbox.ActResult {
-	return inbox.ActResult{Version: inbox.ProtocolVersion, Result: inbox.ResultOK, Message: msg}
+	return inbox.ActResult{ProtocolVersion: inbox.ProtocolVersion, Result: inbox.ResultOK, Message: msg}
 }
 
 func failed(format string, args ...any) inbox.ActResult {
-	return inbox.ActResult{Version: inbox.ProtocolVersion, Result: inbox.ResultError, Message: fmt.Sprintf(format, args...)}
+	return inbox.ActResult{ProtocolVersion: inbox.ProtocolVersion, Result: inbox.ResultError, Message: fmt.Sprintf(format, args...)}
 }
 
 var _ inbox.Merger = Merger{}

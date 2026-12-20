@@ -25,7 +25,7 @@ test("the protocol has examples to test against", () => {
 
 for (const file of itemLists) {
   test(`${file}: every agent has one card, with its asks`, () => {
-    const items = parseItemList(read(file));
+    const items = parseItemList(read(file)).items;
     const cards = toCards([{ machine: null, items }]);
     const byId = (a, b) => (a.id < b.id ? -1 : 1);
     assert.deepEqual(cards.map((c) => c.item).sort(byId), [...items].sort(byId));
@@ -45,18 +45,18 @@ test("every golden layout is of an item list example", () => {
 for (const file of itemLists) {
   test(`${file}: each card is laid out as ${layoutOf(file)} says`, () => {
     const want = JSON.parse(readFileSync(layouts + layoutOf(file), "utf8"));
-    assert.deepStrictEqual(parseItemList(read(file)).map((item) => ({ item: item.id, layout: cardLayout(item) })), want);
+    assert.deepStrictEqual(parseItemList(read(file)).items.map((item) => ({ item: item.id, layout: cardLayout(item) })), want);
   });
 }
 
 test("a card-level link is in the corner row, in the card's order among its navigate actions", () => {
-  const [item] = parseItemList(read("item-list.json"));
+  const [item] = parseItemList(read("item-list.json")).items;
   const link = { id: "docs", label: "Docs", kind: "navigate", target: { url: "https://example.com/docs" } };
   assert.deepEqual(cardLayout({ ...item, actions: [link, ...item.actions] }).corner, ["info", "docs", "jump", "snooze"]);
 });
 
 test("a press's message is led by its ask's number only on a card that numbers its asks", () => {
-  const items = parseItemList(read("item-list.json"));
+  const items = parseItemList(read("item-list.json")).items;
   const several = cardLayout(items.find((i) => i.asks.length > 1));
   const [first, second] = several.asks;
   assert.equal(messageText(several, second.key, "Merge: done"), "2 · Merge: done");
@@ -68,22 +68,22 @@ test("a press's message is led by its ask's number only on a card that numbers i
 });
 
 test("an agent's several asks are on its one card, each with its own buttons", () => {
-  const c = toCards([{ machine: "vps", items: parseItemList(read("item-list.json")) }]).find((c) => c.agentKey === "vps/t12");
+  const c = toCards([{ machine: "vps", items: parseItemList(read("item-list.json")).items }]).find((c) => c.agentKey === "vps/t12");
   assert.equal(c.key, "vps/t12:48810:w9:turn");
   assert.deepEqual(c.item.asks.map((a) => askKey(c, a)), ["vps/t12:48810:w9:turn/90aecfa2", "vps/t12:48810:w9:turn/old-flag"]);
   assert.deepEqual(c.item.asks.map((a) => a.actions.map((b) => b.id)), [["open", "merge"], []]);
 });
 
 test("the same terminal id on two machines is two agents", () => {
-  const items = parseItemList(read("item-list.json")).filter((i) => i.agent.address === "t8");
+  const items = parseItemList(read("item-list.json")).items.filter((i) => i.agent.address === "t8");
   const cards = toCards([{ machine: null, items }, { machine: "vps", items }]);
   assert.deepEqual(cards.map((c) => c.agentKey), ["t8", "vps/t8"]);
   assert.deepEqual(cards.map((c) => c.key), ["t8:51234:22:blocked-b8140e27", "vps/t8:51234:22:blocked-b8140e27"]);
 });
 
 test("a list of another protocol version says which side to update", () => {
-  assert.throws(() => parseItemList(JSON.stringify({ version: 1, items: [] })), /older than this mod. Upgrade crook there with brew or the curl installer/);
-  assert.throws(() => parseItemList(JSON.stringify({ version: 4, items: [] })), /newer than this mod. Upgrade crook on this computer .* then run crook setup/);
+  assert.throws(() => parseItemList(JSON.stringify({ protocolVersion: 3, items: [] })), /older than this mod. Upgrade crook there with brew or the curl installer/);
+  assert.throws(() => parseItemList(JSON.stringify({ protocolVersion: 5, items: [] })), /newer than this mod. Upgrade crook on this computer .* then run crook setup/);
   assert.throws(() => parseItemList("{}"), /not an item list/);
   assert.throws(() => parseItemList("not json"));
 });
@@ -136,7 +136,7 @@ test("a snoozed card loses its banner and gets one when the snooze ends", () => 
 });
 
 test("an answer box stays through a change of the list for as long as its ask is there", () => {
-  const items = parseItemList(read("item-list.json"));
+  const items = parseItemList(read("item-list.json")).items;
   const of = (items) => toCards([{ machine: null, items }]);
   const first = boxPlan(new Map(), of(items));
   assert.deepEqual(first.make.map((b) => b.key), ["t12:48810:w9:turn/90aecfa2", "t12:48810:w9:turn/old-flag"]);
@@ -150,11 +150,11 @@ test("an answer box stays through a change of the list for as long as its ask is
   assert.deepEqual(boxPlan(have, []).free, [...have.keys()]);
 });
 
-const card = (file) => toCards([{ machine: "vps", items: parseItemList(read(file)) }])[0];
+const card = (file) => toCards([{ machine: "vps", items: parseItemList(read(file)).items }])[0];
 const asksOf = (c) => c.item.asks.map((a) => askKey(c, a));
 
 test("a reply sends the answers given, each with its ask, and needs one", () => {
-  const c = toCards([{ machine: "vps", items: parseItemList(read("item-list.json")) }]).find((c) => c.agentKey === "vps/t12");
+  const c = toCards([{ machine: "vps", items: parseItemList(read("item-list.json")).items }]).find((c) => c.agentKey === "vps/t12");
   const [first, second] = asksOf(c);
   assert.equal(takesChoices(c), false);
   assert.equal(canSend(c, filledIn(c, new Map(), new Map([[first, " \n"]]))), false);
@@ -438,7 +438,7 @@ test("a value starting with a property-list character is escaped, and nothing el
 });
 
 test("a banner shows the agent, where it runs and the first ask's first line, under the card's group", () => {
-  const c = toCards([{ machine: "vps", items: parseItemList(read("item-list.json")) }])[0];
+  const c = toCards([{ machine: "vps", items: parseItemList(read("item-list.json")).items }])[0];
   const ask = { kind: "question", text: "Merge?\nmore" };
   const withAsks = (asks) => ({ ...c, item: { ...c.item, agent: { ...c.item.agent, title: "[bot] fix" }, asks } });
   const opt = (args, name) => args[args.indexOf(name) + 1];
@@ -459,7 +459,7 @@ test("a banner's click shows the terminal through herdr-app, quoted for the shel
 });
 
 test("on Linux a banner is crook notify's, with where the agent runs as the message's first line", () => {
-  const c = toCards([{ machine: "vps", items: parseItemList(read("item-list.json")) }])[0];
+  const c = toCards([{ machine: "vps", items: parseItemList(read("item-list.json")).items }])[0];
   const card = { ...c, item: { ...c.item, agent: { ...c.item.agent, title: "[bot] fix" }, asks: [{ kind: "question", text: "Merge?\nmore" }] } };
   assert.deepEqual(notifyArgs(card, "click"), ["notify", "post", "--group", bannerGroup(c.key), "--title", "[bot] fix",
     "--message", `${c.item.agent.where}\nMerge?`, "--execute", "click"]);
@@ -664,7 +664,7 @@ test("a second failure on the same button replaces the first", () => {
 });
 
 test("a card that leaves with typed text yields a line carrying that text, until it is dismissed", () => {
-  const c = toCards([{ machine: "vps", items: parseItemList(read("item-list.json")) }]).find((c) => c.agentKey === "vps/t12");
+  const c = toCards([{ machine: "vps", items: parseItemList(read("item-list.json")).items }]).find((c) => c.agentKey === "vps/t12");
   const reply = sendOf(c);
   const drafts = [{ card: c, press: { action: reply, answers: [{ ask: "old-flag", text: "Drop it" }] } }];
   assert.deepEqual(cardsLeft([], [c], drafts), []);
@@ -700,7 +700,7 @@ test("a state not yet read, or one listing the card under its machine's failed l
   const failed = pressEnded([], c, press, { result: "error", message: "no" }, [c]);
   const drafts = [{ card: c, press }];
   assert.deepEqual(cardsLeft(failed, null, drafts), failed);
-  const kept = toCards([{ machine: "vps", items: parseItemList(read("item-list.picker.json")), error: "ssh: timed out" }]);
+  const kept = toCards([{ machine: "vps", items: parseItemList(read("item-list.picker.json")).items, error: "ssh: timed out" }]);
   assert.deepEqual(cardsLeft(failed, kept, drafts), failed);
 });
 
@@ -710,7 +710,7 @@ test("a line shows what was typed as a code block, fenced past any backticks in 
 });
 
 test("two cards that left keep a line each, also for the same button", () => {
-  const items = parseItemList(read("item-list.json"));
+  const items = parseItemList(read("item-list.json")).items;
   const reply = items.find((i) => i.actions.some((a) => a.input === "answers"));
   const [a, b] = toCards([{ machine: "vps", items: [reply, { ...reply, id: "t9:1:w1:turn" }] }]);
   const failed = { result: "error", message: "no" };
@@ -721,7 +721,7 @@ test("two cards that left keep a line each, also for the same button", () => {
 });
 
 test("what was filled in for an ask that left its listed card is a line; the rest stays", () => {
-  const items = parseItemList(read("item-list.json"));
+  const items = parseItemList(read("item-list.json")).items;
   const c = toCards([{ machine: "vps", items }]).find((c) => c.agentKey === "vps/t12");
   const [first, second] = c.item.asks;
   const without = toCards([{ machine: "vps", items: items.map((i) => (i === c.item ? { ...i, asks: [first] } : i)) }]);
@@ -762,31 +762,37 @@ test("the empty inbox says how many machines did not answer, as the Android app 
   assert.equal(unavailableText(2, 2), "(2 of 2 machines unavailable)");
 });
 
-test("a card's info reads when the agent reported, its pid and turn, and shows the label laid out and the card without what was read", () => {
-  const label = { version: 4, writer: "dnbg", time: Date.UTC(2026, 11, 20, 12), pid: 7, turn: 9, ended: true, asks: [] };
-  const item = { id: "t1:7:w9:turn", agent: { status: "idle" }, asks: [], debug: { pid: 7, turn: 12, label: JSON.stringify(label), labelState: "ended" } };
-  const info = debugInfo(item, label.time + 30000, label.time + 5 * 60000);
-  assert.match(info.lines[0], /^Agent reported \d{4}-\d\d-\d\d \d\d:\d\d:\d\d, 5m ago$/);
-  assert.match(info.lines[1], /^Cards fetched .*, 4m ago$/);
-  assert.deepEqual(info.lines.slice(2), ["Terminal pid 7, Herdr turn 12, idle"]);
-  assert.equal(info.label, JSON.stringify(label, null, 2));
-  assert.deepEqual(JSON.parse(info.card), { id: "t1:7:w9:turn", agent: { status: "idle" }, asks: [] });
+test("a list names the crook that sent it", () => {
+  assert.equal(parseItemList(read("item-list.json")).crookVersion, "3.0.0");
+  assert.equal(parseItemList(JSON.stringify({ protocolVersion: 4, items: [] })).crookVersion, null);
 });
 
-test("a card's info says when the label is another agent's, refused, or missing, and is null from a crook that sends none", () => {
-  const item = (debug) => ({ id: "t1:7:3:stopped-1", agent: { status: "done" }, asks: [], debug });
-  const other = debugInfo(item({ pid: 7, turn: 3, label: '{"version":4,"writer":"w","time":1,"pid":8,"turn":2,"ended":false,"asks":[]}', labelState: "otherAgent" }), undefined, 1000);
+test("a card's info reads when the agent reported, the crook that listed it, its pid and turn, and shows the label laid out and the card without the report", () => {
+  const label = { version: 4, writer: "dnbg", time: Date.UTC(2026, 11, 20, 12), pid: 7, turn: 9, ended: true, asks: [] };
+  const agent = { status: "idle", pid: 7, turn: 12 };
+  const item = { id: "t1:7:w9:turn", agent, asks: [], report: { raw: JSON.stringify(label), state: "ended" } };
+  const info = debugInfo(item, { fetched: label.time + 30000, crookVersion: "3.0.0" }, label.time + 5 * 60000);
+  assert.match(info.lines[0], /^Agent reported \d{4}-\d\d-\d\d \d\d:\d\d:\d\d, 5m ago$/);
+  assert.match(info.lines[1], /^Cards fetched .*, 4m ago$/);
+  assert.deepEqual(info.lines.slice(2), ["crook 3.0.0", "Terminal pid 7, Herdr turn 12, idle"]);
+  assert.equal(info.label, JSON.stringify(label, null, 2));
+  assert.deepEqual(JSON.parse(info.card), { id: "t1:7:w9:turn", agent, asks: [] });
+});
+
+test("a card's info says when the label is another agent's, refused, or missing, and is null from a crook that sends no report", () => {
+  const item = (report, message) => ({ id: "t1:7:3:stopped-1", agent: { status: "done", pid: 7, turn: 3, message }, asks: [], report });
+  const other = debugInfo(item({ raw: '{"version":4,"writer":"w","time":1,"pid":8,"turn":2,"ended":false,"asks":[]}', state: "otherAgent" }), {}, 1000);
   assert.ok(other.lines.includes("Reported by another agent, pid 8"));
   // A refused label is not another agent's, whatever pid it carries, or none.
   for (const label of ['{"version":3,"writer":"w","pid":8,"turn":2,"ended":false,"asks":[]}', '{"version":4,"writer":"w","time":1,"turn":3,"ended":true,"asks":[]}']) {
-    const lines = debugInfo(item({ pid: 7, turn: 3, label, labelError: "e", labelState: "refused" }), undefined, 2).lines;
+    const lines = debugInfo(item({ raw: label, error: "e", state: "refused" }), {}, 2).lines;
     assert.deepEqual(lines.filter((l) => !l.startsWith("Agent reported")), ["Terminal pid 7, Herdr turn 3, done", "Report refused: e"]);
   }
-  const refused = debugInfo(item({ pid: 7, turn: 3, message: "Stopped", label: "not json", labelError: "invalid character", labelState: "refused" }), undefined, 0);
+  const refused = debugInfo(item({ raw: "not json", error: "invalid character", state: "refused" }, "Stopped"), {}, 0);
   assert.deepEqual(refused.lines, ["Terminal pid 7, Herdr turn 3, done", "Herdr says: Stopped", "Report refused: invalid character"]);
   assert.equal(refused.label, "not json");
-  const none = debugInfo(item({ pid: 7, turn: 3, labelState: "none" }), undefined, 0);
+  const none = debugInfo(item({ state: "none" }), {}, 0);
   assert.deepEqual(none.lines, ["Terminal pid 7, Herdr turn 3, done", "The agent has reported nothing"]);
   assert.equal(none.label, null);
-  assert.equal(debugInfo(item(undefined), undefined, 0), null);
+  assert.equal(debugInfo(item(undefined), {}, 0), null);
 });

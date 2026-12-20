@@ -121,7 +121,7 @@ func (h harness) told(t *testing.T) []string {
 			t.Errorf("sent to %q", m.Token)
 		}
 		e := h.ph.event(t, m.Data)
-		if e.Machine != machine || e.Time == 0 {
+		if e.Machine != machine || e.ObservedAtMs == 0 {
 			t.Errorf("event %+v", e)
 		}
 		var s string
@@ -134,9 +134,9 @@ func (h harness) told(t *testing.T) []string {
 		case inbox.EventCurrent:
 			s = fmt.Sprintf("current %v unread %v", e.Agents, e.Unread)
 		case inbox.EventPresence:
-			s = fmt.Sprintf("away input %+d", e.Input-e.Time)
+			s = fmt.Sprintf("away input %+d", e.LastInputAtMs-e.ObservedAtMs)
 			if *e.Present {
-				s = fmt.Sprintf("present until %+d input %+d", e.Until-e.Time, e.Input-e.Time)
+				s = fmt.Sprintf("present until %+d input %+d", e.PresentUntilMs-e.ObservedAtMs, e.LastInputAtMs-e.ObservedAtMs)
 			}
 			if e.Locked {
 				s += " locked"

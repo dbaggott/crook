@@ -1,11 +1,11 @@
 {
-  "version": 3,
+  "protocolVersion": 4,
   "machine": "enoki.tail1234.ts.net",
-  "time": 1800000000000,
+  "observedAtMs": 1800000000000,
   "kind": "card",
   "card": {
     "id": "t8:51234:22:blocked-b8140e27",
-    "agent": { "address": "t8", "where": "orchard / 1", "title": "orchard", "harness": "claude-code", "status": "blocked" },
+    "agent": { "address": "t8", "where": "orchard / 1", "title": "orchard", "harness": "claude-code", "status": "blocked", "pid": 51234, "turn": 22 },
     "asks": [
       {
         "key": "blocked-b8140e27",

@@ -16,13 +16,13 @@ class StoreTest {
             """
             {"machines": [
               {"host": "enoki", "cards": "{\"version\": 1, \"items\": []}", "readAt": 1},
-              {"host": "cremini", "cards": "{\"version\": 3, \"items\": [{\"id\": \"t1\"}]}", "readAt": 1},
-              {"host": "morel", "cards": "{\"version\": 3, \"items\": []}", "readAt": 1}
+              {"host": "cremini", "cards": "{\"protocolVersion\": 4, \"crookVersion\": \"dev\", \"items\": [{\"id\": \"t1\"}]}", "readAt": 1},
+              {"host": "morel", "cards": "{\"protocolVersion\": 4, \"crookVersion\": \"dev\", \"items\": []}", "readAt": 1}
             ]}
             """,
         )
         assertEquals(
-            Saved(listOf(SavedMachine("enoki"), SavedMachine("cremini"), SavedMachine("morel", ItemList(items = emptyList()), readAt = 1))),
+            Saved(listOf(SavedMachine("enoki"), SavedMachine("cremini"), SavedMachine("morel", ItemList(PROTOCOL_VERSION, "dev", items = emptyList()), readAt = 1))),
             Store(file).load(),
         )
     }

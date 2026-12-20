@@ -160,7 +160,7 @@ func newServer(t *testing.T, hc *fakeHC, providers ...inbox.SubjectProvider) *Se
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(in, hc, config.Server{Login: login, Host: host}, push.NewPusher(phones, nil, host, nil, log), time.Now, log)
+	s, err := New(in, hc, config.Server{Login: login, Host: host}, push.NewPusher(phones, nil, host, nil, log), testVersion, time.Now, log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,12 +202,18 @@ func askPressBody(item, ask, action string) string {
 	return fmt.Sprintf(`{"item":%q,"ask":%q,"action":%q}`, item, ask, action)
 }
 
+// testVersion is the crook version the test servers run as.
+const testVersion = "9.8.7"
+
 func cards(t *testing.T, s *Server) (ids, pressed []string) {
 	t.Helper()
 	w := do(s, request("GET", "/v2/cards", ""))
 	var l inbox.ItemList
 	if err := json.Unmarshal(w.Body.Bytes(), &l); err != nil || w.Code != http.StatusOK {
 		t.Fatalf("cards: %d %s (%v)", w.Code, w.Body, err)
+	}
+	if l.ProtocolVersion != inbox.ProtocolVersion || l.CrookVersion != testVersion {
+		t.Errorf("cards: protocol version %d, crook version %q", l.ProtocolVersion, l.CrookVersion)
 	}
 	for _, it := range l.Items {
 		ids = append(ids, it.ID)
@@ -244,7 +250,7 @@ func wantFailure(t *testing.T, w *httptest.ResponseRecorder, code int, has strin
 	var res inbox.ActResult
 	dec := json.NewDecoder(w.Body)
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&res); err != nil || w.Code != code || res.Version != inbox.ProtocolVersion || res.Result != inbox.ResultError || !strings.Contains(res.Message, has) {
+	if err := dec.Decode(&res); err != nil || w.Code != code || res.ProtocolVersion != inbox.ProtocolVersion || res.Result != inbox.ResultError || !strings.Contains(res.Message, has) {
 		t.Errorf("answered %d %+v (%v), want %d with an error naming %q", w.Code, res, err, code, has)
 	}
 }
@@ -671,7 +677,7 @@ func TestBadRequestsFailInTheActResultForm(t *testing.T) {
 
 func TestNeedsALoginAndAHost(t *testing.T) {
 	for _, access := range []config.Server{{}, {Login: login}, {Host: host}} {
-		if _, err := New(nil, nil, access, nil, time.Now, nil); err == nil || !strings.Contains(err.Error(), "crook setup --serve") {
+		if _, err := New(nil, nil, access, nil, testVersion, time.Now, nil); err == nil || !strings.Contains(err.Error(), "crook setup --serve") {
 			t.Errorf("%+v: err = %v, want one naming the installer", access, err)
 		}
 	}
@@ -836,7 +842,7 @@ func TestRefusedLabelIsLoggedOnce(t *testing.T) {
 	var out strings.Builder
 	s := &Server{log: slog.New(slog.NewTextHandler(&out, nil))}
 	refused := func(why string) []inbox.Item {
-		return []inbox.Item{{Agent: inbox.Agent{Address: "t1"}, Debug: &inbox.Debug{Label: "{}", LabelError: why}}}
+		return []inbox.Item{{Agent: inbox.Agent{Address: "t1"}, Report: &inbox.Report{Raw: "{}", Error: why}}}
 	}
 	for _, items := range [][]inbox.Item{refused("ended is missing"), refused("ended is missing"), nil, refused("ended is missing"), refused("turn is missing")} {
 		s.logRefused(items)

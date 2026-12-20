@@ -449,11 +449,11 @@ func TestActMerge(t *testing.T) {
 // quiet is an `hc events` that reports nothing.
 type quiet struct{}
 
-// timeOf returns the time a served list carries, as its JSON has it.
-func timeOf(list string) string {
-	var l struct{ Time json.Number }
+// observedAt returns the time a served list carries, as its JSON has it.
+func observedAt(list string) string {
+	var l struct{ ObservedAtMs json.Number }
 	_ = json.Unmarshal([]byte(list), &l)
-	return l.Time.String()
+	return l.ObservedAtMs.String()
 }
 
 func (quiet) Stream(ctx context.Context, _ func([]byte), _ ...string) error {
@@ -461,12 +461,16 @@ func (quiet) Stream(ctx context.Context, _ func([]byte), _ ...string) error {
 	return ctx.Err()
 }
 
-// The server answers what `ls --json` and `act` print for the same Herdr.
+// The server answers what `ls --json` and `act` print for the same Herdr,
+// both naming this build's version.
 func TestServeAnswersWhatTheCommandsPrint(t *testing.T) {
+	was := version
+	version = "1.2.3"
+	t.Cleanup(func() { version = was })
 	hc := &stubHC{label: prLabel}
 	in := newInbox(hc, &stubGH{})
 	log := slog.New(slog.DiscardHandler)
-	srv, err := serve.New(in, quiet{}, config.Server{Login: "me@example.com", Host: "mac.example.ts.net"}, push.NewPusher(&push.Phones{}, nil, "mac.example.ts.net", nil, log), time.Now, log)
+	srv, err := serve.New(in, quiet{}, config.Server{Login: "me@example.com", Host: "mac.example.ts.net"}, push.NewPusher(&push.Phones{}, nil, "mac.example.ts.net", nil, log), version, time.Now, log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -505,6 +509,9 @@ func TestServeAnswersWhatTheCommandsPrint(t *testing.T) {
 	}
 
 	_, want, _ := runCmd(t, hc, "ls", "--json")
+	if !strings.HasPrefix(want, `{"protocolVersion":4,"crookVersion":"1.2.3",`) {
+		t.Errorf("ls --json does not name the versions: %s", want)
+	}
 	var code int
 	var got string
 	for range 500 {
@@ -515,10 +522,10 @@ func TestServeAnswersWhatTheCommandsPrint(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	// Only the server stamps its list with a time.
-	if strings.Contains(want, `"time"`) {
+	if strings.Contains(want, `"observedAtMs"`) {
 		t.Errorf("ls --json prints a time: %s", want)
 	}
-	served, stamped := strings.CutSuffix(got, `,"time":`+timeOf(got)+"}\n")
+	served, stamped := strings.CutSuffix(got, `,"observedAtMs":`+observedAt(got)+"}\n")
 	if code != 200 || !stamped || served+"}\n" != want {
 		t.Errorf("cards: %d %s\nls --json prints %s", code, got, want)
 	}

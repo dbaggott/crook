@@ -1,9 +1,10 @@
 {
-  "version": 3,
+  "protocolVersion": 4,
+  "crookVersion": "3.0.0",
   "items": [
     {
       "id": "t3:7301:w12:turn",
-      "agent": { "address": "t3", "where": "plugins / 2", "title": "plugins", "harness": "claude-code", "status": "done" },
+      "agent": { "address": "t3", "where": "plugins / 2", "title": "plugins", "harness": "claude-code", "status": "done", "pid": 7301, "turn": 31 },
       "asks": [
         {
           "key": "92cb8ccc",
@@ -38,7 +39,7 @@
     },
     {
       "id": "t5:7420:w3:turn",
-      "agent": { "address": "t5", "where": "api / 1", "title": "api", "harness": "codex", "status": "idle" },
+      "agent": { "address": "t5", "where": "api / 1", "title": "api", "harness": "codex", "status": "idle", "pid": 7420, "turn": 31 },
       "asks": [
         {
           "key": "merge-pr-581",

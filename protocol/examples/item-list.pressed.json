@@ -1,9 +1,10 @@
 {
-  "version": 3,
+  "protocolVersion": 4,
+  "crookVersion": "3.0.0",
   "items": [
     {
       "id": "t12:48810:w9:turn",
-      "agent": { "address": "t12", "where": "dnbg-plugins / 1", "title": "dnbg-plugins issue 214", "harness": "claude-code", "status": "idle" },
+      "agent": { "address": "t12", "where": "dnbg-plugins / 1", "title": "dnbg-plugins issue 214", "harness": "claude-code", "status": "idle", "pid": 48810, "turn": 31 },
       "asks": [
         {
           "key": "old-flag",

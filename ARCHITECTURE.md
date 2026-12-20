@@ -228,10 +228,13 @@ ran a turn in. So an agent without the contract, just started in such a
 terminal, gets the fallback card before its first turn ends, which dismissing
 it hides until then. In a new terminal it gets none.
 
-Every card also carries what the core read of its agent to decide it: the
-terminal's pid, Herdr's turn and status message, and the `crook` label as
-written, with why it was refused. A surface shows it when the operator asks,
-for a card that is not what they expect, and nothing decides by it.
+Every card also carries what the core read of its agent to decide it: on its
+`agent`, the terminal's pid and the host's turn and status message, beside the
+status; in its `report`, the `crook` label as written, with why it was refused
+and what the decision made of it. Each list names the crook release that made
+it, `crookVersion`. A surface shows these, with the crook version, when the
+operator asks, for a card that is not what they expect, and nothing decides by
+them.
 
 A card holds one ask or more. The cards, with the ask kind each carries:
 
