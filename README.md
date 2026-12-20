@@ -425,12 +425,8 @@ which imports nothing from Herdr, against the same examples.
 The Android app needs a JDK, and the Android SDK in the folder `ANDROID_HOME`
 names, or `sdk.dir` in `surfaces/android/local.properties`.
 [`mise.toml`](mise.toml) pins both: run `mise install` in the checkout, then
-once, for the SDK's licenses and `adb`:
-
-```bash
-sdkmanager --licenses
-sdkmanager platform-tools
-```
+`android sdk install platform-tools` once for the SDK's `adb`. Gradle
+installs the rest of the SDK it needs on the first build.
 
 The app's tests run on the JDK, with no phone or emulator, and read the same
 examples.
