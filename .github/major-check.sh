@@ -16,13 +16,14 @@ cd "$(git rev-parse --show-toplevel)"
 # The numbers that two things the user runs must agree on, so that changing
 # one breaks a mixed setup and is a major release: README.md's "Versions",
 # from D2 of https://github.com/dbaggott/crook/issues/28, decides what belongs
-# here. Each entry is a file and an extended regular expression for the text
-# that holds the number in it.
+# here. Each entry is a file and an extended regular expression that finds the
+# number in it, ending in the number: the check compares only that number, so
+# the rest of the text the pattern matches can change freely.
 numbers=(
   'core/inbox/types.go|const ProtocolVersion = [0-9]+'
   'core/inbox/types.go|const LabelVersion = [0-9]+'
   'protocol/label.schema.json|"version": \{[^}]*"const": [0-9]+'
-  'core/serve/serve.go|"[A-Z]+ /v[0-9]+/'
+  'core/serve/serve.go|"[A-Z]+ /v[0-9]+'
 )
 
 if (($# == 0)) && [[ ${GITHUB_ACTIONS:-} == true && ${GITHUB_EVENT_NAME:-} == pull_request ]]; then
@@ -35,10 +36,10 @@ fi
 base=$1
 branched=$(git merge-base "$base" HEAD)
 
-# Takes a commit, a file and a pattern, and prints the pattern's matches in
-# the file there, one per line, or nothing when the file is not there.
+# Takes a commit, a file and a pattern, and prints the numbers its matches in
+# the file there end in, one per line, or nothing when the file is not there.
 matches() {
-  git show "$1:$2" 2>/dev/null | grep -oE -- "$3" | sort -u || true
+  git show "$1:$2" 2>/dev/null | grep -oE -- "$3" | grep -oE '[0-9]+$' | sort -u || true
 }
 
 failed=0 changed=()
@@ -52,7 +53,7 @@ for entry in "${numbers[@]}"; do
   fi
   before=$(matches "$branched" "$file" "$pattern")
   if [[ $before != "$now" ]]; then
-    changed+=("$file: ${before//$'\n'/, } -> ${now//$'\n'/, }")
+    changed+=("$file, '$pattern': ${before//$'\n'/, } -> ${now//$'\n'/, }")
   fi
 done
 

@@ -54,7 +54,7 @@ check() { cd "$R" && run .github/major-check.sh main; }
   commit "Protocol"
   check
   [ "$status" -eq 1 ]
-  [[ "$output" == *"core/inbox/types.go: const ProtocolVersion = "*" -> const ProtocolVersion = 99"* ]]
+  [[ "$output" == *"core/inbox/types.go, 'const ProtocolVersion = [0-9]+': "*" -> 99"* ]]
   fragment major
   commit "Major"
   check
@@ -66,14 +66,22 @@ check() { cd "$R" && run .github/major-check.sh main; }
   commit "Label version in the core"
   check
   [ "$status" -eq 1 ]
-  [[ "$output" == *"const LabelVersion = 99"* ]]
+  [[ "$output" == *"'const LabelVersion = [0-9]+': "*" -> 99"* ]]
 
   git -C "$R" reset -q --hard main
   edit protocol/label.schema.json 's/("version": \{[^}]*"const": )[0-9]+/\199/'
   commit "Label version in the schema"
   check
   [ "$status" -eq 1 ]
-  [[ "$output" == *"protocol/label.schema.json"*'"const": 99'* ]]
+  [[ "$output" == *"protocol/label.schema.json, "*" -> 99"* ]]
+}
+
+@test "editing the text around the label contract's version, but not the number, passes" {
+  edit protocol/label.schema.json 's/("version": \{ "description": ")[^"]*/\1Edited 42 times./'
+  commit "Version's description"
+  check
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ok: no number"* ]]
 }
 
 @test "changing the server's /vN path fails without a major fragment" {
@@ -81,7 +89,15 @@ check() { cd "$R" && run .github/major-check.sh main; }
   commit "Path"
   check
   [ "$status" -eq 1 ]
-  [[ "$output" == *'core/serve/serve.go: '*' -> "GET /v99/, "POST /v99/'* ]]
+  [[ "$output" == *"core/serve/serve.go, "*" -> 99"* ]]
+}
+
+@test "a route with another method on the same /vN passes without a fragment" {
+  edit core/serve/serve.go 's#"GET (/v[0-9]+/cards)"#"DELETE \1"#'
+  commit "Another method"
+  check
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ok: no number"* ]]
 }
 
 @test "a fragment at another level does not stand for a major one" {
