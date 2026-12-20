@@ -258,7 +258,7 @@ fun InboxScreen(
         Box(Modifier.padding(insets).consumeWindowInsets(insets).imePadding().fillMaxSize()) {
             when (tab) {
                 Tab.INBOX -> Pulled(on.refresh) { QueueList(machines, cards, asleep, on, notifying, settings.settings) { card, swipe -> swipes.run(card, swipe, settings.settings.snooze, on) } }
-                Tab.MACHINES -> Pulled(on.refresh) { MachineList(machines, onAdd, onReplace, onRemove, on.retry, onVpn, now) }
+                Tab.MACHINES -> Pulled(on.refresh) { MachineList(machines, onAdd, onReplace, onRemove, on.retry, onVpn, now, settings.settings.awayAfter) }
                 Tab.SETTINGS -> SettingsList(machines, settings, notifying)
             }
         }
@@ -334,6 +334,7 @@ private fun MachineList(
     onRetry: (String) -> Unit,
     onVpn: () -> Boolean?,
     now: () -> Long,
+    awayAfter: Long,
 ) {
     var adding by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
@@ -376,6 +377,7 @@ private fun MachineList(
                         machine,
                         phone,
                         clock,
+                        awayAfter,
                         onRetry = { onRetry(machine.host) },
                         onEdit = { editing = machine.host; adding = false },
                         onRemove = { removing = machine.host },
@@ -407,7 +409,7 @@ private fun MachineList(
  * so that a quick one is seen.
  */
 @Composable
-private fun MachineRow(machine: Machine, phone: Boolean?, now: Long, onRetry: () -> Unit, onEdit: () -> Unit, onRemove: () -> Unit) {
+private fun MachineRow(machine: Machine, phone: Boolean?, now: Long, awayAfter: Long, onRetry: () -> Unit, onEdit: () -> Unit, onRemove: () -> Unit) {
     val resting = machine.offline
     val busy = rememberBusy(machine.reads, machine.reading)
     val color by animateColorAsState(if (busy) Health.CONNECTING.color else machine.health.color, label = "stripe")
@@ -430,7 +432,7 @@ private fun MachineRow(machine: Machine, phone: Boolean?, now: Long, onRetry: ()
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     MachineTitle(machine.host)
                     Muted(machineStatus(machine, now))
-                    machine.presence?.takeIf { it.at(now) }?.let { Muted("You're at this machine · until ${timeText(it.until)}") }
+                    machine.presence?.quietUntil(now, awayAfter)?.let { Muted("You're at this machine · until ${timeText(it)}") }
                 }
                 if (failed != null) MachineButton(R.drawable.help, if (helping) "Hide help" else "Help") { helping = !helping }
                 MachineButton(R.drawable.edit, "Edit", onEdit)

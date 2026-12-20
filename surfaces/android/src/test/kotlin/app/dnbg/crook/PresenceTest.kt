@@ -5,29 +5,38 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PresenceTest {
-    private fun presence(present: Boolean = true, until: Long = 100, heard: Long = 10) = Presence(present, until, time = 1, heard = heard)
+    private fun present(until: Long) = Presence(true, until, time = 1)
+
+    private fun away(input: Long, locked: Boolean = false) = Presence(false, 0, time = 1, input = input, locked = locked)
 
     private fun machine(host: String, presence: Presence?) = Machine(host, presence = presence)
 
     @Test
     fun `any one machine that says someone is at it quiets the phone, until the latest end`() {
-        val machines = listOf(machine("a", presence(until = 80)), machine("b", presence(present = false)), machine("c", presence(until = 90)), machine("d", null))
-        assertEquals(90L, quietUntil(machines, now = 50, opened = 0))
+        val machines = listOf(machine("a", present(until = 80)), machine("b", away(input = 0)), machine("c", present(until = 90)), machine("d", null))
+        assertEquals(90L, quietUntil(machines, now = 50, awayAfter = 10))
     }
 
     @Test
-    fun `a presence that has run out, or was heard before the app was opened, quiets nothing`() {
-        assertNull(quietUntil(listOf(machine("a", presence(until = 50))), now = 50, opened = 0))
-        assertNull(quietUntil(listOf(machine("a", presence(heard = 10))), now = 50, opened = 10))
-        assertEquals(100L, quietUntil(listOf(machine("a", presence(heard = 11))), now = 50, opened = 10))
+    fun `a presence that has run out quiets nothing`() {
+        assertNull(quietUntil(listOf(machine("a", present(until = 50))), now = 50, awayAfter = 10))
+    }
+
+    @Test
+    fun `an away keeps the phone quiet until the threshold has passed since the last input, and a locked one ends it at once`() {
+        assertEquals(60L, quietUntil(listOf(machine("a", away(input = 30))), now = 50, awayAfter = 30))
+        assertNull(quietUntil(listOf(machine("a", away(input = 20))), now = 50, awayAfter = 30))
+        assertNull(quietUntil(listOf(machine("a", away(input = 30, locked = true))), now = 50, awayAfter = 30))
+        assertEquals(80L, quietUntil(listOf(machine("a", away(input = 30)), machine("b", away(input = 50))), now = 50, awayAfter = 30))
     }
 
     @Test
     fun `a machine keeps its newest presence, whatever order the events come in`() {
-        fun event(time: Long, present: Boolean) = Event(PROTOCOL_VERSION, "a", time, Event.PRESENCE, present = present, until = if (present) 100 else null)
-        val m = Machine("a").heard(event(5, true), at = 20).heard(event(3, false), at = 21)
-        assertEquals(Presence(true, 100, 5, 20), m.presence)
-        assertEquals(Presence(false, 0, 6, 22), m.heard(event(6, false), at = 22).presence)
-        assertEquals(m.presence, m.heard(Event(PROTOCOL_VERSION, "a", 9, Event.GONE, agent = "t1"), at = 23).presence)
+        fun event(time: Long, present: Boolean, locked: Boolean? = null) =
+            Event(PROTOCOL_VERSION, "a", time, Event.PRESENCE, present = present, until = if (present) 100 else null, input = time - 1, locked = locked)
+        val m = Machine("a").heard(event(5, true)).heard(event(3, false))
+        assertEquals(Presence(true, 100, 5, input = 4), m.presence)
+        assertEquals(Presence(false, 0, 6, input = 5, locked = true), m.heard(event(6, false, locked = true)).presence)
+        assertEquals(m.presence, m.heard(Event(PROTOCOL_VERSION, "a", 9, Event.GONE, agent = "t1")).presence)
     }
 }

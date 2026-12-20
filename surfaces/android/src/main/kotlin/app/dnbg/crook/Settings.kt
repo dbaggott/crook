@@ -17,6 +17,12 @@ enum class Alert(val label: String) { SOUND("Sound"), SILENT("Silent"), OFF("Off
 /** What a swipe across a card does. */
 enum class Swipe(val label: String) { SNOOZE("Snooze"), DISMISS("Dismiss"), NONE("Nothing") }
 
+/**
+ * The choices of how long without input counts as away. A Mac reports away
+ * after presence.AwayAfter, in core/presence, so none is shorter than that.
+ */
+val AWAY_AFTER = listOf(2, 5, 10, 15).map { it * MINUTE }
+
 /** How each category of card alerts to start with: those that need no answer, silently. */
 private val DEFAULT_ALERTS = mapOf(
     Category.WAITING to Alert.SOUND,
@@ -43,7 +49,8 @@ data class MachineSettings(val alerts: Map<Category, Alert> = emptyMap(), val so
  * null for Android's default notification sound. [snooze] is how long a
  * swipe's or a notification's Snooze lasts, in milliseconds.
  * [quietAtComputer] has cards post silently while a machine says someone is
- * at it.
+ * at it, with the operator counted as away after [awayAfter] without input,
+ * one of [AWAY_AFTER], in milliseconds.
  */
 @Serializable
 data class Settings(
@@ -55,6 +62,7 @@ data class Settings(
     val swipeLeft: Swipe = Swipe.DISMISS,
     val snooze: Long = 20 * MINUTE,
     val quietAtComputer: Boolean = true,
+    val awayAfter: Long = 5 * MINUTE,
 ) {
     // A category the saved settings predate alerts as it does to start with.
     fun alertOf(category: Category): Alert = alerts[category] ?: DEFAULT_ALERTS.getValue(category)

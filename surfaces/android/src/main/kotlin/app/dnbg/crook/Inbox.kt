@@ -249,10 +249,10 @@ data class Machine(
         snoozes = snoozes.filterNot { it.id == item.id } + Snooze(item.id, item.agent.address, item.isBlocked, until, item, time),
     )
 
-    /** The machine without the snoozes that [event], heard [at], ends, and with the presence it says when newer. */
-    fun heard(event: Event, at: Long): Machine = copy(
+    /** The machine without the snoozes that [event] ends, and with the presence it says when newer. */
+    fun heard(event: Event): Machine = copy(
         snoozes = snoozes.filterNot { it.endedBy(event) },
-        presence = Presence.of(event, at)?.takeIf { it.time > (presence?.time ?: 0) } ?: presence,
+        presence = Presence.of(event)?.takeIf { it.time > (presence?.time ?: 0) } ?: presence,
     )
 
     /**
@@ -361,15 +361,13 @@ class Inbox(
     private val state = MutableStateFlow(saved.machines.map { Machine(it.host, it.list, it.readAt, unsent = it.unsent, snoozes = it.snoozes, presence = it.presence) })
     private val removed = MutableStateFlow(saved.removed)
 
-    /** When the app last came to the front, in Unix milliseconds. */
-    private val openedAt = MutableStateFlow(saved.opened)
     private var pressed = 0L
 
     val machines: StateFlow<List<Machine>> = state.asStateFlow()
 
     init {
         scope.launch {
-            combine(state, removed, openedAt) { all, gone, at -> saved(all, gone, at) }
+            combine(state, removed) { all, gone -> saved(all, gone) }
                 .distinctUntilChanged()
                 .conflate()
                 .map {
@@ -512,16 +510,15 @@ class Inbox(
 
     /** Applies [event] of [host] to its snoozes and its presence. */
     fun heard(host: String, event: Event) {
-        change(host) { it.heard(event, now()) }
+        change(host) { it.heard(event) }
     }
 
-    /** Notes that the app came to the front: no presence heard before now quiets the phone. */
-    fun opened() {
-        openedAt.value = now()
-    }
-
-    /** When the quiet ends that the machines' presence makes now, or null when it makes none. */
-    fun quietUntil(): Long? = quietUntil(state.value, now(), openedAt.value)
+    /**
+     * When the quiet ends that the machines' presence makes now, with the
+     * operator counted as away after [awayAfter] without input, or null when
+     * it makes none.
+     */
+    fun quietUntil(awayAfter: Long): Long? = quietUntil(state.value, now(), awayAfter)
 
     /** Registers the phone with [host]. A failure waits for the next time the app is in front. */
     private suspend fun register(host: String) {
@@ -584,7 +581,7 @@ class Inbox(
         change(press.host) { it.ended(press, outcome) }
         withContext(io) {
             try {
-                store.save(saved(state.value, removed.value, openedAt.value))
+                store.save(saved(state.value, removed.value))
             } catch (_: IOException) {
                 // Such as a full phone: what was kept shows while the app runs.
             }
@@ -630,8 +627,8 @@ class Inbox(
 
     private fun machine(host: String) = state.value.find { it.host == host }
 
-    private fun saved(machines: List<Machine>, removed: Set<String>, opened: Long) =
-        Saved(machines.map { SavedMachine(it.host, it.list, it.readAt, it.unsent, it.snoozes, it.presence) }, removed, opened)
+    private fun saved(machines: List<Machine>, removed: Set<String>) =
+        Saved(machines.map { SavedMachine(it.host, it.list, it.readAt, it.unsent, it.snoozes, it.presence) }, removed)
 
     private fun connection(host: String) = connections.getOrPut(host) { Connection(server(host)) }
 
