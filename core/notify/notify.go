@@ -307,6 +307,11 @@ func (c *cmd) hold(ctx context.Context, args []string) int {
 				_ = click.Run()
 			}
 		case iface + ".NotificationClosed":
+			// Plasma keeps an expired notification in its history, which
+			// only a close through this copy clears.
+			if reason, _ := sig.Body[1].(uint32); reason == closedExpired {
+				continue
+			}
 			return 0
 		}
 	}
@@ -426,6 +431,10 @@ func (c *cmd) list() int {
 	}
 	return 0
 }
+
+// closedExpired is NotificationClosed's reason for a notification that
+// expired.
+const closedExpired = 1
 
 const (
 	busName    = "org.freedesktop.Notifications"

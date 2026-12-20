@@ -399,6 +399,23 @@ func TestACloseTheServiceDidNotAnswerIsNotTakenForClosed(t *testing.T) {
 	}
 }
 
+// Plasma reports a notification expired when its popup leaves the screen,
+// and keeps it in its history until it is closed.
+func TestAnExpiredNotificationIsStillClosedByRemove(t *testing.T) {
+	privateBus(t)
+	f := startService(t, &fakeService{})
+	post(t, "crook-a", "true")
+	rec, _ := recordOf(t, "crook-a")
+	f.emit("NotificationClosed", rec.id, uint32(closedExpired))
+	if _, stderr, code := crook(t, "remove", "crook-a"); code != 0 {
+		t.Fatalf("remove: exit %d: %s", code, stderr)
+	}
+	if closed := f.closedIDs(); len(closed) != 1 || closed[0] != rec.id {
+		t.Errorf("closed %v, want [%d]", closed, rec.id)
+	}
+	eventually(t, "the copy exited", func() bool { return exited(rec.pid) })
+}
+
 func TestRemovingAGroupNotShowingDoesNothing(t *testing.T) {
 	privateBus(t)
 	if _, stderr, code := crook(t, "remove", "crook-a"); code != 0 {
