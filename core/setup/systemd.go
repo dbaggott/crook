@@ -16,29 +16,40 @@ type systemd struct{}
 
 const serverUnit = "crook-server.service"
 
-func (systemd) unit(s *run) string {
-	return filepath.Join(s.configHome(), "systemd", "user", serverUnit)
+// manager reads the user manager's environment, and says where the unit
+// goes: under the manager's XDG_CONFIG_HOME, where it looks for units, which
+// need not be setup's, else under ~/.config. reached is false when systemctl
+// --user could not reach the manager.
+func (systemd) manager(ctx context.Context, s *run) (unit string, reached bool) {
+	configHome := filepath.Join(s.Home, ".config")
+	if systemctl, ok := s.look("systemctl"); ok {
+		res, err := s.Runner.Run(ctx, systemctl, "--user", "show-environment")
+		reached = err == nil && res.Code == 0
+		for line := range strings.Lines(res.Stdout) {
+			// A value systemd had to quote is not an absolute path as printed.
+			if v, ok := strings.CutPrefix(strings.TrimRight(line, "\n"), "XDG_CONFIG_HOME="); ok && reached && filepath.IsAbs(v) {
+				configHome = v
+			}
+		}
+	}
+	return filepath.Join(configHome, "systemd", "user", serverUnit), reached
 }
 
 func (systemd) log(*run) string {
 	return "journalctl --user -u crook-server"
 }
 
-func (d systemd) installed(s *run) bool {
-	_, err := os.Stat(d.unit(s))
+func (d systemd) installed(ctx context.Context, s *run) bool {
+	unit, _ := d.manager(ctx, s)
+	_, err := os.Stat(unit)
 	return err == nil
 }
 
 // check needs `systemctl --user` to reach the user's service manager. Without
 // linger, that manager, and the server with it, runs only while the user is
 // logged in, which is a step left but not a stop.
-func (systemd) check(ctx context.Context, s *run) bool {
-	systemctl, ok := s.look("systemctl")
-	if ok {
-		res, err := s.Runner.Run(ctx, systemctl, "--user", "show-environment")
-		ok = err == nil && res.Code == 0
-	}
-	if !ok {
+func (d systemd) check(ctx context.Context, s *run) bool {
+	if _, reached := d.manager(ctx, s); !reached {
 		s.todo("the server needs a systemd user session, which systemctl --user could not reach; from a login with one, run %s", s.rerun())
 		return false
 	}
@@ -67,7 +78,8 @@ func (d systemd) start(ctx context.Context, s *run, crook string) error {
 	if !ok {
 		return errors.New("systemctl is not on your login shell's PATH")
 	}
-	if err := d.writeUnit(s, crook); err != nil {
+	unit, _ := d.manager(ctx, s)
+	if err := d.writeUnit(s, unit, crook); err != nil {
 		return err
 	}
 	for _, args := range [][]string{
@@ -92,8 +104,8 @@ func (d systemd) start(ctx context.Context, s *run, crook string) error {
 // writeUnit writes the unit, with the server's environment. KillMode=mixed spares a running press's gh or git
 // the SIGTERM, and the server is restarted however often it fails, as
 // launchd's KeepAlive does.
-func (d systemd) writeUnit(s *run, crook string) error {
-	if err := os.MkdirAll(filepath.Dir(d.unit(s)), 0o755); err != nil {
+func (systemd) writeUnit(s *run, path, crook string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
 	var env strings.Builder
@@ -115,7 +127,7 @@ TimeoutStopSec=` + strconv.Itoa(int(serverExitTimeout/time.Second)) + `
 [Install]
 WantedBy=default.target
 `
-	return os.WriteFile(d.unit(s), []byte(unit), 0o644)
+	return os.WriteFile(path, []byte(unit), 0o644)
 }
 
 // unitQuote quotes v as one word of a unit file setting: in double quotes,

@@ -156,7 +156,8 @@ It runs `crook serve` as a service, with the `crook` on the login shell's
 `PATH`, so that an upgrade does not leave it running a removed version, and
 starts it again if it fails: on macOS the launchd agent
 `app.dnbg.crook-server`, from login on, and on Linux the systemd user service
-`crook-server`. It publishes it at `https://<this machine's tailnet name>:8738`,
+`crook-server`, under `~/.config/systemd/user/` (or the `XDG_CONFIG_HOME` that
+`systemctl --user show-environment` shows, where systemd looks for it). It publishes it at `https://<this machine's tailnet name>:8738`,
 leaving your other `tailscale serve` entries as they are. The first request can take half a minute,
 while Tailscale gets the certificate. Every later `crook setup`, with or
 without `--serve`, restarts an installed server with the new core, waiting for
@@ -193,7 +194,7 @@ On Linux:
 ```bash
 tailscale serve --https=8738 off
 systemctl --user disable --now crook-server
-rm "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/crook-server.service"
+rm ~/.config/systemd/user/crook-server.service
 ```
 
 ### The phone

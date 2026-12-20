@@ -35,7 +35,7 @@ type serviceManager interface {
 	// to run as a service, and is false when it can't run as one at all.
 	check(ctx context.Context, s *run) bool
 	// installed says whether the server's service is installed.
-	installed(s *run) bool
+	installed(ctx context.Context, s *run) bool
 	// start writes the service's definition, running crook, and starts the
 	// service, or restarts it with a running press let finish. It returns once
 	// the server answers.
@@ -60,7 +60,7 @@ func serviceManagerFor(goos string) serviceManager {
 // installed one, so that it runs the crook on the login PATH as it is now.
 func (s *run) setUpServer(ctx context.Context) {
 	mgr := serviceManagerFor(s.OS)
-	if !s.opts.Serve && (mgr == nil || !mgr.installed(s)) {
+	if !s.opts.Serve && (mgr == nil || !mgr.installed(ctx, s)) {
 		return
 	}
 	if mgr == nil {
@@ -272,7 +272,7 @@ func (launchd) log(s *run) string {
 	return filepath.Join(s.Home, "Library", "Logs", "crook-server.log")
 }
 
-func (l launchd) installed(s *run) bool {
+func (l launchd) installed(_ context.Context, s *run) bool {
 	_, err := os.Stat(l.plist(s))
 	return err == nil
 }
@@ -313,13 +313,9 @@ func (l launchd) start(ctx context.Context, s *run, crook string) error {
 func (s *run) serverEnv() [][2]string {
 	return [][2]string{
 		{"PATH", s.LoginPath},
-		{"XDG_CONFIG_HOME", s.configHome()},
+		{"XDG_CONFIG_HOME", s.getenv("XDG_CONFIG_HOME", filepath.Join(s.Home, ".config"))},
 		{"XDG_STATE_HOME", s.getenv("XDG_STATE_HOME", filepath.Join(s.Home, ".local", "state"))},
 	}
-}
-
-func (s *run) configHome() string {
-	return s.getenv("XDG_CONFIG_HOME", filepath.Join(s.Home, ".config"))
 }
 
 // writePlist writes the agent's plist, with the server's environment.

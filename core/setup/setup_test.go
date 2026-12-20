@@ -37,6 +37,8 @@ type fixture struct {
 	// Whether systemctl --user reaches no user session, and whether the
 	// user's services linger.
 	noUserSession, linger bool
+	// What systemctl --user show-environment prints.
+	managerEnv string
 	// What tailscale status --json and tailscale serve status --json print.
 	tailnet, served string
 	// Whether tailscale refuses a change from a user who is not its operator.
@@ -148,6 +150,7 @@ func (f *fixture) Run(_ context.Context, path string, args ...string) (Result, e
 			if f.noUserSession {
 				return Result{Code: 1, Stderr: "Failed to connect to bus: No medium found"}, nil
 			}
+			return Result{Stdout: f.managerEnv}, nil
 		case "restart":
 			if f.noBootstrap {
 				return Result{Code: 1, Stderr: "Job for crook-server.service failed"}, nil

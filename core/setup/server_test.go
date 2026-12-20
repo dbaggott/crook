@@ -35,6 +35,7 @@ func newLinuxFixture(t *testing.T) *fixture {
 	f.tool("systemctl")
 	f.tool("loginctl")
 	f.linger = true
+	f.managerEnv = "HOME=" + f.env.Home + "\nPATH=/usr/local/bin:/usr/bin\n"
 	return f
 }
 
@@ -74,6 +75,12 @@ func (f *fixture) changes() []string {
 	return slices.DeleteFunc(f.callsTo("tailscale"), func(c string) bool { return strings.HasSuffix(c, "--json") })
 }
 
+// systemctlChanges is the systemctl calls other than the read of the user
+// manager's environment.
+func (f *fixture) systemctlChanges() []string {
+	return slices.DeleteFunc(f.callsTo("systemctl"), func(c string) bool { return c == "--user show-environment" })
+}
+
 func (f *fixture) serve() int {
 	f.opts.Serve = true
 	return f.run()
@@ -91,7 +98,7 @@ func TestWithoutServeNoServerIsSetUp(t *testing.T) {
 				t.Errorf("%s was written", path)
 			}
 		}
-		if c := slices.Concat(f.callsTo("launchctl"), f.callsTo("systemctl"), f.callsTo("loginctl"), f.callsTo("tailscale")); len(c) != 0 {
+		if c := slices.Concat(f.callsTo("launchctl"), f.systemctlChanges(), f.callsTo("loginctl"), f.callsTo("tailscale")); len(c) != 0 {
 			t.Errorf("calls %q", c)
 		}
 	})
@@ -430,8 +437,8 @@ func TestTheUnitRunsTheLoginPathCrookFromBoot(t *testing.T) {
 			t.Errorf("unit lacks %q:\n%s", want, unit)
 		}
 	}
-	want := []string{"--user show-environment", "--user daemon-reload", "--user enable crook-server.service", "--user restart crook-server.service"}
-	if got := f.callsTo("systemctl"); !slices.Equal(got, want) {
+	want := []string{"--user daemon-reload", "--user enable crook-server.service", "--user restart crook-server.service"}
+	if got := f.systemctlChanges(); !slices.Equal(got, want) {
 		t.Errorf("systemctl %q, want %q", got, want)
 	}
 }
@@ -512,6 +519,49 @@ func TestNoSystemdUserSessionIsATODOAndNoServerIsSetUp(t *testing.T) {
 			}
 			if c := f.callsTo("tailscale"); len(c) != 0 {
 				t.Errorf("tailscale %q", c)
+			}
+		})
+	}
+}
+
+// The user manager looks for units under its own XDG_CONFIG_HOME, which need
+// not be setup's, while the server reads the config setup wrote.
+func TestTheUnitGoesWhereTheUserManagerLooks(t *testing.T) {
+	for _, c := range []struct {
+		name, managerConfig, want string
+	}{
+		{"the manager's own", "managed", "managed"},
+		{"the manager has none", "", ".config"},
+		{"quoted, as systemd prints a value with a space", "'odd dir'", ".config"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newLinuxFixture(t)
+			setups := filepath.Join(f.env.Home, "dotconfig")
+			f.vars["XDG_CONFIG_HOME"] = setups
+			if c.managerConfig != "" {
+				v := c.managerConfig
+				if !strings.HasPrefix(v, "'") {
+					v = filepath.Join(f.env.Home, v)
+				}
+				f.managerEnv += "XDG_CONFIG_HOME=" + v + "\n"
+			}
+			if code := f.serve(); code != 0 {
+				t.Fatalf("exit %d", code)
+			}
+			unit := f.read(filepath.Join(f.env.Home, c.want, "systemd", "user", "crook-server.service"))
+			if want := `Environment="XDG_CONFIG_HOME=` + setups + `"`; !strings.Contains(unit, want) {
+				t.Errorf("unit lacks %q:\n%s", want, unit)
+			}
+			if _, err := os.Stat(filepath.Join(setups, "crook", "config.json")); err != nil {
+				t.Errorf("the config is not under setup's XDG_CONFIG_HOME: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(setups, "systemd")); err == nil {
+				t.Error("a unit was written under setup's XDG_CONFIG_HOME")
+			}
+			f.opts.Serve = false
+			f.loaded = false
+			if f.run(); !f.loaded {
+				t.Error("a later run did not find the unit to restart")
 			}
 		})
 	}
