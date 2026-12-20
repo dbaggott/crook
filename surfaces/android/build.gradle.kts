@@ -70,7 +70,7 @@ dependencies {
     implementation("com.google.firebase:firebase-messaging:26.0.3")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     constraints {
-        implementation("androidx.fragment:fragment:1.9.1") {
+        implementation("androidx.fragment:fragment:1.9.2") {
             because("Firebase brings a version that breaks the activity's permission request")
         }
     }
