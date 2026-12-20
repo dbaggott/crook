@@ -50,6 +50,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -87,6 +88,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
@@ -98,6 +100,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -589,50 +592,63 @@ private fun QueueList(machines: List<Machine>, cards: List<Card>, asleep: List<S
     val keys = unsent.map(::unsentKey) + cards.map(::itemKey) + listOf(SNOOZED).filter { asleep.isNotEmpty() } + asleep.filter { asleepOpen }.map(::snoozedKey)
     val moves = rememberMoves(list, keys.toSet())
     StayAtTop(list, keys.firstOrNull())
-    LazyColumn(
-        Modifier.fillMaxSize().nestedScroll(moves.scrolling),
-        list,
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (!notifying) {
-            item(key = "notifying") {
-                Text(
-                    "Notifications are off, so no card is shown while the app is closed. Allow them in Android's settings for this app.",
-                    Modifier.padding(horizontal = 8.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-        }
-        items(unsent, key = ::unsentKey) { of ->
-            val (host, what) = of
-            UnsentLine(host, what, rememberButtonMoves(moves, unsentKey(of), setOf("dismiss"))) { on.dismiss(host, what) }
-        }
-        if (cards.isEmpty() && unsent.isEmpty()) {
-            item {
-                // Snoozed cards below it stay in sight.
-                Box(Modifier.fillParentMaxWidth().fillParentMaxHeight(if (asleep.isEmpty()) 1f else 0.6f), contentAlignment = Alignment.Center) { NothingWaiting(machines.count { it.health != Health.UP }, machines.size) }
-            }
-        }
-        items(cards, key = ::itemKey) { card ->
-            Swiped(card, moves, settings, onSwipe) {
-                AgentCard(card, machines.first { it.host == card.key.host }, moves, on)
-            }
-        }
-        if (asleep.isNotEmpty()) {
-            item(key = SNOOZED) {
-                Row(Modifier.fillMaxWidth().clickable { asleepOpen = !asleepOpen }.padding(start = 8.dp, top = 8.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Snoozed", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
-                    Text("· ${asleep.size} ${if (asleepOpen) "▾" else "▸"}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+    val unseen = rememberUnseen(list, unsent.map(::unsentKey))
+    val atTop by remember(list) { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 } }
+    val noticing = unseen.isNotEmpty() && !atTop
+    LaunchedEffect(noticing) { if (noticing) moves.moved(listOf(UNSENT_NOTICE)) }
+    val scope = rememberCoroutineScope()
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier.fillMaxSize().nestedScroll(moves.scrolling),
+            list,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (!notifying) {
+                item(key = "notifying") {
+                    Text(
+                        "Notifications are off, so no card is shown while the app is closed. Allow them in Android's settings for this app.",
+                        Modifier.padding(horizontal = 8.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
             }
-            if (asleepOpen) {
-                items(asleep, key = ::snoozedKey) { one ->
-                    SnoozedRow(one, machines.first { it.host == one.card.key.host }, rememberButtonMoves(moves, snoozedKey(one), setOf("wake") + one.card.item.actions.filter { it.target != null }.map { it.id })) {
-                        on.wake(one.card.key.host, one.snooze)
+            items(unsent, key = ::unsentKey) { of ->
+                val (host, what) = of
+                UnsentLine(host, what, rememberButtonMoves(moves, unsentKey(of), setOf("dismiss"))) { on.dismiss(host, what) }
+            }
+            if (cards.isEmpty() && unsent.isEmpty()) {
+                item {
+                    // Snoozed cards below it stay in sight.
+                    Box(Modifier.fillParentMaxWidth().fillParentMaxHeight(if (asleep.isEmpty()) 1f else 0.6f), contentAlignment = Alignment.Center) { NothingWaiting(machines.count { it.health != Health.UP }, machines.size) }
+                }
+            }
+            items(cards, key = ::itemKey) { card ->
+                Swiped(card, moves, settings, onSwipe) {
+                    AgentCard(card, machines.first { it.host == card.key.host }, moves, on)
+                }
+            }
+            if (asleep.isNotEmpty()) {
+                item(key = SNOOZED) {
+                    Row(Modifier.fillMaxWidth().clickable { asleepOpen = !asleepOpen }.padding(start = 8.dp, top = 8.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Snoozed", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+                        Text("· ${asleep.size} ${if (asleepOpen) "▾" else "▸"}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
                     }
                 }
+                if (asleepOpen) {
+                    items(asleep, key = ::snoozedKey) { one ->
+                        SnoozedRow(one, machines.first { it.host == one.card.key.host }, rememberButtonMoves(moves, snoozedKey(one), setOf("wake") + one.card.item.actions.filter { it.target != null }.map { it.id })) {
+                            on.wake(one.card.key.host, one.snooze)
+                        }
+                    }
+                }
+            }
+        }
+        // Laid over the list, so no card moves when it comes or goes.
+        if (noticing) {
+            UnsentNotice(unseen.size, rememberButtonMoves(moves, UNSENT_NOTICE, setOf("show")), Modifier.align(Alignment.TopCenter).padding(top = 8.dp)) {
+                scope.launch { list.animateScrollToItem(0) }
             }
         }
     }
@@ -798,6 +814,31 @@ private fun StayAtTop(list: LazyListState, first: Any?) {
 }
 
 private fun unsentKey(of: Pair<String, Unsent>) = "unsent ${of.first} ${of.second.number}"
+
+/** The key under which the notice of unsent lines moves. It is not an item of the list. */
+private const val UNSENT_NOTICE = "unsent notice"
+
+/** Those of [lines], keys of items of [list], that have not been in its view. */
+@Composable
+private fun rememberUnseen(list: LazyListState, lines: List<String>): List<String> {
+    var seen by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val current = rememberUpdatedState(lines)
+    LaunchedEffect(list) {
+        snapshotFlow { list.layoutInfo.visibleItemsInfo.map { it.key }.filter { it in current.value } to current.value }
+            .collect { (visible, now) -> seen = (seen.filter { it in now } + visible.map { it as String }).distinct() }
+    }
+    return lines.filter { it !in seen }
+}
+
+/** Says how many unsent lines are above the part of the list in view, and brings them into view when pressed. */
+@Composable
+private fun UnsentNotice(count: Int, moves: ButtonMoves, modifier: Modifier, onClick: () -> Unit) {
+    Button(
+        onClick,
+        modifier.then(moves.itself).then(moves.button("show")),
+        colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError),
+    ) { Text("Not sent: $count") }
+}
 private fun itemKey(card: Card) = "card ${card.key}"
 
 /** The warning on text whose press got no answer. */

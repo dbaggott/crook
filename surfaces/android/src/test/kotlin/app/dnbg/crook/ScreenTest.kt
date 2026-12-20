@@ -538,6 +538,7 @@ class ScreenTest {
         }
         machines = machines.map { it.copy(unsent = listOf(Unsent(1, "plugins", null, "reply", "Reply", answers = listOf(Given("k", "Q", "Drop the flag, please"))))) }
         added("Drop the flag, please")
+        screen.onNodeWithText("Not sent", substring = true).assertDoesNotExist()
         machines = machines.map { it.copy(unsent = emptyList()) }
         screen.waitForIdle()
         settle()
@@ -562,6 +563,35 @@ class ScreenTest {
         val both = (1..8).filter { before[it] != null && after[it] != null }
         assertTrue(both.isNotEmpty())
         assertEquals(both.map { before[it] }, both.map { after[it] })
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h800dp")
+    fun `a scrolled list announces what was not sent above it without moving a card, and the notice brings it into view`() {
+        showMany()
+        screen.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+        settle()
+        // Unclipped places, of the buttons composed both times: the list may compose another beyond its edge.
+        fun places() = (1..8).associateWith { n ->
+            screen.onAllNodesWithContentDescription("Dismiss $n").fetchSemanticsNodes().singleOrNull()?.positionInRoot?.y
+        }
+        fun lineShown() = screen.onAllNodesWithText("Drop the flag, please").fetchSemanticsNodes().isNotEmpty()
+        val before = places()
+        machines = machines.map { it.copy(unsent = listOf(Unsent(1, "plugins", null, "reply", "Reply", text = "Drop the flag, please", reason = "nothing was done"))) }
+        screen.waitForIdle()
+        val after = places()
+        val both = (1..8).filter { before[it] != null && after[it] != null }
+        assertTrue(both.isNotEmpty())
+        assertEquals(both.map { before[it] }, both.map { after[it] })
+        assertTrue("line out of view", !lineShown())
+        click("Not sent: 1")
+        screen.waitForIdle()
+        assertTrue("an early tap does nothing", !lineShown())
+        settle()
+        click("Not sent: 1")
+        screen.waitForIdle()
+        screen.onNodeWithText("Drop the flag, please").assertIsDisplayed()
+        screen.onNodeWithText("Not sent: 1").assertDoesNotExist()
     }
 
     @Test
