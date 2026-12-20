@@ -14,8 +14,11 @@ import (
 )
 
 const (
-	// AwayAfter is how long without input means nobody is at the machine.
-	AwayAfter = 5 * time.Minute
+	// AwayAfter is how long without input before the machine reports away.
+	// Each phone counts the operator as away only after its own "Away after",
+	// from the last input the report carries, so this stays at or below the
+	// smallest of the phone's choices: a choice below it behaves as it.
+	AwayAfter = 2 * time.Minute
 	// Lease is how long a report that someone is at the machine holds unless
 	// renewed, so that a machine that sleeps or stops can't keep it for good.
 	Lease = 30 * time.Minute
@@ -50,7 +53,8 @@ type Report struct {
 
 // Watch reads the machine's input with read every ReadEvery until ctx ends,
 // and has send each report: once after the first read, when someone comes to
-// or leaves the machine, and every RenewEvery while they stay. A read that
+// or leaves the machine or its screen locks, and every RenewEvery while they
+// stay. A read that
 // fails sends nothing.
 func Watch(ctx context.Context, read Reader, send func(Report), log *slog.Logger) {
 	var t tracker
@@ -82,11 +86,21 @@ func Watch(ctx context.Context, read Reader, send func(Report), log *slog.Logger
 	}
 }
 
+// state is what a reading says of the machine.
+type state int
+
+const (
+	// stateUnread is before the first reading, so that the first one sends.
+	stateUnread state = iota
+	statePresent
+	stateAway
+	stateLocked
+)
+
 // tracker turns readings into reports.
 type tracker struct {
-	started bool
-	// at is whether someone was at the machine at the last reading.
-	at bool
+	// last is what the last reading said.
+	last state
 	// renewAt is when the report that someone is at the machine is renewed.
 	renewAt time.Time
 }
@@ -96,19 +110,23 @@ func (t *tracker) next(r Reading, now time.Time) (Report, bool) {
 	// Locking leaves the idle time near zero, and input at the lock screen may
 	// reset it, so a locked screen is nobody at the machine whatever the idle
 	// time.
-	at := r.Idle < AwayAfter && !r.Locked
-	report := Report{At: now, Present: at, Input: now.Add(-r.Idle)}
-	send := !t.started || at != t.at
-	if at {
+	said := stateAway
+	switch {
+	case r.Locked:
+		said = stateLocked
+	case r.Idle < AwayAfter:
+		said = statePresent
+	}
+	report := Report{At: now, Present: said == statePresent, Input: now.Add(-r.Idle), Locked: said == stateLocked}
+	send := said != t.last
+	if said == statePresent {
 		send = send || !now.Before(t.renewAt)
 		if send {
 			report.Until = now.Add(Lease)
 			t.renewAt = now.Add(RenewEvery)
 		}
-	} else {
-		report.Locked = r.Locked
 	}
-	t.started, t.at = true, at
+	t.last = said
 	return report, send
 }
 
