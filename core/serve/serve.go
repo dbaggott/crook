@@ -50,7 +50,7 @@ const (
 	// the cards again after a failure.
 	retryDelay = 5 * time.Second
 	// pressTimeout ends a press that hangs. It is far longer than a merge
-	// takes, and shorter than the time `crook setup` has launchd allow a
+	// takes, and shorter than the time `crook setup` has the service manager allow a
 	// stopping server, so that its client still gets an answer.
 	pressTimeout = 4 * time.Minute
 	// readTimeout bounds how long a client may take to send a request.
