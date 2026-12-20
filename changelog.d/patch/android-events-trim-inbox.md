@@ -1,1 +1,0 @@
-- In the Android app, an event that says an agent moved on takes its card out of the inbox even while the app is in the background, so opening the app from a notification no longer shows cards whose agents finished or moved on hours ago until the list is read again. The event's new card still arrives with that read.
