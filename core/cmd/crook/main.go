@@ -8,6 +8,7 @@
 //	crook notify post --group <group> --title <title> --message <message> [--execute <command>]
 //	crook notify remove <group>
 //	crook notify list
+//	crook self-upgrade
 //	crook version
 package main
 
@@ -33,6 +34,7 @@ import (
 	"github.com/dbaggott/crook/core/notify"
 	"github.com/dbaggott/crook/core/presence"
 	"github.com/dbaggott/crook/core/push"
+	"github.com/dbaggott/crook/core/selfupgrade"
 	"github.com/dbaggott/crook/core/serve"
 	"github.com/dbaggott/crook/core/setup"
 	herdrmod "github.com/dbaggott/crook/surfaces/herdr-mod"
@@ -50,6 +52,7 @@ const usage = `usage:
   crook notify post --group <group> --title <title> --message <message> [--execute <command>]
   crook notify remove <group>
   crook notify list
+  crook self-upgrade
   crook version
 `
 
@@ -90,6 +93,8 @@ func run(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.
 			return 1
 		}
 		return notify.Main(ctx, notify.Env{Getenv: os.Getenv, Self: []string{exe, "notify"}, Stdout: stdout, Stderr: stderr}, args[1:])
+	case "self-upgrade":
+		return selfUpgrade(ctx, args[1:], stdout, stderr)
 	case "version":
 		if len(args) != 1 {
 			fmt.Fprint(stderr, usage)
@@ -241,14 +246,10 @@ func setUp(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return failed(err)
 	}
-	shell := os.Getenv("SHELL")
-	if shell == "" {
-		shell = "/bin/zsh"
-	}
 	runner := setup.ExecRunner{}
-	loginPath, err := setup.LoginPath(ctx, runner, shell)
+	loginPath, err := loginPath(ctx, runner)
 	if err != nil {
-		return failed(fmt.Errorf("could not read your login shell's PATH: %w", err))
+		return failed(err)
 	}
 	env := setup.Env{
 		OS: runtime.GOOS, Getenv: os.Getenv, Home: home, Version: version, Executable: exe,
@@ -261,6 +262,46 @@ func setUp(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		env.Ask = setup.TerminalAsk(os.Stdin, stdout)
 	}
 	return setup.Run(ctx, env, opts)
+}
+
+// selfUpgrade upgrades crook the way it was installed and runs the new
+// build's setup.
+func selfUpgrade(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) != 0 {
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	failed := func(err error) int {
+		fmt.Fprintf(stderr, "crook self-upgrade: %v\n", err)
+		return 1
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return failed(err)
+	}
+	loginPath, err := loginPath(ctx, setup.ExecRunner{})
+	if err != nil {
+		return failed(err)
+	}
+	return selfupgrade.Run(ctx, selfupgrade.Env{
+		Version: version, Executable: exe, LoginPath: loginPath, Environ: os.Environ(),
+		LatestRelease: selfupgrade.LatestRelease, Installer: selfupgrade.Installer,
+		HTTP:  &http.Client{Timeout: time.Minute},
+		Stdin: os.Stdin, Out: stdout, Err: stderr,
+	})
+}
+
+// loginPath is the PATH of the login shell, $SHELL or else zsh.
+func loginPath(ctx context.Context, r setup.Runner) (string, error) {
+	shell := os.Getenv("SHELL")
+	if shell == "" {
+		shell = "/bin/zsh"
+	}
+	path, err := setup.LoginPath(ctx, r, shell)
+	if err != nil {
+		return "", fmt.Errorf("could not read your login shell's PATH: %w", err)
+	}
+	return path, nil
 }
 
 func isTerminal(f *os.File) bool {
