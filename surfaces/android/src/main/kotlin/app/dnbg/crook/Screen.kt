@@ -818,14 +818,18 @@ private fun unsentKey(of: Pair<String, Unsent>) = "unsent ${of.first} ${of.secon
 /** The key under which the notice of unsent lines moves. It is not an item of the list. */
 private const val UNSENT_NOTICE = "unsent notice"
 
-/** Those of [lines], keys of items of [list], that have not been in its view. */
+/** Those of [lines], keys of items of [list], whose top has not been in its view. */
 @Composable
 private fun rememberUnseen(list: LazyListState, lines: List<String>): List<String> {
     var seen by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val current = rememberUpdatedState(lines)
     LaunchedEffect(list) {
-        snapshotFlow { list.layoutInfo.visibleItemsInfo.map { it.key }.filter { it in current.value } to current.value }
-            .collect { (visible, now) -> seen = (seen.filter { it in now } + visible.map { it as String }).distinct() }
+        snapshotFlow {
+            val info = list.layoutInfo
+            // Offsets count from below the top padding, so a line whose top is under it is not yet in view.
+            val inView = info.visibleItemsInfo.filter { it.offset >= 0 && it.offset < info.viewportEndOffset }.map { it.key }
+            inView.filterIsInstance<String>().filter { it in current.value } to current.value
+        }.collect { (visible, now) -> seen = (seen.filter { it in now } + visible).distinct() }
     }
     return lines.filter { it !in seen }
 }
