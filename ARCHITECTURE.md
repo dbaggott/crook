@@ -87,16 +87,18 @@ connection with no answer in time (the server stuck), or
 the server's own error (Herdr unreadable, the phone refused, another version).
 The app infers the phone's side from the other machines, and when none answers,
 from whether Android routes its traffic through a VPN. An event is applied only
-if it is newer than the notification of its agent, and reading the list puts
-right whatever an event got wrong.
+if it is newer than what it changes: its agent's notification, a snooze, or
+the saved list. In front or not, it takes from the saved list each card it says
+its agent moved on from, and turns no button on; a new card still comes with
+the next read. Reading the list puts right whatever an event got wrong.
 
 | Seam | What crosses it | When it fails |
 | --- | --- | --- |
 | Agent → Herdr | `crook` at each turn start and end, and with its `prompt` before a question prompt (`protocol/contract.md`) | No label, or one crook cannot read: the fallback card, or a prompt's card made from the screen |
 | Core → Herdr | `hc` reads of terminals, labels and screens; keys, text and labels written; a terminal closed | `ls` and a recompute fail; `act` fails and sends nothing more |
 | Core → GitHub | `gh` reads of a pull request's facts, its merge state and its repo's merge settings; the merge | A fact says what could not be read; Merge's result says why nothing merged |
-| Server → app | The item list and a press's result, over Tailscale | The app keeps the last list, its buttons off, marks its cards as from a machine it can't reach, and on the Machines tab says where the read most likely broke, and why |
-| Server → Google → app | Sealed events, and the phone's registration with each server | No key on the machine: no events. Google keeps an event until the phone can take it, and if it discards some, the app says that cards may have been missed |
+| Server → app | The item list and a press's result, over Tailscale | The app keeps the last list, less the cards an event says are gone, its buttons off, marks its cards as from a machine it can't reach, and on the Machines tab says where the read most likely broke, and why |
+| Server → Google → app | Sealed events, and the phone's registration with each server | No key on the machine: no events. Google keeps an event until the phone can take it, and if it discards some, the app says that cards may have been missed, and keeps the cards a lost event would have taken away until the next read |
 | Mod → core | `ls` and `act` run on each machine | The mod says which machine failed, above its cards |
 
 | Part | What it stores |
