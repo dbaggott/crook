@@ -1,1 +1,0 @@
-- The Herdr mod runs on Linux too, and posts its banners there as desktop notifications through the new `crook notify`; `crook setup` sets it up on either system.

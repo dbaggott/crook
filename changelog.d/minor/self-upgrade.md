@@ -1,1 +1,0 @@
-- `crook self-upgrade` upgrades crook the way it was installed, through Homebrew or the curl installer, and then runs the new build's `crook setup`.

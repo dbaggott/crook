@@ -2,6 +2,12 @@
 
 <!-- releases below -->
 
+## 1.1.0 — 2026-12-20
+
+- The Herdr mod runs on Linux too, and posts its banners there as desktop notifications through the new `crook notify`; `crook setup` sets it up on either system.
+
+- `crook self-upgrade` upgrades crook the way it was installed, through Homebrew or the curl installer, and then runs the new build's `crook setup`.
+
 ## 1.0.0
 
 - crook's first release, one version for the `crook` command, the Herdr mod it carries and the Android app.
