@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Tells the debug build apart from the released one beside it. -->
+    <string name="app_name">Crook Dev</string>
+</resources>

@@ -437,7 +437,7 @@ a project of your own:
 go vet ./... && go test ./...
 (cd surfaces/herdr-mod && node --test test/inbox.test.js && herdr-app check .)
 surfaces/android/gradlew -p surfaces/android testDebugUnitTest lintDebug
-surfaces/android/gradlew -p surfaces/android installDebug
+scripts/android-dev.sh
 ```
 
 The core's tests run against a fake `hc` and `gh` and validate the examples
@@ -446,8 +446,18 @@ against fakes of the commands it runs. The mod's tests run its item handling,
 which imports nothing from Herdr, against the same examples.
 
 The Android app needs a JDK, and the Android SDK in the folder `ANDROID_HOME`
-names. Its tests run on the JDK, with no phone or emulator, and read the same
-examples. `installDebug` installs it on the phone or emulator `adb devices`
-lists, beside a released one. A merge to main that changes the app or the
+names, or `sdk.dir` in `surfaces/android/local.properties`.
+[`mise.toml`](mise.toml) pins both: run `mise install` in the checkout, then
+`android sdk install platform-tools` once for the SDK's `adb`. Gradle
+installs the rest of the SDK it needs on the first build.
+
+The app's tests run on the JDK, with no phone or emulator, and read the same
+examples.
+`scripts/android-dev.sh` builds the debug app, labelled Crook Dev, installs it
+beside a released one on the phone connected over USB or wireless debugging,
+and opens it. It first checks for the JDK, the SDK, the SDK's
+`platform-tools/adb` and a ready device, and names the fix for whichever is
+missing: an unauthorized phone, an offline one, or none at all. With several connected, name one:
+`scripts/android-dev.sh <serial>`. A merge to main that changes the app or the
 protocol publishes a release
 ([`android-release.yml`](.github/workflows/android-release.yml)).
