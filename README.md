@@ -77,14 +77,14 @@ between sessions in a process group of its own:
 crook has three parts, each installed on its own:
 
 - **The core**, the `crook` command, on every machine that runs agents under
-  Herdr. It needs Go to build, and on the login shell's `PATH`, Herdr's `hc`
+  Herdr, macOS or Linux. It needs, on the login shell's `PATH`, Herdr's `hc`
   and `gh`, signed in, for the facts on pull requests.
 - **The Herdr mod**, on the Mac or Linux computer where you use Herdr's app,
   which shows the cards of every machine its Herdr has added. The core carries
   it. For banners, a Mac needs Homebrew's `terminal-notifier`, and Linux a
   desktop with a notification service, as GNOME and KDE Plasma have.
 - **The Android app**, on your phone, with **the server** on each machine
-  whose cards it shows. The server runs on macOS and needs
+  whose cards it shows. The server runs on macOS and Linux and needs
   [Tailscale](https://tailscale.com) on the machine and the phone, in one
   tailnet. Notifications also need a Firebase project of your own
   ([Notifications](#notifications)).
@@ -94,12 +94,28 @@ dnbg-workflow. Without one, an agent's card only says that it stopped.
 
 ### The core and the mod
 
-On each machine, build the core into a folder on the login shell's `PATH`,
-with Go:
+On each machine, install the core. On a Mac, with Homebrew, which also
+installs the `terminal-notifier` the mod's banners need:
 
 ```bash
-GOBIN=<dir> go install github.com/dbaggott/crook/core/cmd/crook@latest
+brew install dbaggott/tap/crook
 ```
+
+On a Mac or Linux, arm64 or amd64, with the curl installer:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/dbaggott/crook/main/install.sh | sh
+```
+
+It downloads the newest release's `crook`, checks it against the release's
+checksums and, when `gh` is installed and signed in, its build provenance, and
+installs it in `~/.local/bin`, or the `bin` folder of `PREFIX` when that is
+set. With `CROOK_VERSION=<version>` before `sh`, it installs that release
+instead. That folder must
+be on the login shell's `PATH`, and the installer says when it is not. To
+upgrade, run `brew upgrade crook`, or the curl installer again. With Go,
+`GOBIN=<dir> go install github.com/dbaggott/crook/core/cmd/crook@latest`
+builds a `crook` whose version is `dev`.
 
 Then, on the computer where you use Herdr's app:
 
@@ -123,6 +139,17 @@ makes. Until you rerun it after an upgrade between releases, the mod says,
 above its cards, that it and the `crook` beside it are from different
 versions; from one `dev` build to another, it cannot tell.
 
+#### Versions
+
+crook has one version, `X.Y.Z`, shared by the core, the mod it carries and the
+Android app. Each release, tagged `vX.Y.Z`, publishes all three, built from
+one commit. `crook version` prints the core's, and the app's Settings tab
+shows its own. The parts work together while they agree on the protocol's
+version, the label contract's version and the server's `/vN` path. A release
+that changes one of those is a major release, its first number going up:
+update every machine, the mod and the phone together across it. Releases with
+the same first number work together.
+
 From a checkout, for working on crook, with Go on `PATH`:
 
 ```bash
@@ -141,8 +168,7 @@ after pulling.
 
 ### The server
 
-To reach this Mac's cards from your phone over Tailscale, add `--serve`, on
-macOS:
+To reach this machine's cards from your phone over Tailscale, add `--serve`:
 
 ```bash
 crook setup --serve
@@ -151,26 +177,51 @@ crook setup --serve
 Tailscale must be signed in, and HTTPS certificates enabled for the tailnet
 first, on the [DNS page](https://login.tailscale.com/admin/dns) of its admin
 console, which puts your machines' names in public certificate logs. Setup
-records this Mac's Tailscale login as the one that may use the server, with the
-Mac's tailnet name, in the `server` key of `~/.config/crook/config.json`.
-It installs the launchd agent `app.dnbg.crook-server`, which runs
-`crook serve` from login on, with the `crook` on the login shell's `PATH`, so
-that an upgrade does not leave it running a removed version, and starts it
-again if it fails. It publishes it at `https://<this Mac's tailnet name>:8738`,
+records this machine's Tailscale login as the one that may use the server, with
+its tailnet name, in the `server` key of `~/.config/crook/config.json`.
+It runs `crook serve` as a service, with the `crook` on the login shell's
+`PATH`, so that an upgrade does not leave it running a removed version, and
+starts it again if it fails: on macOS the launchd agent
+`app.dnbg.crook-server`, from login on, and on Linux the systemd user service
+`crook-server`, under `~/.config/systemd/user/` (or the `XDG_CONFIG_HOME` that
+`systemctl --user show-environment` shows, where systemd looks for it). It publishes it at `https://<this machine's tailnet name>:8738`,
 leaving your other `tailscale serve` entries as they are. The first request can take half a minute,
 while Tailscale gets the certificate. Every later `crook setup`, with or
 without `--serve`, restarts an installed server with the new core, waiting for
-a running press to finish. Run it with `--serve` again after the Mac's tailnet
-name or login changes. The server logs to `~/Library/Logs/crook-server.log`.
-What it answers, and to whom, is in [`ARCHITECTURE.md`](ARCHITECTURE.md),
-"The press model".
+a running press to finish. Run it with `--serve` again after the machine's
+tailnet name or login changes. The server logs to
+`~/Library/Logs/crook-server.log` on macOS, and to the journal on Linux
+(`journalctl --user -u crook-server`). What it answers, and to whom, is in
+[`ARCHITECTURE.md`](ARCHITECTURE.md), "The press model".
 
-To remove it:
+On Linux, the service needs a systemd user session, and two steps need `sudo`,
+which setup names rather than runs:
+
+- `sudo loginctl enable-linger $USER`, so that the server starts at boot and
+  keeps running with nobody logged in. Without it, it runs only while you are.
+  If `gh` keeps its login in a desktop keyring, the keyring can be locked
+  while nobody is logged in; `gh auth login --insecure-storage` keeps it in
+  `gh`'s config file instead.
+- `sudo tailscale set --operator=$USER`, so that you may publish with
+  `tailscale serve`, which Tailscale otherwise lets only root do.
+
+A Linux server does not report whether you are at the machine, so using it
+does not keep the phone quiet ([Notifications](#notifications)).
+
+To remove it on macOS:
 
 ```bash
 tailscale serve --https=8738 off
 launchctl bootout "gui/$(id -u)/app.dnbg.crook-server"
 rm ~/Library/LaunchAgents/app.dnbg.crook-server.plist
+```
+
+On Linux:
+
+```bash
+tailscale serve --https=8738 off
+systemctl --user disable --now crook-server
+rm ~/.config/systemd/user/crook-server.service
 ```
 
 ### The phone
@@ -339,9 +390,11 @@ says which to update instead of showing that machine's cards.
 To install it, on a phone with Android 12 or later, signed in to your tailnet:
 
 1. In the phone's browser, open
-   [the app's releases](https://github.com/dbaggott/crook/releases)
-   and download `crook.apk` from the newest. Open it, and allow the
-   browser to install apps when Android asks.
+   [crook's latest release](https://github.com/dbaggott/crook/releases/latest)
+   and download its `crook.apk`. Open it, and allow the browser to install
+   apps when Android asks. Or add `https://github.com/dbaggott/crook` to
+   [Obtainium](https://obtainium.imranr.dev), which installs the latest
+   release's `crook.apk` and offers each new one.
 2. Open the app, type a machine's full Tailscale name, such as
    `mac.tail1234.ts.net`, and press Add. The Machines tab, at the bottom,
    adds, edits and removes more, and says how each machine is doing: its
@@ -353,8 +406,10 @@ To install it, on a phone with Android 12 or later, signed in to your tailnet:
    the phone to Herdr on the machine, marks the likely break, and shows the
    error. Tap a machine to try it now. Allow notifications when Android asks.
 
-To update it, install the newest release the same way. It installs over the
-old one and keeps your machines.
+To update it, install the latest release the same way, or through Obtainium.
+It installs over the old one, the `crook-android-v<n>` releases before 1.0.0
+included, and keeps your machines. The Settings tab shows the app's version,
+the same as `crook version` prints on a machine of the same release.
 
 A machine the app can't reach keeps its last cards, marked with the time
 they were read, and with their buttons off; the Machines tab says why the
@@ -469,6 +524,8 @@ beside a released one on the phone connected over USB or wireless debugging,
 and opens it. It first checks for the JDK, the SDK, the SDK's
 `platform-tools/adb` and a ready device, and names the fix for whichever is
 missing: an unauthorized phone, an offline one, or none at all. With several connected, name one:
-`scripts/android-dev.sh <serial>`. A merge to main that changes the app or the
-protocol publishes a release
-([`android-release.yml`](.github/workflows/android-release.yml)).
+`scripts/android-dev.sh <serial>`. A pull request that changes what users get
+adds a changelog fragment, which the next release publishes, as
+[`changelog.d/README.md`](changelog.d/README.md) says; a release publishes the
+binaries, the Homebrew formula and the APK
+([`release.yml`](.github/workflows/release.yml)).

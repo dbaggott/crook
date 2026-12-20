@@ -7,6 +7,13 @@ name: CI
 #
 # Steps rather than jobs for the quick checks, because Actions bills each job
 # rounded up to the whole minute.
+#
+# On the release PR and its merge, which change only the version and the
+# changelog, the steps and jobs that test code skip and the ones that check
+# files run: the release-pr workflow waits for a passing run on the code it
+# releases instead. The release PR is told by its author, release_author in
+# .github/release.conf, which .github/changelog-check.sh checks is the login
+# below, and its merge by its message.
 
 on:
   pull_request:
@@ -26,6 +33,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history, for the changelog and major checks' merge-base diffs.
+          fetch-depth: 0
 
       # Every step below is `!cancelled()` rather than the default, so one
       # failure does not hide the next: a round of CI reports everything wrong
@@ -60,19 +70,43 @@ jobs:
           cache-dependency-path: go.sum
 
       - name: Vet and test the core
-        if: ${{ !cancelled() }}
+        if: >-
+          ${{ !cancelled()
+          && github.event.pull_request.user.login != 'crook-dbaggott[bot]'
+          && !startsWith(github.event.head_commit.message, 'auto: release') }}
         run: |
           set -euo pipefail
           go vet ./...
           go test ./...
 
       - name: Test the Herdr mod's item handling
-        if: ${{ !cancelled() }}
+        if: >-
+          ${{ !cancelled()
+          && github.event.pull_request.user.login != 'crook-dbaggott[bot]'
+          && !startsWith(github.event.head_commit.message, 'auto: release') }}
         working-directory: surfaces/herdr-mod
         run: node --test test/inbox.test.js
 
+      - name: Test the release scripts
+        if: ${{ !cancelled() }}
+        run: .github/test-release-scripts.sh
+
+      # A pull request that changes what ships adds a changelog fragment, and
+      # only the release PR changes the version (changelog.d/README.md). On a
+      # push there is no base, and the script checks the tree alone.
+      - name: Check the changelog rules
+        if: ${{ !cancelled() }}
+        run: .github/changelog-check.sh
+
+      - name: Check that a change that breaks a mixed setup is a major release
+        if: ${{ !cancelled() }}
+        run: .github/major-check.sh
+
   bats:
     name: bats
+    if: >-
+      github.event.pull_request.user.login != 'crook-dbaggott[bot]'
+      && !startsWith(github.event.head_commit.message, 'auto: release')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -86,6 +120,9 @@ jobs:
     # The Android app: it builds, its tests pass, and Android's linter finds no
     # error. The runner image ships the Android SDK.
     name: android
+    if: >-
+      github.event.pull_request.user.login != 'crook-dbaggott[bot]'
+      && !startsWith(github.event.head_commit.message, 'auto: release')
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -97,12 +134,77 @@ jobs:
           cache: gradle
       - name: Build, test and lint the app
         run: surfaces/android/gradlew -p surfaces/android assembleDebug testDebugUnitTest lintDebug
+      - name: Build the APK as a release does, signed with a throwaway key
+        env:
+          CROOK_KEYSTORE: ${{ runner.temp }}/throwaway.p12
+          CROOK_KEYSTORE_PASSWORD: throwaway
+        run: |
+          set -euo pipefail
+          keytool -genkeypair -keystore "$CROOK_KEYSTORE" -storetype PKCS12 -storepass "$CROOK_KEYSTORE_PASSWORD" \
+            -alias crook -keyalg RSA -keysize 2048 -validity 1 -dname CN=throwaway
+          apk=$(.github/release-apk.sh 1.2.3)
+          test "$apk" = dist/crook.apk
+          aapt2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n 1)
+          "$aapt2" dump badging "$apk" | tee "$RUNNER_TEMP/badging"
+          grep -F "versionCode='10203' versionName='1.2.3'" "$RUNNER_TEMP/badging"
+
+  release-snapshot:
+    # What a release's GoReleaser run builds, without publishing it: the four
+    # binaries, each carrying the version it was built with.
+    name: release-snapshot
+    if: >-
+      github.event.pull_request.user.login != 'crook-dbaggott[bot]'
+      && !startsWith(github.event.head_commit.message, 'auto: release')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.20.3
+          install-only: true
+      - name: Check the GoReleaser config
+        # `brews`, the only way GoReleaser writes a Homebrew formula, is
+        # deprecated, and check fails on any deprecation. The formula stays
+        # (https://github.com/dbaggott/crook/issues/32#issuecomment-7879071198),
+        # so this fails on anything else check finds.
+        run: |
+          set -euo pipefail
+          out=$RUNNER_TEMP/goreleaser-check
+          if goreleaser check >"$out" 2>&1; then cat "$out"; exit 0; fi
+          cat "$out"
+          # On a runner check colours its output, splitting the words the
+          # greps below match with escape codes.
+          sed -i 's/\x1b\[[0-9;]*m//g' "$out"
+          grep -qF 'configuration is valid, but uses deprecated properties' "$out"
+          if grep -F 'DEPRECATED:' "$out" | grep -vE 'DEPRECATED: +brews +should not be used'; then
+            echo "::error::goreleaser check found a deprecation other than brews'"
+            exit 1
+          fi
+      - name: Build a snapshot
+        run: goreleaser release --snapshot --clean
+      - name: Each binary carries the snapshot's version
+        run: |
+          set -euo pipefail
+          version=$(jq -r .version dist/metadata.json)
+          for os in darwin linux; do
+            for arch in amd64 arm64; do
+              tar -xzf "dist/crook_${os}_$arch.tar.gz" -C "$RUNNER_TEMP" crook
+              go version -m "$RUNNER_TEMP/crook" | tee "$RUNNER_TEMP/buildinfo"
+              grep -F -- "-X main.version=$version" "$RUNNER_TEMP/buildinfo"
+              # The runner's own OS and architecture can run its binary.
+              if [ "$os/$arch" = linux/amd64 ]; then test "$("$RUNNER_TEMP/crook" version)" = "$version"; fi
+            done
+          done
 
   ci-required:
     # Single umbrella job. New jobs above gate merges by being added to
     # `needs:` here.
     if: always()
-    needs: [lint, bats, android]
+    needs: [lint, bats, android, release-snapshot]
     runs-on: ubuntu-latest
     steps:
       - name: Verify all required jobs succeeded

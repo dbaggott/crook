@@ -14,6 +14,38 @@ func (f *fixture) plist() string {
 	return filepath.Join(f.env.Home, "Library", "LaunchAgents", "app.dnbg.crook-server.plist")
 }
 
+func (f *fixture) unit() string {
+	return filepath.Join(f.env.Home, ".config", "systemd", "user", "crook-server.service")
+}
+
+// service is the file that defines the server's service on the fixture's OS.
+func (f *fixture) service() string {
+	if f.env.OS == "linux" {
+		return f.unit()
+	}
+	return f.plist()
+}
+
+// newLinuxFixture is a Linux machine with a systemd user session whose
+// services linger, and no Herdr app.
+func newLinuxFixture(t *testing.T) *fixture {
+	f := newFixture(t)
+	f.env.OS = "linux"
+	f.vars["CROOK_HERDR_APP"] = filepath.Join(t.TempDir(), "none")
+	f.tool("systemctl")
+	f.tool("loginctl")
+	f.linger = true
+	f.managerEnv = "HOME=" + f.env.Home + "\nPATH=/usr/local/bin:/usr/bin\n"
+	return f
+}
+
+// eachOS runs test on a fixture of each OS the server can be set up on.
+func eachOS(t *testing.T, test func(t *testing.T, f *fixture)) {
+	for name, fixture := range map[string]func(*testing.T) *fixture{"darwin": newFixture, "linux": newLinuxFixture} {
+		t.Run(name, func(t *testing.T) { test(t, fixture(t)) })
+	}
+}
+
 func (f *fixture) config() string {
 	return filepath.Join(f.env.Home, ".config", "crook", "config.json")
 }
@@ -43,6 +75,12 @@ func (f *fixture) changes() []string {
 	return slices.DeleteFunc(f.callsTo("tailscale"), func(c string) bool { return strings.HasSuffix(c, "--json") })
 }
 
+// systemctlChanges is the systemctl calls other than the read of the user
+// manager's environment.
+func (f *fixture) systemctlChanges() []string {
+	return slices.DeleteFunc(f.callsTo("systemctl"), func(c string) bool { return c == "--user show-environment" })
+}
+
 func (f *fixture) serve() int {
 	f.opts.Serve = true
 	return f.run()
@@ -51,34 +89,50 @@ func (f *fixture) serve() int {
 var domain = "gui/" + strconv.Itoa(os.Getuid())
 
 func TestWithoutServeNoServerIsSetUp(t *testing.T) {
-	f := newFixture(t)
-	if code := f.run(); code != 0 {
-		t.Fatalf("exit %d", code)
-	}
-	for _, path := range []string{f.plist(), f.config()} {
-		if _, err := os.Stat(path); err == nil {
-			t.Errorf("%s was written", path)
+	eachOS(t, func(t *testing.T, f *fixture) {
+		if code := f.run(); code != 0 {
+			t.Fatalf("exit %d", code)
 		}
-	}
-	if c := append(f.callsTo("launchctl"), f.callsTo("tailscale")...); len(c) != 0 {
-		t.Errorf("calls %q", c)
-	}
+		for _, path := range []string{f.service(), f.config()} {
+			if _, err := os.Stat(path); err == nil {
+				t.Errorf("%s was written", path)
+			}
+		}
+		if c := slices.Concat(f.callsTo("launchctl"), f.systemctlChanges(), f.callsTo("loginctl"), f.callsTo("tailscale")); len(c) != 0 {
+			t.Errorf("calls %q", c)
+		}
+	})
 }
 
 func TestServeRecordsTheLoginStartsTheServerAndPublishesIt(t *testing.T) {
+	eachOS(t, func(t *testing.T, f *fixture) {
+		f.write(f.config(), `{"other": "/p", "server": {"login": "old"}}`)
+		if code := f.serve(); code != 0 {
+			t.Fatalf("exit %d", code)
+		}
+		var config any
+		if err := json.Unmarshal([]byte(f.read(f.config())), &config); err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]any{"other": "/p", "server": map[string]any{"login": "me@example.com", "host": "mac.example.ts.net"}}
+		if !jsonEqual(config, want) {
+			t.Errorf("config %v, want %v", config, want)
+		}
+		if !f.loaded {
+			t.Error("the server was not started")
+		}
+		if got := f.changes(); !slices.Equal(got, []string{"serve --bg --https=8738 http://127.0.0.1:8737"}) {
+			t.Errorf("tailscale %q", got)
+		}
+		f.wantStdout(t, "published at https://mac.example.ts.net:8738")
+	})
+}
+
+func TestThePlistRunsTheServerFromLogin(t *testing.T) {
 	f := newFixture(t)
 	f.env.LoginPath += ":/a&b"
-	f.write(f.config(), `{"other": "/p", "server": {"login": "old"}}`)
 	if code := f.serve(); code != 0 {
 		t.Fatalf("exit %d", code)
-	}
-	var config any
-	if err := json.Unmarshal([]byte(f.read(f.config())), &config); err != nil {
-		t.Fatal(err)
-	}
-	want := map[string]any{"other": "/p", "server": map[string]any{"login": "me@example.com", "host": "mac.example.ts.net"}}
-	if !jsonEqual(config, want) {
-		t.Errorf("config %v, want %v", config, want)
 	}
 	plist := f.read(f.plist())
 	for _, want := range []string{
@@ -98,10 +152,6 @@ func TestServeRecordsTheLoginStartsTheServerAndPublishesIt(t *testing.T) {
 	if !slices.Contains(f.callsTo("launchctl"), "bootstrap "+domain+" "+f.plist()) {
 		t.Errorf("launchctl %q", f.callsTo("launchctl"))
 	}
-	if got := f.changes(); !slices.Equal(got, []string{"serve --bg --https=8738 http://127.0.0.1:8737"}) {
-		t.Errorf("tailscale %q", got)
-	}
-	f.wantStdout(t, "published at https://mac.example.ts.net:8738")
 }
 
 func jsonEqual(a, b any) bool {
@@ -112,38 +162,40 @@ func jsonEqual(a, b any) bool {
 
 func TestServeReplacesAConfigThatIsNotAJSONObject(t *testing.T) {
 	for _, text := range []string{"oops", "[1]", "null"} {
-		f := newFixture(t)
-		f.write(f.config(), text)
-		if code := f.serve(); code != 0 {
-			t.Fatalf("%s: exit %d", text, code)
-		}
-		if got := f.read(f.config()); !strings.Contains(got, `"login": "me@example.com"`) {
-			t.Errorf("%s: config %s", text, got)
-		}
+		eachOS(t, func(t *testing.T, f *fixture) {
+			f.write(f.config(), text)
+			if code := f.serve(); code != 0 {
+				t.Fatalf("%s: exit %d", text, code)
+			}
+			if got := f.read(f.config()); !strings.Contains(got, `"login": "me@example.com"`) {
+				t.Errorf("%s: config %s", text, got)
+			}
+		})
 	}
 }
 
 func TestServeKeepsTheConfigsModeAndALinkToIt(t *testing.T) {
-	f := newFixture(t)
-	real := filepath.Join(t.TempDir(), "config.json")
-	f.write(real, `{"other": 1}`)
-	os.Chmod(real, 0o600)
-	os.MkdirAll(filepath.Dir(f.config()), 0o755)
-	if err := os.Symlink(real, f.config()); err != nil {
-		t.Fatal(err)
-	}
-	if code := f.serve(); code != 0 {
-		t.Fatalf("exit %d", code)
-	}
-	if fi, err := os.Lstat(f.config()); err != nil || fi.Mode()&os.ModeSymlink == 0 {
-		t.Errorf("the link was replaced: %v", err)
-	}
-	if fi, _ := os.Stat(real); fi.Mode().Perm() != 0o600 {
-		t.Errorf("mode %v", fi.Mode().Perm())
-	}
-	if got := f.read(real); !strings.Contains(got, `"other": 1`) || !strings.Contains(got, "me@example.com") {
-		t.Errorf("config %s", got)
-	}
+	eachOS(t, func(t *testing.T, f *fixture) {
+		real := filepath.Join(t.TempDir(), "config.json")
+		f.write(real, `{"other": 1}`)
+		os.Chmod(real, 0o600)
+		os.MkdirAll(filepath.Dir(f.config()), 0o755)
+		if err := os.Symlink(real, f.config()); err != nil {
+			t.Fatal(err)
+		}
+		if code := f.serve(); code != 0 {
+			t.Fatalf("exit %d", code)
+		}
+		if fi, err := os.Lstat(f.config()); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+			t.Errorf("the link was replaced: %v", err)
+		}
+		if fi, _ := os.Stat(real); fi.Mode().Perm() != 0o600 {
+			t.Errorf("mode %v", fi.Mode().Perm())
+		}
+		if got := f.read(real); !strings.Contains(got, `"other": 1`) || !strings.Contains(got, "me@example.com") {
+			t.Errorf("config %s", got)
+		}
+	})
 }
 
 func TestServeSetsUpWithoutHerdrsApp(t *testing.T) {
@@ -181,37 +233,40 @@ func TestALaterRunRestartsAnInstalledServerWithSIGTERM(t *testing.T) {
 }
 
 func TestServeKeepsTheOtherTailscaleServeEntries(t *testing.T) {
-	f := newFixture(t)
-	f.served = `{"TCP": {"443": {"HTTPS": true}}, "Web": {"mac.example.ts.net:443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:3000"}}}}}`
-	if code := f.serve(); code != 0 {
-		t.Fatalf("exit %d", code)
-	}
-	if got := f.changes(); !slices.Equal(got, []string{"serve --bg --https=8738 http://127.0.0.1:8737"}) {
-		t.Errorf("tailscale %q", got)
-	}
+	eachOS(t, func(t *testing.T, f *fixture) {
+		f.served = `{"TCP": {"443": {"HTTPS": true}}, "Web": {"mac.example.ts.net:443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:3000"}}}}}`
+		if code := f.serve(); code != 0 {
+			t.Fatalf("exit %d", code)
+		}
+		if got := f.changes(); !slices.Equal(got, []string{"serve --bg --https=8738 http://127.0.0.1:8737"}) {
+			t.Errorf("tailscale %q", got)
+		}
+	})
 }
 
 func TestServeLeavesItsOwnEntryAsItIs(t *testing.T) {
-	f := newFixture(t)
-	f.served = `{"TCP": {"8738": {"HTTPS": true}}, "Web": {"mac.example.ts.net:8738": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:8737"}}}}}`
-	if code := f.serve(); code != 0 {
-		t.Fatalf("exit %d", code)
-	}
-	if got := f.changes(); len(got) != 0 {
-		t.Errorf("tailscale %q", got)
-	}
-	f.wantStdout(t, "published at https://mac.example.ts.net:8738")
+	eachOS(t, func(t *testing.T, f *fixture) {
+		f.served = `{"TCP": {"8738": {"HTTPS": true}}, "Web": {"mac.example.ts.net:8738": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:8737"}}}}}`
+		if code := f.serve(); code != 0 {
+			t.Fatalf("exit %d", code)
+		}
+		if got := f.changes(); len(got) != 0 {
+			t.Errorf("tailscale %q", got)
+		}
+		f.wantStdout(t, "published at https://mac.example.ts.net:8738")
+	})
 }
 
 func TestServePublishesAgainAfterTheMachineIsRenamed(t *testing.T) {
-	f := newFixture(t)
-	f.served = `{"TCP": {"8738": {"HTTPS": true}}, "Web": {"old.example.ts.net:8738": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:8737"}}}}}`
-	if code := f.serve(); code != 0 {
-		t.Fatalf("exit %d", code)
-	}
-	if got := f.changes(); len(got) != 1 {
-		t.Errorf("tailscale %q", got)
-	}
+	eachOS(t, func(t *testing.T, f *fixture) {
+		f.served = `{"TCP": {"8738": {"HTTPS": true}}, "Web": {"old.example.ts.net:8738": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:8737"}}}}}`
+		if code := f.serve(); code != 0 {
+			t.Fatalf("exit %d", code)
+		}
+		if got := f.changes(); len(got) != 1 {
+			t.Errorf("tailscale %q", got)
+		}
+	})
 }
 
 func TestAnotherEntryOnTheServersPortIsATODOAndIsKept(t *testing.T) {
@@ -221,29 +276,31 @@ func TestAnotherEntryOnTheServersPortIsATODOAndIsKept(t *testing.T) {
 		`{"TCP": {"8738": {"HTTPS": true}}, "Web": {"mac.example.ts.net:8738": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:8737"}, "/x": {"Path": "/tmp"}}}}}`,
 		`{"Foreground": {"s1": {"TCP": {"8738": {"HTTPS": true}}}}}`,
 	} {
-		f := newFixture(t)
-		f.served = held
-		if code := f.serve(); code != 1 {
-			t.Fatalf("%s: exit %d", held, code)
-		}
-		f.wantStderr(t, "TODO: another tailscale serve entry has port 8738; remove it and run crook setup --serve")
-		if got := f.changes(); len(got) != 0 {
-			t.Errorf("%s: tailscale %q", held, got)
-		}
+		eachOS(t, func(t *testing.T, f *fixture) {
+			f.served = held
+			if code := f.serve(); code != 1 {
+				t.Fatalf("%s: exit %d", held, code)
+			}
+			f.wantStderr(t, "TODO: another tailscale serve entry has port 8738; remove it and run crook setup --serve")
+			if got := f.changes(); len(got) != 0 {
+				t.Errorf("%s: tailscale %q", held, got)
+			}
+		})
 	}
 }
 
 func TestNoCertificatesIsATODOAndNothingIsPublished(t *testing.T) {
-	f := newFixture(t)
-	f.tailnet = strings.Replace(f.tailnet, `"CertDomains": ["mac.example.ts.net"]`, `"CertDomains": null`, 1)
-	if code := f.serve(); code != 1 {
-		t.Fatalf("exit %d", code)
-	}
-	f.wantStderr(t, "TODO: HTTPS certificates are not enabled")
-	f.wantStderr(t, "run crook setup --serve")
-	if got := f.changes(); len(got) != 0 {
-		t.Errorf("tailscale %q", got)
-	}
+	eachOS(t, func(t *testing.T, f *fixture) {
+		f.tailnet = strings.Replace(f.tailnet, `"CertDomains": ["mac.example.ts.net"]`, `"CertDomains": null`, 1)
+		if code := f.serve(); code != 1 {
+			t.Fatalf("exit %d", code)
+		}
+		f.wantStderr(t, "TODO: HTTPS certificates are not enabled")
+		f.wantStderr(t, "run crook setup --serve")
+		if got := f.changes(); len(got) != 0 {
+			t.Errorf("tailscale %q", got)
+		}
+	})
 }
 
 func TestNoTailscaleOrNoLoginIsATODOAndNoServerIsSetUp(t *testing.T) {
@@ -259,18 +316,19 @@ func TestNoTailscaleOrNoLoginIsATODOAndNoServerIsSetUp(t *testing.T) {
 		{"no tailscale", func(f *fixture) { os.Remove(filepath.Join(f.bin, "tailscale")) }, "the server needs Tailscale; install it and run crook setup --serve"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			f := newFixture(t)
-			c.setUp(f)
-			if code := f.serve(); code != 1 {
-				t.Fatalf("exit %d", code)
-			}
-			f.wantStderr(t, "TODO: "+c.want)
-			if _, err := os.Stat(f.plist()); err == nil {
-				t.Error("the plist was written")
-			}
-			if _, err := os.Stat(f.config()); err == nil {
-				t.Error("the config was written")
-			}
+			eachOS(t, func(t *testing.T, f *fixture) {
+				c.setUp(f)
+				if code := f.serve(); code != 1 {
+					t.Fatalf("exit %d", code)
+				}
+				f.wantStderr(t, "TODO: "+c.want)
+				if _, err := os.Stat(f.service()); err == nil {
+					t.Error("the service was written")
+				}
+				if _, err := os.Stat(f.config()); err == nil {
+					t.Error("the config was written")
+				}
+			})
 		})
 	}
 }
@@ -289,25 +347,29 @@ func TestTailscalesAppStandsInForATailscaleOffThePath(t *testing.T) {
 }
 
 func TestAServerThatDoesNotStartIsATODOAndIsNotPublished(t *testing.T) {
-	f := newFixture(t)
-	f.noBootstrap = true
-	if code := f.serve(); code != 1 {
-		t.Fatalf("exit %d", code)
-	}
-	f.wantStderr(t, "TODO: the server did not start")
-	f.wantStderr(t, filepath.Join(f.env.Home, "Library", "Logs", "crook-server.log"))
-	if got := f.changes(); len(got) != 0 {
-		t.Errorf("tailscale %q", got)
-	}
+	eachOS(t, func(t *testing.T, f *fixture) {
+		f.noBootstrap = true
+		if code := f.serve(); code != 1 {
+			t.Fatalf("exit %d", code)
+		}
+		f.wantStderr(t, "TODO: the server did not start")
+		f.wantStderr(t, map[string]string{
+			"darwin": filepath.Join(f.env.Home, "Library", "Logs", "crook-server.log"),
+			"linux":  "journalctl --user -u crook-server",
+		}[f.env.OS])
+		if got := f.changes(); len(got) != 0 {
+			t.Errorf("tailscale %q", got)
+		}
+	})
 }
 
 func TestServeElsewhereIsNotSetUpYet(t *testing.T) {
 	f := newFixture(t)
-	f.env.OS = "linux"
+	f.env.OS = "freebsd"
 	if code := f.serve(); code != 1 {
 		t.Fatalf("exit %d", code)
 	}
-	f.wantStderr(t, "TODO: the server can't be set up on linux yet")
+	f.wantStderr(t, "TODO: the server can't be set up on freebsd yet")
 	if c := append(f.callsTo("launchctl"), f.callsTo("tailscale")...); len(c) != 0 {
 		t.Errorf("calls %q", c)
 	}
@@ -346,6 +408,160 @@ func TestThePlistNamesTheLoginPathCrook(t *testing.T) {
 				f.wantStderr(t, "TODO: this crook ("+f.env.Executable+") is not the one on your login shell's PATH")
 			} else if code != 0 {
 				t.Errorf("exit %d", code)
+			}
+		})
+	}
+}
+
+func TestTheUnitRunsTheLoginPathCrookFromBoot(t *testing.T) {
+	f := newLinuxFixture(t)
+	f.env.LoginPath += `:/a%b"c`
+	if code := f.serve(); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	unit := f.read(f.unit())
+	for _, want := range []string{
+		`ExecStart="` + filepath.Join(f.bin, "crook") + `" serve`,
+		`Environment="PATH=` + f.bin + `:/a%%b\"c"`,
+		`Environment="XDG_CONFIG_HOME=` + filepath.Join(f.env.Home, ".config") + `"`,
+		`Environment="XDG_STATE_HOME=` + filepath.Join(f.env.Home, ".local", "state") + `"`,
+		"Restart=on-failure",
+		"KillSignal=SIGTERM",
+		"KillMode=mixed",
+		"TimeoutStopSec=300",
+		"RestartSec=5",
+		"StartLimitIntervalSec=0",
+		"WantedBy=default.target",
+	} {
+		if !strings.Contains(unit, want) {
+			t.Errorf("unit lacks %q:\n%s", want, unit)
+		}
+	}
+	want := []string{"--user daemon-reload", "--user enable crook-server.service", "--user restart crook-server.service"}
+	if got := f.systemctlChanges(); !slices.Equal(got, want) {
+		t.Errorf("systemctl %q, want %q", got, want)
+	}
+}
+
+func TestTheUnitQuotesTheCrookItRuns(t *testing.T) {
+	f := newLinuxFixture(t)
+	dir := filepath.Join(t.TempDir(), `my $HOME%n`)
+	f.env.LoginPath = dir + ":" + f.env.LoginPath
+	f.env.Executable = filepath.Join(dir, "crook")
+	f.write(f.env.Executable, "")
+	os.Chmod(f.env.Executable, 0o755)
+	if code := f.serve(); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if want := `ExecStart="` + strings.NewReplacer("$", "$$", "%", "%%").Replace(f.env.Executable) + `" serve`; !strings.Contains(f.read(f.unit()), want) {
+		t.Errorf("unit lacks %q:\n%s", want, f.read(f.unit()))
+	}
+}
+
+func TestALaterRunRestartsAnInstalledUnit(t *testing.T) {
+	for _, serve := range []bool{false, true} {
+		f := newLinuxFixture(t)
+		f.serve()
+		f.loaded = false
+		f.opts.Serve = serve
+		if code := f.run(); code != 0 {
+			t.Fatalf("serve %v: exit %d", serve, code)
+		}
+		if got := f.callsTo("systemctl"); !slices.Contains(got, "--user restart crook-server.service") || !f.loaded {
+			t.Errorf("serve %v: systemctl %q", serve, got)
+		}
+	}
+}
+
+func TestWithoutLingerTheServerIsSetUpAndEnablingItIsATODO(t *testing.T) {
+	f := newLinuxFixture(t)
+	f.linger = false
+	if code := f.serve(); code != 1 {
+		t.Fatalf("exit %d", code)
+	}
+	f.wantStderr(t, "TODO: the server runs only while you are logged in; to run it from boot, run sudo loginctl enable-linger $USER")
+	if got := f.callsTo("loginctl"); !slices.Equal(got, []string{"show-user " + strconv.Itoa(os.Getuid()) + " -p Linger"}) {
+		t.Errorf("loginctl %q", got)
+	}
+	if !f.loaded || len(f.changes()) != 1 {
+		t.Errorf("loaded %v, tailscale %q", f.loaded, f.changes())
+	}
+}
+
+func TestTailscalesRefusalOfANonOperatorIsATODO(t *testing.T) {
+	f := newLinuxFixture(t)
+	f.notOperator = true
+	if code := f.serve(); code != 1 {
+		t.Fatalf("exit %d", code)
+	}
+	f.wantStderr(t, "TODO: Tailscale lets only root and its operator publish; run sudo tailscale set --operator=$USER, then crook setup --serve")
+	if !f.loaded {
+		t.Error("the server was not started")
+	}
+}
+
+func TestNoSystemdUserSessionIsATODOAndNoServerIsSetUp(t *testing.T) {
+	for name, setUp := range map[string]func(*fixture){
+		"no session":   func(f *fixture) { f.noUserSession = true },
+		"no systemctl": func(f *fixture) { os.Remove(filepath.Join(f.bin, "systemctl")) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newLinuxFixture(t)
+			setUp(f)
+			if code := f.serve(); code != 1 {
+				t.Fatalf("exit %d", code)
+			}
+			f.wantStderr(t, "TODO: the server needs a systemd user session, which systemctl --user could not reach; from a login with one, run crook setup --serve")
+			for _, path := range []string{f.unit(), f.config()} {
+				if _, err := os.Stat(path); err == nil {
+					t.Errorf("%s was written", path)
+				}
+			}
+			if c := f.callsTo("tailscale"); len(c) != 0 {
+				t.Errorf("tailscale %q", c)
+			}
+		})
+	}
+}
+
+// The user manager looks for units under its own XDG_CONFIG_HOME, which need
+// not be setup's, while the server reads the config setup wrote.
+func TestTheUnitGoesWhereTheUserManagerLooks(t *testing.T) {
+	for _, c := range []struct {
+		name, managerConfig, want string
+	}{
+		{"the manager's own", "managed", "managed"},
+		{"the manager has none", "", ".config"},
+		{"quoted, as systemd prints a value with a space", "'odd dir'", ".config"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newLinuxFixture(t)
+			setups := filepath.Join(f.env.Home, "dotconfig")
+			f.vars["XDG_CONFIG_HOME"] = setups
+			if c.managerConfig != "" {
+				v := c.managerConfig
+				if !strings.HasPrefix(v, "'") {
+					v = filepath.Join(f.env.Home, v)
+				}
+				f.managerEnv += "XDG_CONFIG_HOME=" + v + "\n"
+			}
+			if code := f.serve(); code != 0 {
+				t.Fatalf("exit %d", code)
+			}
+			unit := f.read(filepath.Join(f.env.Home, c.want, "systemd", "user", "crook-server.service"))
+			if want := `Environment="XDG_CONFIG_HOME=` + setups + `"`; !strings.Contains(unit, want) {
+				t.Errorf("unit lacks %q:\n%s", want, unit)
+			}
+			if _, err := os.Stat(filepath.Join(setups, "crook", "config.json")); err != nil {
+				t.Errorf("the config is not under setup's XDG_CONFIG_HOME: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(setups, "systemd")); err == nil {
+				t.Error("a unit was written under setup's XDG_CONFIG_HOME")
+			}
+			f.opts.Serve = false
+			f.loaded = false
+			if f.run(); !f.loaded {
+				t.Error("a later run did not find the unit to restart")
 			}
 		})
 	}
