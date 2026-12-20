@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 2.0.1 — 2026-12-20
+
+- A card's messages, what its presses did, are at its bottom in the Herdr mod as in the Android app, below its buttons, so one appearing moves none; on a card with several questions, a message about one starts with its number.
+
 ## 2.0.0 — 2026-12-20
 
 - The `crook` label is version 4: each write carries its `time`. Update dnbg-workflow's hooks with this release. A label of another version gets a card saying which side to update, the agent's hooks or crook, instead of a validation error.

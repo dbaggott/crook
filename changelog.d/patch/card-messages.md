@@ -1,1 +1,0 @@
-- A card's messages, what its presses did, are at its bottom in the Herdr mod as in the Android app, below its buttons, so one appearing moves none; on a card with several questions, a message about one starts with its number.
