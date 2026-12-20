@@ -416,6 +416,23 @@ func TestAnExpiredNotificationIsStillClosedByRemove(t *testing.T) {
 	eventually(t, "the copy exited", func() bool { return exited(rec.pid) })
 }
 
+// A service that keeps no history, as dunst, forgets a notification when it
+// expires, and answers a close of it with an error and no signal.
+func TestAnExpiredNotificationTheServiceForgotEndsItsCopyOnRemove(t *testing.T) {
+	privateBus(t)
+	f := startService(t, &fakeService{})
+	post(t, "crook-a", "true")
+	rec, _ := recordOf(t, "crook-a")
+	f.mu.Lock()
+	delete(f.poster, rec.id)
+	f.mu.Unlock()
+	f.emit("NotificationClosed", rec.id, uint32(closedExpired))
+	if _, stderr, code := crook(t, "remove", "crook-a"); code != 0 {
+		t.Fatalf("remove: exit %d: %s", code, stderr)
+	}
+	eventually(t, "the copy exited", func() bool { return exited(rec.pid) })
+}
+
 func TestRemovingAGroupNotShowingDoesNothing(t *testing.T) {
 	privateBus(t)
 	if _, stderr, code := crook(t, "remove", "crook-a"); code != 0 {

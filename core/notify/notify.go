@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -90,8 +91,8 @@ func (c *cmd) fail(err error) int {
 	return 1
 }
 
-// Dir is the folder of the files naming the notifications showing, one per
-// group. It is under $XDG_RUNTIME_DIR, which is cleared at logout, so an id
+// Dir is the folder of the files naming the notifications posted and not
+// yet closed, an expired one included, one per group. It is under $XDG_RUNTIME_DIR, which is cleared at logout, so an id
 // from an earlier login, which may now be another app's notification, is
 // never used.
 func Dir(getenv func(string) string) (string, error) {
@@ -247,7 +248,8 @@ func (c *cmd) hold(ctx context.Context, args []string) int {
 		say(err.Error())
 		return 1
 	}
-	if err := conn.Export(closer{svc, id}, closerPath, closerIface); err != nil {
+	cl := &closer{svc: svc, id: id, done: make(chan struct{})}
+	if err := conn.Export(cl, closerPath, closerIface); err != nil {
 		unlock()
 		_ = svc.close(ctx, id)
 		say(fmt.Sprintf("could not offer to close the notification: %v", err))
@@ -272,11 +274,21 @@ func (c *cmd) hold(ctx context.Context, args []string) int {
 	}
 	say(postedPrefix + strconv.FormatUint(uint64(id), 10))
 	// From here on the copy ends with its notification: when it closes, when
-	// the service that showed it goes away, or when the session bus does.
+	// it has closed it on request, when the service that showed it goes
+	// away, or when the session bus does.
 	// Replaced or removed, it leaves the group's file to whoever did that.
 	defer deleteRecord(dir, p.group, &me)
 	var token string
-	for sig := range signals {
+	for {
+		var sig *dbus.Signal
+		select {
+		case sig = <-signals:
+		case <-cl.done:
+			return 0
+		}
+		if sig == nil {
+			return 0
+		}
 		if sig.Name == "org.freedesktop.DBus.NameOwnerChanged" {
 			if len(sig.Body) == 3 && sig.Body[0] == busName && sig.Body[1] == owner {
 				return 0
@@ -315,7 +327,6 @@ func (c *cmd) hold(ctx context.Context, args []string) int {
 			return 0
 		}
 	}
-	return 0
 }
 
 // remove closes the group's notification, if one is showing.
@@ -355,10 +366,19 @@ const (
 type closer struct {
 	svc service
 	id  uint32
+	// done is closed once the service has answered a close: then the
+	// notification is gone, also on a service that keeps no expired ones and
+	// so answers a close of one with an error and no NotificationClosed.
+	done chan struct{}
+	once sync.Once
 }
 
-func (c closer) Close() *dbus.Error {
-	return closeReply(c.svc.close(context.Background(), c.id))
+func (c *closer) Close() *dbus.Error {
+	reply := closeReply(c.svc.close(context.Background(), c.id))
+	if reply == nil || reply.Name != noAnswer {
+		c.once.Do(func() { close(c.done) })
+	}
+	return reply
 }
 
 // noAnswer is closer's error when the notification service did not answer its
@@ -410,7 +430,7 @@ func unanswered(e dbus.Error) bool {
 	return e.Name == "org.freedesktop.DBus.Error.NoReply" || e.Name == "org.freedesktop.DBus.Error.Timeout"
 }
 
-// list prints the groups showing in the shape of `terminal-notifier -list
+// list prints the groups posted and not yet closed in the shape of `terminal-notifier -list
 // ALL`: a header row, then a group to a row.
 func (c *cmd) list() int {
 	dir, err := Dir(c.Getenv)
