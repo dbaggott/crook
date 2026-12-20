@@ -65,6 +65,8 @@ func (macNotifier) setUp(ctx context.Context, s *run, herdrApp string) {
 		return
 	}
 	if err := buildNotifier(ctx, s.Runner, src, icon, app); err != nil {
+		// A half-made copy would pass for a current one on the next run.
+		_ = os.RemoveAll(app)
 		s.todo("could not make the banner notifier: %v; run crook setup again", err)
 		return
 	}

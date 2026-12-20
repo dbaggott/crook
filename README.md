@@ -117,10 +117,11 @@ Herdr's app is installed it writes the [Herdr mod](#the-herdr-mod) this
 Herdr's mods folder, docks it, and installs the banner notifier when
 terminal-notifier is installed. Without Herdr's app it says the core is all
 the machine needs. It names each step it could not finish, and exits 1 while
-one is left. Run it again after upgrading crook: until you do, the mod says,
+one is left. Run it again after upgrading crook. `crook version` prints the
+version, `dev` for a build that is not a release, such as one `go install`
+makes. Until you rerun it after an upgrade between releases, the mod says,
 above its cards, that it and the `crook` beside it are from different
-versions. `crook version` prints the version, `dev` for a build that is not
-a release.
+versions; from one `dev` build to another, it cannot tell.
 
 From a checkout, for working on crook, with Go on `PATH`:
 

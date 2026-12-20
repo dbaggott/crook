@@ -14,7 +14,8 @@
 # CROOK_BIN names the folder for the core, ~/.local/bin by default (not
 # GOBIN, which version managers set to a folder of their own).
 # Exits as `crook setup` does: 0 when every step is done, 1 when one is left
-# (each says what to do), 2 on a usage error.
+# (each says what to do), 2 on a usage error; and 3 when the core could not be
+# installed, so setup did not run.
 set -euo pipefail
 
 usage() { echo "usage: dev-install.sh [--here] [--layout <name>]" >&2; exit 2; }
@@ -40,13 +41,12 @@ if $from_main; then
     src=$main
   else
     echo "dev-install.sh: found no main checkout with go.mod; pull it, or run with --here to install from $here" >&2
-    exit 1
+    exit 3
   fi
 fi
 
 bin=${CROOK_BIN:-$HOME/.local/bin}
-command -v go >/dev/null || { echo "dev-install.sh: go is not on PATH" >&2; exit 1; }
-mkdir -p "$bin"
-(cd "$src" && GOBIN="$bin" go install ./core/cmd/crook)
+command -v go >/dev/null || { echo "dev-install.sh: go is not on PATH" >&2; exit 3; }
+mkdir -p "$bin" && (cd "$src" && GOBIN="$bin" go install ./core/cmd/crook) || exit 3
 echo "dev-install.sh: installed $bin/crook from $src"
 exec "$bin/crook" setup --dev "$src" ${setup_args[@]+"${setup_args[@]}"}

@@ -41,7 +41,14 @@ left=0
 say() { echo "install.sh: $*"; }
 todo() { echo "install.sh: TODO: $*" >&2; left=1; }
 
-"$here/scripts/dev-install.sh" ${dev_args[@]+"${dev_args[@]}"} || left=1
+# A core that was not installed leaves nothing for the server to run.
+code=0
+"$here/scripts/dev-install.sh" ${dev_args[@]+"${dev_args[@]}"} || code=$?
+case $code in
+  0) ;;
+  1) left=1 ;;
+  *) exit 1 ;;
+esac
 
 bin=${CROOK_BIN:-$HOME/.local/bin}
 # Between markers, so that what the login shell's startup files print is not

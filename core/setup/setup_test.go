@@ -26,8 +26,10 @@ type fixture struct {
 	// banner exits with.
 	notifierSrc string
 	bannerCode  int
-	calls       []string
-	out, err    bytes.Buffer
+	// The code codesign exits with.
+	codesignCode int
+	calls        []string
+	out, err     bytes.Buffer
 }
 
 var mod = fstest.MapFS{
@@ -106,6 +108,8 @@ func (f *fixture) Run(_ context.Context, path string, args ...string) (Result, e
 		return Result{Stdout: filepath.Dir(f.notifierSrc) + "\n"}, nil
 	case "terminal-notifier":
 		return Result{Code: f.bannerCode}, nil
+	case "codesign":
+		return Result{Code: f.codesignCode, Stderr: "codesign failed"}, nil
 	}
 	return Result{}, nil
 }
@@ -501,4 +505,18 @@ func TestLoginPathSkipsWhatStartupFilesPrint(t *testing.T) {
 	if _, err := LoginPath(context.Background(), shellRunner("no path\n"), "zsh"); err == nil {
 		t.Error("no error without a PATH")
 	}
+}
+
+func TestANotifierThatFailedToBuildIsMadeAgain(t *testing.T) {
+	f := newFixture(t)
+	f.codesignCode = 1
+	if code := f.run(); code != 1 {
+		t.Fatalf("exit %d", code)
+	}
+	f.wantStderr(t, "TODO: could not make the banner notifier")
+	f.codesignCode = 0
+	if code := f.run(); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	f.wantStdout(t, "posted a test banner")
 }

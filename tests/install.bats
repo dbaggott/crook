@@ -116,8 +116,11 @@ make_repo() {
   git clone -q --bare "$R/main" "$R/bare.git"
   git -C "$R/bare.git" worktree add -q "$R/bwt" main
   run "$R/bwt/scripts/dev-install.sh"
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 3 ]
   [[ "$output" == *"run with --here"* ]]
+  run "$R/bwt/install.sh" --serve
+  [ "$status" -eq 1 ]
+  [ ! -e "$PLIST" ]
   run "$R/bwt/scripts/dev-install.sh" --here
   [ "$status" -eq 0 ]
   [ "$(cat "$D/crook")" = "setup --dev $R/bwt" ]
