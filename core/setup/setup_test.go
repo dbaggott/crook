@@ -69,7 +69,7 @@ func newFixture(t *testing.T) *fixture {
 		Home:       filepath.Join(root, "home"),
 		Version:    "1.2.0",
 		Executable: filepath.Join(f.bin, "crook"),
-		LoginPath:  f.bin + string(os.PathListSeparator) + "/usr/bin",
+		LoginPath:  f.bin,
 		Mod:        mod,
 		Runner:     f,
 		Out:        &f.out,
