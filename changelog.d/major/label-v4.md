@@ -1,1 +1,0 @@
-- The `crook` label is version 4: each write carries its `time`. Update dnbg-workflow's hooks with this release. A label of another version gets a card saying which side to update, the agent's hooks or crook, instead of a validation error.
