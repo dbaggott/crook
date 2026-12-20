@@ -87,13 +87,23 @@ type labelState int
 const (
 	labelMissing labelState = iota
 	labelInvalid
+	// labelOther is a valid label whose pid is not the terminal's foreground
+	// pid: another agent's, which the decision counts as missing.
+	labelOther
 	labelStarted
 	labelEnded
 )
 
+// wire is the state as Debug's LabelState names it.
+func (s labelState) wire() string {
+	return [...]string{"none", "refused", "otherAgent", "started", "ended"}[s]
+}
+
+// missing reports whether the decision counts the label as missing.
+func (s labelState) missing() bool { return s == labelMissing || s == labelOther }
+
 // readLabel returns the state of t's `crook` label, with the label when it is
-// valid and the validation error when it is not. A label whose pid is not the
-// terminal's foreground pid is another agent's, so it counts as missing.
+// valid and its pid is t's, and the validation error when it is not valid.
 func readLabel(t herdr.Terminal) (labelState, Label, error) {
 	raw, ok := t.Labels[LabelKey]
 	if !ok {
@@ -104,7 +114,7 @@ func readLabel(t herdr.Terminal) (labelState, Label, error) {
 	case err != nil:
 		return labelInvalid, Label{}, err
 	case l.Pid != t.Pid():
-		return labelMissing, Label{}, nil
+		return labelOther, Label{}, nil
 	case !l.Ended:
 		return labelStarted, l, nil
 	}
@@ -146,7 +156,7 @@ func (in *Inbox) TerminalItem(ctx context.Context, t herdr.Terminal) (Item, bool
 	}
 	made := func(c card) (Item, bool) {
 		it := in.item(t, turn, c)
-		it.Debug = debugOf(t, labelErr)
+		it.Debug = debugOf(t, state, labelErr)
 		return it, true
 	}
 	switch s := t.Status.State; {
@@ -166,21 +176,21 @@ func (in *Inbox) TerminalItem(ctx context.Context, t herdr.Terminal) (Item, bool
 	case s != StateDone && s != StateIdle:
 		// Working, with no ended turn: nothing to show yet.
 		return Item{}, false
-	case state == labelMissing && t.Turn == 0:
+	case state.missing() && t.Turn == 0:
 		// No turn has run, as in an agent just started.
 		return Item{}, false
 	}
 	c := fallbackCard(labelErr)
 	// A started or invalid label is the contract's: a turn that was cut off,
 	// or a writer of another version, may still owe work.
-	c.finished = state == labelMissing
+	c.finished = state.missing()
 	return made(c)
 }
 
 // debugOf is what was read of t, which has a status, to decide its card,
-// with labelErr, the validation error of its label.
-func debugOf(t herdr.Terminal, labelErr error) *Debug {
-	d := &Debug{Pid: t.Pid(), Turn: t.Turn, Message: t.Status.Msg, Label: t.Labels[LabelKey]}
+// with state, its label's state, and labelErr, the label's validation error.
+func debugOf(t herdr.Terminal, state labelState, labelErr error) *Debug {
+	d := &Debug{Pid: t.Pid(), Turn: t.Turn, Message: t.Status.Msg, Label: t.Labels[LabelKey], LabelState: state.wire()}
 	if labelErr != nil {
 		d.LabelError = labelErr.Error()
 	}

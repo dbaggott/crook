@@ -67,6 +67,9 @@ type Debug struct {
 	// is another pid's, and LabelError why it is not valid.
 	Label      string `json:"label,omitempty"`
 	LabelError string `json:"labelError,omitempty"`
+	// LabelState is what the decision made of the label: none, refused,
+	// otherAgent, started or ended.
+	LabelState string `json:"labelState"`
 }
 
 // Agent is the terminal an item belongs to.

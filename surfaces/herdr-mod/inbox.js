@@ -663,9 +663,9 @@ export function debugInfo(item, fetched, now) {
   if (fetched !== undefined) lines.push(`Cards fetched ${clock(fetched)}, ${ago(now - fetched)}`);
   lines.push(`Terminal pid ${d.pid}, Herdr turn ${d.turn}, ${item.agent.status}`);
   if (d.message) lines.push(`Herdr says: ${d.message}`);
-  if (d.label === undefined) lines.push("The agent has reported nothing");
-  else if (valid && label.pid !== d.pid) lines.push(`Reported by another agent, pid ${label.pid}`);
-  if (d.labelError) lines.push(`Report refused: ${d.labelError}`);
+  if (d.labelState === "none") lines.push("The agent has reported nothing");
+  else if (d.labelState === "otherAgent") lines.push(`Reported by another agent, pid ${label.pid}`);
+  else if (d.labelState === "refused") lines.push(`Report refused: ${d.labelError}`);
   const { debug: _read, ...card } = item;
   return {
     lines,

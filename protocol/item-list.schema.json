@@ -43,14 +43,15 @@
     "debug": {
       "description": "What the core read of the agent to decide the card, for the operator looking into a card that is not what they expect. A surface shows it on request and decides nothing by it.",
       "type": "object",
-      "required": ["pid", "turn"],
+      "required": ["pid", "turn", "labelState"],
       "additionalProperties": false,
       "properties": {
         "pid": { "description": "The terminal's foreground pid.", "type": "integer", "minimum": 0 },
         "turn": { "description": "Herdr's turn.", "type": "integer", "minimum": 0 },
         "message": { "description": "Herdr's status message.", "type": "string" },
         "label": { "description": "The agent's crook label as read, also when it is not valid or is another pid's.", "type": "string" },
-        "labelError": { "description": "Why the label is not valid.", "type": "string" }
+        "labelError": { "description": "Why the label is not valid.", "type": "string" },
+        "labelState": { "description": "What the card decision made of the label: none, when the agent has none; refused, when it is not valid; otherAgent, when it is valid and another pid's, which the decision counts as none; started or ended, the turn it reports.", "enum": ["none", "refused", "otherAgent", "started", "ended"] }
       }
     },
     "agent": {

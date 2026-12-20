@@ -207,11 +207,18 @@ func TestDebug(t *testing.T) {
 		failed,
 		agent("t2", StateDone, 5, map[string]string{LabelKey: refused}),
 		agent("t3", StateIdle, 6, map[string]string{LabelKey: other}),
+		agent("t4", StateDone, 7, map[string]string{LabelKey: writerLabel(t, 7, false)}),
+		agent("t5", StateDone, 8, map[string]string{LabelKey: doneLabel(t, 8)}),
 	))
+	if len(got) != 5 {
+		t.Fatalf("ids = %v", ids(got))
+	}
 	for i, want := range []Debug{
-		{Pid: agentPid, Turn: 4, Message: "API Error: overloaded"},
-		{Pid: agentPid, Turn: 5, Label: refused, LabelError: "ended is missing"},
-		{Pid: agentPid, Turn: 6, Label: other},
+		{Pid: agentPid, Turn: 4, Message: "API Error: overloaded", LabelState: "none"},
+		{Pid: agentPid, Turn: 5, Label: refused, LabelError: "ended is missing", LabelState: "refused"},
+		{Pid: agentPid, Turn: 6, Label: other, LabelState: "otherAgent"},
+		{Pid: agentPid, Turn: 7, Label: writerLabel(t, 7, false), LabelState: "started"},
+		{Pid: agentPid, Turn: 8, Label: doneLabel(t, 8), LabelState: "ended"},
 	} {
 		if got[i].Debug == nil || *got[i].Debug != want {
 			t.Errorf("%s: debug = %+v, want %+v", got[i].Agent.Address, got[i].Debug, want)

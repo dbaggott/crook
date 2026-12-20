@@ -48,11 +48,11 @@ fun debugInfo(item: Item, listed: Long?, now: Long, zone: ZoneId = ZoneId.system
         listed?.let { add("Cards fetched ${at(it)}") }
         add("Terminal pid ${d.pid}, Herdr turn ${d.turn}, ${item.agent.status}")
         d.message?.takeIf { it.isNotEmpty() }?.let { add("Herdr says: $it") }
-        when {
-            d.label == null -> add("The agent has reported nothing")
-            label != null -> field("pid")?.takeIf { it != d.pid.toString() }?.let { add("Reported by another agent, pid $it") }
+        when (d.labelState) {
+            "none" -> add("The agent has reported nothing")
+            "otherAgent" -> add("Reported by another agent, pid ${field("pid")}")
+            "refused" -> add("Report refused: ${d.labelError}")
         }
-        d.labelError?.let { add("Report refused: $it") }
     }
     return DebugInfo(
         lines,

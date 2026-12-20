@@ -52,6 +52,8 @@ data class Debug(
     /** The agent's `crook` label as read, and why it was refused. */
     val label: String? = null,
     val labelError: String? = null,
+    /** What the card decision made of the label: none, refused, otherAgent, started or ended. */
+    val labelState: String,
 )
 
 /** Whether it is a blocked agent's card, which answers a prompt on its screen. */
