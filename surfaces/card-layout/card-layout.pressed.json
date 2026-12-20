@@ -1,0 +1,16 @@
+[
+  {
+    "item": "t12:48810:w9:turn",
+    "layout": {
+      "header": ["title", "where", "machine"],
+      "corner": ["jump", "snooze", "dismiss"],
+      "asks": [
+        {
+          "key": "old-flag",
+          "parts": ["text", "numbered", "box"]
+        }
+      ],
+      "bottom": ["reply"]
+    }
+  }
+]

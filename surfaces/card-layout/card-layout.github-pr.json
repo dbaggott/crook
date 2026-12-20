@@ -1,0 +1,23 @@
+[
+  {
+    "item": "t12:48810:w9:turn",
+    "layout": {
+      "header": ["title", "where", "machine"],
+      "corner": ["jump", "snooze", "dismiss"],
+      "asks": [
+        {
+          "key": "463d3892",
+          "number": 1,
+          "parts": ["subject", "text", "facts", "box"]
+        },
+        {
+          "key": "a6477044",
+          "number": 2,
+          "parts": ["subject", "text", "facts", "buttons", "box"],
+          "buttons": ["merge"]
+        }
+      ],
+      "bottom": ["reply"]
+    }
+  }
+]
