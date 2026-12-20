@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 2.1.0 — 2026-12-20
+
+- The Herdr mod prints its version at the bottom right of its pane, and when no card is waiting shows the Android app's empty screen, its icon and line and how many machines did not answer.
+
 ## 2.0.3 — 2026-12-20
 
 - A merge ask on a pull request that has merged or closed reads `nothing to merge: merged` (or `closed`) instead of `nothing to merge yet: indeterminate`, and a Merge press on it answers at once instead of after 30 seconds: `Already merged.` for a merged one.
