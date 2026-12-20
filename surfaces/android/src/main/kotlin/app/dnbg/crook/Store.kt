@@ -22,6 +22,7 @@ data class SavedMachine(
     val unsent: List<Unsent> = emptyList(),
     val snoozes: List<Snooze> = emptyList(),
     val presence: Presence? = null,
+    val heardCardAt: Long? = null,
 )
 
 class Store(private val file: File) {
@@ -41,6 +42,7 @@ class Store(private val file: File) {
         /** Each snooze holds a card, so each is decoded on its own, as [cards] is. */
         val snoozes: List<JsonElement> = emptyList(),
         val presence: Presence? = null,
+        val heardCardAt: Long? = null,
     )
 
     /** What was saved, without the cards an earlier version of the app wrote that this one can't read. */
@@ -48,13 +50,13 @@ class Store(private val file: File) {
         if (!file.exists()) return Saved()
         val stored = wire.decodeFromString(Stored.serializer(), file.readText())
         return Saved(
-            stored.machines.map { (host, cards, readAt, unsent, snoozes, presence) ->
+            stored.machines.map { (host, cards, readAt, unsent, snoozes, presence, heardCardAt) ->
                 val list = try {
                     cards?.let(::parseItemList)
                 } catch (_: SerializationException) {
                     null
                 }
-                SavedMachine(host, list, readAt.takeIf { list != null }, unsent, snoozes.mapNotNull(::snoozeOf), presence)
+                SavedMachine(host, list, readAt.takeIf { list != null }, unsent, snoozes.mapNotNull(::snoozeOf), presence, heardCardAt)
             },
             stored.removed,
         )
@@ -64,8 +66,8 @@ class Store(private val file: File) {
     @Synchronized
     fun save(saved: Saved) {
         val stored = Stored(
-            saved.machines.map { (host, list, readAt, unsent, snoozes, presence) ->
-                StoredMachine(host, list?.let { wire.encodeToString(ItemList.serializer(), it) }, readAt, unsent, snoozes.map { wire.encodeToJsonElement(Snooze.serializer(), it) }, presence)
+            saved.machines.map { (host, list, readAt, unsent, snoozes, presence, heardCardAt) ->
+                StoredMachine(host, list?.let { wire.encodeToString(ItemList.serializer(), it) }, readAt, unsent, snoozes.map { wire.encodeToJsonElement(Snooze.serializer(), it) }, presence, heardCardAt)
             },
             saved.removed,
         )

@@ -4,6 +4,9 @@ import android.app.Application
 import android.app.UiModeManager
 import android.content.Context
 import android.util.Log
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -62,6 +65,8 @@ class InboxApp : Application(), CoroutineScope by MainScope() {
         applyTheme(settings.settings.value.theme)
         // Presses that Android ended the app in the middle of.
         presses.waiting().forEach { PressWorker.start(this, it) }
+        // The app's own lifecycle, which a screen that turns does not stop.
+        launch { ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { inbox.follow() } }
     }
 
     /** Has Android draw the app, its windows included, in [theme]. Android keeps it from then on. */

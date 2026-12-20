@@ -37,7 +37,10 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import kotlinx.coroutines.flow.receiveAsFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -807,5 +810,104 @@ class ScreenTest {
         screen.onNode(hasSetTextAction()).performTextInput("https://Cremini.ts.net:8738/")
         click("Add")
         assertEquals(listOf("cremini.ts.net"), machines.map { it.host })
+    }
+
+    private var front by mutableStateOf(Front())
+    private var clock = 1_000L
+    private val inboxAsks = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+
+    /** Shows the inbox of enoki, which answered, and cremini, being read, as the app comes to the front at 1000. */
+    private fun comeToFront(restoration: StateRestorationTester? = null) {
+        val list = Examples.list("item-list.json")
+        machines = listOf(
+            Machine("enoki.ts.net", list, readAt = 1, link = Link.Reachable),
+            Machine("cremini.ts.net", list, readAt = 1, reading = true),
+        )
+        front = Front(1_000, connecting = true)
+        screen.mainClock.autoAdvance = false
+        val content = @androidx.compose.runtime.Composable {
+            InboxTheme {
+                InboxScreen(machines, {}, {}, handlers, now = { clock }, front = front, showInbox = androidx.compose.runtime.remember { inboxAsks.receiveAsFlow() })
+            }
+        }
+        if (restoration == null) screen.setContent(content) else restoration.setContent(content)
+    }
+
+    private fun covered() = screen.onAllNodesWithTag(CONNECTING).fetchSemanticsNodes().isNotEmpty()
+
+    @Test
+    fun `a slow read covers the inbox with each machine's line, for a while at least`() {
+        comeToFront()
+        screen.mainClock.advanceTimeBy(400)
+        assertFalse(covered())
+        screen.mainClock.advanceTimeBy(200)
+        assertTrue(covered())
+        screen.onNodeWithText("Connecting to your machines and checking your agents").assertIsDisplayed()
+        screen.onNodeWithText("enoki").assertIsDisplayed()
+        screen.onNodeWithText("cremini").assertIsDisplayed()
+        screen.onNodeWithText("connecting…", substring = true).assertIsDisplayed()
+        machines = machines.map { if (it.host == "cremini.ts.net") it.copy(link = Link.Failed("timeout"), reading = false, retryAt = 3_000) else it }
+        screen.mainClock.advanceTimeBy(100)
+        screen.onNodeWithText("Unreachable · retrying in 2s").assertIsDisplayed()
+        front = front.copy(connecting = false)
+        screen.mainClock.advanceTimeBy(400)
+        assertTrue(covered())
+        screen.mainClock.advanceTimeBy(300)
+        assertFalse(covered())
+    }
+
+    @Test
+    fun `a quick read never covers the inbox`() {
+        comeToFront()
+        screen.mainClock.advanceTimeBy(300)
+        front = front.copy(connecting = false)
+        screen.mainClock.advanceTimeBy(2_000)
+        assertFalse(covered())
+    }
+
+    @Test
+    fun `Show cards now uncovers the inbox at once, and a turn of the screen brings it back neither way`() {
+        val restoration = StateRestorationTester(screen)
+        comeToFront(restoration)
+        screen.mainClock.advanceTimeBy(600)
+        assertTrue(covered())
+        restoration.emulateSavedInstanceStateRestore()
+        screen.mainClock.advanceTimeBy(50)
+        assertTrue("a turn does not start the wait again", covered())
+        screen.onNodeWithText("Show cards now").performClick()
+        screen.mainClock.advanceTimeBy(50)
+        assertFalse(covered())
+        restoration.emulateSavedInstanceStateRestore()
+        screen.mainClock.advanceTimeBy(1_000)
+        assertFalse(covered())
+    }
+
+    @Test
+    fun `the next coming to the front covers the inbox again`() {
+        comeToFront()
+        screen.mainClock.advanceTimeBy(600)
+        screen.onNodeWithText("Show cards now").performClick()
+        screen.mainClock.advanceTimeBy(50)
+        assertFalse(covered())
+        clock = 5_000
+        front = Front(clock, connecting = true)
+        screen.waitForIdle()
+        screen.mainClock.advanceTimeBy(400)
+        assertFalse(covered())
+        screen.mainClock.advanceTimeBy(200)
+        assertTrue(covered())
+    }
+
+    @Test
+    fun `the cover is over the inbox only, and a notification opens the inbox`() {
+        comeToFront()
+        screen.mainClock.advanceTimeBy(600)
+        icon("Machines")
+        screen.mainClock.advanceTimeBy(50)
+        assertFalse(covered())
+        inboxAsks.trySend(Unit)
+        screen.mainClock.advanceTimeBy(50)
+        screen.onNodeWithContentDescription("Inbox").assertIsSelected()
+        assertTrue(covered())
     }
 }

@@ -90,15 +90,20 @@ from whether Android routes its traffic through a VPN. An event is applied only
 if it is newer than what it changes: its agent's notification, a snooze, or
 the saved list. In front or not, it takes from the saved list each card it says
 its agent moved on from, and turns no button on; a new card still comes with
-the next read. Reading the list puts right whatever an event got wrong.
+the next read, and until then the event's time keeps its machine in play.
+Reading the list puts right whatever an event got wrong. Each time the app comes
+to the front, the Inbox tab is covered, after a moment, until every machine in
+play has answered or been shown as failed: one whose saved list has cards, or
+that has a card event newer than that list. The cover lists every machine with
+how it is doing, and the operator can uncover the cards at once.
 
 | Seam | What crosses it | When it fails |
 | --- | --- | --- |
 | Agent → Herdr | `crook` at each turn start and end, and with its `prompt` before a question prompt (`protocol/contract.md`) | No label, or one crook cannot read: the fallback card, or a prompt's card made from the screen |
 | Core → Herdr | `hc` reads of terminals, labels and screens; keys, text and labels written; a terminal closed | `ls` and a recompute fail; `act` fails and sends nothing more |
 | Core → GitHub | `gh` reads of a pull request's facts, its merge state and its repo's merge settings; the merge | A fact says what could not be read; Merge's result says why nothing merged |
-| Server → app | The item list and a press's result, over Tailscale | The app keeps the last list, less the cards an event says are gone, its buttons off, marks its cards as from a machine it can't reach, and on the Machines tab says where the read most likely broke, and why |
-| Server → Google → app | Sealed events, and the phone's registration with each server | No key on the machine: no events. Google keeps an event until the phone can take it, and if it discards some, the app says that cards may have been missed, and keeps the cards a lost event would have taken away until the next read |
+| Server → app | The item list and a press's result, over Tailscale | The app keeps the last list, less the cards an event says are gone, its buttons off, marks its cards as from a machine it can't reach, and on the Machines tab says where the read most likely broke, and why; on coming to the front, it covers the inbox while the machines in play are unsettled |
+| Server → Google → app | Sealed events, and the phone's registration with each server | No key on the machine: no events. Google keeps an event until the phone can take it, and if it discards some, the app says that cards may have been missed, keeps the cards a lost event would have taken away until the next read, and does not wait for a lost card's machine on coming to the front |
 | Mod → core | `ls` and `act` run on each machine | The mod says which machine failed, above its cards |
 
 | Part | What it stores |
@@ -107,7 +112,7 @@ the next read. Reading the list puts right whatever an event got wrong.
 | Server | The registered phones, in a file of their own. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, the refused labels it last logged, and what its last read said of the Mac, all of it a copy it can lose |
 | Herdr mod | Its snoozes, in a value Herdr keeps for it |
 | `crook notify`, on Linux | `$XDG_RUNTIME_DIR/crook/notify/`: a file for each banner posted and not yet closed, an expired one included, named for its group (escaped), holding the notification's id and the pid and bus name of the `crook` process that waits on it, the one process the notification service lets close it. Cleared at logout, with the notifications |
-| Android app | Its machines, their last lists, its snoozes, each with its card, what the operator did not get through, each machine's last presence, and the machines removed that have yet to drop the phone, in its saved file; its settings (theme, how each category of card notifies and with which sound, each machine's own of those, what a swipe each way does, how long a swiped or notification snooze lasts, and whether to keep quiet while someone is at a Mac, and after how long without input they count as away), in a file of their own; its key pair and id; each notification keeps its own card, the time of its event, and whether it was posted quietly |
+| Android app | Its machines, their last lists, its snoozes, each with its card, what the operator did not get through, each machine's last presence, the time of each machine's newest card event newer than its list, and the machines removed that have yet to drop the phone, in its saved file; its settings (theme, how each category of card notifies and with which sound, each machine's own of those, what a swipe each way does, how long a swiped or notification snooze lasts, and whether to keep quiet while someone is at a Mac, and after how long without input they count as away), in a file of their own; its key pair and id; each notification keeps its own card, the time of its event, and whether it was posted quietly |
 
 **What the agents are given**, by dnbg-workflow: the closing line its skills
 end a turn on, which says what the turn asks of the operator; the turn hooks

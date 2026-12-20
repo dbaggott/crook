@@ -1,0 +1,1 @@
+- In the Android app, the inbox is covered while the app connects to the machines whose cards it expects, after a moment, with a line saying how each machine is doing and a "Show cards now" button, so an empty or stale inbox no longer looks final. Tapping a notification now always opens the app on the Inbox tab.

@@ -13,18 +13,20 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as InboxApp
 
     /** Whether Android shows the app's notifications, as of the last time the app came to the front. */
     private var notifying by mutableStateOf(true)
+
+    /** Asks the screen for its Inbox tab once for each notification that opened the app. */
+    private val showInbox = Channel<Unit>(Channel.CONFLATED)
 
     private val askToNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { notifying = app.notifications.allowed }
 
@@ -35,9 +37,8 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null && Build.VERSION.SDK_INT >= 33 && !app.notifications.allowed) {
             askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) { inbox.follow() }
-        }
+        // A screen that turned was opened before, by its intent then.
+        if (savedInstanceState == null) opened(intent)
         val snooze = { host: String, item: Item, millis: Long ->
             app.notifications.remove(host, item.id)
             val until = inbox.snooze(host, item, millis)
@@ -51,6 +52,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val machines by inbox.machines.collectAsStateWithLifecycle()
             val chosen by settings.settings.collectAsStateWithLifecycle()
+            val front by inbox.fronts.collectAsStateWithLifecycle()
             InboxTheme {
                 InboxScreen(
                     machines,
@@ -61,9 +63,20 @@ class MainActivity : ComponentActivity() {
                     notifying = notifying,
                     onVpn = ::onVpn,
                     settings = SettingsHandlers(chosen, ::change, ::moreSettings) { soundTitle(this, it) },
+                    front = front,
+                    showInbox = remember { showInbox.receiveAsFlow() },
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        opened(intent)
+    }
+
+    private fun opened(intent: Intent) {
+        if (intent.getBooleanExtra(EXTRA_INBOX, false)) showInbox.trySend(Unit)
     }
 
     override fun onStart() {
