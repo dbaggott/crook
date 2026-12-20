@@ -5,7 +5,7 @@
 ```bash
 shellcheck $(find . \( -name '*.sh' -o -name '*.bash' \) -not -path './.git/*')
 actionlint                                             # brew install actionlint
-(cd core && go vet ./... && go test ./...)             # the core
+go vet ./... && go test ./...                          # the core and setup
 (cd surfaces/herdr-mod && node --test test/inbox.test.js)   # the Herdr mod
 npx --yes bats@1.13.0 tests/                           # the installer
 surfaces/android/gradlew -p surfaces/android \

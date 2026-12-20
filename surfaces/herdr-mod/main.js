@@ -1,7 +1,7 @@
 // The inbox queue: one card for each agent that needs the operator, from
 // `crook ls --json` on every machine with agents or cards. Navigate actions and
 // Snooze run here; effect actions run `crook act` on the agent's machine.
-// Docked by dock.sh as a panel beside Files and Changes (props {part:
+// Docked by `crook setup` as a panel beside Files and Changes (props {part:
 // "panel"}), with a second copy (props {part: "button"}) as the tab-row
 // button that opens and closes it. The button copy fetches, posts the
 // banners and sets the badge, and publishes what it fetched for the panel to
@@ -9,8 +9,8 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle, TextView } from "gpui-base";
-import { exec, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardsLeft, categoryColor, categoryOf, confirms, dismissUnsent, filledIn, leftUnsent, listPlaces, liveSettled, liveSnoozes, machineKey, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk, notifierFailure, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, pressEnded, pressStarted, pruneMarks, sendOf, SETTLE_MS, settledBy, settledDue, settles, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, statusColor, subjectLine, subjectRef, takesChoices, textMarkdown, toCards, unsentHeadline, unsentOn, unsettled, whereLine } from "./inbox.js";
+import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardsLeft, categoryColor, categoryOf, confirms, dismissUnsent, filledIn, leftUnsent, listPlaces, liveSettled, liveSnoozes, machineKey, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk, notifierFailure, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, pressEnded, pressStarted, pruneMarks, sendOf, SETTLE_MS, settledBy, settledDue, settles, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, statusColor, subjectLine, subjectRef, takesChoices, textMarkdown, toCards, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -24,8 +24,11 @@ const CARD_GAP = 12;
 const CARD_PAD = 10;
 // Herdr started from the Dock runs programs with the login shell's PATH, not
 // an interactive shell's.
-const NOT_STARTED_HINT = "If crook is not installed there, install it into a folder on that machine's login-shell PATH, as its README says.";
-const NOTIFIER_MISSING = "No banners: the notifier is not installed. Run surfaces/herdr-mod/notifier.sh from a checkout of crook, as its README says.";
+const NOT_STARTED_HINT = "If crook is not installed there, install it there with brew or the curl installer, as crook's README says.";
+const NOTIFIER_MISSING = "No banners: the notifier is not installed. Run crook setup.";
+// The version `crook setup` stamped into the mod it wrote; a mod linked with
+// --dev has none.
+const STAMP_FILE = "mods/crook/version";
 const HERDR_APP_MISSING = "Banners can't show their agent: herdr-app is not on the login-shell PATH.";
 // The running copy's last fetch, for the drawing copies: { cards, failures,
 // notices, asked, read }, or null before its first, where asked is the refresh request the fetch started
@@ -127,7 +130,15 @@ export default class Inbox extends View {
     this.notifierError = null;
     this.notifier = `${home()}/Applications/Crook.app/Contents/MacOS/terminal-notifier`;
     this.herdrApp = undefined;
+    // The stamp, and what `crook version` last printed on this computer.
+    this.stamp = null;
+    this.crookHere = null;
     if (checking()) return;
+    cx.spawn(async (cx) => {
+      try { this.stamp = await readTextFile(`${appHome()}/${STAMP_FILE}`); } catch { this.stamp = null; }
+      this.publish();
+      cx.notify();
+    });
     cx.timer.every(SLOW_REFRESH_MS, (cx) => this.refresh(cx));
     cx.timer.every(AGENTS_CHECK_MS, (cx) => { this.check(cx); this.checkAway(cx); });
   }
@@ -177,6 +188,8 @@ export default class Inbox extends View {
     const machines = machinesToAsk(terminals(), this.answered, herdrMachines().map((m) => m.name));
     cx.spawn(async (cx) => {
       try {
+        // An upgrade under a running mod shows at the next list of this computer.
+        const version = machines.includes(null) ? this.versionHere() : null;
         const answers = await Promise.all(machines.map(async (machine) => {
           let r;
           try {
@@ -193,6 +206,7 @@ export default class Inbox extends View {
             return this.failed(machine, String(e?.message ?? e));
           }
         }));
+        if (version) this.crookHere = await version;
         for (const m of this.answered.keys()) if (!machines.includes(m)) this.answered.delete(m);
         this.cards = toCards(answers);
         this.failures = answers.filter((a) => a.error).map(({ machine, error }) => ({ machine, error }));
@@ -240,12 +254,23 @@ export default class Inbox extends View {
   // Shares the last fetch and why banners fail, when either changed; setting
   // it re-renders every copy.
   publish() {
-    const notices = [this.notifierError, this.herdrApp === null ? HERDR_APP_MISSING : null].filter(Boolean);
+    const notices = [versionReminder(this.stamp, this.crookHere), this.notifierError, this.herdrApp === null ? HERDR_APP_MISSING : null].filter(Boolean);
     const state = { cards: this.cards, failures: this.failures, notices, asked: this.asked, read: { ...this.read } };
     const json = JSON.stringify(state);
     if (json === this.published) return;
     this.published = json;
     setShared(STATE_KEY, state);
+  }
+
+  // What `crook version` prints on this computer, or null when it printed
+  // nothing it could be compared by.
+  async versionHere() {
+    try {
+      const r = await exec("crook", ["version"]);
+      return r.code === 0 ? r.stdout : null;
+    } catch {
+      return null;
+    }
   }
 
   // Runs the notifier, keeping the inbox's line about why banners fail

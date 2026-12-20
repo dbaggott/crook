@@ -1,11 +1,11 @@
 #!/usr/bin/env bats
 #
-# Tests for install.sh. Each test copies the installer, with
-# the real dock.sh and notifier.sh, into a throwaway repo whose main checkout is
-# $R/main, and runs it with go, herdr-app, hc and gh stubbed. The login shell
-# is a stub that prints a line of noise before running its command with
-# $LOGIN_PATH, as a chatty startup file would. herdr-app records each call in
-# $D/herdr and, for layout.clone, writes a layout shaped like Herdr's main one.
+# Tests for install.sh and scripts/dev-install.sh. Each test copies them into a
+# throwaway repo whose main checkout is $R/main, and runs them with go stubbed:
+# the crook it installs records each call in $D/crook, and exits with the
+# number in $D/setup-exit, if any. The login shell is a stub that prints a line
+# of noise before running its command with $LOGIN_PATH, as a chatty startup
+# file would. What `crook setup` does is the core's own tests'.
 
 SRC="${BATS_TEST_DIRNAME}/.."
 
@@ -14,32 +14,21 @@ bats_require_minimum_version 1.5.0
 setup() {
   # Resolved, as git worktree list prints it (/var is a link on macOS).
   T=$(cd "$BATS_TEST_TMPDIR" && pwd -P)
-  export D="$T/data" HOME="$T/home"; mkdir -p "$D" "$HOME/Applications/Crook.app"
-  export HERDR_APP_HOME="$T/herdr-app" CROOK_HERDR_APP="$T/Herdr.app"
+  export D="$T/data" HOME="$T/home"; mkdir -p "$D" "$HOME"
   export CROOK_BIN="$T/bin"
-  mkdir -p "$CROOK_HERDR_APP"
   unset XDG_CONFIG_HOME XDG_STATE_HOME GOBIN
 
   STUB="$T/stub"; mkdir -p "$STUB"
   cat > "$STUB/go" <<'SH'
 #!/usr/bin/env bash
 echo "$PWD $*" >> "$D/go"
-: > "$GOBIN/crook"
-SH
-  cat > "$STUB/herdr-app" <<'SH'
+cat > "$GOBIN/crook" <<'CROOK'
 #!/usr/bin/env bash
-echo "$*" >> "$D/herdr"
-case "$2" in
-  layout.clone)
-    as=$(jq -r .as <<<"$3"); mkdir -p "$HERDR_APP_HOME/layouts"
-    jq -n '{id: "root", type: "row", children: [
-             {id: "tabs", type: "block", content: {mod: "tabs"}},
-             {id: "panel", type: "column", children: [{id: "panel-body", type: "stack", children: []}]}]}' \
-      > "$HERDR_APP_HOME/layouts/$as.json" ;;
-esac
+echo "$*" >> "$D/crook"
+exit "$(cat "$D/setup-exit" 2>/dev/null || echo 0)"
+CROOK
+chmod +x "$GOBIN/crook"
 SH
-  printf '#!/usr/bin/env bash\n' > "$STUB/hc"
-  printf '#!/usr/bin/env bash\n' > "$STUB/gh"
   cat > "$STUB/login-shell" <<'SH'
 #!/usr/bin/env bash
 echo "welcome from a startup file"
@@ -78,8 +67,7 @@ JSON
   PLIST="$HOME/Library/LaunchAgents/app.dnbg.crook-server.plist"
   CONFIG="$HOME/.config/crook/config.json"
   chmod +x "$STUB"/*
-  # Only the tools the scripts use, so a terminal-notifier installed on this
-  # machine is not found and run.
+  # Only the tools the scripts use.
   for tool in jq git; do ln -s "$(command -v "$tool")" "$STUB/$tool"; done
   export SHELL="$STUB/login-shell" PATH="$STUB:/usr/bin:/bin"
   export LOGIN_PATH="$CROOK_BIN:$STUB:/usr/bin:/bin"
@@ -88,112 +76,66 @@ JSON
   make_repo "$R/main"
 }
 
-# <dir>: a git repo holding the installer and the mod's scripts.
+# <dir>: a git repo holding the installer and dev-install.sh.
 make_repo() {
-  mkdir -p "$1/core" "$1/surfaces/herdr-mod"
+  mkdir -p "$1/scripts"
   cp "$SRC/install.sh" "$1/"
-  cp "$SRC/surfaces/herdr-mod/dock.sh" "$SRC/surfaces/herdr-mod/notifier.sh" "$1/surfaces/herdr-mod/"
-  touch "$1/core/go.mod"
+  cp "$SRC/scripts/dev-install.sh" "$1/scripts/"
+  touch "$1/go.mod"
   git -C "$1" init -q -b main
   git -C "$1" add -A
   git -C "$1" -c user.name=t -c user.email=t@t commit -q -m init
 }
 
-link() { readlink "$HERDR_APP_HOME/mods/crook"; }
-
 @test "a bad flag is a usage error" {
   run "$R/main/install.sh" --bogus
   [ "$status" -eq 2 ]
   [[ "$output" == *"usage: install.sh"* ]]
+  run "$R/main/scripts/dev-install.sh" --bogus
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"usage: dev-install.sh"* ]]
 }
 
-@test "without Herdr it installs the core alone" {
-  rmdir "$CROOK_HERDR_APP"
-  run "$R/main/install.sh"
-  [ "$status" -eq 0 ]
-  [ -f "$CROOK_BIN/crook" ]
-  [[ "$output" == *"Herdr is not installed here"* ]]
-  [ ! -e "$HERDR_APP_HOME/mods/crook" ]
-}
-
-@test "startup-file output does not hide what is on the login PATH" {
-  rmdir "$CROOK_HERDR_APP"
-  run "$R/main/install.sh"
-  [[ "$output" != *"TODO"* ]]
-}
-
-@test "a core folder off the login PATH is a TODO" {
-  rmdir "$CROOK_HERDR_APP"
-  LOGIN_PATH="$STUB:/usr/bin:/bin" run "$R/main/install.sh"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"TODO: $CROOK_BIN is not on your login shell's PATH"* ]]
-}
-
-@test "from a worktree it links and docks the main checkout's mod" {
+@test "from a worktree it installs the main checkout's core and links its mod" {
   git -C "$R/main" worktree add -q "$R/wt" -b wt
-  run "$R/wt/install.sh"
+  run "$R/wt/scripts/dev-install.sh"
   [ "$status" -eq 0 ]
-  [ "$(link)" = "$R/main/surfaces/herdr-mod" ]
-  grep -q "^$R/main/core install" "$D/go"
-  jq -e '[.. | objects | select(.content.mod? == "crook")] | length == 2' "$HERDR_APP_HOME/layouts/crook.json"
-  # A first link has no stale mod to clear, so only dock.sh's switch runs.
-  [ "$(grep -c layout.switch "$D/herdr")" -eq 1 ]
+  grep -q "^$R/main install ./core/cmd/crook$" "$D/go"
+  [ "$(cat "$D/crook")" = "setup --dev $R/main" ]
 }
 
-@test "docking points a docked panel and button at the mod, once" {
-  run "$R/main/install.sh"
-  [ "$status" -eq 0 ]
-  file="$HERDR_APP_HOME/layouts/crook.json"
-  jq '(.. | objects | select(.id? == "inbox" or .id? == "inbox-button") | .content.mod) = "old"' "$file" > "$T/layout" && mv "$T/layout" "$file"
-  run "$R/main/install.sh"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"docked the crook mod in the layout crook"* ]]
-  jq -e '[.. | objects | select(.content.mod? == "crook")] | length == 2' "$file"
-  jq -e '[.. | objects | select(.id? == "inbox-button")] | length == 1' "$file"
-  run "$R/main/install.sh"
-  [[ "$output" == *"the layout crook already shows the crook mod"* ]]
-}
-
-@test "--here links the worktree's mod" {
+@test "--here installs the worktree's, and --layout reaches setup" {
   git -C "$R/main" worktree add -q "$R/wt" -b wt
-  run "$R/wt/install.sh" --here
+  run "$R/wt/scripts/dev-install.sh" --here --layout mine
   [ "$status" -eq 0 ]
-  [ "$(link)" = "$R/wt/surfaces/herdr-mod" ]
-}
-
-@test "a moved link switches away from the layout before docking" {
-  mkdir -p "$HERDR_APP_HOME/mods"
-  ln -s "$T/gone" "$HERDR_APP_HOME/mods/crook"
-  run "$R/main/install.sh"
-  [ "$status" -eq 0 ]
-  [ "$(link)" = "$R/main/surfaces/herdr-mod" ]
-  grep -q 'layout.switch {"name":"main"}' "$D/herdr"
-}
-
-@test "a folder at the link path is left alone" {
-  mkdir -p "$HERDR_APP_HOME/mods/crook"
-  run "$R/main/install.sh"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"is not a symlink"* ]]
-  [ ! -L "$HERDR_APP_HOME/mods/crook" ]
+  grep -q "^$R/wt install" "$D/go"
+  [ "$(cat "$D/crook")" = "setup --dev $R/wt --layout mine" ]
 }
 
 @test "worktrees of a bare repo need --here" {
   git clone -q --bare "$R/main" "$R/bare.git"
   git -C "$R/bare.git" worktree add -q "$R/bwt" main
-  run "$R/bwt/install.sh"
+  run "$R/bwt/scripts/dev-install.sh"
   [ "$status" -eq 1 ]
   [[ "$output" == *"run with --here"* ]]
-  run "$R/bwt/install.sh" --here
+  run "$R/bwt/scripts/dev-install.sh" --here
   [ "$status" -eq 0 ]
-  [ "$(link)" = "$R/bwt/surfaces/herdr-mod" ]
+  [ "$(cat "$D/crook")" = "setup --dev $R/bwt" ]
 }
 
-@test "a missing notifier is a TODO naming terminal-notifier" {
-  rm -r "$HOME/Applications/Crook.app"
+@test "a step setup leaves is the exit code of both scripts" {
+  echo 1 > "$D/setup-exit"
+  run "$R/main/scripts/dev-install.sh"
+  [ "$status" -eq 1 ]
   run "$R/main/install.sh"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"brew install terminal-notifier"* ]]
+}
+
+@test "install.sh installs through dev-install.sh, passing --here and --layout" {
+  git -C "$R/main" worktree add -q "$R/wt" -b wt
+  run "$R/wt/install.sh" --here --layout mine
+  [ "$status" -eq 0 ]
+  [ "$(cat "$D/crook")" = "setup --dev $R/wt --layout mine" ]
 }
 
 @test "without --serve no server is set up" {
@@ -225,14 +167,6 @@ link() { readlink "$HERDR_APP_HOME/mods/crook"; }
   run "$R/main/install.sh" --serve
   [ "$status" -eq 0 ]
   jq -e '.server.login == "me@example.com"' "$CONFIG"
-}
-
-@test "--serve sets the server up without Herdr's app" {
-  rmdir "$CROOK_HERDR_APP"
-  run "$R/main/install.sh" --serve
-  [ "$status" -eq 0 ]
-  [ -f "$PLIST" ]
-  [ -s "$D/tailscale" ]
 }
 
 @test "a later run restarts an installed server with SIGTERM, with or without --serve" {

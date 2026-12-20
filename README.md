@@ -80,8 +80,8 @@ crook has three parts, each installed on its own:
   Herdr. It needs Go to build, and on the login shell's `PATH`, Herdr's `hc`
   and `gh`, signed in, for the facts on pull requests.
 - **The Herdr mod**, on the Mac where you use Herdr's app, which shows the
-  cards of every machine its Herdr has added. It needs `jq`, and for banners,
-  Homebrew's `terminal-notifier`.
+  cards of every machine its Herdr has added. The core carries it, and for
+  banners it needs Homebrew's `terminal-notifier`.
 - **The Android app**, on your phone, with **the server** on each machine
   whose cards it shows. The server runs on macOS and needs
   [Tailscale](https://tailscale.com) on the machine and the phone, in one
@@ -93,32 +93,50 @@ dnbg-workflow. Without one, an agent's card only says that it stopped.
 
 ### The core and the mod
 
-On each machine, from a checkout of this repo, with Go on `PATH`:
-
-```bash
-git clone https://github.com/dbaggott/crook
-crook/install.sh
-```
-
-It builds the core into `~/.local/bin`, or the folder `CROOK_BIN` names,
-and checks that the folder, Herdr's `hc` and `gh` are on the login shell's
-`PATH`, which `zsh -lc 'echo $PATH'` (or your shell's equivalent) prints:
-Herdr, started from the Dock or Finder, runs programs with that `PATH`,
-without what an interactive shell adds to it (a version manager's `activate`,
-for example). Where Herdr's app is installed it also links
-[the Herdr mod](#the-herdr-mod) into Herdr's mods folder, docks it, and
-installs the banner notifier when terminal-notifier is installed and the
-notifier is not. It installs from the repo's main checkout even when run from
-a worktree, so removing the worktree does not break the mod; `--here`
-installs from the checkout the script is in, to try a branch. It names each
-step it could not finish. Run it again after pulling.
-
-On a machine with agents and no checkout, install the core alone, into a
-folder on the login shell's `PATH`:
+On each machine, build the core into a folder on the login shell's `PATH`,
+with Go:
 
 ```bash
 GOBIN=<dir> go install github.com/dbaggott/crook/core/cmd/crook@latest
 ```
+
+Then, on the Mac where you use Herdr's app:
+
+```bash
+crook setup
+```
+
+It checks that `crook`, Herdr's `hc` and `gh` are on the login shell's
+`PATH`, which `zsh -lc 'echo $PATH'` (or your shell's equivalent) prints:
+Herdr, started from the Dock or Finder, runs programs with that `PATH`,
+without what an interactive shell adds to it (a version manager's `activate`,
+for example). The `crook` it finds there must be the one you ran. Where
+Herdr's app is installed it writes the [Herdr mod](#the-herdr-mod) this
+`crook` carries to `~/.local/share/crook/herdr-mod/` (under
+`$XDG_DATA_HOME` when that is set), stamped with its version, links it into
+Herdr's mods folder, docks it, and installs the banner notifier when
+terminal-notifier is installed. Without Herdr's app it says the core is all
+the machine needs. It names each step it could not finish, and exits 1 while
+one is left. Run it again after upgrading crook: until you do, the mod says,
+above its cards, that it and the `crook` beside it are from different
+versions. `crook version` prints the version, `dev` for a build that is not
+a release.
+
+From a checkout, for working on crook, with Go on `PATH`:
+
+```bash
+git clone https://github.com/dbaggott/crook
+crook/scripts/dev-install.sh
+```
+
+It builds the core into `~/.local/bin`, or the folder `CROOK_BIN` names, and
+runs `crook setup --dev <checkout>`, which links the checkout's mod in place
+of the copy the build carries, so that your edits show when the mod reloads,
+and stamps no version on it. It installs from the repo's main checkout even
+when run from a worktree, so removing the worktree does not break the mod;
+`--here` installs from the checkout the script is in, to try a branch.
+`--layout <name>` is passed to `crook setup`. `install.sh` runs it, and sets
+up the server with `--serve`. Run it again after pulling.
 
 ### The server
 
@@ -243,37 +261,40 @@ leaves the inbox. Cards that arrive while Herdr is in front get no banner,
 and neither do cards already there when the mod starts or when a machine's
 agents first come into view.
 
-[`install.sh`](#the-core-and-the-mod) links the mod into Herdr's mods folder, runs
-`dock.sh` and, the first time, `notifier.sh`; the rest of this section says
-what those do, for running them by hand.
+[`crook setup`](#the-core-and-the-mod) links the mod into Herdr's mods folder,
+docks it and installs the banner notifier; the rest of this section says what
+those steps do.
 
 Banners go through a notifier installed once per Mac, which needs Homebrew's
 `terminal-notifier` (`brew install terminal-notifier`).
-`surfaces/herdr-mod/notifier.sh` installs
+`crook setup` installs
 `~/Applications/Crook.app`, a copy of terminal-notifier with Herdr's
 icon, and posts a test banner, which makes macOS ask whether to allow
 notifications from Crook. Allow them. They then have their own entry,
-Crook, in System Settings → Notifications. Run it again after updating
-terminal-notifier or Herdr. Without the notifier, or with its notifications
+Crook, in System Settings → Notifications. It makes the copy again when
+terminal-notifier or Herdr's icon has changed since, so run it again after
+updating either. Without the notifier, or with its notifications
 not allowed, the inbox posts no banners and says why above its cards.
 
-`dock.sh` makes the inbox a panel beside Herdr's Files and Changes, with an
+`crook setup` makes the inbox a panel beside Herdr's Files and Changes, with an
 Crook button after theirs in the tab row that opens and closes it and shows
 the card count. As with Files and Changes, each space remembers whether its
 panel was open. Herdr's own layouts are read-only, so it works on a personal
 layout: it clones Herdr's `main` layout as `crook` unless that exists
-(`dock.sh <name>` names another), adds the panel and the button once each,
-points both at the mod on every run, and switches to the layout. It needs a running Herdr window and `jq`. The button fetches the
+(`crook setup --layout <name>` names another), adds the panel and the button
+once each, points both at the mod on every run, and switches to the layout.
+It needs a running Herdr window. The button fetches the
 cards, posts the banners and sets the Dock badge, so they work from the moment
 the layout shows, whether or not the panel was ever opened; the badge is
 cleared when the inbox leaves the layout.
 
-Herdr does not see changes behind the symlink; `install.sh` reloads
-the mod as below. By hand: after updating the checkout,
-`touch -h "${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/crook"`
-reloads the mod. After pointing the link at a different folder, such as
-another worktree, that is not enough: Herdr reports the mod missing until you
-switch to another layout and back to the inbox's:
+`crook setup` makes the link anew on every run, which reloads the mod. Herdr
+does not see changes behind the link: after editing a checkout linked with
+`--dev`, `touch -h "${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/crook"`
+reloads the mod. After the link moves to a different folder, such as another
+worktree, or between `--dev` and the copy the build carries, that is not
+enough: Herdr reports the mod missing until the layout is switched away and
+back, which `crook setup` does. By hand:
 
 ```bash
 herdr-app do layout.switch --name main
@@ -412,14 +433,15 @@ a project of your own:
 ## Develop
 
 ```bash
-(cd core && go vet ./... && go test ./...)
+go vet ./... && go test ./...
 (cd surfaces/herdr-mod && node --test test/inbox.test.js && herdr-app check .)
 surfaces/android/gradlew -p surfaces/android testDebugUnitTest lintDebug
 surfaces/android/gradlew -p surfaces/android installDebug
 ```
 
 The core's tests run against a fake `hc` and `gh` and validate the examples
-and `ls` output against the schemas. The mod's tests run its item handling,
+and `ls` output against the schemas; `crook setup`'s run in a temporary home
+against fakes of the commands it runs. The mod's tests run its item handling,
 which imports nothing from Herdr, against the same examples.
 
 The Android app needs a JDK, and the Android SDK in the folder `ANDROID_HOME`

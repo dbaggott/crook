@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   aboveKey, actArgs, actionWeight, actOutcome, agentMachines, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardsLeft, CATEGORIES, categoryColor, categoryOf, confirms, dismissUnsent, filledIn, leftUnsent, listPlaces, liveSettled, liveSnoozes, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
-  notifierFailure, notifierValue, openAction, orderActions, sendOf, part, pressEnded, pressStarted, pruneMarks, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, settles, showShellCommand, SNOOZE_LENGTHS, snoozeFor, statusColor, subjectRef, takesChoices, textMarkdown, toCards, TURN_DELAY_MS, undoneReason, unsentHeadline, unsentOn, unsettled, whereLine,
+  notifierFailure, notifierValue, openAction, orderActions, sendOf, part, pressEnded, pressStarted, pruneMarks, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, settles, showShellCommand, SNOOZE_LENGTHS, snoozeFor, statusColor, subjectRef, takesChoices, textMarkdown, toCards, TURN_DELAY_MS, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine,
 } from "../inbox.js";
 
 const examples = fileURLToPath(new URL("../../../protocol/examples/", import.meta.url));
@@ -48,8 +48,8 @@ test("the same terminal id on two machines is two agents", () => {
 });
 
 test("a list of another protocol version says which side to update", () => {
-  assert.throws(() => parseItemList(JSON.stringify({ version: 1, items: [] })), /older than this mod. Update crook there/);
-  assert.throws(() => parseItemList(JSON.stringify({ version: 4, items: [] })), /newer than this mod. Update the mod/);
+  assert.throws(() => parseItemList(JSON.stringify({ version: 1, items: [] })), /older than this mod. Upgrade crook there with brew or the curl installer/);
+  assert.throws(() => parseItemList(JSON.stringify({ version: 4, items: [] })), /newer than this mod. Upgrade crook on this computer .* then run crook setup/);
   assert.throws(() => parseItemList("{}"), /not an item list/);
   assert.throws(() => parseItemList("not json"));
 });
@@ -642,4 +642,16 @@ test("what was filled in for an ask that left its listed card is a line; the res
   assert.deepEqual(cardsLeft(failed, without, [{ card: c, press: typed }]), [{ ...failed[0], on: null }]);
   const edited = cardsLeft(failed, without, [{ card: c, press: { ...typed, text: "Later, maybe" } }]);
   assert.deepEqual(edited.map((e) => [e.number, e.text, e.reason, e.on]), [[1, "Later, maybe", null, null]]);
+});
+
+test("the mod reminds to run crook setup while it and crook here differ, either way round", () => {
+  assert.equal(versionReminder("1.2.0\n", "1.3.0\n"), "This mod is from crook 1.2.0, but crook here is 1.3.0: run crook setup.");
+  assert.equal(versionReminder("1.3.0", "1.2.0"), "This mod is from crook 1.3.0, but crook here is 1.2.0: run crook setup.");
+  assert.equal(versionReminder("1.2.0", "dev"), "This mod is from crook 1.2.0, but crook here is dev: run crook setup.");
+});
+
+test("the mod says nothing when unstamped, when the versions match, or when crook gave none", () => {
+  assert.equal(versionReminder(null, "1.3.0"), null);
+  assert.equal(versionReminder("1.3.0\n", "1.3.0"), null);
+  assert.equal(versionReminder("1.3.0", null), null);
 });
