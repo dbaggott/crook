@@ -39,7 +39,7 @@
       "items": { "type": "string", "minLength": 1 }
     },
     "present": {
-      "description": "For `presence`, which a Mac's server sends once after it starts, when someone comes to or leaves the machine, and while they stay, again before `until`: whether someone is at it, which is input within the last 5 minutes and the screen unlocked.",
+      "description": "For `presence`, which a Mac's server sends once after it starts, when someone comes to or leaves the machine or its screen locks, and while they stay, again before `until`: whether someone is at it, which is input within the last 2 minutes and the screen unlocked. A surface decides for itself when the operator counts as away, from `input` and `locked`.",
       "type": "boolean"
     },
     "until": {

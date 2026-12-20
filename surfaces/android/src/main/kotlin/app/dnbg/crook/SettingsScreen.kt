@@ -131,6 +131,14 @@ fun SettingsList(machines: List<Machine>, on: SettingsHandlers, notifying: Boole
                     }
                     Switch(settings.quietAtComputer, onCheckedChange = null, Modifier.padding(start = 8.dp))
                 }
+                Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, bottom = 8.dp)) {
+                    ChoiceRow(
+                        "Away after",
+                        minutesText(settings.awayAfter),
+                        AWAY_AFTER.map { after -> minutesText(after) to { on.change { it.copy(awayAfter = after) } } },
+                        muted = !settings.quietAtComputer,
+                    )
+                }
                 HorizontalDivider()
                 Column(Modifier.fillMaxWidth().clickable(onClick = on.more).padding(horizontal = 16.dp, vertical = 12.dp)) {
                     Text("Vibration and more", style = MaterialTheme.typography.bodyLarge)
@@ -241,6 +249,9 @@ private fun SnoozeRow(millis: Long, onChange: (Long) -> Unit) {
         )
     }
 }
+
+/** [millis] as a number of minutes, such as "5 min". */
+private fun minutesText(millis: Long) = "${millis / MINUTE} min"
 
 /** [label], quieter when [muted], and beside it a [Choice]. */
 @Composable

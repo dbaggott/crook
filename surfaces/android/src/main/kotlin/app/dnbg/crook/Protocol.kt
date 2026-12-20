@@ -116,9 +116,15 @@ data class Event(
     /** For [CURRENT]: the agents that have a card, and those that could not be read. */
     val agents: List<String> = emptyList(),
     val unread: List<String> = emptyList(),
-    /** For a [PRESENCE]: whether someone is at the machine, and if so, until when unless renewed. */
+    /**
+     * For a [PRESENCE]: whether someone is at the machine, and if so, until
+     * when unless renewed; when its last input was; and, when away, whether
+     * that is because its screen is locked.
+     */
     val present: Boolean? = null,
     val until: Long? = null,
+    val input: Long? = null,
+    val locked: Boolean? = null,
 ) {
     /** The agent it is about, or null for a [CURRENT] or a [PRESENCE]. */
     val about: String? get() = card?.agent?.address ?: agent

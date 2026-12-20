@@ -380,6 +380,16 @@ class ScreenTest {
     }
 
     @Test
+    fun `Away after offers its choices, and sets how long without input counts as away`() {
+        show("item-list.json", "turn")
+        icon("Settings")
+        click("5 min")
+        click("10 min")
+        assertEquals(10 * 60_000L, settings.awayAfter)
+        screen.onNodeWithText("10 min").assertIsDisplayed()
+    }
+
+    @Test
     fun `the settings show the app's version, dev for a build that is not a release`() {
         show("item-list.json", "turn")
         icon("Settings")

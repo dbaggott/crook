@@ -10,11 +10,10 @@ import kotlinx.serialization.json.JsonObject
 
 /**
  * What outlives the app: the machines, each with its last cards, what the
- * operator did not get through, their snoozes and their presence, the hosts of
- * the removed machines that have yet to drop this phone, and when the app was
- * last in front.
+ * operator did not get through, their snoozes and their presence, and the
+ * hosts of the removed machines that have yet to drop this phone.
  */
-data class Saved(val machines: List<SavedMachine> = emptyList(), val removed: Set<String> = emptySet(), val opened: Long = 0)
+data class Saved(val machines: List<SavedMachine> = emptyList(), val removed: Set<String> = emptySet())
 
 data class SavedMachine(
     val host: String,
@@ -31,7 +30,7 @@ class Store(private val file: File) {
      * that the machines can still be read after the protocol changed.
      */
     @Serializable
-    private data class Stored(val machines: List<StoredMachine>, val removed: Set<String> = emptySet(), val opened: Long = 0)
+    private data class Stored(val machines: List<StoredMachine>, val removed: Set<String> = emptySet())
 
     @Serializable
     private data class StoredMachine(
@@ -58,7 +57,6 @@ class Store(private val file: File) {
                 SavedMachine(host, list, readAt.takeIf { list != null }, unsent, snoozes.mapNotNull(::snoozeOf), presence)
             },
             stored.removed,
-            stored.opened,
         )
     }
 
@@ -70,7 +68,6 @@ class Store(private val file: File) {
                 StoredMachine(host, list?.let { wire.encodeToString(ItemList.serializer(), it) }, readAt, unsent, snoozes.map { wire.encodeToJsonElement(Snooze.serializer(), it) }, presence)
             },
             saved.removed,
-            saved.opened,
         )
         file.replace(wire.encodeToString(Stored.serializer(), stored))
     }
