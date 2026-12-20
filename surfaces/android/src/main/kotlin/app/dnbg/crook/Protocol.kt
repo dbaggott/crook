@@ -9,7 +9,7 @@ import kotlinx.serialization.json.Json
 
 // The server's messages, as protocol/ describes them.
 
-const val PROTOCOL_VERSION = 2
+const val PROTOCOL_VERSION = 3
 
 @OptIn(ExperimentalSerializationApi::class)
 val wire = Json {

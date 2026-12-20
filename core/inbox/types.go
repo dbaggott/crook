@@ -12,11 +12,11 @@ import (
 
 // ProtocolVersion is the version of the JSON shapes in protocol/
 // that the core and its surfaces exchange.
-const ProtocolVersion = 2
+const ProtocolVersion = 3
 
 // LabelVersion is the version of the `crook` label, which is the contract's
 // version: a change to any part of the label changes it.
-const LabelVersion = 2
+const LabelVersion = 3
 
 // ItemList is what `crook ls --json` prints and the server answers.
 type ItemList struct {
@@ -77,6 +77,10 @@ const (
 	KindQuestion = "question"
 	KindCheck    = "check"
 	KindMerge    = "merge"
+	// KindDone says the task the agent was given is complete.
+	KindDone = "done"
+	// KindLimited says the turn stopped at the account's usage limit.
+	KindLimited = "limited"
 )
 
 // Ask is one thing the operator is asked.

@@ -41,7 +41,7 @@ class InboxTest {
                 return press
             }
             reads += request.url.encodedQuery.orEmpty()
-            val list = list ?: return MockResponse.Builder().code(503).body("""{"version":2,"result":"error","message":"could not reach Herdr"}""").build()
+            val list = list ?: return MockResponse.Builder().code(503).body("""{"version":3,"result":"error","message":"could not reach Herdr"}""").build()
             return MockResponse.Builder().body(wire.encodeToString(ItemList.serializer(), list)).build()
         }
     }

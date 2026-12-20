@@ -1,1 +1,1 @@
-{ "version": 2, "result": "error", "message": "Not merged: the PR is not ready to merge now (form after-checks, reason none)." }
+{ "version": 3, "result": "error", "message": "Not merged: the PR is not ready to merge now (form after-checks, reason none)." }

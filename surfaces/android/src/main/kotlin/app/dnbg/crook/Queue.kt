@@ -27,7 +27,9 @@ enum class Category(val label: String) {
     WAITING("Waiting on you"),
     /** The agent's turn ended without saying what it needs. */
     UNKNOWN("Stopped"),
-    /** The work is ready to wrap up. */
+    /** The agent stopped at the account's usage limit, and needs time or another account. */
+    LIMITED("Usage limit"),
+    /** The work is ready to wrap up: a merge, or a finished task's terminal to close. */
     DONE("Done"),
 }
 
@@ -35,7 +37,8 @@ enum class Category(val label: String) {
 fun categoryOf(card: Item): Category = card.asks.minOfOrNull { ask ->
     when (ask.kind) {
         "stopped" -> Category.UNKNOWN
-        "merge" -> Category.DONE
+        "limited" -> Category.LIMITED
+        "merge", "done" -> Category.DONE
         else -> Category.WAITING
     }
 } ?: Category.WAITING

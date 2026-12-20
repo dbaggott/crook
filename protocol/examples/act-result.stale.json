@@ -1,1 +1,1 @@
-{ "version": 2, "result": "stale", "message": "the card, the ask or the button no longer exists" }
+{ "version": 3, "result": "stale", "message": "the card, the ask or the button no longer exists" }

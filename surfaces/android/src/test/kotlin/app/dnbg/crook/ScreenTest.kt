@@ -18,6 +18,8 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -224,6 +226,18 @@ class ScreenTest {
         click("Merge")
         screen.onNodeWithContentDescription("Dismiss").performClick()
         assertEquals(listOf(listOf(item.id, "92cb8ccc", "merge", null), listOf(item.id, null, "dismiss", null)), presses)
+    }
+
+    @Test
+    fun `Close terminal asks first, and presses only once confirmed`() {
+        val item = show("item-list.done.json", "w12:turn")
+        click("Close terminal")
+        screen.onNodeWithText("Close this agent's terminal?").assertIsDisplayed()
+        click("Cancel")
+        assertEquals(emptyList<Any>(), presses)
+        click("Close terminal")
+        screen.onNode(hasText("Close terminal") and hasAnyAncestor(isDialog())).performClick()
+        assertEquals(listOf(listOf(item.id, null, "close", null)), presses)
     }
 
     @Test

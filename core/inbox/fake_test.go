@@ -38,6 +38,12 @@ type fakeHC struct {
 	fail map[string]bool
 	// unreadable holds addresses whose screen read fails with kind.
 	unreadable map[string]string
+	// slowKill is how many reads after a kill the terminal stays live.
+	slowKill int
+	// failRemove makes rm fail.
+	failRemove bool
+	// failAfterKill makes every call on a terminal fail once it is killed.
+	failAfterKill bool
 	// machines are the machines added to this one, which `ls` lists; with
 	// none, `ls` leaves the key out, as hc does.
 	machines []string
@@ -94,6 +100,12 @@ func (f *fakeHC) Run(_ context.Context, args ...string) ([]byte, error) {
 	}
 	switch args[0] {
 	case "get":
+		if f.slowKill > 0 && t.Status == nil {
+			f.slowKill--
+			if f.slowKill == 0 {
+				t.Foreground = nil
+			}
+		}
 		return json.Marshal(t)
 	case "read":
 		if kind, ok := f.unreadable[t.Address]; ok {
@@ -123,15 +135,29 @@ func (f *fakeHC) Run(_ context.Context, args ...string) ([]byte, error) {
 			f.screens[t.Address] = f.react(args[0], args[4])
 		}
 		return []byte(`{"started":null,"status":null,"turn":0}`), nil
+	case "kill":
+		f.fail[args[3]] = f.failAfterKill
+		t.Status = nil
+		if f.slowKill == 0 {
+			t.Foreground = nil
+		}
+		return json.Marshal(t)
+	case "rm":
+		if f.failRemove || t.Foreground != nil {
+			return nil, &herdr.Error{Command: args[0], Kind: "invalid", Message: "the terminal is still live"}
+		}
+		delete(f.terms, t.Address)
+		return []byte(`{"removed":"` + t.Address + `"}`), nil
 	}
 	return nil, fmt.Errorf("fake hc: unknown command %q", args[0])
 }
 
-// writes returns the calls that change something: label, send and keys.
+// writes returns the calls that change something: label, send, keys, kill
+// and rm.
 func (f *fakeHC) writes() [][]string {
 	var out [][]string
 	for _, c := range f.calls {
-		if c[0] == "label" || c[0] == "send" || c[0] == "keys" {
+		if slices.Contains([]string{"label", "send", "keys", "kill", "rm"}, c[0]) {
 			out = append(out, c)
 		}
 	}

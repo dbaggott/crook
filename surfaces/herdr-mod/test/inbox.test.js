@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardsLeft, dismissUnsent, filledIn, kindColor, leftUnsent, listPlaces, liveSettled, liveSnoozes, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
+  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardsLeft, CATEGORIES, categoryColor, categoryOf, confirms, dismissUnsent, filledIn, leftUnsent, listPlaces, liveSettled, liveSnoozes, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
   notifierFailure, notifierValue, openAction, orderActions, sendOf, part, pressEnded, pressStarted, pruneMarks, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, settles, showShellCommand, SNOOZE_LENGTHS, snoozeFor, statusColor, subjectRef, takesChoices, textMarkdown, toCards, TURN_DELAY_MS, undoneReason, unsentHeadline, unsentOn, unsettled, whereLine,
 } from "../inbox.js";
 
@@ -49,7 +49,7 @@ test("the same terminal id on two machines is two agents", () => {
 
 test("a list of another protocol version says which side to update", () => {
   assert.throws(() => parseItemList(JSON.stringify({ version: 1, items: [] })), /older than this mod. Update crook there/);
-  assert.throws(() => parseItemList(JSON.stringify({ version: 3, items: [] })), /newer than this mod. Update the mod/);
+  assert.throws(() => parseItemList(JSON.stringify({ version: 4, items: [] })), /newer than this mod. Update the mod/);
   assert.throws(() => parseItemList("{}"), /not an item list/);
   assert.throws(() => parseItemList("not json"));
 });
@@ -278,7 +278,7 @@ test("an act whose output is not a result object is an error showing what it sai
 });
 
 test("a result outside ok and stale is an error", () => {
-  const outcome = actOutcome({ code: 1, stdout: '{"version":2,"result":"refused","message":"Not merged."}', stderr: "" });
+  const outcome = actOutcome({ code: 1, stdout: '{"version":3,"result":"refused","message":"Not merged."}', stderr: "" });
   assert.deepEqual(outcome, { result: "error", refetch: false, message: "Not merged." });
 });
 
@@ -304,12 +304,23 @@ test("an agent's status picks its theme color, error taking blocked's", () => {
   assert.equal(statusColor(theme, "working"), "grey");
 });
 
-test("a card's kind picks its theme color: blocked and error are stuck, stopped recedes", () => {
-  const theme = { blocked: "red", dim: "grey", accent: "blue" };
-  assert.equal(kindColor(theme, "blocked"), "red");
-  assert.equal(kindColor(theme, "error"), "red");
-  assert.equal(kindColor(theme, "stopped"), "grey");
-  for (const kind of ["question", "check", "merge"]) assert.equal(kindColor(theme, kind), "blue");
+test("a card's category is its most urgent ask's, as the app's, and picks its theme color", () => {
+  const of = (...kinds) => categoryOf(kinds.map((kind) => ({ kind })));
+  for (const kind of ["blocked", "error", "question", "check", "new-kind"]) assert.equal(of(kind), "waiting");
+  assert.equal(of("stopped"), "unknown");
+  assert.equal(of("limited"), "limited");
+  assert.equal(of("merge"), "done");
+  assert.equal(of("done"), "done");
+  assert.equal(of("merge", "question"), "waiting");
+  assert.equal(of("done", "limited"), "limited");
+  assert.equal(of("merge", "stopped"), "unknown");
+  const theme = { blocked: "red", dim: "grey", working: "amber", accent: "blue" };
+  assert.deepEqual(CATEGORIES.map((c) => categoryColor(theme, c)), ["red", "grey", "amber", "blue"]);
+});
+
+test("only Close terminal asks the operator before it is pressed", () => {
+  assert.equal(confirms({ id: "close" }), true);
+  for (const id of ["dismiss", "reply", "merge", "answer"]) assert.equal(confirms({ id }), false);
 });
 
 const plan = (delivered, seen, keys, active, seed = []) =>

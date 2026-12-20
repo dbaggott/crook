@@ -23,10 +23,11 @@ class SettingsTest {
     }
 
     @Test
-    fun `cards waiting on the operator and stopped ones sound, and done ones are silent, until changed`() {
+    fun `cards waiting on the operator and stopped ones sound, and usage-limit and done ones are silent, until changed`() {
         val settings = Settings()
         assertEquals(Alert.SOUND, settings.alertOf("enoki", Category.WAITING))
         assertEquals(Alert.SOUND, settings.alertOf("enoki", Category.UNKNOWN))
+        assertEquals(Alert.SILENT, settings.alertOf("enoki", Category.LIMITED))
         assertEquals(Alert.SILENT, settings.alertOf("enoki", Category.DONE))
         assertEquals(Alert.OFF, settings.alerting(Category.DONE, Alert.OFF).alertOf("enoki", Category.DONE))
     }
@@ -55,6 +56,14 @@ class SettingsTest {
         assertEquals(Category.entries.map { Alert.OFF }, Category.entries.map { settings.alertOf("cremini", it) })
         assertEquals(Category.entries.map { Alert.SILENT }, Category.entries.map { settings.alertOf("enoki", it) })
         assertEquals("b", settings.soundOf("enoki"))
+    }
+
+    @Test
+    fun `a category the saved alerts predate alerts as it does to start with`() {
+        val file = File(folder.root, "settings.json").apply { writeText("""{"alerts":{"WAITING":"OFF","UNKNOWN":"OFF","DONE":"OFF"}}""") }
+        val settings = SettingsStore(file).settings.value
+        assertEquals(Alert.OFF, settings.alertOf("enoki", Category.WAITING))
+        assertEquals(Alert.SILENT, settings.alertOf("enoki", Category.LIMITED))
     }
 
     @Test

@@ -90,7 +90,7 @@ right whatever an event got wrong.
 | Seam | What crosses it | When it fails |
 | --- | --- | --- |
 | Agent → Herdr | `crook` at each turn start and end, and with its `prompt` before a question prompt (`protocol/contract.md`) | No label, or one crook cannot read: the fallback card, or a prompt's card made from the screen |
-| Core → Herdr | `hc` reads of terminals, labels and screens; keys, text and labels written | `ls` and a recompute fail; `act` fails and sends nothing more |
+| Core → Herdr | `hc` reads of terminals, labels and screens; keys, text and labels written; a terminal closed | `ls` and a recompute fail; `act` fails and sends nothing more |
 | Core → GitHub | `gh` reads of a pull request's facts, its merge state and its repo's merge settings; the merge | A fact says what could not be read; Merge's result says why nothing merged |
 | Server → app | The item list and a press's result, over Tailscale | The app keeps the last list, its buttons off, marks its cards as from a machine it can't reach, and on the Machines tab says where the read most likely broke, and why |
 | Server → Google → app | Sealed events, and the phone's registration with each server | No key on the machine: no events. Google keeps an event until the phone can take it, and if it discards some, the app says that cards may have been missed |
@@ -106,8 +106,9 @@ right whatever an event got wrong.
 **What the agents are given**, by dnbg-workflow: the closing line its skills
 end a turn on, which says what the turn asks of the operator; the turn hooks
 that write the `crook` label from it; the hook that writes the label's
-`prompt` before Claude Code shows a question prompt; and, on a merge ask, the head commit its
-review judged ready. Any other workflow that writes the contract gets the same
+`prompt` before Claude Code shows a question prompt; the hook that ends the
+turn with a `limited` ask when Claude Code stops at the account's usage limit;
+and, on a merge ask, the head commit its review judged ready. Any other workflow that writes the contract gets the same
 cards.
 
 ## Parts
@@ -184,7 +185,8 @@ case per row. An agent has one card at most.
 | Herdr status | Label | Card |
 | --- | --- | --- |
 | `blocked` | any | the blocked card |
-| `error` | any | the error card |
+| `error` | ended, with a `limited` ask | one card with all of the turn's asks |
+| `error` | any other | the error card |
 | any other | ended, with asks | one card with all of them |
 | any other | ended, no asks | none |
 | `done` or `idle` | started, or invalid | the fallback card |
@@ -204,7 +206,7 @@ it hides until then. In a new terminal it gets none.
 A card holds one ask or more. The cards, with the ask kind each carries:
 
 - **A turn's card** holds the turn's asks, in the label's order, each
-  `question`, `check` or `merge` as it says. A subject a provider claims, such
+  `question`, `check`, `merge`, `done` or `limited` as it says. A subject a provider claims, such
   as a GitHub PR, adds its facts to its ask.
 - **The blocked card**, `blocked`, has one ask, which shows Herdr's status message. When the harness has a
   picker reader and the screen shows a picker, it carries the picker's question
@@ -224,7 +226,9 @@ A card holds one ask or more. The cards, with the ask kind each carries:
   different texts, and the definition can fill in each. Otherwise the card is made from
   the screen, as above.
 - **The error card**, `error`, shows Herdr's status message, or "The agent reported an
-  error" when there is none. It replaces any asks the label has.
+  error" when there is none. It replaces any asks the label has, but those of
+  a turn that ended with a `limited` ask: Claude Code reports a stop at the
+  usage limit as an error, and the writer, not Herdr, knows it was the limit.
 - **The fallback card**, `stopped`, says the agent stopped without declaring next steps,
   plus the label's validation error when the label was invalid. It shows no
   screen text.
@@ -234,12 +238,20 @@ subjects, and whether a merge ask names a head. A card has its own
 buttons, and each ask the buttons of that ask alone:
 
 - a turn's card: Reply, which sends an answer to each ask given, Jump and
-  Dismiss. Each ask has Open for a subject a provider claims, and a `merge` ask
-  whose subject is a GitHub PR has Merge when it names a head;
+  Dismiss, and Close terminal when it holds a `done` ask. Each ask has Open
+  for a subject a provider claims, and a `merge` ask whose subject is a GitHub
+  PR has Merge when it names a head;
 - the blocked card: Jump, and on its ask its picker's options. It has no
   Dismiss, since hiding it would leave the agent stuck unseen;
 - a prompt's card: Answer, which fills in the whole prompt, and Jump;
-- the error and fallback cards: Jump and Dismiss.
+- the error card: Jump and Dismiss, and the fallback card those, and Close
+  terminal when the agent has no label at all. A started or invalid label is
+  a turn cut off before its end, or a writer of another version, and its agent
+  may still owe work.
+
+Close terminal is offered only while the agent is `done` or `idle`, so that it
+ends no work: never to an agent at work on what its turn started, and never on
+the error card, whose terminal shows what failed.
 
 Snooze is no core button: each surface keeps its own ("Card identity and
 hiding").
@@ -300,8 +312,8 @@ crook serve
   read in time gets a fact saying so, and `ls` still succeeds.
 - **Each button is an action**, either navigate or effect. A surface runs a
   navigate action, such as Jump to a terminal or Open of a URL, itself. An
-  effect action goes to `act`: Reply, Answer, a picker option, Dismiss and
-  Merge. A press names the card, the action, and for an ask's button, that
+  effect action goes to `act`: Reply, Answer, a picker option, Dismiss, Merge
+  and Close terminal. A press names the card, the action, and for an ask's button, that
   ask's `key`.
 - **`act`** recomputes the pressed card first (`core/inbox/act.go`), and prints
   `"result":"stale"` without acting when the card, the ask, an answer's ask or
@@ -348,6 +360,9 @@ crook serve
   submitted. The card stays, and another Answer starts again from the first
   question. Someone at the terminal can still move the prompt between a check
   and its key.
+- **Close terminal ends the agent's program and removes its terminal**, with
+  `hc kill` and then `hc rm`. Nothing brings either back, so a surface has the
+  operator confirm the press before it runs it.
 - **`serve`** answers `GET /v2/cards` with the last list it computed, without
   waiting on GitHub, and runs the press in a `POST /v2/act` as `act` does. It
   recomputes the list when Herdr reports a change to an agent's status, turn
@@ -369,8 +384,8 @@ crook serve
   turn. A surface keeps those cards' buttons disabled.
 - **A press that settles its card takes it off the surface it was made on**
   once the press is known to have gone through, without waiting for the next
-  list. Reply, Answer, a picker option and Dismiss settle the card; Merge does
-  not, since the agent has not been answered. The card stays off until a list
+  list. Reply, Answer, a picker option, Dismiss and Close terminal settle the
+  card; Merge does not, since the agent has not been answered. The card stays off until a list
   that reflects the press, and that list decides, also when it still has the
   card, since a prompt named by a digest has the same id when it is asked
   again. An older list does not bring the card back, since its buttons would
@@ -477,7 +492,9 @@ retired one leaves a gap.
 - **P2. Herdr's status makes a card only where the agent cannot declare: blocked
   at a prompt, failed, or stopped after a turn without the contract.** A blocked
   or failed agent needs the operator whatever its label says, so blocked and
-  error override the label (D1, D4).
+  error override the label, except a `limited` ask the writer declared for the
+  failed turn: only the writer knows a failure was the usage limit (D1, D4,
+  [operator's sign-off](https://github.com/dbaggott/crook/issues/21#issuecomment-7874795999)).
 - **P3. An ended turn with no asks gets no card, whatever Herdr's status.** A
   main session ends turns to wait on its subagents, and only its writer can say
   it owes nothing then (D3).

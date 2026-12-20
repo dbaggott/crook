@@ -281,3 +281,15 @@ func (c Client) Keys(ctx context.Context, address string, keys ...string) error 
 	_, err := c.Runner.Run(ctx, append([]string{"keys", "--json", "--", address}, keys...)...)
 	return err
 }
+
+// Kill ends a terminal's program.
+func (c Client) Kill(ctx context.Context, address string) error {
+	_, err := c.Runner.Run(ctx, "kill", "--json", "--", address)
+	return err
+}
+
+// Remove removes a finished terminal.
+func (c Client) Remove(ctx context.Context, address string) error {
+	_, err := c.Runner.Run(ctx, "rm", "--json", "--", address)
+	return err
+}

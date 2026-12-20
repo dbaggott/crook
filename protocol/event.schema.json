@@ -7,7 +7,7 @@
   "required": ["version", "machine", "time", "kind"],
   "additionalProperties": false,
   "properties": {
-    "version": { "const": 2 },
+    "version": { "const": 3 },
     "machine": {
       "description": "The machine's tailnet name.",
       "type": "string",

@@ -7,7 +7,7 @@
   "required": ["version", "items"],
   "additionalProperties": false,
   "properties": {
-    "version": { "const": 2 },
+    "version": { "const": 3 },
     "items": { "type": "array", "items": { "$ref": "#/$defs/item" } },
     "pressed": {
       "description": "The ids of the cards with a press this list does not reflect yet. A surface keeps their buttons disabled. Only the server sets it, and it may name a card that has left the list.",
@@ -57,7 +57,7 @@
       "additionalProperties": false,
       "properties": {
         "key": { "description": "Names the ask on its card.", "type": "string", "pattern": "^[A-Za-z0-9._-]+$" },
-        "kind": { "description": "blocked, error and stopped are the cards Herdr's status makes; question, check and merge are an ask's.", "enum": ["blocked", "error", "stopped", "question", "check", "merge"] },
+        "kind": { "description": "blocked, error and stopped are the cards Herdr's status makes; question, check, merge, done and limited are an ask's.", "enum": ["blocked", "error", "stopped", "question", "check", "merge", "done", "limited"] },
         "text": { "type": "string" },
         "options": { "description": "The answers to choose from. Under a card action whose input is choices, an answer can be one of them.", "type": "array", "items": { "type": "string" } },
         "command": { "description": "Shown to the operator, never run.", "type": "string" },
@@ -91,7 +91,7 @@
         "id": { "type": "string", "minLength": 1 },
         "label": { "type": "string" },
         "kind": {
-          "description": "navigate: the surface runs it. effect: the surface runs `crook act <item-id> <action-id>`, with --ask <key> for an ask's action.",
+          "description": "navigate: the surface runs it. effect: the surface runs `crook act <item-id> <action-id>`, with --ask <key> for an ask's action. The effect close ends and removes the agent's terminal, so a surface has the operator confirm it before it runs.",
           "enum": ["navigate", "effect"]
         },
         "input": {

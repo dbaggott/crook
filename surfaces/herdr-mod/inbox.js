@@ -5,7 +5,7 @@
 // The protocol is protocol/; nothing here decides what an agent
 // needs.
 
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 // Herdr names a terminal on another machine `<machine>/<id>`; null is this
 // computer, which is how `exec`'s `on` names it too.
@@ -348,13 +348,28 @@ export function statusColor(theme, status) {
   return theme[status === "error" ? "blocked" : status] ?? theme.unknown;
 }
 
-// A card's kind as the color of how much it needs: an agent blocked or
-// failed is stuck, an ask its workflow wrote is the accent, and one that
-// stopped without declaring anything recedes.
-export function kindColor(theme, kind) {
-  if (kind === "blocked" || kind === "error") return theme.blocked;
-  return kind === "stopped" ? theme.dim : theme.accent;
+// How much a card needs of the operator, most first, as the Android app
+// groups the core's kinds: waiting on them, stopped without saying what it
+// needs, at the account's usage limit, and work to wrap up.
+export const CATEGORIES = ["waiting", "unknown", "limited", "done"];
+
+const KIND_CATEGORY = { stopped: "unknown", limited: "limited", merge: "done", done: "done" };
+
+// A card's category: the most urgent of its asks'. A kind the mod does not
+// know waits on the operator.
+export function categoryOf(asks) {
+  return CATEGORIES[Math.min(...asks.map((a) => CATEGORIES.indexOf(KIND_CATEGORY[a.kind] ?? "waiting")))];
 }
+
+// A category's color: waiting is stuck's, stopped recedes, the usage limit
+// is a wait for time, and work to wrap up is the accent.
+export function categoryColor(theme, category) {
+  return { waiting: theme.blocked, unknown: theme.dim, limited: theme.working, done: theme.accent }[category];
+}
+
+// Whether a press of the action asks the operator first: Close terminal ends
+// the agent, and nothing brings it back.
+export const confirms = (action) => action.id === "close";
 
 // Past nine the exact count tells the operator nothing more.
 export function badgeText(count) {

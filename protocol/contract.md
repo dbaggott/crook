@@ -34,6 +34,8 @@ turn.
   When the label says turn `N` started, and has the writer's own `pid`, the end
   is turn `N`. When it says a turn has already ended, has another `pid`, or
   there is no valid label, no start was seen: write the next number.
+  A turn that the harness ends because the account reached its usage limit
+  ends too: its asks are one `limited` ask.
 - **At a new or cleared session's start**, write the next turn number,
   `ended: true`, no asks and no `prompt`, so the terminal stops showing the
   previous session's asks. A resumed or compacted session writes nothing then,
@@ -66,6 +68,12 @@ its next.
   - `check`: a look or an action, such as trying a change or running a step,
     after which the agent can go on.
   - `merge`: merging a pull request, named by `subject`.
+  - `done`: nothing, but closing the agent's terminal: the task it was given
+    is complete and nothing it started still runs. `subject` may name what
+    the task made, such as its merged pull request. A task that still owes a
+    merge says so with a `merge` ask instead.
+  - `limited`: time, or another account: the turn stopped at the account's
+    usage limit. `text` says when the limit resets, when the harness says.
 - **`text`** says the ask in a line the operator can act on. `subject` is the
   URL the ask is about, and `command` is shown to the operator, never run.
 - **`head`** is optional, on a `merge` ask whose `subject` is a GitHub pull

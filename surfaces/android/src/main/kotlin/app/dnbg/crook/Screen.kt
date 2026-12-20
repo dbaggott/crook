@@ -62,6 +62,7 @@ import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -868,6 +869,8 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
     }
     var snoozing by rememberSaveable(card.key.toString()) { mutableStateOf(false) }
     var picking by rememberSaveable(card.key.toString()) { mutableStateOf(false) }
+    var closing by rememberSaveable(card.key.toString()) { mutableStateOf(false) }
+    val close = item.actions.find { it.id == "close" }
     val answers = filledIn(item, filling.chosen, filling.texts)
     fun filled() {
         if (send != null) on.fill(host, item, send, filledIn(item, filling.chosen, filling.texts))
@@ -919,14 +922,28 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
                         AskBlock(card, ask, if (item.asks.size > 1) i + 1 else null, buttons, filling, on, ::filled, last = i == item.asks.lastIndex)
                     }
                 }
-                if (send != null) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        Button(
-                            { on.press(host, item, null, send, Input(answers = answers)) },
-                            buttons.button(send.id),
-                            enabled = card.enabled && canSend(item, answers),
-                        ) { Text("Send") }
+                if (send != null || close != null) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                        if (close != null) {
+                            OutlinedButton({ closing = true }, buttons.button(close.id), enabled = card.enabled) { Text(close.label) }
+                        }
+                        if (send != null) {
+                            Button(
+                                { on.press(host, item, null, send, Input(answers = answers)) },
+                                buttons.button(send.id),
+                                enabled = card.enabled && canSend(item, answers),
+                            ) { Text("Send") }
+                        }
                     }
+                }
+                if (closing && close != null) {
+                    AlertDialog(
+                        onDismissRequest = { closing = false },
+                        title = { Text("Close this agent's terminal?") },
+                        text = { Text("The agent stops and its terminal is removed. This can't be undone.") },
+                        confirmButton = { TextButton({ closing = false; on.press(host, item, null, close, Input()) }) { Text(close.label) } },
+                        dismissButton = { TextButton({ closing = false }) { Text("Cancel") } },
+                    )
                 }
                 if (card.drafts.any { it.mayHaveArrived }) {
                     Text(
@@ -1281,5 +1298,6 @@ private fun timeText(at: Long): String {
 private fun categoryColor(category: Category): Color = when (category) {
     Category.WAITING -> MaterialTheme.colorScheme.error
     Category.UNKNOWN -> MaterialTheme.colorScheme.outline
+    Category.LIMITED -> MaterialTheme.colorScheme.tertiary
     Category.DONE -> MaterialTheme.colorScheme.primary
 }
