@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 2.0.2 — 2026-12-20
+
+- `crook setup` no longer reports a TODO or exits 1 when docking worked and only switching Herdr's window to the layout failed, as when Herdr has no window open; it notes the layout to open instead, and still needs a running Herdr window only on the first run, which clones `main`.
+
 ## 2.0.1 — 2026-12-20
 
 - A card's messages, what its presses did, are at its bottom in the Herdr mod as in the Android app, below its buttons, so one appearing moves none; on a card with several questions, a message about one starts with its number.
