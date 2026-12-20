@@ -32,8 +32,9 @@ const HERDR_APP_MISSING = "Banners can't show their agent: herdr-app is not on t
 // The running copy's last fetch, for the drawing copies: { cards, failures,
 // notices, asked, read, machines, version }, or null before its first, where
 // asked is the refresh request the fetch started after, read is when the last
-// good one of each machine began, by machineKey, and machines counts how many
-// answered.
+// good one of each machine began, by machineKey, machines is { total,
+// unavailable }: how many machines were asked and how many failed, and
+// version is the stamp the pane prints.
 const STATE_KEY = "crook.state";
 // A drawing copy's request for a fetch, a number it counts up.
 const REFRESH_KEY = "crook.refresh";
