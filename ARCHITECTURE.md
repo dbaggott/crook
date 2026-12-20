@@ -170,7 +170,10 @@ cards.
   `CardLayout.kt`), held to the golden files in `surfaces/card-layout/`, one
   per item-list example: a change to the structure changes the golden files,
   and fails the other surface's tests until it follows. A surface owns how
-  each part looks.
+  each part looks. When no card is waiting, both surfaces show the same empty
+  screen: the app's icon, `Baa-ram-ewe, baa-ram-ewe` over `There are no
+  messages for you`, and how many machines did not answer. The Herdr mod
+  prints its version at the bottom right of its pane.
   For half a second after a button appears or moves other than by scrolling, a
   surface ignores presses on it, and the app swipes that start on its card, so
   that a list change does not put another button or card under a press.

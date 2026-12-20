@@ -507,6 +507,18 @@ export function versionReminder(stamp, version) {
   return `This mod is from crook ${from}, but crook here is ${here}: run crook setup.`;
 }
 
+// The version the mod prints at the bottom right of its pane: the stamp
+// `crook setup` wrote, or dev for a mod linked with --dev, which has none.
+export function modVersion(stamp) {
+  return stamp?.trim() || "dev";
+}
+
+// The line under the empty inbox, or null when every machine read answered:
+// how many of them did not answer, as the Android app counts its machines.
+export function unavailableText(unavailable, total) {
+  return unavailable > 0 ? `(${unavailable} of ${total} machines unavailable)` : null;
+}
+
 // Herdr's main layout shows Files and Changes as children of the `panel-body`
 // stack in the `panel` column, toggled by its tab row; the inbox is a third
 // child of that stack, under this id.
