@@ -90,7 +90,7 @@ func (f *fakeHC) Run(ctx context.Context, args ...string) ([]byte, error) {
 			"address": args[3], "turn": 1, "foreground": map[string]int{"pid": 7},
 			"status": map[string]string{"app": "codex", "state": "idle"},
 			"labels": map[string]string{
-				"crook":        `{"version":3,"writer":"w","pid":7,"turn":1,"ended":true,"asks":[` + asks + `]}`,
+				"crook":        `{"version":4,"writer":"w","time":1766246400000,"pid":7,"turn":1,"ended":true,"asks":[` + asks + `]}`,
 				"crook.hidden": f.hidden[args[3]],
 			},
 		})
@@ -827,5 +827,21 @@ func TestRegistering(t *testing.T) {
 	wantFailure(t, do(s, request("POST", "/v2/register", `{"phone":"p","token":"t","public_key":"AAAA"}`)), http.StatusBadRequest, "")
 	if w := do(s, request("POST", "/v2/unregister", `{"phone":"5b0f2c1e-8d0a-4a39-9a51-7f5a3c3d1e42"}`)); w.Code != http.StatusOK {
 		t.Errorf("unregister: %d %s", w.Code, w.Body)
+	}
+}
+
+// An agent's refused label is logged once while its error stays the same, and
+// again once it changes.
+func TestRefusedLabelIsLoggedOnce(t *testing.T) {
+	var out strings.Builder
+	s := &Server{log: slog.New(slog.NewTextHandler(&out, nil))}
+	refused := func(why string) []inbox.Item {
+		return []inbox.Item{{Agent: inbox.Agent{Address: "t1"}, Debug: &inbox.Debug{Label: "{}", LabelError: why}}}
+	}
+	for _, items := range [][]inbox.Item{refused("ended is missing"), refused("ended is missing"), nil, refused("ended is missing"), refused("turn is missing")} {
+		s.logRefused(items)
+	}
+	if got := strings.Count(out.String(), "refused an agent's crook label"); got != 3 {
+		t.Errorf("logged %d times, want 3:\n%s", got, out.String())
 	}
 }

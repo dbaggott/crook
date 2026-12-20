@@ -210,12 +210,18 @@ func ids(its []Item) []string {
 
 func labelJSON(t *testing.T, l Label) string {
 	t.Helper()
+	if l.Time == 0 {
+		l.Time = labelTime
+	}
 	b, err := json.Marshal(l)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return string(b)
 }
+
+// labelTime is the time labelJSON gives a label that has none.
+const labelTime = 1766246400000
 
 // readScreen returns testdata/<name>, an `hc read` of an agent's screen
 // captured from Herdr.

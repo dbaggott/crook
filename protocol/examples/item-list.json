@@ -15,7 +15,8 @@
       "actions": [
         { "id": "jump", "label": "Jump", "kind": "navigate", "target": { "terminal": "t8" } }
       ],
-      "source": "status"
+      "source": "status",
+      "debug": { "pid": 51234, "turn": 22, "message": "Needs input", "labelState": "none" }
     },
     {
       "id": "cremini/t2:6120:46:stopped-90686715",
@@ -33,7 +34,8 @@
         { "id": "dismiss", "label": "Dismiss", "kind": "effect" },
         { "id": "close", "label": "Close terminal", "kind": "effect" }
       ],
-      "source": "status"
+      "source": "status",
+      "debug": { "pid": 6120, "turn": 46, "labelState": "none" }
     },
     {
       "id": "t12:48810:w9:turn",

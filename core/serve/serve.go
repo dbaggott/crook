@@ -80,6 +80,9 @@ type Server struct {
 	time    int64
 	unread  []string
 	listErr error
+	// refused are the validation errors of the labels the last list refused,
+	// by agent, each logged once.
+	refused map[string]string
 	// stamped is the last time stamp returned.
 	stamped int64
 	// subjects are what the last good list has to read about its cards, and
@@ -288,6 +291,7 @@ func (s *Server) recompute(ctx context.Context) bool {
 	// Before Herdr is read, so that a later change has a later time.
 	time := s.stamp()
 	s.mu.Unlock()
+	start := s.now()
 
 	list, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
@@ -320,6 +324,8 @@ func (s *Server) recompute(ctx context.Context) bool {
 		addrs = append(addrs, u.Address)
 	}
 	items, read := keepUnread(s.items, items, addrs)
+	s.logRefused(items)
+	s.log.Debug("listed the cards", "cards", len(items), "unread", len(addrs), "took", s.now().Sub(start))
 	s.time, s.unread = time, addrs
 	s.list(items)
 	s.publish(time)
@@ -327,6 +333,23 @@ func (s *Server) recompute(ctx context.Context) bool {
 		delete(s.presses, p)
 	}
 	return read
+}
+
+// logRefused logs each agent's refused label once, while its error stays the
+// same. The caller holds mu.
+func (s *Server) logRefused(items []inbox.Item) {
+	refused := map[string]string{}
+	for _, it := range items {
+		if it.Debug == nil || it.Debug.LabelError == "" {
+			continue
+		}
+		addr, why := it.Agent.Address, it.Debug.LabelError
+		refused[addr] = why
+		if s.refused[addr] != why {
+			s.log.Warn("refused an agent's crook label", "agent", addr, "error", why, "label", it.Debug.Label)
+		}
+	}
+	s.refused = refused
 }
 
 // keepUnread returns items with the last card kept of each agent that could
@@ -377,9 +400,11 @@ func (s *Server) publish(time int64) {
 // other.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err := s.allowed(r); err != nil {
+		s.log.Info("refused a request", "method", r.Method, "path", r.URL.Path, "error", err)
 		fail(w, http.StatusForbidden, err)
 		return
 	}
+	s.log.Debug("request", "method", r.Method, "path", r.URL.Path)
 	switch r.Method + " " + r.URL.Path {
 	case "GET /v2/cards":
 		// The answer is what is known now. The client's next request has what
@@ -461,7 +486,10 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request) {
 	// A phone that loses signal must not stop a press halfway.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), pressTimeout)
 	defer cancel()
+	start := s.now()
 	res := s.inbox.Act(ctx, p)
+	// Without what the operator typed, which is theirs.
+	s.log.Info("press", "card", p.ItemID, "action", p.ActionID, "ask", p.Ask, "result", res.Result, "message", res.Message, "took", s.now().Sub(start))
 	if p.ActionID == inbox.ActMerge {
 		s.readMergeAgain(p.ItemID)
 	}

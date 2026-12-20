@@ -117,7 +117,9 @@ func TestPromptIDNamesTheScreensCard(t *testing.T) {
 			if !strings.HasSuffix(got.ID, ":"+KindBlocked+"-"+promptCall) {
 				t.Errorf("id = %s, want the label's id to name the card", got.ID)
 			}
+			// The two agents' labels differ, so what was read of them does.
 			want.ID, got.ID = "", ""
+			want.Debug, got.Debug = nil, nil
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("card = %+v, want the screen's, %+v", got, want)
 			}
@@ -206,6 +208,7 @@ func TestPromptCardFromTheScreen(t *testing.T) {
 					key = KindBlocked + "-" + promptCall
 				}
 				want.ID = id("t1", turn, key)
+				got.Debug, want.Debug = nil, nil
 				if !reflect.DeepEqual(got, want) {
 					t.Errorf("card = %+v, want %+v", got, want)
 				}

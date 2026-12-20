@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardsLeft, CATEGORIES, categoryColor, categoryOf, confirms, dismissUnsent, filledIn, leftUnsent, listPlaces, liveSettled, liveSnoozes, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
-  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, pressEnded, pressStarted, pruneMarks, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, settles, showShellCommand, SNOOZE_LENGTHS, snoozeFor, statusColor, subjectRef, takesChoices, textMarkdown, toCards, TURN_DELAY_MS, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine,
+  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardsLeft, CATEGORIES, debugInfo, categoryColor, categoryOf, confirms, dismissUnsent, filledIn, leftUnsent, listPlaces, liveSettled, liveSnoozes, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
+  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, pressEnded, pressStarted, pruneMarks, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, settles, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, takesChoices, textMarkdown, toCards, TURN_DELAY_MS, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine,
 } from "../inbox.js";
 
 const examples = fileURLToPath(new URL("../../../protocol/examples/", import.meta.url));
@@ -295,13 +295,6 @@ test("the badge is the item count up to nine, 9+ past it, and null at zero", () 
   assert.equal(badgeText(9), "9");
   assert.equal(badgeText(10), "9+");
   assert.equal(badgeText(120), "9+");
-});
-
-test("an agent's status picks its theme color, error taking blocked's", () => {
-  const theme = { blocked: "red", done: "green", unknown: "grey" };
-  assert.equal(statusColor(theme, "done"), "green");
-  assert.equal(statusColor(theme, "error"), "red");
-  assert.equal(statusColor(theme, "working"), "grey");
 });
 
 test("a card's category is its most urgent ask's, as the app's, and picks its theme color", () => {
@@ -688,4 +681,33 @@ test("the mod says nothing when unstamped, when the versions match, or when croo
   assert.equal(versionReminder(null, "1.3.0"), null);
   assert.equal(versionReminder("1.3.0\n", "1.3.0"), null);
   assert.equal(versionReminder("1.3.0", null), null);
+});
+
+test("a card's info reads when the agent reported, its pid and turn, and shows the label laid out and the card without what was read", () => {
+  const label = { version: 4, writer: "dnbg", time: Date.UTC(2026, 11, 20, 12), pid: 7, turn: 9, ended: true, asks: [] };
+  const item = { id: "t1:7:w9:turn", agent: { status: "idle" }, asks: [], debug: { pid: 7, turn: 12, label: JSON.stringify(label), labelState: "ended" } };
+  const info = debugInfo(item, label.time + 30000, label.time + 5 * 60000);
+  assert.match(info.lines[0], /^Agent reported \d{4}-\d\d-\d\d \d\d:\d\d:\d\d, 5m ago$/);
+  assert.match(info.lines[1], /^Cards fetched .*, 4m ago$/);
+  assert.deepEqual(info.lines.slice(2), ["Terminal pid 7, Herdr turn 12, idle"]);
+  assert.equal(info.label, JSON.stringify(label, null, 2));
+  assert.deepEqual(JSON.parse(info.card), { id: "t1:7:w9:turn", agent: { status: "idle" }, asks: [] });
+});
+
+test("a card's info says when the label is another agent's, refused, or missing, and is null from a crook that sends none", () => {
+  const item = (debug) => ({ id: "t1:7:3:stopped-1", agent: { status: "done" }, asks: [], debug });
+  const other = debugInfo(item({ pid: 7, turn: 3, label: '{"version":4,"writer":"w","time":1,"pid":8,"turn":2,"ended":false,"asks":[]}', labelState: "otherAgent" }), undefined, 1000);
+  assert.ok(other.lines.includes("Reported by another agent, pid 8"));
+  // A refused label is not another agent's, whatever pid it carries, or none.
+  for (const label of ['{"version":3,"writer":"w","pid":8,"turn":2,"ended":false,"asks":[]}', '{"version":4,"writer":"w","time":1,"turn":3,"ended":true,"asks":[]}']) {
+    const lines = debugInfo(item({ pid: 7, turn: 3, label, labelError: "e", labelState: "refused" }), undefined, 2).lines;
+    assert.deepEqual(lines.filter((l) => !l.startsWith("Agent reported")), ["Terminal pid 7, Herdr turn 3, done", "Report refused: e"]);
+  }
+  const refused = debugInfo(item({ pid: 7, turn: 3, message: "Stopped", label: "not json", labelError: "invalid character", labelState: "refused" }), undefined, 0);
+  assert.deepEqual(refused.lines, ["Terminal pid 7, Herdr turn 3, done", "Herdr says: Stopped", "Report refused: invalid character"]);
+  assert.equal(refused.label, "not json");
+  const none = debugInfo(item({ pid: 7, turn: 3, labelState: "none" }), undefined, 0);
+  assert.deepEqual(none.lines, ["Terminal pid 7, Herdr turn 3, done", "The agent has reported nothing"]);
+  assert.equal(none.label, null);
+  assert.equal(debugInfo(item(undefined), undefined, 0), null);
 });

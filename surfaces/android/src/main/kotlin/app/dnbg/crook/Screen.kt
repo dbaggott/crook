@@ -58,6 +58,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBarDefaults
@@ -844,9 +845,10 @@ private class Filling(start: List<Answer>, typing: String?) {
 
 /**
  * An agent's card, laid out as herdr-mod/main.js's: a stripe in the color of
- * how much it needs; the agent's title and place, with Jump, and Snooze
- * and Dismiss in the top-right corner; each ask, numbered when there are
- * several; and Send, for all the answers given.
+ * how much it needs; the agent's title and place; in the top-right corner its
+ * info, which shows what crook read of the agent, Jump, Snooze and Dismiss;
+ * each ask, numbered when there are several; and Send, for all the answers
+ * given.
  */
 @Composable
 private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) {
@@ -857,6 +859,7 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
     val ids = buildSet {
         item.actions.forEach { add(it.id) }
         add("snooze")
+        add("info")
         item.asks.forEach { ask -> ask.actions.forEach { add(buttonId(ask, it)) } }
     }
     val buttons = rememberButtonMoves(moves, itemKey(card), ids)
@@ -872,6 +875,7 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
     var snoozing by rememberSaveable(card.key.toString()) { mutableStateOf(false) }
     var picking by rememberSaveable(card.key.toString()) { mutableStateOf(false) }
     var closing by rememberSaveable(card.key.toString()) { mutableStateOf(false) }
+    var showInfo by rememberSaveable(card.key.toString()) { mutableStateOf(false) }
     val close = item.actions.find { it.id == "close" }
     val answers = filledIn(item, filling.chosen, filling.texts)
     fun filled() {
@@ -890,6 +894,12 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
                 Column(Modifier.weight(1f).padding(top = 12.dp)) {
                     Text(agentTitle(item.agent), style = MaterialTheme.typography.titleMedium)
                     PlaceLine(host, item.agent, machine)
+                }
+                if (item.debug != null) {
+                    val label = if (showInfo) "Hide what crook read" else "What crook read"
+                    CloseIconButton({ showInfo = !showInfo }, buttons.button("info")) {
+                        Icon(painterResource(R.drawable.info), label, Modifier.size(18.dp), tint = if (showInfo) LocalContentColor.current else MaterialTheme.colorScheme.outline)
+                    }
                 }
                 for (action in item.actions.filter { it.target != null }) {
                     key(action.id) {
@@ -938,6 +948,7 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
                         }
                     }
                 }
+                if (showInfo) debugInfo(item, machine.readAt, System.currentTimeMillis())?.let { DebugBlock(it) }
                 if (closing && close != null) {
                     AlertDialog(
                         onDismissRequest = { closing = false },
@@ -958,6 +969,19 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
             }
         }
     }
+}
+
+/** What crook read of a card's agent: [info]'s lines, then the label and the card, each selectable to copy. */
+@Composable
+private fun DebugBlock(info: DebugInfo) = Inset {
+    info.lines.forEach { Muted(it) }
+    @Composable
+    fun raw(title: String, text: String) {
+        Text(title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(top = 4.dp))
+        SelectionContainer { Muted(text, fontFamily = FontFamily.Monospace) }
+    }
+    info.label?.let { raw("Agent's report (crook label)", it) }
+    raw("Card", info.card)
 }
 
 /**

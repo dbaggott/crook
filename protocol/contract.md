@@ -18,7 +18,10 @@ Claude Code hooks are the reference writer.
 `version` is the contract's version. A change to any part of the contract
 changes it, and crook reads only the version it knows. A document crook cannot
 read, one of another version included, shows the operator neither its asks nor
-its prompt.
+its prompt. For one of another version, crook says which side to update: the
+writer, when its version is older, and crook, when it is newer. It reads
+`version` and `writer` alone to tell, so a writer keeps both, as they are, in
+every version.
 
 ## When to write
 
@@ -56,6 +59,9 @@ its next.
 
 ## What to write
 
+- **`time`** is when the label was written, in Unix milliseconds, on the
+  agent's machine's clock. crook shows it to the operator looking into a card,
+  and decides nothing by it.
 - **`pid`** is the terminal's foreground pid as Herdr reports it at the write
   (`hc get --json`, `.foreground.pid`): the agent's own process, also while a
   hook or a tool of the agent's runs. A label with any other pid is another

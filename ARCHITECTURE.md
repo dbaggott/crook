@@ -102,7 +102,7 @@ right whatever an event got wrong.
 | Part | What it stores |
 | --- | --- |
 | Herdr's labels | `crook`, the agent's, and `crook.hidden`, the dismissed card's id |
-| Server | The registered phones, in a file of their own. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, and what its last read said of the Mac, all of it a copy it can lose |
+| Server | The registered phones, in a file of their own. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, the refused labels it last logged, and what its last read said of the Mac, all of it a copy it can lose |
 | Herdr mod | Its snoozes, in a value Herdr keeps for it |
 | `crook notify`, on Linux | `$XDG_RUNTIME_DIR/crook/notify/`: a file for each banner posted and not yet closed, an expired one included, named for its group (escaped), holding the notification's id and the pid and bus name of the `crook` process that waits on it, the one process the notification service lets close it. Cleared at logout, with the notifications |
 | Android app | Its machines, their last lists, its snoozes, each with its card, what the operator did not get through, each machine's last presence, and the machines removed that have yet to drop the phone, in its saved file; its settings (theme, how each category of card notifies and with which sound, each machine's own of those, what a swipe each way does, how long a swiped or notification snooze lasts, and whether to keep quiet while someone is at a Mac, and after how long without input they count as away), in a file of their own; its key pair and id; each notification keeps its own card, the time of its event, and whether it was posted quietly |
@@ -219,6 +219,11 @@ ran a turn in. So an agent without the contract, just started in such a
 terminal, gets the fallback card before its first turn ends, which dismissing
 it hides until then. In a new terminal it gets none.
 
+Every card also carries what the core read of its agent to decide it: the
+terminal's pid, Herdr's turn and status message, and the `crook` label as
+written, with why it was refused. A surface shows it when the operator asks,
+for a card that is not what they expect, and nothing decides by it.
+
 A card holds one ask or more. The cards, with the ask kind each carries:
 
 - **A turn's card** holds the turn's asks, in the label's order, each
@@ -246,8 +251,9 @@ A card holds one ask or more. The cards, with the ask kind each carries:
   a turn that ended with a `limited` ask: Claude Code reports a stop at the
   usage limit as an error, and the writer, not Herdr, knows it was the limit.
 - **The fallback card**, `stopped`, says the agent stopped without declaring next steps,
-  plus the label's validation error when the label was invalid. It shows no
-  screen text.
+  plus, when the label was invalid, which side to update when it is of
+  another version, older or newer than the core's, or its validation error
+  otherwise. It shows no screen text.
 
 One function builds every card's buttons, from its source, its asks' kinds and
 subjects, and whether a merge ask names a head. A card has its own
