@@ -297,7 +297,7 @@ func TestSetupInstallsStampsLinksAndDocks(t *testing.T) {
 	if n := modsIn(f.layout("crook")); n != 2 {
 		t.Errorf("%d blocks show the mod, want 2", n)
 	}
-	// A first link has no stale mod to clear, so only docking's switch runs.
+	// A first link has no stale mod to clear, so only setUpHerdr's switch runs.
 	if s := f.switches(); !slices.Equal(s, []string{`herdr-app do layout.switch {"name":"crook"}`}) {
 		t.Errorf("switches %q", s)
 	}
