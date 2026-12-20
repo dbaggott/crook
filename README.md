@@ -458,12 +458,15 @@ which starts dark.
 
 "Quiet while I'm at my computer", on to start with, keeps the phone quiet while
 you use a Mac that runs the server: a card that would sound shows silently.
-The Mac counts you as there while it has had keyboard or mouse input in the
-last 5 minutes and its screen is unlocked. When you go idle or lock the screen,
+You count as there while the Mac's screen is unlocked and it has had keyboard
+or mouse input within "Away after", 5 minutes to start with, which the Settings
+tab sets to 2, 5, 10 or 15. When you go idle that long or lock the screen,
 the newest silent card that would have sounded sounds once, and new cards sound
-again. Opening the app also ends the quiet, with no sound, until the Mac next
-reports you there, within 10 minutes. A Mac that sleeps without locking first
-can keep the phone quiet for up to 30 minutes. The Machines tab shows which
+again. Turning the switch off sounds it at once. Using the app on the phone
+doesn't count as leaving: choose a shorter "Away after" to hear cards sooner.
+A Mac that sleeps without locking first can keep the phone quiet for up to 30
+minutes, and so can a phone that Android holds in Doze, which can put off the
+Mac's word that you left. The Machines tab shows which
 machine says you're at it, and until when. Only a Mac reports, only with a
 Firebase key, and only while its server runs, so a laptop with no agents
 needs `crook serve` for this.
