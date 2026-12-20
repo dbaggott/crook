@@ -5,7 +5,7 @@
 # $T/sdk whose platform-tools/adb is a stub too. java is a stub on PATH that
 # fails when $D/no-java exists. adb lists the devices in $D/devices, one
 # "<serial><tab><state>" line each, and both stubs record every other call,
-# in order, in $D/calls.
+# in order, in $D/calls; monkey aborts when $D/no-launch exists.
 
 bats_require_minimum_version 1.5.0
 
@@ -29,6 +29,7 @@ if [ "$1" = devices ]; then
   echo
 else
   echo "adb $*" >> "$D/calls"
+  [ ! -e "$D/no-launch" ] || echo "** No activities found to run, monkey aborted."
 fi
 SH
   STUB="$T/stub"; mkdir -p "$STUB"
@@ -180,4 +181,12 @@ adb -s $1 shell monkey -p app.dnbg.crook.debug -c android.intent.category.LAUNCH
   run_dev
   [ "$status" -ne 0 ]
   [ "$(cat "$D/calls")" = "gradlew ANDROID_SERIAL=phone1 -p $R/surfaces/android installDebug" ]
+}
+
+@test "a launch monkey aborts says the app did not open" {
+  touch "$D/no-launch"
+  device phone1 device
+  run_dev
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"could not open it"*"monkey aborted"* ]]
 }

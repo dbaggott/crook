@@ -65,5 +65,11 @@ ${devices:-(none)}" ;;
 esac
 
 ANDROID_SERIAL=$serial "$android/gradlew" -p "$android" installDebug
-"$adb" -s "$serial" shell monkey -p "$app" -c android.intent.category.LAUNCHER 1 >/dev/null
+# monkey reports a launch it could not make in its output, and older adb
+# drops the remote exit status.
+if ! launched=$("$adb" -s "$serial" shell monkey -p "$app" -c android.intent.category.LAUNCHER 1 2>&1) ||
+  [[ $launched == *aborted* ]]; then
+  fail "installed $app on $serial but could not open it:
+$launched"
+fi
 echo "android-dev.sh: $app is open on $serial"
