@@ -29,7 +29,7 @@ const (
 	serverStartTimeout = 10 * time.Second
 )
 
-// A serviceManager runs `crook serve` as a service of this OS, from login on.
+// A serviceManager runs `crook serve` as a service of this OS.
 type serviceManager interface {
 	// check reports, as a step left, what this machine lacks for the server
 	// to run as a service, and is false when it can't run as one at all.
@@ -307,9 +307,22 @@ func (l launchd) start(ctx context.Context, s *run, crook string) error {
 	return nil
 }
 
-// writePlist writes the agent's plist. A launchd agent gets a minimal
-// environment, so the plist carries what the server needs: the login shell's
-// PATH, for hc and gh, and where the config and its own state are.
+// serverEnv is the environment a service manager gives the server, which is
+// not the login shell's: the login shell's PATH, for hc and gh, and where the
+// config and the server's own state are.
+func (s *run) serverEnv() [][2]string {
+	return [][2]string{
+		{"PATH", s.LoginPath},
+		{"XDG_CONFIG_HOME", s.configHome()},
+		{"XDG_STATE_HOME", s.getenv("XDG_STATE_HOME", filepath.Join(s.Home, ".local", "state"))},
+	}
+}
+
+func (s *run) configHome() string {
+	return s.getenv("XDG_CONFIG_HOME", filepath.Join(s.Home, ".config"))
+}
+
+// writePlist writes the agent's plist, with the server's environment.
 func (l launchd) writePlist(s *run, crook string) error {
 	logFile := l.log(s)
 	for _, dir := range []string{filepath.Dir(l.plist(s)), filepath.Dir(logFile)} {
@@ -322,6 +335,10 @@ func (l launchd) writePlist(s *run, crook string) error {
 		_ = xml.EscapeText(&b, []byte(v))
 		return "<string>" + b.String() + "</string>"
 	}
+	var env strings.Builder
+	for _, kv := range s.serverEnv() {
+		env.WriteString("\n    <key>" + kv[0] + "</key>" + str(kv[1]))
+	}
 	plist := `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -330,10 +347,7 @@ func (l launchd) writePlist(s *run, crook string) error {
   <key>ProgramArguments</key>
   <array>` + str(crook) + str("serve") + `</array>
   <key>EnvironmentVariables</key>
-  <dict>
-    <key>PATH</key>` + str(s.LoginPath) + `
-    <key>XDG_CONFIG_HOME</key>` + str(s.getenv("XDG_CONFIG_HOME", filepath.Join(s.Home, ".config"))) + `
-    <key>XDG_STATE_HOME</key>` + str(s.getenv("XDG_STATE_HOME", filepath.Join(s.Home, ".local", "state"))) + `
+  <dict>` + env.String() + `
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>

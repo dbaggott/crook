@@ -420,7 +420,10 @@ func TestTheUnitRunsTheLoginPathCrookFromBoot(t *testing.T) {
 		`Environment="XDG_STATE_HOME=` + filepath.Join(f.env.Home, ".local", "state") + `"`,
 		"Restart=on-failure",
 		"KillSignal=SIGTERM",
+		"KillMode=mixed",
 		"TimeoutStopSec=300",
+		"RestartSec=5",
+		"StartLimitIntervalSec=0",
 		"WantedBy=default.target",
 	} {
 		if !strings.Contains(unit, want) {

@@ -171,6 +171,9 @@ which setup names rather than runs:
 
 - `sudo loginctl enable-linger $USER`, so that the server starts at boot and
   keeps running with nobody logged in. Without it, it runs only while you are.
+  If `gh` keeps its login in a desktop keyring, the keyring can be locked
+  while nobody is logged in; `gh auth login --insecure-storage` keeps it in
+  `gh`'s config file instead.
 - `sudo tailscale set --operator=$USER`, so that you may publish with
   `tailscale serve`, which Tailscale otherwise lets only root do.
 

@@ -17,7 +17,7 @@ type systemd struct{}
 const serverUnit = "crook-server.service"
 
 func (systemd) unit(s *run) string {
-	return filepath.Join(s.getenv("XDG_CONFIG_HOME", filepath.Join(s.Home, ".config")), "systemd", "user", serverUnit)
+	return filepath.Join(s.configHome(), "systemd", "user", serverUnit)
 }
 
 func (systemd) log(*run) string {
@@ -59,8 +59,9 @@ func lingers(ctx context.Context, s *run) bool {
 	return err == nil && res.Code == 0 && strings.TrimSpace(res.Stdout) == "Linger=yes"
 }
 
-// start writes the unit and restarts it. systemctl restart sends SIGTERM,
-// which lets a running press finish, and waits for the old server to stop.
+// start writes the unit and restarts it. systemctl restart sends SIGTERM to
+// the server alone, which lets a running press finish, and waits for the old
+// server to stop.
 func (d systemd) start(ctx context.Context, s *run, crook string) error {
 	systemctl, ok := s.look("systemctl")
 	if !ok {
@@ -88,25 +89,27 @@ func (d systemd) start(ctx context.Context, s *run, crook string) error {
 	return nil
 }
 
-// writeUnit writes the unit. A user service gets the user manager's
-// environment rather than the login shell's, so the unit carries what the
-// server needs: the login shell's PATH, for hc and gh, and where the config
-// and its own state are.
+// writeUnit writes the unit, with the server's environment. KillMode=mixed spares a running press's gh or git
+// the SIGTERM, and the server is restarted however often it fails, as
+// launchd's KeepAlive does.
 func (d systemd) writeUnit(s *run, crook string) error {
 	if err := os.MkdirAll(filepath.Dir(d.unit(s)), 0o755); err != nil {
 		return err
 	}
-	env := func(k, v string) string { return unitQuote(k + "=" + v) }
+	var env strings.Builder
+	for _, kv := range s.serverEnv() {
+		env.WriteString("Environment=" + unitQuote(kv[0]+"="+kv[1]) + "\n")
+	}
 	unit := `[Unit]
 Description=crook's inbox server, for the phone
+StartLimitIntervalSec=0
 
 [Service]
 ExecStart=` + strings.ReplaceAll(unitQuote(crook), "$", "$$") + ` serve
-Environment=` + env("PATH", s.LoginPath) + `
-Environment=` + env("XDG_CONFIG_HOME", s.getenv("XDG_CONFIG_HOME", filepath.Join(s.Home, ".config"))) + `
-Environment=` + env("XDG_STATE_HOME", s.getenv("XDG_STATE_HOME", filepath.Join(s.Home, ".local", "state"))) + `
-Restart=on-failure
+` + env.String() + `Restart=on-failure
+RestartSec=5
 KillSignal=SIGTERM
+KillMode=mixed
 TimeoutStopSec=` + strconv.Itoa(int(serverExitTimeout/time.Second)) + `
 
 [Install]
