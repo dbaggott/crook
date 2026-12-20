@@ -161,16 +161,16 @@ class Notifications(
             Event.CARD -> {
                 val card = event.card!!
                 val shown = showing[card.agent.address]
-                if (shown != null && event.time <= shown.time) return
+                if (shown != null && event.observedAtMs <= shown.time) return
                 if (shown?.card?.id == card.id) return
                 if (snoozed != null && snoozed.covers(card)) return
                 // An unread card may be any prompt of its agent, so a blocked one that shows stays.
                 if (card.unread && shown?.card?.isBlocked == true) return
-                notify(host, card, event.time)
+                notify(host, card, event.observedAtMs)
             }
-            Event.GONE -> showing[event.agent]?.takeIf { event.time > it.time }?.let(::cancel)
+            Event.GONE -> showing[event.agent]?.takeIf { event.observedAtMs > it.time }?.let(::cancel)
             Event.CURRENT -> showing.values
-                .filter { event.time > it.time && it.card.agent.address !in event.agents && it.card.agent.address !in event.unread }
+                .filter { event.observedAtMs > it.time && it.card.agent.address !in event.agents && it.card.agent.address !in event.unread }
                 .forEach(::cancel)
         }
     }
@@ -186,7 +186,7 @@ class Notifications(
         val ids = list.items.map { it.id }.toSet()
         val unread = list.items.filter { it.unread }.map { it.agent.address }.toSet()
         showing(host).values
-            .filter { it.time < list.time && it.card.id !in ids && !(it.card.isBlocked && it.card.agent.address in unread) }
+            .filter { it.time < list.observedAtMs && it.card.id !in ids && !(it.card.isBlocked && it.card.agent.address in unread) }
             .forEach(::cancel)
     }
 

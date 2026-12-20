@@ -182,7 +182,7 @@ func TestLsOutputValidates(t *testing.T) {
 	if options != 4 || typed != 1 {
 		t.Fatalf("picker item has %d option buttons, %d of them typed, want 4 and 1", options, typed)
 	}
-	data, err := json.Marshal(ItemList{Version: ProtocolVersion, Items: its})
+	data, err := json.Marshal(ItemList{ProtocolVersion: ProtocolVersion, CrookVersion: "dev", Items: its})
 	if err != nil {
 		t.Fatal(err)
 	}

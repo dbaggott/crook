@@ -4,25 +4,30 @@
   "title": "crook item list",
   "description": "What `crook ls --json` prints and `crook serve` answers to GET /v2/cards: one item, a card, for each agent that needs the operator.",
   "type": "object",
-  "required": ["version", "items"],
+  "required": ["protocolVersion", "crookVersion", "items"],
   "additionalProperties": false,
   "properties": {
-    "version": { "const": 3 },
+    "protocolVersion": { "const": 4 },
+    "crookVersion": {
+      "description": "The release version of the crook that made the list, such as 2.1.2, or dev for an unreleased build.",
+      "type": "string",
+      "minLength": 1
+    },
     "items": { "type": "array", "items": { "$ref": "#/$defs/item" } },
     "pressed": {
       "description": "The ids of the cards with a press this list does not reflect yet. A surface keeps their buttons disabled. Only the server sets it, and it may name a card that has left the list.",
       "type": "array",
       "items": { "$ref": "#/$defs/id" }
     },
-    "time": {
-      "description": "When the server began to compute the list, in Unix milliseconds, on the clock of its events: a surface compares it with an event's time. Only the server sets it.",
+    "observedAtMs": {
+      "description": "When the server began to compute the list, in Unix milliseconds, on the clock of its events: a surface compares it with an event's observedAtMs. Only the server sets it.",
       "type": "integer",
       "minimum": 1
     }
   },
   "$defs": {
     "id": {
-      "description": "<address>:<pid>:<turn>:<key>; pid is the terminal's foreground pid; turn is w and the label's turn number when the agent has a valid label, or Herdr's turn otherwise; key is turn for a card made from the asks of a turn end, and otherwise names the prompt, error or stop the card shows (ARCHITECTURE.md, \"Card identity and hiding\").",
+      "description": "<address>:<pid>:<turn>:<key>; pid is the terminal's foreground pid; turn is w and the label's turn number when the agent has a valid label, or its host's turn count otherwise; key is turn for a card made from the asks of a turn end, and otherwise names the prompt, error or stop the card shows (ARCHITECTURE.md, \"Card identity and hiding\").",
       "type": "string",
       "pattern": "^.+:[0-9]+:w?[0-9]+:[A-Za-z0-9._-]+$"
     },
@@ -35,35 +40,36 @@
         "agent": { "$ref": "#/$defs/agent" },
         "asks": { "description": "What the card asks. An error or stopped card has one ask, and so does a blocked one, but for a prompt whose questions are answered together, which has one for each.", "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/ask" } },
         "actions": { "description": "The card's own buttons.", "type": "array", "items": { "$ref": "#/$defs/action" } },
-        "source": { "description": "label for a card made from the asks in the agent's label, status for one made from Herdr's status.", "enum": ["label", "status"] },
+        "source": { "description": "label for a card made from the asks in the agent's label, status for one made from its host's status.", "enum": ["label", "status"] },
         "unread": { "description": "True on a blocked card whose screen could not be read, which may be any prompt of its agent.", "type": "boolean" },
-        "debug": { "$ref": "#/$defs/debug" }
+        "report": { "$ref": "#/$defs/report" }
       }
     },
-    "debug": {
-      "description": "What the core read of the agent to decide the card, for the operator looking into a card that is not what they expect. A surface shows it on request and decides nothing by it.",
+    "report": {
+      "description": "What the core made of the agent's crook label to decide the card, for the operator looking into a card that is not what they expect. A surface shows it on request and decides nothing by it.",
       "type": "object",
-      "required": ["pid", "turn", "labelState"],
+      "required": ["state"],
       "additionalProperties": false,
       "properties": {
-        "pid": { "description": "The terminal's foreground pid.", "type": "integer", "minimum": 0 },
-        "turn": { "description": "Herdr's turn.", "type": "integer", "minimum": 0 },
-        "message": { "description": "Herdr's status message.", "type": "string" },
-        "label": { "description": "The agent's crook label as read, also when it is not valid or is another pid's.", "type": "string" },
-        "labelError": { "description": "Why the label is not valid.", "type": "string" },
-        "labelState": { "description": "What the card decision made of the label: none, when the agent has none; refused, when it is not valid; otherAgent, when it is valid and another pid's, which the decision counts as none; started or ended, the turn it reports.", "enum": ["none", "refused", "otherAgent", "started", "ended"] }
+        "raw": { "description": "The agent's crook label as read, also when it is not valid or is another pid's.", "type": "string" },
+        "error": { "description": "Why the label is not valid.", "type": "string" },
+        "state": { "description": "What the card decision made of the label: none, when the agent has none; refused, when it is not valid; otherAgent, when it is valid and another pid's, which the decision counts as none; started or ended, the turn it reports.", "enum": ["none", "refused", "otherAgent", "started", "ended"] }
       }
     },
     "agent": {
       "type": "object",
-      "required": ["address", "where", "title", "harness", "status"],
+      "description": "The agent's terminal, as the agent's host reports it. Herdr is today's host.",
+      "required": ["address", "where", "title", "harness", "status", "pid", "turn"],
       "additionalProperties": false,
       "properties": {
         "address": { "type": "string", "minLength": 1 },
         "where": { "type": "string" },
         "title": { "type": "string" },
         "harness": { "description": "The app the agent's status names, such as claude-code.", "type": "string" },
-        "status": { "description": "Herdr's status for the agent. It is working only for an agent whose label says its turn has ended while background work it started runs.", "enum": ["blocked", "done", "idle", "error", "working"] }
+        "status": { "description": "The host's status for the agent. It is working only for an agent whose label says its turn has ended while background work it started runs.", "enum": ["blocked", "done", "idle", "error", "working"] },
+        "pid": { "description": "The terminal's foreground pid.", "type": "integer", "minimum": 0 },
+        "turn": { "description": "The host's turn count.", "type": "integer", "minimum": 0 },
+        "message": { "description": "The host's status message.", "type": "string" }
       }
     },
     "ask": {
@@ -72,7 +78,7 @@
       "additionalProperties": false,
       "properties": {
         "key": { "description": "Names the ask on its card.", "type": "string", "pattern": "^[A-Za-z0-9._-]+$" },
-        "kind": { "description": "blocked, error and stopped are the cards Herdr's status makes; question, check, merge, done and limited are an ask's.", "enum": ["blocked", "error", "stopped", "question", "check", "merge", "done", "limited"] },
+        "kind": { "description": "blocked, error and stopped are the cards the host's status makes; question, check, merge, done and limited are an ask's.", "enum": ["blocked", "error", "stopped", "question", "check", "merge", "done", "limited"] },
         "text": { "type": "string" },
         "options": { "description": "The answers to choose from. Under a card action whose input is choices, an answer can be one of them.", "type": "array", "items": { "type": "string" } },
         "command": { "description": "Shown to the operator, never run.", "type": "string" },

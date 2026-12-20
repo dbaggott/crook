@@ -79,7 +79,7 @@ class ScreenTest {
     /** Shows the card of an example whose id ends in [key], alone on its machine. */
     private fun show(example: String, key: String, change: (Machine) -> Machine = { it }): Item {
         val item = Examples.list(example).item(key)
-        machines = listOf(change(Machine("enoki.ts.net", ItemList(items = listOf(item)), readAt = 1, link = Link.Reachable)))
+        machines = listOf(change(Machine("enoki.ts.net", ItemList(PROTOCOL_VERSION, "dev", items = listOf(item)), readAt = 1, link = Link.Reachable)))
         screen.setContent {
             InboxTheme {
                 InboxScreen(
@@ -127,7 +127,7 @@ class ScreenTest {
     }
 
     private fun list(vararg items: Item) {
-        machines = listOf(machines.first().copy(list = ItemList(items = items.toList()))) + machines.drop(1)
+        machines = listOf(machines.first().copy(list = ItemList(PROTOCOL_VERSION, "dev", items = items.toList()))) + machines.drop(1)
         screen.waitForIdle()
     }
 
@@ -739,7 +739,7 @@ class ScreenTest {
 
     @Test
     fun `the inbox says nothing waits only of the machines that answered`() {
-        show("item-list.json", "turn") { it.copy(list = ItemList(items = emptyList())) }
+        show("item-list.json", "turn") { it.copy(list = ItemList(PROTOCOL_VERSION, "dev", items = emptyList())) }
         screen.onNodeWithText("There are no messages for you", substring = true).assertIsDisplayed()
         screen.onNodeWithText("machines unavailable", substring = true).assertDoesNotExist()
         machines = machines + Machine("cremini.ts.net", link = Link.Failed("timeout"))

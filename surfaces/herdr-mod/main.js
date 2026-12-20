@@ -30,9 +30,10 @@ const NOT_STARTED_HINT = "If crook is not installed there, install it there with
 const STAMP_FILE = "mods/crook/version";
 const HERDR_APP_MISSING = "Banners can't show their agent: herdr-app is not on the login-shell PATH.";
 // The running copy's last fetch, for the drawing copies: { cards, failures,
-// notices, asked, read, machines, version }, or null before its first, where
-// asked is the refresh request the fetch started after, read is when the last
-// good one of each machine began, by machineKey, machines is { total,
+// notices, asked, read, crook, machines, version }, or null before its first,
+// where asked is the refresh request the fetch started after, read is when the
+// last good one of each machine began, by machineKey, crook the version of the
+// crook that answered it, machines is { total,
 // unavailable }: how many machines were asked and how many failed, and
 // version is the stamp the pane prints.
 const STATE_KEY = "crook.state";
@@ -122,6 +123,7 @@ export default class Inbox extends View {
     this.failures = [];
     this.asked = 0;
     this.read = {};
+    this.crook = {};
     // When the last fetch began.
     this.fetchedAt = 0;
     this.badge = undefined;
@@ -211,7 +213,7 @@ export default class Inbox extends View {
           }
           try {
             if (r.code !== 0) throw new Error(r.stderr.trim() || `exited ${r.code}`);
-            const answer = { machine, items: parseItemList(r.stdout), first: !this.answered.has(machine) };
+            const answer = { machine, ...parseItemList(r.stdout), first: !this.answered.has(machine) };
             this.answered.set(machine, answer.items);
             return answer;
           } catch (e) {
@@ -226,7 +228,11 @@ export default class Inbox extends View {
         this.failures = failed.map(({ machine, error }) => ({ machine, error }));
         this.machines = { total: answers.length, unavailable: failed.length };
         this.asked = asked;
-        for (const a of answers) if (!a.error) this.read[machineKey(a.machine)] = began;
+        for (const a of answers) {
+          if (a.error) continue;
+          this.read[machineKey(a.machine)] = began;
+          this.crook[machineKey(a.machine)] = a.crookVersion;
+        }
         this.publish();
         this.endAway();
         this.announce(cx, new Set(answers.filter((a) => a.first).map((a) => a.machine)));
@@ -277,6 +283,7 @@ export default class Inbox extends View {
       notices,
       asked: this.asked,
       read: { ...this.read },
+      crook: { ...this.crook },
       machines: this.machines,
       version: this.stamp === undefined ? null : modVersion(this.stamp),
     };
@@ -720,7 +727,8 @@ export default class Inbox extends View {
   // its machine's dot, which says whether the last read of it failed, beside
   // the corner row; what it asks; the bottom row, with Send for all the
   // answers given; and its footer, what crook read and what its presses said.
-  card(card, read, failing) {
+  // read and crook are the published state's.
+  card(card, read, crook, failing) {
     const t = theme();
     const { agent, asks, actions } = card.item;
     const layout = cardLayout(card.item);
@@ -758,7 +766,7 @@ export default class Inbox extends View {
       // Measured, so a message appearing here counts as moving every button below it.
       .when(footerShown(footer), (el) => el.child(this.measured(v_flex().id(footerKey(card)), footerKey(card)).gap(BLOCK_GAP)
         .children(layout.footer.flatMap((p) => (p === "info"
-          ? (footer.info ? [this.infoBlock(card, debugInfo(card.item, read[machineKey(card.machine)], Date.now()))] : [])
+          ? (footer.info ? [this.infoBlock(card, debugInfo(card.item, { fetched: read[machineKey(card.machine)], crookVersion: crook[machineKey(card.machine)] }, Date.now()))] : [])
           : footer.messages.map(message))))));
     return h_flex().id(`${card.key}-card`).items_stretch().rounded(8).border_1().border_color(t.input).bg(t.popover).shadow_sm().overflow_hidden()
       .child(div().w(3).flex_none().bg(categoryColor(t, categoryOf(asks))))
@@ -820,7 +828,7 @@ export default class Inbox extends View {
   // yet published changes none of them.
   sync(cx) {
     const published = shared(STATE_KEY);
-    const state = published ?? { cards: [], failures: [], notices: [], asked: 0, read: {}, machines: { total: 0, unavailable: 0 }, version: null };
+    const state = published ?? { cards: [], failures: [], notices: [], asked: 0, read: {}, crook: {}, machines: { total: 0, unavailable: 0 }, version: null };
     const json = JSON.stringify(published);
     if (json !== this.synced) {
       this.synced = json;
@@ -840,7 +848,7 @@ export default class Inbox extends View {
   render(cx) {
     if (this.runs) this.check(cx);
     if (this.part === "button") return this.renderButton();
-    const { cards: all, failures, notices, read, machines = { total: 0, unavailable: 0 }, version = null } = this.sync(cx);
+    const { cards: all, failures, notices, read, crook = {}, machines = { total: 0, unavailable: 0 }, version = null } = this.sync(cx);
     const cards = shown(all, read);
     const left = leftUnsent(this.unsent);
     const failing = new Set(failures.map((f) => machineKey(f.machine)));
@@ -881,7 +889,7 @@ export default class Inbox extends View {
         .children(left.map((e) => this.unsentLine(e, unsentKey(e))))
         .children(lines.map(({ key, text }) => this.measured(div().id(key), key).text_size(11.5).text_color(t.blocked).child(text)))
         .when(!cards.length && !left.length, (el) => el.child(this.emptyState(machines)))
-        .children(cards.map((c) => this.card(c, read, failing))))
+        .children(cards.map((c) => this.card(c, read, crook, failing))))
       .when(Boolean(version), (el) => el.child(h_flex().id("crook-version").flex_none().justify_end().px(bare ? 14 : 10).pt(4).pb(7)
         .text_size(10.5).text_color(t.dim).child(version)));
   }

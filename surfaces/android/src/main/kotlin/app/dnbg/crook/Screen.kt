@@ -1007,7 +1007,7 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
                 }
                 for (part in layout.footer) {
                     when (part) {
-                        FooterPart.INFO -> if (showInfo) debugInfo(item, machine.readAt, System.currentTimeMillis())?.let { DebugBlock(it) }
+                        FooterPart.INFO -> if (showInfo) debugInfo(item, machine.readAt, machine.list?.crookVersion, System.currentTimeMillis())?.let { DebugBlock(it) }
                         FooterPart.MESSAGE -> {
                             if (card.drafts.any { it.mayHaveArrived }) {
                                 Text(

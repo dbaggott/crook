@@ -196,9 +196,10 @@ func TestStatusCards(t *testing.T) {
 	})
 }
 
-// Each card carries what was read of its agent, the label as written even
-// when it is refused or is another pid's.
-func TestDebug(t *testing.T) {
+// Each card carries what the host reported of its agent, and what the core
+// made of its label, the label as written even when it is refused or is
+// another pid's.
+func TestReport(t *testing.T) {
 	refused := `{"version":4,"writer":"w","time":1766246400000,"pid":100,"turn":3,"asks":[]}`
 	other := labelJSON(t, Label{Version: LabelVersion, Writer: "w", Pid: agentPid + 1, Turn: 3, Ended: true, Asks: []LabelAsk{{Kind: KindCheck, Text: "t"}}})
 	failed := agent("t1", StateError, 4, nil)
@@ -213,15 +214,23 @@ func TestDebug(t *testing.T) {
 	if len(got) != 5 {
 		t.Fatalf("ids = %v", ids(got))
 	}
-	for i, want := range []Debug{
-		{Pid: agentPid, Turn: 4, Message: "API Error: overloaded", LabelState: "none"},
-		{Pid: agentPid, Turn: 5, Label: refused, LabelError: "ended is missing", LabelState: "refused"},
-		{Pid: agentPid, Turn: 6, Label: other, LabelState: "otherAgent"},
-		{Pid: agentPid, Turn: 7, Label: writerLabel(t, 7, false), LabelState: "started"},
-		{Pid: agentPid, Turn: 8, Label: doneLabel(t, 8), LabelState: "ended"},
+	for i, want := range []struct {
+		turn    uint64
+		message string
+		report  Report
+	}{
+		{4, "API Error: overloaded", Report{State: "none"}},
+		{5, "", Report{Raw: refused, Error: "ended is missing", State: "refused"}},
+		{6, "", Report{Raw: other, State: "otherAgent"}},
+		{7, "", Report{Raw: writerLabel(t, 7, false), State: "started"}},
+		{8, "", Report{Raw: doneLabel(t, 8), State: "ended"}},
 	} {
-		if got[i].Debug == nil || *got[i].Debug != want {
-			t.Errorf("%s: debug = %+v, want %+v", got[i].Agent.Address, got[i].Debug, want)
+		a := got[i].Agent
+		if a.Pid != agentPid || a.Turn != want.turn || a.Message != want.message {
+			t.Errorf("%s: agent pid %d turn %d message %q, want %d %d %q", a.Address, a.Pid, a.Turn, a.Message, agentPid, want.turn, want.message)
+		}
+		if got[i].Report == nil || *got[i].Report != want.report {
+			t.Errorf("%s: report = %+v, want %+v", a.Address, got[i].Report, want.report)
 		}
 	}
 }

@@ -1,9 +1,10 @@
 {
-  "version": 3,
+  "protocolVersion": 4,
+  "crookVersion": "3.0.0",
   "items": [
     {
       "id": "t12:48810:w9:blocked-toolu_01Ji5ffsJxUe6PiJp8jKwGQg",
-      "agent": { "address": "t12", "where": "orchard / 2", "title": "orchard", "harness": "claude-code", "status": "blocked" },
+      "agent": { "address": "t12", "where": "orchard / 2", "title": "orchard", "harness": "claude-code", "status": "blocked", "pid": 48810, "turn": 31 },
       "asks": [
         {
           "key": "c4b76bbd",

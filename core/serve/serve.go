@@ -64,8 +64,10 @@ type Server struct {
 	inbox  *inbox.Inbox
 	events herdr.Streamer
 	access config.Server
-	now    func() time.Time
-	log    *slog.Logger
+	// version is this crook's release version, which its lists name.
+	version string
+	now     func() time.Time
+	log     *slog.Logger
 	// pusher publishes each change of the cards to the registered phones.
 	pusher *push.Pusher
 
@@ -101,14 +103,14 @@ type press struct {
 }
 
 // New returns the server for in, which follows events and answers only the
-// requests access allows. It refuses an access with a part missing. Run runs
-// pusher too.
-func New(in *inbox.Inbox, events herdr.Streamer, access config.Server, pusher *push.Pusher, now func() time.Time, log *slog.Logger) (*Server, error) {
+// requests access allows, as crook version. It refuses an access with a part
+// missing. Run runs pusher too.
+func New(in *inbox.Inbox, events herdr.Streamer, access config.Server, pusher *push.Pusher, version string, now func() time.Time, log *slog.Logger) (*Server, error) {
 	if access.Login == "" || access.Host == "" {
 		return nil, errors.New("no operator's Tailscale login and machine name are recorded; run crook setup --serve")
 	}
 	return &Server{
-		inbox: in, events: events, access: access, pusher: pusher, now: now, log: log,
+		inbox: in, events: events, access: access, pusher: pusher, version: version, now: now, log: log,
 		wake:     make(chan struct{}, 1),
 		read:     make(chan struct{}, 1),
 		readings: map[inbox.SubjectRef]inbox.Reading{},
@@ -340,13 +342,13 @@ func (s *Server) recompute(ctx context.Context) bool {
 func (s *Server) logRefused(items []inbox.Item) {
 	refused := map[string]string{}
 	for _, it := range items {
-		if it.Debug == nil || it.Debug.LabelError == "" {
+		if it.Report == nil || it.Report.Error == "" {
 			continue
 		}
-		addr, why := it.Agent.Address, it.Debug.LabelError
+		addr, why := it.Agent.Address, it.Report.Error
 		refused[addr] = why
 		if s.refused[addr] != why {
-			s.log.Warn("refused an agent's crook label", "agent", addr, "error", why, "label", it.Debug.Label)
+			s.log.Warn("refused an agent's crook label", "agent", addr, "error", why, "label", it.Report.Raw)
 		}
 	}
 	s.refused = refused
@@ -446,7 +448,7 @@ func (s *Server) allowed(r *http.Request) error {
 
 func (s *Server) cards(w http.ResponseWriter) {
 	s.mu.Lock()
-	list := inbox.ItemList{Version: inbox.ProtocolVersion, Items: inbox.WithReadings(s.items, s.readings), Pressed: s.pressed(), Time: s.time}
+	list := inbox.ItemList{ProtocolVersion: inbox.ProtocolVersion, CrookVersion: s.version, Items: inbox.WithReadings(s.items, s.readings), Pressed: s.pressed(), ObservedAtMs: s.time}
 	err := s.listErr
 	s.mu.Unlock()
 	if err != nil {
@@ -558,7 +560,7 @@ func (s *Server) registered(w http.ResponseWriter, err error) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	answer(w, http.StatusOK, inbox.ActResult{Version: inbox.ProtocolVersion, Result: inbox.ResultOK})
+	answer(w, http.StatusOK, inbox.ActResult{ProtocolVersion: inbox.ProtocolVersion, Result: inbox.ResultOK})
 }
 
 // readBody reads r's body, one JSON value, into v.

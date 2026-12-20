@@ -97,7 +97,7 @@ func TestMergeOffered(t *testing.T) {
 // Merge stays on an ask whose pull request has nothing to merge, with the
 // reason as a fact, and pressing it gives the Merger's reason.
 func TestMergeNotReady(t *testing.T) {
-	refused := ActResult{Version: ProtocolVersion, Result: ResultError, Message: "Not merged: head-moved"}
+	refused := ActResult{ProtocolVersion: ProtocolVersion, Result: ResultError, Message: "Not merged: head-moved"}
 	m := &fakeMerger{compose: MergeCommand{Form: FormNone, Reason: "head-moved"}, res: refused}
 	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: mergeLabel(t, writer, KindMerge, mergePR, head1)}))
 	in := mergeInbox(f, m)
@@ -185,7 +185,7 @@ func TestMergeEachHead(t *testing.T) {
 }
 
 func TestMergePress(t *testing.T) {
-	want := ActResult{Version: ProtocolVersion, Result: ResultOK, Message: "Merged."}
+	want := ActResult{ProtocolVersion: ProtocolVersion, Result: ResultOK, Message: "Merged."}
 	m := &fakeMerger{res: want}
 	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: mergeLabel(t, writer, KindMerge, mergePR, head1)}))
 	res := mergeInbox(f, m).Act(t.Context(), Press{ItemID: id("t1", "w7", askCardKey), Ask: "m", ActionID: ActMerge})

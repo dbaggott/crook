@@ -49,7 +49,7 @@ func (p Press) drivesPicker() bool {
 
 // Failed is the result of a press that could not run or failed.
 func Failed(err error) ActResult {
-	return ActResult{Version: ProtocolVersion, Result: ResultError, Message: err.Error()}
+	return ActResult{ProtocolVersion: ProtocolVersion, Result: ResultError, Message: err.Error()}
 }
 
 // Act recomputes the pressed item and, if it and the action still exist,
@@ -121,7 +121,7 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 	if err != nil {
 		return Failed(err)
 	}
-	return ActResult{Version: ProtocolVersion, Result: ResultOK}
+	return ActResult{ProtocolVersion: ProtocolVersion, Result: ResultOK}
 }
 
 // ask returns the item's ask with key, or nil.
@@ -273,5 +273,5 @@ func (in *Inbox) closeTerminal(ctx context.Context, address string) error {
 }
 
 func stale() ActResult {
-	return ActResult{Version: ProtocolVersion, Result: ResultStale, Message: "the card, the ask or the button no longer exists"}
+	return ActResult{ProtocolVersion: ProtocolVersion, Result: ResultStale, Message: "the card, the ask or the button no longer exists"}
 }

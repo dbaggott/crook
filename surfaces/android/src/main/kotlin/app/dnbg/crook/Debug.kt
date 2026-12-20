@@ -15,7 +15,7 @@ import java.time.format.DateTimeFormatter
 /**
  * What a card's info shows, as herdr-mod/inbox.js's debugInfo: readable
  * [lines], the [label] as written, laid out when it is JSON, and the [card] as
- * listed, without what was read.
+ * listed, without the report.
  */
 data class DebugInfo(val lines: List<String>, val label: String?, val card: String)
 
@@ -28,13 +28,15 @@ private val laidOut = Json(wire) {
 private val clock = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
 /**
- * What [item]'s info shows, or null from a crook that sends none. [listed] is
- * when its machine's cards were read, and [now] the time to count back from,
- * both in Unix milliseconds, and [zone] the zone to show times in.
+ * What [item]'s info shows, or null from a crook that sends no report. [listed]
+ * is when its machine's cards were read, by the crook of [crookVersion], and
+ * [now] the time to count back from, both in Unix milliseconds, and [zone] the
+ * zone to show times in.
  */
-fun debugInfo(item: Item, listed: Long?, now: Long, zone: ZoneId = ZoneId.systemDefault()): DebugInfo? {
-    val d = item.debug ?: return null
-    val label = d.label?.let {
+fun debugInfo(item: Item, listed: Long?, crookVersion: String?, now: Long, zone: ZoneId = ZoneId.systemDefault()): DebugInfo? {
+    val r = item.report ?: return null
+    val a = item.agent
+    val label = r.raw?.let {
         try {
             Json.parseToJsonElement(it) as? JsonObject
         } catch (_: SerializationException) {
@@ -46,18 +48,19 @@ fun debugInfo(item: Item, listed: Long?, now: Long, zone: ZoneId = ZoneId.system
     val lines = buildList {
         label?.get("time")?.let { runCatching { it.jsonPrimitive.longOrNull }.getOrNull() }?.let { add("Agent reported ${at(it)}") }
         listed?.let { add("Cards fetched ${at(it)}") }
-        add("Terminal pid ${d.pid}, Herdr turn ${d.turn}, ${item.agent.status}")
-        d.message?.takeIf { it.isNotEmpty() }?.let { add("Herdr says: $it") }
-        when (d.labelState) {
+        crookVersion?.let { add("crook $it") }
+        add("Terminal pid ${a.pid}, Herdr turn ${a.turn}, ${a.status}")
+        a.message?.takeIf { it.isNotEmpty() }?.let { add("Herdr says: $it") }
+        when (r.state) {
             "none" -> add("The agent has reported nothing")
             "otherAgent" -> add("Reported by another agent, pid ${field("pid")}")
-            "refused" -> add("Report refused: ${d.labelError}")
+            "refused" -> add("Report refused: ${r.error}")
         }
     }
     return DebugInfo(
         lines,
-        d.label?.let { raw -> label?.let { laidOut.encodeToString(JsonElement.serializer(), it) } ?: raw },
-        laidOut.encodeToString(Item.serializer(), item.copy(debug = null)),
+        r.raw?.let { raw -> label?.let { laidOut.encodeToString(JsonElement.serializer(), it) } ?: raw },
+        laidOut.encodeToString(Item.serializer(), item.copy(report = null)),
     )
 }
 

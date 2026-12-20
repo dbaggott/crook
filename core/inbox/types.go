@@ -12,7 +12,7 @@ import (
 
 // ProtocolVersion is the version of the JSON shapes in protocol/
 // that the core and its surfaces exchange.
-const ProtocolVersion = 3
+const ProtocolVersion = 4
 
 // LabelVersion is the version of the `crook` label, which is the contract's
 // version: a change to any part of the label changes it.
@@ -20,14 +20,17 @@ const LabelVersion = 4
 
 // ItemList is what `crook ls --json` prints and the server answers.
 type ItemList struct {
-	Version int    `json:"version"`
-	Items   []Item `json:"items"`
+	ProtocolVersion int `json:"protocolVersion"`
+	// CrookVersion is the release version of the crook that made the list,
+	// "dev" for an unreleased build.
+	CrookVersion string `json:"crookVersion"`
+	Items        []Item `json:"items"`
 	// Pressed are the ids of the cards with a press this list does not
 	// reflect yet. Only the server sets it.
 	Pressed []string `json:"pressed,omitempty"`
-	// Time is when the server began to compute the list, in Unix
+	// ObservedAtMs is when the server began to compute the list, in Unix
 	// milliseconds, on the clock of its events. Only the server sets it.
-	Time int64 `json:"time,omitempty"`
+	ObservedAtMs int64 `json:"observedAtMs,omitempty"`
 }
 
 // Item is one agent's card.
@@ -44,8 +47,8 @@ type Item struct {
 	// Unread marks a blocked agent's card whose screen could not be read, so it
 	// may be any of the agent's prompts.
 	Unread bool `json:"unread,omitempty"`
-	// Debug is what the core read of the agent to decide the card.
-	Debug *Debug `json:"debug,omitempty"`
+	// Report is what the core made of the agent's `crook` label.
+	Report *Report `json:"report,omitempty"`
 
 	// picker is the picker whose options are the ask's actions, if any.
 	picker *Picker
@@ -54,31 +57,31 @@ type Item struct {
 	prompt []PromptQuestion
 }
 
-// Debug is what the core read of an agent to decide its card, shown to the
-// operator looking into a card that is not what they expect. No decision
-// reads it.
-type Debug struct {
-	// Pid is the terminal's foreground pid, and Turn Herdr's turn.
-	Pid  int    `json:"pid"`
-	Turn uint64 `json:"turn"`
-	// Message is Herdr's status message.
-	Message string `json:"message,omitempty"`
-	// Label is the agent's `crook` label as read, also when it is not valid or
-	// is another pid's, and LabelError why it is not valid.
-	Label      string `json:"label,omitempty"`
-	LabelError string `json:"labelError,omitempty"`
-	// LabelState is what the decision made of the label: none, refused,
-	// otherAgent, started or ended.
-	LabelState string `json:"labelState"`
+// Report is what the core made of an agent's `crook` label to decide its
+// card, shown to the operator looking into a card that is not what they
+// expect. No decision reads it.
+type Report struct {
+	// Raw is the label as read, also when it is not valid or is another pid's,
+	// and Error why it is not valid.
+	Raw   string `json:"raw,omitempty"`
+	Error string `json:"error,omitempty"`
+	// State is what the decision made of the label: none, refused, otherAgent,
+	// started or ended.
+	State string `json:"state"`
 }
 
-// Agent is the terminal an item belongs to.
+// Agent is the terminal an item belongs to, as the agent's host reports it.
 type Agent struct {
 	Address string `json:"address"`
 	Where   string `json:"where"`
 	Title   string `json:"title"`
 	Harness string `json:"harness"`
 	Status  string `json:"status"`
+	// Pid is the terminal's foreground pid, and Turn the host's turn count.
+	Pid  int    `json:"pid"`
+	Turn uint64 `json:"turn"`
+	// Message is the host's status message.
+	Message string `json:"message,omitempty"`
 }
 
 // Item sources: a card made from the asks of the agent's label, or from
@@ -258,9 +261,9 @@ type Answer struct {
 // ActResult is what `crook act` prints and the server answers a press
 // with.
 type ActResult struct {
-	Version int    `json:"version"`
-	Result  string `json:"result"`
-	Message string `json:"message,omitempty"`
+	ProtocolVersion int    `json:"protocolVersion"`
+	Result          string `json:"result"`
+	Message         string `json:"message,omitempty"`
 }
 
 // RegisterRequest is a phone asking the server for this machine's events.
@@ -270,7 +273,7 @@ type RegisterRequest struct {
 	// Token is the phone's push token with Firebase.
 	Token string `json:"token"`
 	// PublicKey is what its events are sealed for, a Tink public keyset.
-	PublicKey []byte `json:"public_key"`
+	PublicKey []byte `json:"publicKey"`
 }
 
 // UnregisterRequest is a phone that no longer wants this machine's events.
@@ -294,14 +297,14 @@ const (
 
 // Event is what a push holds: one change to a machine's cards.
 type Event struct {
-	Version int `json:"version"`
+	ProtocolVersion int `json:"protocolVersion"`
 	// Machine is the machine's tailnet name.
 	Machine string `json:"machine"`
-	// Time is when the server began to compute the list the event came from,
-	// or for EventPresence, when it read the machine's input, in Unix
+	// ObservedAtMs is when the server began to compute the list the event came
+	// from, or for EventPresence, when it read the machine's input, in Unix
 	// milliseconds. Within a run of the server it never goes back.
-	Time int64  `json:"time"`
-	Kind string `json:"kind"`
+	ObservedAtMs int64  `json:"observedAtMs"`
+	Kind         string `json:"kind"`
 	// Card is the agent's card, its texts cut short to fit a push, for
 	// EventCard.
 	Card *Item `json:"card,omitempty"`
@@ -311,13 +314,14 @@ type Event struct {
 	// for EventCurrent.
 	Agents []string `json:"agents,omitempty"`
 	Unread []string `json:"unread,omitempty"`
-	// Present is whether someone is at the machine, Until when that ends
-	// unless renewed, Input when the last input was, and Locked whether
-	// nobody is because the screen is locked, for EventPresence.
-	Present *bool `json:"present,omitempty"`
-	Until   int64 `json:"until,omitempty"`
-	Input   int64 `json:"input,omitempty"`
-	Locked  bool  `json:"locked,omitempty"`
+	// Present is whether someone is at the machine, PresentUntilMs when that
+	// ends unless renewed, LastInputAtMs when the last input was, and Locked
+	// whether nobody is because the screen is locked, for EventPresence. The
+	// times are Unix milliseconds.
+	Present        *bool `json:"present,omitempty"`
+	PresentUntilMs int64 `json:"presentUntilMs,omitempty"`
+	LastInputAtMs  int64 `json:"lastInputAtMs,omitempty"`
+	Locked         bool  `json:"locked,omitempty"`
 }
 
 // WriteJSON writes v as one line of JSON, as `ls --json` and `act` print it.

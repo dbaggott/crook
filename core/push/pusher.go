@@ -95,7 +95,7 @@ func (p *Pusher) Listed(items []inbox.Item, unread []string, time int64) {
 	p.cards = map[string]inbox.Item{}
 	var events []inbox.Event
 	event := func(kind string) inbox.Event {
-		return inbox.Event{Version: inbox.ProtocolVersion, Machine: p.machine, Time: time, Kind: kind}
+		return inbox.Event{ProtocolVersion: inbox.ProtocolVersion, Machine: p.machine, ObservedAtMs: time, Kind: kind}
 	}
 	var agents []string
 	for _, it := range items {
@@ -131,9 +131,9 @@ func (p *Pusher) Listed(items []inbox.Item, unread []string, time int64) {
 
 // present publishes r.
 func (p *Pusher) present(r presence.Report) {
-	e := inbox.Event{Version: inbox.ProtocolVersion, Machine: p.machine, Time: r.At.UnixMilli(), Kind: inbox.EventPresence, Present: &r.Present, Input: r.Input.UnixMilli(), Locked: r.Locked}
+	e := inbox.Event{ProtocolVersion: inbox.ProtocolVersion, Machine: p.machine, ObservedAtMs: r.At.UnixMilli(), Kind: inbox.EventPresence, Present: &r.Present, LastInputAtMs: r.Input.UnixMilli(), Locked: r.Locked}
 	if r.Present {
-		e.Until = r.Until.UnixMilli()
+		e.PresentUntilMs = r.Until.UnixMilli()
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()

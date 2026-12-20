@@ -93,6 +93,8 @@ func eventCard(it inbox.Item, buttons bool, limit int) *inbox.Item {
 			Title:   cut(it.Agent.Title, maxLabel),
 			Harness: it.Agent.Harness,
 			Status:  it.Agent.Status,
+			Pid:     it.Agent.Pid,
+			Turn:    it.Agent.Turn,
 		},
 		Asks:    []inbox.Ask{},
 		Actions: effects(it.Actions, buttons),

@@ -24,7 +24,7 @@ data class Presence(val present: Boolean, val until: Long, val time: Long, val i
     companion object {
         /** The presence [event] says, or null when it says none. */
         fun of(event: Event): Presence? =
-            if (event.kind == Event.PRESENCE) Presence(event.present == true, event.until ?: 0, event.time, event.input ?: 0, event.locked == true) else null
+            if (event.kind == Event.PRESENCE) Presence(event.present == true, event.presentUntilMs ?: 0, event.observedAtMs, event.lastInputAtMs ?: 0, event.locked == true) else null
     }
 }
 

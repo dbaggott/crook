@@ -1,1 +1,1 @@
-{ "version": 3, "machine": "enoki.tail1234.ts.net", "time": 1800000006000, "kind": "facts", "agent": "t3" }
+{ "protocolVersion": 4, "machine": "enoki.tail1234.ts.net", "observedAtMs": 1800000006000, "kind": "facts", "agent": "t3" }

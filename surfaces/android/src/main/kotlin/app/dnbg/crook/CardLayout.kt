@@ -66,7 +66,7 @@ fun cardLayout(item: Item): CardLayout {
             HeaderPart.WHERE.takeIf { whereLine(item.agent.title, item.agent.where).isNotEmpty() },
             HeaderPart.MACHINE,
         ),
-        corner = listOfNotNull("info".takeIf { item.debug != null }) +
+        corner = listOfNotNull("info".takeIf { item.report != null }) +
             item.actions.filter { it.kind == "navigate" }.map { it.id } +
             listOfNotNull("snooze", "dismiss".takeIf { item.actions.any { it.id == "dismiss" } }),
         asks = item.asks.mapIndexed { i, ask ->
@@ -88,6 +88,6 @@ fun cardLayout(item: Item): CardLayout {
             )
         },
         bottom = listOfNotNull(item.actions.find { it.id == "close" }?.id, send?.id),
-        footer = listOfNotNull(FooterPart.INFO.takeIf { item.debug != null }, FooterPart.MESSAGE),
+        footer = listOfNotNull(FooterPart.INFO.takeIf { item.report != null }, FooterPart.MESSAGE),
     )
 }
