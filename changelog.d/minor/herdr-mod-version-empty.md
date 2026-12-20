@@ -1,1 +1,0 @@
-- The Herdr mod prints its version at the bottom right of its pane, and when no card is waiting shows the Android app's empty screen, its icon and line and how many machines did not answer.
