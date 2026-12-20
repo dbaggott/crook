@@ -11,7 +11,8 @@
           "buttons": ["merge"]
         }
       ],
-      "bottom": ["reply"]
+      "bottom": ["reply"],
+      "footer": ["message"]
     }
   },
   {
@@ -26,7 +27,8 @@
           "buttons": ["merge"]
         }
       ],
-      "bottom": ["reply"]
+      "bottom": ["reply"],
+      "footer": ["message"]
     }
   }
 ]

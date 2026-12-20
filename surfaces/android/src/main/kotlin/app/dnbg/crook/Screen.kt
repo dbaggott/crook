@@ -846,8 +846,9 @@ private class Filling(start: List<Answer>, typing: String?) {
 /**
  * An agent's card, as [cardLayout] lays it out: a stripe in the color of how
  * much it needs; the agent's title and place beside the corner row, whose info
- * shows what crook read of the agent; each ask; and the bottom row, with Send
- * for all the answers given.
+ * shows what crook read of the agent; each ask; the bottom row, with Send for
+ * all the answers given; and its footer, what crook read and what its press
+ * said.
  */
 @Composable
 private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) {
@@ -950,7 +951,6 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
                         }
                     }
                 }
-                if (showInfo) debugInfo(item, machine.readAt, System.currentTimeMillis())?.let { DebugBlock(it) }
                 if (closing && close != null) {
                     AlertDialog(
                         onDismissRequest = { closing = false },
@@ -960,14 +960,21 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
                         dismissButton = { TextButton({ closing = false }) { Text("Cancel") } },
                     )
                 }
-                if (card.drafts.any { it.mayHaveArrived }) {
-                    Text(
-                        "A reply from a notification got no answer$MAY_HAVE_ARRIVED. It is filled in above.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
+                for (part in layout.footer) {
+                    when (part) {
+                        FooterPart.INFO -> if (showInfo) debugInfo(item, machine.readAt, System.currentTimeMillis())?.let { DebugBlock(it) }
+                        FooterPart.MESSAGE -> {
+                            if (card.drafts.any { it.mayHaveArrived }) {
+                                Text(
+                                    "A reply from a notification got no answer$MAY_HAVE_ARRIVED. It is filled in above.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                            card.press?.let { press -> PressText(press, layout.asks.find { it.key == press.ask?.key }?.number) }
+                        }
+                    }
                 }
-                card.press?.let { PressText(it) }
             }
         }
     }
@@ -1276,7 +1283,7 @@ private fun TextInput(initial: String, label: String, enabled: Boolean, onType: 
 private val SEND_ROW = 64.dp
 
 @Composable
-private fun PressText(press: Press) {
+private fun PressText(press: Press, number: Int?) {
     val label = press.action.label
     val (text, good) = when (val outcome = press.outcome) {
         null -> "$label: running…" to true
@@ -1286,7 +1293,7 @@ private fun PressText(press: Press) {
             (if (press.settled) "The card is still here, so check before you press again." else "Checking whether it ran…") to false
     }
     Text(
-        text,
+        if (number == null) text else "$number · $text",
         Modifier.padding(top = 4.dp),
         style = MaterialTheme.typography.bodySmall,
         color = if (good) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,

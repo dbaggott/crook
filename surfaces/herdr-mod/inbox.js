@@ -614,8 +614,9 @@ export const shownFacts = (subject) => (subject?.facts ?? []).filter((f) => f.na
 // What an item's card shows and in what order, by id and kind, which each
 // renderer draws in its own look: the header's lines; the corner row's
 // entries, the card's navigate actions between info and Snooze; each ask's
-// parts; and the bottom row's buttons. surfaces/card-layout/ holds it in
-// common with the app's cardLayout.
+// parts; the bottom row's buttons; and the footer, under every button, so a
+// press's message moves none. surfaces/card-layout/ holds it in common with
+// the app's cardLayout.
 export function cardLayout(item) {
   const card = { item };
   const send = sendOf(card);
@@ -644,6 +645,7 @@ export function cardLayout(item) {
     ].filter(Boolean),
     asks: item.asks.map(ask),
     bottom: [item.actions.find(confirms)?.id, send?.id].filter(Boolean),
+    footer: [item.debug && "info", "message"].filter(Boolean),
   };
 }
 

@@ -17,7 +17,8 @@
           "buttons": ["merge"]
         }
       ],
-      "bottom": ["reply"]
+      "bottom": ["reply"],
+      "footer": ["message"]
     }
   }
 ]

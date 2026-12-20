@@ -11,7 +11,8 @@
           "buttons": ["option-1-bcf13969", "option-2-bcf13969", "option-3-bcf13969", "option-4-bcf13969"]
         }
       ],
-      "bottom": []
+      "bottom": [],
+      "footer": ["message"]
     }
   }
 ]

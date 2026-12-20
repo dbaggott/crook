@@ -7,8 +7,9 @@ import kotlinx.serialization.Serializable
  * What an item's card shows and in what order, by id and kind, which the card
  * draws in its own look: the [header]'s lines; the [corner] row's entries,
  * `info`, the card's navigate actions by id, `snooze` and `dismiss`; each ask's
- * parts; and the [bottom] row's buttons by action id. surfaces/card-layout/
- * holds it in common with herdr-mod/inbox.js's cardLayout.
+ * parts; the [bottom] row's buttons by action id; and the [footer], under every
+ * button, so a press's message moves none. surfaces/card-layout/ holds it in
+ * common with herdr-mod/inbox.js's cardLayout.
  */
 @Serializable
 data class CardLayout(
@@ -16,7 +17,14 @@ data class CardLayout(
     val corner: List<String>,
     val asks: List<AskLayout>,
     val bottom: List<String>,
+    val footer: List<FooterPart>,
 )
+
+@Serializable
+enum class FooterPart {
+    @SerialName("info") INFO,
+    @SerialName("message") MESSAGE,
+}
 
 @Serializable
 enum class HeaderPart {
@@ -80,5 +88,6 @@ fun cardLayout(item: Item): CardLayout {
             )
         },
         bottom = listOfNotNull(item.actions.find { it.id == "close" }?.id, send?.id),
+        footer = listOfNotNull(FooterPart.INFO.takeIf { item.debug != null }, FooterPart.MESSAGE),
     )
 }

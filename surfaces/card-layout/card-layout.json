@@ -10,7 +10,8 @@
           "parts": ["text"]
         }
       ],
-      "bottom": []
+      "bottom": [],
+      "footer": ["info", "message"]
     }
   },
   {
@@ -24,7 +25,8 @@
           "parts": ["text"]
         }
       ],
-      "bottom": ["close"]
+      "bottom": ["close"],
+      "footer": ["info", "message"]
     }
   },
   {
@@ -45,7 +47,8 @@
           "parts": ["text", "numbered", "box"]
         }
       ],
-      "bottom": ["reply"]
+      "bottom": ["reply"],
+      "footer": ["message"]
     }
   }
 ]

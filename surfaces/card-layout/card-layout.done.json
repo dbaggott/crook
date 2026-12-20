@@ -10,7 +10,8 @@
           "parts": ["subject", "text", "box"]
         }
       ],
-      "bottom": ["close", "reply"]
+      "bottom": ["close", "reply"],
+      "footer": ["message"]
     }
   },
   {
@@ -24,7 +25,8 @@
           "parts": ["text", "box"]
         }
       ],
-      "bottom": ["reply"]
+      "bottom": ["reply"],
+      "footer": ["message"]
     }
   }
 ]

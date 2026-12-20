@@ -592,14 +592,19 @@ export default class Inbox extends View {
     return Input.new(input).flex_1().h(26).px(8).rounded(6).border_1().border_color(t.input).bg(t.background).text_size(12).text_color(t.foreground);
   }
 
-  // What the last press on a card said, beneath what it was pressed on: one of
-  // its asks, or the card. A press that went through says so in its mark; one
-  // that did nothing in its unsent entry.
-  message(el, card, ask) {
+  // What the last presses on a card said, each led by the number of the ask
+  // it was pressed on when the layout numbers it. A press that went through
+  // says so in its mark; one that did nothing in its unsent entry.
+  messages(card, layout) {
     const m = this.marks.get(card.key);
-    const line = (text, result) => div().text_size(11.5).text_color(messageColor(theme(), result)).child(text);
-    return el.when(m?.message !== undefined && m.ask === ask?.key, (el) => el.child(line(m.message, "ok")))
-      .children(unsentOn(this.unsent, card, ask?.key).filter((e) => e.reason !== null).map((e) => line(e.reason, "error")));
+    const line = (text, result, ask) => {
+      const number = layout.asks.find((a) => a.key === ask)?.number;
+      return div().text_size(11.5).text_color(messageColor(theme(), result)).child(number === undefined ? text : `${number} · ${text}`);
+    };
+    return [
+      ...(m?.message !== undefined ? [line(m.message, "ok", m.ask)] : []),
+      ...this.unsent.filter((e) => e.on === card.key && e.reason !== null).map((e) => line(e.reason, "error", e.ask)),
+    ];
   }
 
   // A line for what was not sent on a card that has left the list: the agent
@@ -672,9 +677,9 @@ export default class Inbox extends View {
     const below = rest.includes("buttons")
       ? rest.flatMap((p) => (p === "buttons" ? [draw.buttons(), pending] : [draw[p]()]))
       : [pending, ...rest.map((p) => draw[p]())];
-    return this.message(this.measured(v_flex().id(key), key).gap(8)
+    return this.measured(v_flex().id(key), key).gap(8)
       .child(above)
-      .children(below.filter((el) => el !== null)), card, ask);
+      .children(below.filter((el) => el !== null));
   }
 
   // The options of a prompt's question to choose from, the chosen one marked.
@@ -695,8 +700,8 @@ export default class Inbox extends View {
   // An agent's card, as cardLayout lays it out: a stripe down its left edge in
   // the color of how much it needs; its header, the title over its place, with
   // its machine's dot, which says whether the last read of it failed, beside
-  // the corner row; what it asks; and the bottom row, with Send for all the
-  // answers given.
+  // the corner row; what it asks; the bottom row, with Send for all the
+  // answers given; and its footer, what crook read and what its presses said.
   card(card, read, failing) {
     const t = theme();
     const { agent, asks, actions } = card.item;
@@ -731,10 +736,10 @@ export default class Inbox extends View {
       .children(layout.asks.map((a, i) => this.ask(card, asks[i], a)))
       .when(layout.bottom.length > 0, (el) => el.child(this.measured(h_flex().id(sendKey(card)), sendKey(card)).gap(6).items_center().justify_end()
         .children(layout.bottom.map(bottom))))
-      .when(info !== null, (el) => el.child(this.infoBlock(card, info)));
+      .children(layout.footer.flatMap((p) => (p === "info" ? (info === null ? [] : [this.infoBlock(card, info)]) : this.messages(card, layout))));
     return h_flex().id(`${card.key}-card`).items_stretch().rounded(8).border_1().border_color(t.input).bg(t.popover).shadow_sm().overflow_hidden()
       .child(div().w(3).flex_none().bg(categoryColor(t, categoryOf(asks))))
-      .child(this.message(body, card, undefined));
+      .child(body);
   }
 
   // What the core read of a card's agent, as debugInfo gives it: its lines,

@@ -16,7 +16,7 @@
     "layout": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["header", "corner", "asks", "bottom"],
+      "required": ["header", "corner", "asks", "bottom", "footer"],
       "properties": {
         "header": {
           "description": "The agent's title, then its place line: where it runs, when there is anything to say, and its machine.",
@@ -37,6 +37,11 @@
           "description": "The bottom row's buttons by action id: the card's close, then its Send, the action that takes the answers.",
           "type": "array",
           "items": { "type": "string", "minLength": 1 }
+        },
+        "footer": {
+          "description": "What follows the bottom row, under every button: `info`, where what crook read shows when it is open, when the item has debug; then `message`, what the card's presses said, each led by its ask's number when the card numbers its asks.",
+          "type": "array",
+          "items": { "enum": ["info", "message"] }
         }
       }
     },

@@ -16,7 +16,8 @@
           "parts": ["text", "choices", "box"]
         }
       ],
-      "bottom": ["answer"]
+      "bottom": ["answer"],
+      "footer": ["message"]
     }
   }
 ]
