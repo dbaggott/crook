@@ -7,10 +7,10 @@
 // banners and sets the badge, and publishes what it fetched for the panel to
 // draw; a copy with no part does both, as a block of its own.
 
-import { View, div, svg } from "gpui-kit";
+import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardLayout, cardsLeft, categoryColor, categoryOf, confirms, debugInfo, dismissUnsent, filledIn, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, machineKey, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk, notifierFor, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, pressEnded, pressStarted, pruneMarks, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, settles, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectLine, subjectRef, takesChoices, textMarkdown, toCards, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardLayout, cardsLeft, categoryColor, categoryOf, confirms, debugInfo, dismissUnsent, filledIn, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, machineKey, machinesToAsk, messageColor, modVersion, movedBlocks, navigation, nextAsk, notifierFor, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, pressEnded, pressStarted, pruneMarks, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, settles, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectLine, subjectRef, takesChoices, textMarkdown, toCards, unavailableText, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -30,8 +30,11 @@ const NOT_STARTED_HINT = "If crook is not installed there, install it there with
 const STAMP_FILE = "mods/crook/version";
 const HERDR_APP_MISSING = "Banners can't show their agent: herdr-app is not on the login-shell PATH.";
 // The running copy's last fetch, for the drawing copies: { cards, failures,
-// notices, asked, read }, or null before its first, where asked is the refresh request the fetch started
-// after, and read when the last good one of each machine began, by machineKey.
+// notices, asked, read, machines, version }, or null before its first, where
+// asked is the refresh request the fetch started after, read is when the last
+// good one of each machine began, by machineKey, machines is { total,
+// unavailable }: how many machines were asked and how many failed, and
+// version is the stamp the pane prints.
 const STATE_KEY = "crook.state";
 // A drawing copy's request for a fetch, a number it counts up.
 const REFRESH_KEY = "crook.refresh";
@@ -137,8 +140,9 @@ export default class Inbox extends View {
     this.notifier = notifierFor(process.platform, home());
     this.herdrApp = undefined;
     // The stamp, and what `crook version` last printed on this computer.
-    this.stamp = null;
+    this.stamp = undefined;
     this.crookHere = null;
+    this.machines = { total: 0, unavailable: 0 };
     if (checking()) return;
     cx.spawn(async (cx) => {
       try { this.stamp = await readTextFile(`${appHome()}/${STAMP_FILE}`); } catch { this.stamp = null; }
@@ -215,7 +219,9 @@ export default class Inbox extends View {
         if (version) this.crookHere = await version;
         for (const m of this.answered.keys()) if (!machines.includes(m)) this.answered.delete(m);
         this.cards = toCards(answers);
-        this.failures = answers.filter((a) => a.error).map(({ machine, error }) => ({ machine, error }));
+        const failed = answers.filter((a) => a.error);
+        this.failures = failed.map(({ machine, error }) => ({ machine, error }));
+        this.machines = { total: answers.length, unavailable: failed.length };
         this.asked = asked;
         for (const a of answers) if (!a.error) this.read[machineKey(a.machine)] = began;
         this.publish();
@@ -261,7 +267,15 @@ export default class Inbox extends View {
   // it re-renders every copy.
   publish() {
     const notices = [versionReminder(this.stamp, this.crookHere), this.notifierError, this.herdrApp === null ? HERDR_APP_MISSING : null].filter(Boolean);
-    const state = { cards: this.cards, failures: this.failures, notices, asked: this.asked, read: { ...this.read } };
+    const state = {
+      cards: this.cards,
+      failures: this.failures,
+      notices,
+      asked: this.asked,
+      read: { ...this.read },
+      machines: this.machines,
+      version: this.stamp === undefined ? null : modVersion(this.stamp),
+    };
     const json = JSON.stringify(state);
     if (json === this.published) return;
     this.published = json;
@@ -802,7 +816,7 @@ export default class Inbox extends View {
   // yet published changes none of them.
   sync(cx) {
     const published = shared(STATE_KEY);
-    const state = published ?? { cards: [], failures: [], notices: [], asked: 0, read: {}, loading: true };
+    const state = published ?? { cards: [], failures: [], notices: [], asked: 0, read: {}, machines: { total: 0, unavailable: 0 }, version: null };
     const json = JSON.stringify(published);
     if (json !== this.synced) {
       this.synced = json;
@@ -822,7 +836,7 @@ export default class Inbox extends View {
   render(cx) {
     if (this.runs) this.check(cx);
     if (this.part === "button") return this.renderButton();
-    const { cards: all, failures, notices, read, loading } = this.sync(cx);
+    const { cards: all, failures, notices, read, machines = { total: 0, unavailable: 0 }, version = null } = this.sync(cx);
     const cards = shown(all, read);
     const left = leftUnsent(this.unsent);
     const failing = new Set(failures.map((f) => machineKey(f.machine)));
@@ -862,8 +876,24 @@ export default class Inbox extends View {
       .child(v_flex().id("crook-list").flex_1().min_h(0).px(bare ? 14 : 10).pb(10).gap(CARD_GAP).overflow_y_scrollbar().when(this.scroll !== null, (el) => el.track_scroll(this.scroll))
         .children(left.map((e) => this.unsentLine(e, unsentKey(e))))
         .children(lines.map(({ key, text }) => this.measured(div().id(key), key).text_size(11.5).text_color(t.blocked).child(text)))
-        .when(!cards.length && !failures.length && !left.length, (el) => el.child(div().text_size(12).text_color(t.dim).child(loading ? "Loading" : "Nothing waiting")))
-        .children(cards.map((c) => this.card(c, read, failing))));
+        .when(!cards.length && !left.length, (el) => el.child(this.emptyState(machines)))
+        .children(cards.map((c) => this.card(c, read, failing))))
+      .when(Boolean(version), (el) => el.child(h_flex().id("crook-version").flex_none().justify_end().px(bare ? 14 : 10).pt(4).pb(7)
+        .text_size(10.5).text_color(t.dim).child(version)));
+  }
+
+  // The empty inbox: the Android app's screen, its icon and line, and how many
+  // of the machines read did not answer.
+  emptyState(machines) {
+    const t = theme();
+    const unavailable = unavailableText(machines.unavailable, machines.total);
+    return v_flex().id("crook-empty").flex_1().w_full().items_center().justify_center().gap(16).py(20)
+      .child(div().size(112).flex_none().rounded_full().overflow_hidden().bg("#000000").flex().items_center().justify_center()
+        .child(image("mods/crook/empty.png").w(168).h(168).flex_none()))
+      .child(v_flex().gap(2).items_center().text_center().text_size(15).text_color(t.muted)
+        .child("Baa-ram-ewe, baa-ram-ewe")
+        .child("There are no messages for you"))
+      .when(Boolean(unavailable), (el) => el.child(div().text_size(11.5).text_color(t.dim).child(unavailable)));
   }
 
   // The button copy takes the inbox out of the shared panels it added it to,

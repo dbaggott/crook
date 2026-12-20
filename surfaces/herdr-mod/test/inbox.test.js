@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   aboveKey, actArgs, actionWeight, actOutcome, agentMachines, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardLayout, cardsLeft, CATEGORIES, debugInfo, categoryColor, categoryOf, confirms, dismissUnsent, filledIn, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
-  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, pressEnded, pressStarted, pruneMarks, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, settles, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, takesChoices, textMarkdown, toCards, TURN_DELAY_MS, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine,
+  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, pressEnded, pressStarted, pruneMarks, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, settles, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, takesChoices, textMarkdown, toCards, TURN_DELAY_MS, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
 } from "../inbox.js";
 
 const examples = fileURLToPath(new URL("../../../protocol/examples/", import.meta.url));
@@ -715,6 +715,20 @@ test("the mod says nothing when unstamped, when the versions match, or when croo
   assert.equal(versionReminder(null, "1.3.0"), null);
   assert.equal(versionReminder("1.3.0\n", "1.3.0"), null);
   assert.equal(versionReminder("1.3.0", null), null);
+});
+
+test("the mod prints its stamped version, or dev when it has none", () => {
+  assert.equal(modVersion("2.0.1\n"), "2.0.1");
+  assert.equal(modVersion(" 1.2.3 "), "1.2.3");
+  assert.equal(modVersion(null), "dev");
+  assert.equal(modVersion("  "), "dev");
+});
+
+test("the empty inbox says how many machines did not answer, as the Android app does", () => {
+  assert.equal(unavailableText(0, 0), null);
+  assert.equal(unavailableText(0, 3), null);
+  assert.equal(unavailableText(1, 2), "(1 of 2 machines unavailable)");
+  assert.equal(unavailableText(2, 2), "(2 of 2 machines unavailable)");
 });
 
 test("a card's info reads when the agent reported, its pid and turn, and shows the label laid out and the card without what was read", () => {

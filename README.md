@@ -156,8 +156,9 @@ and one that is not the `crook` on the login shell's `PATH`.
 
 crook has one version, `X.Y.Z`, shared by the core, the mod it carries and the
 Android app. Each release, tagged `vX.Y.Z`, publishes all three, built from
-one commit. `crook version` prints the core's, and the app's Settings tab
-shows its own. The parts work together while they agree on the protocol's
+one commit. `crook version` prints the core's, the app's Settings tab shows its
+own, and the Herdr mod prints the version `crook setup` stamped on it at the
+bottom right of its pane. The parts work together while they agree on the protocol's
 version, the label contract's version and the server's `/vN` path. A release
 that changes one of those is a major release, its first number going up:
 update every machine, the mod and the phone together across it. Releases with
@@ -323,7 +324,10 @@ those of any machine added to its Herdr. It runs it again whenever an agent's
 status, turn or labels change and once a minute besides, and puts the item
 count on the Dock icon, as 9+ past nine. Cards are listed this computer's
 first, then by machine and agent, so they stay put when Herdr's terminals
-change order.
+change order. The mod's version is at the bottom right of its pane. When no
+card is waiting, the pane shows the Android app's empty screen, with the app's
+icon, `Baa-ram-ewe, baa-ram-ewe` over `There are no messages for you`, and how
+many of the machines it read did not answer.
 
 When a card arrives while Herdr is not the active app, the mod posts a banner,
 a macOS banner on a Mac and a desktop notification on Linux: the agent, where

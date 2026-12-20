@@ -6,5 +6,5 @@ import "embed"
 
 // Files is the mod as Herdr loads it, at the root of the file system.
 //
-//go:embed mod.json main.js inbox.js *.svg
+//go:embed mod.json main.js inbox.js *.svg *.png
 var Files embed.FS
