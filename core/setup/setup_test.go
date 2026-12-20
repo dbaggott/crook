@@ -41,6 +41,9 @@ type fixture struct {
 	managerEnv string
 	// What tailscale status --json and tailscale serve status --json print.
 	tailnet, served string
+	// How `crook notify post` exits, on Linux.
+	notifyCode   int
+	notifyStderr string
 	// Whether tailscale refuses a change from a user who is not its operator.
 	notOperator bool
 	calls       []string
@@ -128,6 +131,8 @@ func (f *fixture) Run(_ context.Context, path string, args ...string) (Result, e
 		return Result{Stdout: filepath.Dir(f.notifierSrc) + "\n"}, nil
 	case "terminal-notifier":
 		return Result{Code: f.bannerCode}, nil
+	case "crook":
+		return Result{Code: f.notifyCode, Stderr: f.notifyStderr}, nil
 	case "codesign":
 		return Result{Code: f.codesignCode, Stderr: "codesign failed"}, nil
 	case "launchctl":
@@ -535,13 +540,140 @@ func TestTheNotifierIsMadeAgainOnlyWhenItsSourcesChange(t *testing.T) {
 
 func TestBannersElsewhereAreNotSetUpYet(t *testing.T) {
 	f := newFixture(t)
-	f.env.OS = "linux"
+	f.env.OS = "freebsd"
 	if code := f.run(); code != 0 {
 		t.Fatalf("exit %d", code)
 	}
-	f.wantStdout(t, "banners on linux are not set up yet")
+	f.wantStdout(t, "banners on freebsd are not set up yet")
+	if slices.ContainsFunc(f.calls, func(c string) bool { return strings.HasPrefix(c, "brew") }) {
+		t.Errorf("asked brew on freebsd: %q", f.calls)
+	}
+}
+
+// linux makes the fixture a Linux machine with Herdr's app where its
+// installer puts it.
+func (f *fixture) linux() {
+	f.env.OS = "linux"
+	delete(f.vars, "CROOK_HERDR_APP")
+	if err := os.MkdirAll(filepath.Join(f.env.Home, ".local", "share", "herdr-app"), 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func TestSetupOnLinuxInstallsDocksAndPostsATestNotification(t *testing.T) {
+	f := newFixture(t)
+	f.linux()
+	if code := f.run(); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if want := filepath.Join(f.env.Home, ".local", "share", "crook", "herdr-mod"); f.link() != want {
+		t.Errorf("link -> %q, want %q", f.link(), want)
+	}
+	if n := modsIn(f.layout("crook")); n != 2 {
+		t.Errorf("%d blocks show the mod, want 2", n)
+	}
+	if !slices.Contains(f.calls, "crook notify post --group crook-notifier-test --title Crook --message Banners for new inbox cards will look like this.") {
+		t.Errorf("no test notification in %q", f.calls)
+	}
+	f.wantStdout(t, "posted a test notification")
 	if slices.ContainsFunc(f.calls, func(c string) bool { return strings.HasPrefix(c, "brew") }) {
 		t.Errorf("asked brew on linux: %q", f.calls)
+	}
+}
+
+func TestOnLinuxWithoutANotificationServiceBannersAreLeft(t *testing.T) {
+	f := newFixture(t)
+	f.linux()
+	f.notifyCode = 1
+	f.notifyStderr = "crook notify: no notification service answers on the session bus (ServiceUnknown); notifications need the desktop's notification daemon\n"
+	if code := f.run(); code != 1 {
+		t.Fatalf("exit %d", code)
+	}
+	f.wantStderr(t, "TODO: no banners: crook notify: no notification service answers on the session bus")
+	if n := modsIn(f.layout("crook")); n != 2 {
+		t.Errorf("%d blocks show the mod, want 2", n)
+	}
+}
+
+func TestOnLinuxHerdrsAppIsFoundWhereItsInstallerPutsIt(t *testing.T) {
+	f := newFixture(t)
+	f.linux()
+	os.Remove(filepath.Join(f.bin, "herdr-app"))
+	if code := f.run(); code != 1 {
+		t.Fatalf("exit %d", code)
+	}
+	f.wantStderr(t, "TODO: herdr-app is not on your login shell's PATH")
+}
+
+func TestOnLinuxHerdrAppOnThePathIsHerdrsApp(t *testing.T) {
+	f := newFixture(t)
+	f.linux()
+	f.vars["XDG_DATA_HOME"] = t.TempDir()
+	if code := f.run(); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if f.link() == "" {
+		t.Error("the mod was not linked")
+	}
+}
+
+// onLinuxWithoutHerdr is a Linux machine with herdr-app neither on the
+// login PATH nor where Herdr's installer puts it, whose operator answers
+// answer when asked, or who can't be asked when answer is nil.
+func onLinuxWithoutHerdr(t *testing.T, answer *bool) (*fixture, *[]string) {
+	f := newFixture(t)
+	f.linux()
+	f.vars["XDG_DATA_HOME"] = t.TempDir()
+	os.Remove(filepath.Join(f.bin, "herdr-app"))
+	var asked []string
+	if answer != nil {
+		f.env.Ask = func(q string) bool { asked = append(asked, q); return *answer }
+	}
+	return f, &asked
+}
+
+func TestOnLinuxWithoutHerdrSetupAsksWhetherItIsInstalled(t *testing.T) {
+	yes, no := true, false
+	f, asked := onLinuxWithoutHerdr(t, &no)
+	if code := f.run(); code != 0 {
+		t.Fatalf("no: exit %d", code)
+	}
+	f.wantStdout(t, "the core is all this machine needs")
+	if len(*asked) != 1 || !strings.Contains((*asked)[0], "Is Herdr's app installed on this computer?") {
+		t.Errorf("asked %q", *asked)
+	}
+
+	f, _ = onLinuxWithoutHerdr(t, &yes)
+	if code := f.run(); code != 1 {
+		t.Fatalf("yes: exit %d", code)
+	}
+	f.wantStderr(t, "TODO: herdr-app is not on your login shell's PATH; put it there and run crook setup again")
+
+	f, _ = onLinuxWithoutHerdr(t, nil)
+	if code := f.run(); code != 0 {
+		t.Fatalf("not asked: exit %d", code)
+	}
+	f.wantStdout(t, "the core is all this machine needs")
+}
+
+func TestAMacIsNotAsked(t *testing.T) {
+	f := newFixture(t)
+	f.vars["CROOK_HERDR_APP"] = filepath.Join(t.TempDir(), "none")
+	f.env.Ask = func(q string) bool { t.Errorf("asked %q", q); return true }
+	if code := f.run(); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+}
+
+func TestTerminalAskTakesALineStartingWithYAsYes(t *testing.T) {
+	for in, want := range map[string]bool{"y\n": true, " Yes\n": true, "n\n": false, "\n": false, "": false} {
+		var out bytes.Buffer
+		if got := TerminalAsk(strings.NewReader(in), &out)("Installed?"); got != want {
+			t.Errorf("%q: %v, want %v", in, got, want)
+		}
+		if out.String() != "crook setup: Installed? [y/N] " {
+			t.Errorf("asked %q", out.String())
+		}
 	}
 }
 

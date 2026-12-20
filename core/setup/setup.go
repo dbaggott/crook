@@ -6,6 +6,7 @@
 package setup
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -51,8 +52,11 @@ type Env struct {
 	Runner Runner
 	// HTTP asks the server on localhost whether it is up.
 	HTTP *http.Client
-	Out  io.Writer
-	Err  io.Writer
+	// Ask asks the operator a yes-or-no question, or is nil when setup is
+	// not run where they can answer.
+	Ask func(question string) bool
+	Out io.Writer
+	Err io.Writer
 }
 
 // Result is what a program run by a Runner printed and how it exited.
@@ -81,6 +85,17 @@ func (ExecRunner) Run(ctx context.Context, path string, args ...string) (Result,
 		return res, nil
 	}
 	return res, err
+}
+
+// TerminalAsk asks on out and reads the answer from in, a line that starts
+// with y or Y being a yes, and an empty line or the end of in a no.
+func TerminalAsk(in io.Reader, out io.Writer) func(string) bool {
+	lines := bufio.NewReader(in)
+	return func(question string) bool {
+		fmt.Fprintf(out, "crook setup: %s [y/N] ", question)
+		line, _ := lines.ReadString('\n')
+		return strings.HasPrefix(strings.TrimSpace(strings.ToLower(line)), "y")
+	}
 }
 
 // LoginPath asks the login shell for its PATH. It reads the PATH between
@@ -167,14 +182,14 @@ func (s *run) setUp(ctx context.Context) {
 // setUpHerdr installs the mod, docks it and sets up its banners, where
 // Herdr's app is installed.
 func (s *run) setUpHerdr(ctx context.Context) {
-	app := s.getenv("CROOK_HERDR_APP", "/Applications/Herdr.app")
-	if fi, err := os.Stat(app); err != nil || !fi.IsDir() {
+	app := s.getenv("CROOK_HERDR_APP", s.herdrAppDefault())
+	// The mod runs herdr-app to show an agent from a banner's click.
+	herdrApp, onPath := s.look("herdr-app")
+	if !s.herdrInstalled(app, onPath) {
 		s.say("Herdr is not installed here, so the core is all this machine needs")
 		return
 	}
-	// The mod runs herdr-app to show an agent from a banner's click.
-	herdrApp, ok := s.look("herdr-app")
-	if !ok {
+	if !onPath {
 		s.todo("herdr-app is not on your login shell's PATH; put it there and run crook setup again")
 		return
 	}
@@ -185,6 +200,36 @@ func (s *run) setUpHerdr(ctx context.Context) {
 		s.todo("docking failed: %v; with a Herdr window open, run: %s", err, s.rerun())
 	}
 	bannersFor(s.OS).setUp(ctx, s, app)
+}
+
+// herdrInstalled reports whether Herdr's app is installed, given app, the
+// folder it is installed in by default, and whether herdr-app is on the login
+// shell's PATH. On macOS that is its bundle. On Linux, where it may be
+// installed elsewhere, it is either of those, and failing both, the
+// operator's answer when setup can ask.
+func (s *run) herdrInstalled(app string, onPath bool) bool {
+	if fi, err := os.Stat(app); err == nil && fi.IsDir() {
+		return true
+	}
+	if s.OS == "darwin" {
+		return false
+	}
+	return onPath || s.Ask != nil &&
+		s.Ask(fmt.Sprintf("Herdr's app is not in %s, and herdr-app is not on your login shell's PATH. Is Herdr's app installed on this computer?", app))
+}
+
+// herdrAppDefault is the folder Herdr's app is installed in: its bundle on
+// macOS, and on Linux the folder its installer puts it in, which is there
+// whether or not the installer's herdr-app link is on the login shell's PATH.
+func (s *run) herdrAppDefault() string {
+	if s.OS == "darwin" {
+		return "/Applications/Herdr.app"
+	}
+	return filepath.Join(s.dataHome(), "herdr-app")
+}
+
+func (s *run) dataHome() string {
+	return s.getenv("XDG_DATA_HOME", filepath.Join(s.Home, ".local", "share"))
 }
 
 // rerun is the command that runs this setup again.
@@ -286,7 +331,7 @@ func (s *run) modFolder() (string, error) {
 		}
 		return dir, nil
 	}
-	dir := filepath.Join(s.getenv("XDG_DATA_HOME", filepath.Join(s.Home, ".local", "share")), "crook", "herdr-mod")
+	dir := filepath.Join(s.dataHome(), "crook", "herdr-mod")
 	if err := writeMod(s.Mod, s.Version, dir); err != nil {
 		return "", fmt.Errorf("could not write the mod to %s: %v", dir, err)
 	}

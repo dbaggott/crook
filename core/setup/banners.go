@@ -18,8 +18,11 @@ type bannerBackend interface {
 }
 
 func bannersFor(goos string) bannerBackend {
-	if goos == "darwin" {
+	switch goos {
+	case "darwin":
 		return macNotifier{}
+	case "linux":
+		return crookNotify{}
 	}
 	return noBanners{goos: goos}
 }
@@ -30,6 +33,30 @@ type noBanners struct{ goos string }
 func (b noBanners) setUp(_ context.Context, s *run, _ string) {
 	s.say("banners on %s are not set up yet", b.goos)
 }
+
+// crookNotify is `crook notify`, which posts through the desktop's
+// notification service on the session bus. It is part of crook, so there is
+// nothing to install: setup posts a test notification, which shows whether a
+// notification service answers.
+type crookNotify struct{}
+
+func (crookNotify) setUp(ctx context.Context, s *run, _ string) {
+	res, err := s.Runner.Run(ctx, s.Executable, "notify", "post", "--group", testGroup,
+		"--title", "Crook", "--message", testMessage)
+	switch {
+	case err != nil:
+		s.todo("the test notification failed: %v", err)
+	case res.Code == 0:
+		s.say("posted a test notification")
+	default:
+		s.todo("no banners: %s", strings.TrimSpace(res.Stderr))
+	}
+}
+
+const (
+	testGroup   = "crook-notifier-test"
+	testMessage = "Banners for new inbox cards will look like this."
+)
 
 // macNotifier is ~/Applications/Crook.app, a copy of Homebrew's
 // terminal-notifier.app carrying its own bundle id, name and Herdr's icon,
@@ -72,7 +99,7 @@ func (macNotifier) setUp(ctx context.Context, s *run, herdrApp string) {
 	}
 	s.say("installed %s", app)
 	res, err := s.Runner.Run(ctx, filepath.Join(app, "Contents", "MacOS", "terminal-notifier"),
-		"-title", "Crook", "-message", "Banners for new inbox cards will look like this.", "-group", "crook-notifier-test")
+		"-title", "Crook", "-message", testMessage, "-group", testGroup)
 	switch {
 	case err != nil:
 		s.todo("the test banner failed: %v", err)

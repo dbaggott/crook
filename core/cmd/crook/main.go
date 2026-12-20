@@ -5,6 +5,9 @@
 //	crook act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]...
 //	crook serve
 //	crook setup [--layout <name>] [--dev <dir>] [--serve]
+//	crook notify post --group <group> --title <title> --message <message> [--execute <command>]
+//	crook notify remove <group>
+//	crook notify list
 //	crook version
 package main
 
@@ -27,6 +30,7 @@ import (
 	"github.com/dbaggott/crook/core/github"
 	"github.com/dbaggott/crook/core/herdr"
 	"github.com/dbaggott/crook/core/inbox"
+	"github.com/dbaggott/crook/core/notify"
 	"github.com/dbaggott/crook/core/presence"
 	"github.com/dbaggott/crook/core/push"
 	"github.com/dbaggott/crook/core/serve"
@@ -43,6 +47,9 @@ const usage = `usage:
   crook act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]...
   crook serve
   crook setup [--layout <name>] [--dev <dir>] [--serve]
+  crook notify post --group <group> --title <title> --message <message> [--execute <command>]
+  crook notify remove <group>
+  crook notify list
   crook version
 `
 
@@ -76,6 +83,13 @@ func run(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.
 		return serveCards(ctx, in, args[1:], stderr)
 	case "setup":
 		return setUp(ctx, args[1:], stdout, stderr)
+	case "notify":
+		exe, err := os.Executable()
+		if err != nil {
+			fmt.Fprintf(stderr, "crook notify: %v\n", err)
+			return 1
+		}
+		return notify.Main(ctx, notify.Env{Getenv: os.Getenv, Self: []string{exe, "notify"}, Stdout: stdout, Stderr: stderr}, args[1:])
 	case "version":
 		if len(args) != 1 {
 			fmt.Fprint(stderr, usage)
@@ -236,13 +250,22 @@ func setUp(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return failed(fmt.Errorf("could not read your login shell's PATH: %w", err))
 	}
-	return setup.Run(ctx, setup.Env{
+	env := setup.Env{
 		OS: runtime.GOOS, Getenv: os.Getenv, Home: home, Version: version, Executable: exe,
 		LoginPath: loginPath, Mod: herdrmod.Files, Runner: runner,
 		// Proxy unset: the server is on localhost.
 		HTTP: &http.Client{Transport: &http.Transport{}},
 		Out:  stdout, Err: stderr,
-	}, opts)
+	}
+	if isTerminal(os.Stdin) && isTerminal(os.Stdout) {
+		env.Ask = setup.TerminalAsk(os.Stdin, stdout)
+	}
+	return setup.Run(ctx, env, opts)
+}
+
+func isTerminal(f *os.File) bool {
+	fi, err := f.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
 }
 
 // newPusher returns the pusher of the machine host, which sends nothing

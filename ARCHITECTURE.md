@@ -101,6 +101,7 @@ right whatever an event got wrong.
 | Herdr's labels | `crook`, the agent's, and `crook.hidden`, the dismissed card's id |
 | Server | The registered phones, in a file of their own. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, and whether someone was at the Mac at its last read, all of it a copy it can lose |
 | Herdr mod | Its snoozes, in a value Herdr keeps for it |
+| `crook notify`, on Linux | `$XDG_RUNTIME_DIR/crook/notify/`: a file for each banner posted and not yet closed, an expired one included, named for its group (escaped), holding the notification's id and the pid and bus name of the `crook` process that waits on it, the one process the notification service lets close it. Cleared at logout, with the notifications |
 | Android app | Its machines, their last lists, its snoozes, each with its card, what the operator did not get through, each machine's last presence and when it was heard, the machines removed that have yet to drop the phone, and when the app was last in front, in its saved file; its settings (theme, how each category of card notifies and with which sound, each machine's own of those, what a swipe each way does, how long a swiped or notification snooze lasts, and whether to keep quiet while someone is at a Mac), in a file of their own; its key pair and id; each notification keeps its own card, the time of its event, and whether it was posted quietly |
 
 **What the agents are given**, by dnbg-workflow: the closing line its skills
@@ -164,13 +165,17 @@ cards.
   For half a second after a button appears or moves other than by scrolling, a
   surface ignores presses on it, and the app swipes that start on its card, so
   that a list change does not put another button or card under a press.
-  The Herdr mod reaches the Mac inside the `crook` binary, which embeds the
-  files Herdr loads (`surfaces/herdr-mod/mod.go`): `crook setup`
-  (`core/setup/`) writes them out, stamped with the build's version, links
-  them into Herdr's mods folder and docks the mod, so the Mac's mod and core
-  come from one build. While the stamp and the `crook` beside the mod differ,
-  as after an upgrade not yet followed by `crook setup`, the mod says so above
-  its cards; the stamp decides nothing about cards or compatibility.
+  The Herdr mod reaches the laptop, a Mac or a Linux computer, inside the
+  `crook` binary, which embeds the files Herdr loads
+  (`surfaces/herdr-mod/mod.go`): `crook setup` (`core/setup/`) writes them
+  out, stamped with the build's version, links them into Herdr's mods folder
+  and docks the mod, so the laptop's mod and core come from one build. The
+  mod's banners go through terminal-notifier's Crook.app copy on a Mac and
+  `crook notify` (`core/notify/`) on Linux, which take the same calls, so only
+  the notifier differs; which banners show is the mod's alone. While the stamp
+  and the `crook` beside the mod differ, as after an upgrade not yet followed
+  by `crook setup`, the mod says so above its cards; the stamp decides nothing
+  about cards or compatibility.
 
 ## The contract
 
