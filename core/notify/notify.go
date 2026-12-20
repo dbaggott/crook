@@ -69,7 +69,7 @@ func Main(ctx context.Context, env Env, args []string) int {
 	case "post":
 		return c.post(ctx, args[1:])
 	case "remove":
-		if len(args) != 2 {
+		if len(args) != 2 || args[1] == "" {
 			break
 		}
 		return c.remove(ctx, args[1])
@@ -117,23 +117,11 @@ func (c *cmd) parsePost(args []string) (postArgs, bool) {
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return p, false
 	}
-	if err := checkGroup(p.group); err != nil || p.message == "" {
-		if err == nil {
-			err = errors.New("--message is needed")
-		}
-		fmt.Fprintf(c.Stderr, "crook notify post: %v\n%s", err, usage)
+	if p.group == "" || p.message == "" {
+		fmt.Fprintf(c.Stderr, "crook notify post: --group and --message are needed\n%s", usage)
 		return p, false
 	}
 	return p, true
-}
-
-// checkGroup refuses a group that is not a plain file name in Dir, or that
-// starts with a dot, which Dir's own files do.
-func checkGroup(g string) error {
-	if g == "" || strings.ContainsAny(g, "/\x00") || strings.HasPrefix(g, ".") {
-		return fmt.Errorf("the group %q is not a name without slashes that does not start with a dot", g)
-	}
-	return nil
 }
 
 // post starts the detached copy and waits until it reports. The copy has its
@@ -146,11 +134,7 @@ func (c *cmd) post(ctx context.Context, args []string) int {
 	if _, ok := c.parsePost(args); !ok {
 		return 2
 	}
-	dir, err := Dir(c.Getenv)
-	if err != nil {
-		return c.fail(err)
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if _, err := Dir(c.Getenv); err != nil {
 		return c.fail(err)
 	}
 	r, w, err := os.Pipe()
@@ -226,6 +210,10 @@ func (c *cmd) hold(ctx context.Context, args []string) int {
 		say(fmt.Sprintf("could not watch the notification service: %v", err))
 		return 1
 	}
+	if err := conn.AddMatchSignal(dbus.WithMatchInterface("org.freedesktop.DBus"), dbus.WithMatchMember("NameOwnerChanged"), dbus.WithMatchArg(0, busName)); err != nil {
+		say(fmt.Sprintf("could not watch the notification service: %v", err))
+		return 1
+	}
 	svc := service{conn}
 	markup, err := svc.bodyMarkup(ctx)
 	if err != nil {
@@ -236,81 +224,120 @@ func (c *cmd) hold(ctx context.Context, args []string) int {
 	if markup {
 		body = escapeMarkup(body)
 	}
-	var replaces uint32
-	if rec, ok := readRecord(dir, p.group); ok {
-		replaces = rec.id
-	}
 	var actions []string
 	if p.execute != "" {
 		actions = []string{"default", "Show"}
 	}
+	// Under the lock from reading the group's id to writing the new one, so
+	// that two posts for a group don't both post anew.
+	unlock, err := lock(dir)
+	if err != nil {
+		say(fmt.Sprintf("could not keep the notification's id: %v", err))
+		return 1
+	}
+	var replaces uint32
+	if rec, ok := readRecord(dir, p.group); ok {
+		replaces = rec.id
+	}
 	id, err := svc.notify(ctx, replaces, p.title, body, actions)
 	if err != nil {
+		unlock()
 		say(err.Error())
 		return 1
 	}
 	me := record{id: id, pid: os.Getpid()}
-	if err := writeRecord(dir, p.group, me); err != nil {
+	err = writeRecord(dir, p.group, me)
+	unlock()
+	if err != nil {
 		_ = svc.close(ctx, id)
 		say(fmt.Sprintf("could not keep the notification's id: %v", err))
 		return 1
 	}
+	// Signals are taken only from the service that posted the notification:
+	// one that replaces it starts its ids again.
+	var owner string
+	if err := conn.BusObject().CallWithContext(ctx, "org.freedesktop.DBus.GetNameOwner", 0, busName).Store(&owner); err != nil {
+		_ = deleteRecord(dir, p.group, &me)
+		_ = svc.close(ctx, id)
+		say(fmt.Sprintf("could not tell which process is the notification service: %v", err))
+		return 1
+	}
 	say(postedPrefix + strconv.FormatUint(uint64(id), 10))
+	// From here on the copy ends with its notification: when it closes, when
+	// the service that showed it goes away, or when the session bus does.
+	// Replaced or removed, it leaves the group's file to whoever did that.
+	defer deleteRecord(dir, p.group, &me)
+	var token string
 	for sig := range signals {
-		if len(sig.Body) < 2 {
+		if sig.Name == "org.freedesktop.DBus.NameOwnerChanged" {
+			if len(sig.Body) == 3 && sig.Body[0] == busName && sig.Body[1] == owner {
+				return 0
+			}
+			continue
+		}
+		if sig.Sender != owner || len(sig.Body) < 2 {
 			continue
 		}
 		if sigID, _ := sig.Body[0].(uint32); sigID != id {
 			continue
 		}
 		if rec, ok := readRecord(dir, p.group); !ok || rec != me {
-			// Replaced, or removed.
 			return 0
 		}
 		switch sig.Name {
+		case iface + ".ActivationToken":
+			token, _ = sig.Body[1].(string)
 		case iface + ".ActionInvoked":
 			if action, _ := sig.Body[1].(string); action == "default" && p.execute != "" {
 				click := exec.Command("/bin/sh", "-c", p.execute)
+				// The token lets the program the click starts raise its
+				// window, under a compositor that asks for one.
+				if token != "" {
+					click.Env = append(os.Environ(), "XDG_ACTIVATION_TOKEN="+token, "DESKTOP_STARTUP_ID="+token)
+				}
+				// The copy has nobody to tell that the click failed.
 				_ = click.Run()
 			}
 		case iface + ".NotificationClosed":
-			_ = deleteRecord(dir, p.group, &me)
 			return 0
 		}
 	}
-	// The session bus went away, as at logout.
 	return 0
 }
 
 // remove closes the group's notification, if one is showing.
 func (c *cmd) remove(ctx context.Context, group string) int {
-	if err := checkGroup(group); err != nil {
-		return c.fail(err)
-	}
 	dir, err := Dir(c.Getenv)
 	if err != nil {
 		return c.fail(err)
 	}
 	rec, ok := readRecord(dir, group)
-	if !ok {
-		return 0
+	if ok {
+		conn, err := sessionBus()
+		if err != nil {
+			return c.fail(err)
+		}
+		defer conn.Close()
+		if err := (service{conn}).close(ctx, rec.id); err != nil && !closedAlready(err) {
+			return c.fail(fmt.Errorf("the notification service did not close it: %v", err))
+		}
 	}
-	conn, err := sessionBus()
-	if err != nil {
-		return c.fail(err)
-	}
-	defer conn.Close()
-	svc := service{conn}
-	if _, err := svc.bodyMarkup(ctx); err != nil {
-		return c.fail(err)
-	}
-	// With the service answering, an error here is the one the spec has it
-	// send for a notification that is no longer showing.
-	_ = svc.close(ctx, rec.id)
 	if err := deleteRecord(dir, group, nil); err != nil {
 		return c.fail(err)
 	}
 	return 0
+}
+
+// closedAlready reports whether an error from CloseNotification means the
+// notification is not showing: the service is gone, or, as the spec has it
+// do, it answered that it has no such notification. Only a call that got no
+// answer leaves that open.
+func closedAlready(err error) bool {
+	var e dbus.Error
+	if !errors.As(err, &e) {
+		return false
+	}
+	return e.Name != "org.freedesktop.DBus.Error.NoReply" && e.Name != "org.freedesktop.DBus.Error.Timeout"
 }
 
 // list prints the groups showing in the shape of `terminal-notifier -list
@@ -326,8 +353,10 @@ func (c *cmd) list() int {
 	}
 	fmt.Fprintln(c.Stdout, "GroupID")
 	for _, e := range entries {
-		if checkGroup(e.Name()) == nil {
-			fmt.Fprintln(c.Stdout, e.Name())
+		if g, ok := groupOf(e.Name()); ok {
+			if _, ok := readRecord(dir, g); ok {
+				fmt.Fprintln(c.Stdout, g)
+			}
 		}
 	}
 	return 0

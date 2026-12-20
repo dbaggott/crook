@@ -279,8 +279,8 @@ terminal-notifier or Herdr's icon has changed since, so run it again after
 updating either. Without the notifier, or with its notifications
 not allowed, the inbox posts no banners and says why above its cards.
 
-On Linux, banners go through `crook notify`, which posts to the desktop's
-notification service over the session bus, as Herdr's. Each notification
+On Linux, banners go through `crook notify`, which posts them to the
+desktop's notification service over the session bus, with Herdr's icon. Each notification
 keeps a `crook` process running until it closes, which runs the click and
 lets the mod close the notification later, even after Herdr restarts.
 `crook setup` finds Herdr's app where its installer puts it,

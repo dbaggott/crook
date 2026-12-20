@@ -194,7 +194,11 @@ func (s *run) herdrAppDefault() string {
 	if s.OS == "darwin" {
 		return "/Applications/Herdr.app"
 	}
-	return filepath.Join(s.getenv("XDG_DATA_HOME", filepath.Join(s.Home, ".local", "share")), "herdr-app")
+	return filepath.Join(s.dataHome(), "herdr-app")
+}
+
+func (s *run) dataHome() string {
+	return s.getenv("XDG_DATA_HOME", filepath.Join(s.Home, ".local", "share"))
 }
 
 // rerun is the command that runs this setup again.
@@ -296,7 +300,7 @@ func (s *run) modFolder() (string, error) {
 		}
 		return dir, nil
 	}
-	dir := filepath.Join(s.getenv("XDG_DATA_HOME", filepath.Join(s.Home, ".local", "share")), "crook", "herdr-mod")
+	dir := filepath.Join(s.dataHome(), "crook", "herdr-mod")
 	if err := writeMod(s.Mod, s.Version, dir); err != nil {
 		return "", fmt.Errorf("could not write the mod to %s: %v", dir, err)
 	}

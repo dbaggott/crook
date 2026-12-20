@@ -270,14 +270,25 @@ func TestEveryCommandNeedsTheRuntimeDirectory(t *testing.T) {
 	}
 }
 
-func TestAGroupIsAPlainName(t *testing.T) {
-	for _, g := range []string{"", "a/b", ".lock", ".."} {
-		if _, _, code := crook(t, "post", "--group", g, "--message", "m"); code != 2 {
-			t.Errorf("post --group %q: exit %d, want 2", g, code)
+func TestAGroupIsAnyText(t *testing.T) {
+	privateBus(t)
+	startService(t, &fakeService{})
+	for _, g := range []string{"crook-vps/t8:1:2:x", ".lock", "..", "100%"} {
+		post(t, g, "")
+	}
+	if stdout, _, _ := crook(t, "list"); stdout != "GroupID\n..\n.lock\n100%\ncrook-vps/t8:1:2:x\n" {
+		t.Errorf("list: %q", stdout)
+	}
+	for _, g := range []string{"crook-vps/t8:1:2:x", ".lock", "..", "100%"} {
+		if _, stderr, code := crook(t, "remove", g); code != 0 {
+			t.Errorf("remove %q: exit %d: %s", g, code, stderr)
 		}
-		if _, _, code := crook(t, "remove", g); code != 1 {
-			t.Errorf("remove %q: exit %d, want 1", g, code)
-		}
+	}
+	if stdout, _, _ := crook(t, "list"); stdout != "GroupID\n" {
+		t.Errorf("after removing them all, list: %q", stdout)
+	}
+	if _, _, code := crook(t, "post", "--group", "", "--message", "m"); code != 2 {
+		t.Errorf("post with no group: exit %d, want 2", code)
 	}
 }
 
@@ -387,5 +398,67 @@ func TestAReplacedNotificationsCloseLeavesTheNewFile(t *testing.T) {
 	eventually(t, "the replaced copy exited", func() bool { return exited(first.pid) })
 	if rec, ok := recordOf(t, "crook-a"); !ok || rec != second {
 		t.Errorf("the group's file holds %+v (%v), want %+v", rec, ok, second)
+	}
+}
+
+// A notification service that goes away takes its notifications with it,
+// and the next one may give their ids to others.
+func TestTheServiceGoingAwayEndsTheCopy(t *testing.T) {
+	privateBus(t)
+	f := startService(t, &fakeService{})
+	post(t, "crook-a", "true")
+	rec, _ := recordOf(t, "crook-a")
+	if _, err := f.conn.ReleaseName(busName); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the file is gone and the copy exited", func() bool {
+		_, ok := recordOf(t, "crook-a")
+		return !ok && exited(rec.pid)
+	})
+	if _, stderr, code := crook(t, "remove", "crook-a"); code != 0 {
+		t.Errorf("remove: exit %d: %s", code, stderr)
+	}
+}
+
+func TestAFileWhoseCopyIsGoneIsNotShowing(t *testing.T) {
+	privateBus(t)
+	f := startService(t, &fakeService{})
+	post(t, "crook-a", "true")
+	rec, _ := recordOf(t, "crook-a")
+	if err := syscall.Kill(rec.pid, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the copy exited", func() bool { return exited(rec.pid) })
+	if stdout, _, _ := crook(t, "list"); stdout != "GroupID\n" {
+		t.Errorf("list: %q", stdout)
+	}
+	post(t, "crook-a", "")
+	if p := f.posts()[1]; p.replaces != 0 {
+		t.Errorf("replaced %d, the id of a copy that is gone", p.replaces)
+	}
+	if _, stderr, code := crook(t, "remove", "crook-a"); code != 0 {
+		t.Errorf("remove: exit %d: %s", code, stderr)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.closed) != 1 || f.closed[0] != f.posted[1].id {
+		t.Errorf("closed %v, want only the live one", f.closed)
+	}
+}
+
+func TestPostsForOneGroupAtOnceShowOneNotification(t *testing.T) {
+	privateBus(t)
+	f := startService(t, &fakeService{})
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() { post(t, "crook-a", "") })
+	}
+	wg.Wait()
+	ids := map[uint32]bool{}
+	for _, p := range f.posts() {
+		ids[p.id] = true
+	}
+	if len(ids) != 1 {
+		t.Errorf("%d notifications for one group: %+v", len(ids), f.posts())
 	}
 }
