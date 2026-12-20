@@ -22,7 +22,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 android=$root/surfaces/android
 
 if [ -z "${JAVA_HOME:-}" ] && ! java -version >/dev/null 2>&1; then
-  fail "no JDK: install one and put its java on PATH, or set JAVA_HOME to it"
+  fail "no JDK: run mise install in this checkout, or install one and put its java on PATH or set JAVA_HOME to it"
 fi
 
 # The SDK Gradle builds with: local.properties' sdk.dir, else ANDROID_HOME.
@@ -32,13 +32,13 @@ if [ -f "$android/local.properties" ]; then
 fi
 sdk=${sdk:-${ANDROID_HOME:-}}
 if [ -z "$sdk" ]; then
-  fail "no Android SDK: install one (Android Studio does, or the command-line tools) and set ANDROID_HOME to its folder, or put sdk.dir=<folder> in $android/local.properties"
+  fail "no Android SDK: run mise install in this checkout, which installs one and sets ANDROID_HOME, then sdkmanager --licenses and sdkmanager platform-tools; or set ANDROID_HOME to an SDK you have, or put sdk.dir=<folder> in $android/local.properties"
 fi
 [ -d "$sdk" ] || fail "the Android SDK folder $sdk does not exist: point ANDROID_HOME, or sdk.dir in $android/local.properties, at an installed SDK"
 
 # Gradle's installDebug uses the SDK's adb, so the checks use it too.
 adb=$sdk/platform-tools/adb
-[ -x "$adb" ] || fail "no adb in the Android SDK at $sdk: install its platform-tools (sdkmanager platform-tools, or Android Studio's SDK Manager)"
+[ -x "$adb" ] || fail "no adb in the Android SDK at $sdk: install its platform-tools with sdkmanager --licenses, then sdkmanager platform-tools (mise puts sdkmanager on PATH), or with Android Studio's SDK Manager"
 
 # `adb devices` prints a header, then one "<serial><tab><state>" line each.
 devices=$("$adb" devices | awk -F'\t' 'NF == 2')

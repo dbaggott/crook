@@ -64,7 +64,7 @@ adb -s $1 shell monkey -p app.dnbg.crook.debug -c android.intent.category.LAUNCH
   device phone1 device
   run_dev
   [ "$status" -eq 1 ]
-  [[ "$output" == *"no JDK"*"JAVA_HOME"* ]]
+  [[ "$output" == *"no JDK"*"mise install"*"JAVA_HOME"* ]]
   [ ! -e "$D/calls" ]
 }
 
@@ -82,7 +82,7 @@ adb -s $1 shell monkey -p app.dnbg.crook.debug -c android.intent.category.LAUNCH
   device phone1 device
   run_dev
   [ "$status" -eq 1 ]
-  [[ "$output" == *"no Android SDK"*"ANDROID_HOME"*"sdk.dir"* ]]
+  [[ "$output" == *"no Android SDK"*"mise install"*"sdkmanager platform-tools"*"sdk.dir"* ]]
   [ ! -e "$D/calls" ]
 }
 
@@ -108,7 +108,7 @@ adb -s $1 shell monkey -p app.dnbg.crook.debug -c android.intent.category.LAUNCH
   device phone1 device
   run_dev
   [ "$status" -eq 1 ]
-  [[ "$output" == *"no adb in the Android SDK at $T/sdk"*"platform-tools"* ]]
+  [[ "$output" == *"no adb in the Android SDK at $T/sdk"*"sdkmanager platform-tools"* ]]
   [ ! -e "$D/calls" ]
 }
 

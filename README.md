@@ -423,8 +423,17 @@ and `ls` output against the schemas. The mod's tests run its item handling,
 which imports nothing from Herdr, against the same examples.
 
 The Android app needs a JDK, and the Android SDK in the folder `ANDROID_HOME`
-names, or `sdk.dir` in `surfaces/android/local.properties`. Its tests run on
-the JDK, with no phone or emulator, and read the same examples.
+names, or `sdk.dir` in `surfaces/android/local.properties`.
+[`mise.toml`](mise.toml) pins both: run `mise install` in the checkout, then
+once, for the SDK's licenses and `adb`:
+
+```bash
+sdkmanager --licenses
+sdkmanager platform-tools
+```
+
+The app's tests run on the JDK, with no phone or emulator, and read the same
+examples.
 `scripts/android-dev.sh` builds the debug app, installs it beside a released
 one on the phone connected over USB or wireless debugging, and opens it. It
 first checks for the JDK, the SDK, the SDK's `platform-tools/adb` and a ready

@@ -1,0 +1,6 @@
+# The Android app's toolchain. The JDK is the one CI's android job sets up in
+# .github/workflows/ci.yml; android-sdk installs the SDK's command-line tools
+# and sets ANDROID_HOME to them.
+[tools]
+java = "temurin-25"
+android-sdk = "24.0"
