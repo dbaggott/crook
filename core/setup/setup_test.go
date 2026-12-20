@@ -36,8 +36,11 @@ type fixture struct {
 	loaded, noBootstrap bool
 	// What tailscale status --json and tailscale serve status --json print.
 	tailnet, served string
-	calls           []string
-	out, err        bytes.Buffer
+	// How `crook notify post` exits, on Linux.
+	notifyCode   int
+	notifyStderr string
+	calls        []string
+	out, err     bytes.Buffer
 }
 
 var mod = fstest.MapFS{
@@ -121,6 +124,8 @@ func (f *fixture) Run(_ context.Context, path string, args ...string) (Result, e
 		return Result{Stdout: filepath.Dir(f.notifierSrc) + "\n"}, nil
 	case "terminal-notifier":
 		return Result{Code: f.bannerCode}, nil
+	case "crook":
+		return Result{Code: f.notifyCode, Stderr: f.notifyStderr}, nil
 	case "codesign":
 		return Result{Code: f.codesignCode, Stderr: "codesign failed"}, nil
 	case "launchctl":
@@ -506,14 +511,77 @@ func TestTheNotifierIsMadeAgainOnlyWhenItsSourcesChange(t *testing.T) {
 
 func TestBannersElsewhereAreNotSetUpYet(t *testing.T) {
 	f := newFixture(t)
-	f.env.OS = "linux"
+	f.env.OS = "freebsd"
 	if code := f.run(); code != 0 {
 		t.Fatalf("exit %d", code)
 	}
-	f.wantStdout(t, "banners on linux are not set up yet")
+	f.wantStdout(t, "banners on freebsd are not set up yet")
+	if slices.ContainsFunc(f.calls, func(c string) bool { return strings.HasPrefix(c, "brew") }) {
+		t.Errorf("asked brew on freebsd: %q", f.calls)
+	}
+}
+
+// linux makes the fixture a Linux machine with Herdr's app where its
+// installer puts it.
+func (f *fixture) linux() {
+	f.env.OS = "linux"
+	delete(f.vars, "CROOK_HERDR_APP")
+	if err := os.MkdirAll(filepath.Join(f.env.Home, ".local", "share", "herdr-app"), 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func TestSetupOnLinuxInstallsDocksAndPostsATestNotification(t *testing.T) {
+	f := newFixture(t)
+	f.linux()
+	if code := f.run(); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if want := filepath.Join(f.env.Home, ".local", "share", "crook", "herdr-mod"); f.link() != want {
+		t.Errorf("link -> %q, want %q", f.link(), want)
+	}
+	if n := modsIn(f.layout("crook")); n != 2 {
+		t.Errorf("%d blocks show the mod, want 2", n)
+	}
+	if !slices.Contains(f.calls, "crook notify post --group crook-notifier-test --title Crook --message Banners for new inbox cards will look like this.") {
+		t.Errorf("no test notification in %q", f.calls)
+	}
+	f.wantStdout(t, "posted a test notification")
 	if slices.ContainsFunc(f.calls, func(c string) bool { return strings.HasPrefix(c, "brew") }) {
 		t.Errorf("asked brew on linux: %q", f.calls)
 	}
+}
+
+func TestOnLinuxWithoutANotificationServiceBannersAreLeft(t *testing.T) {
+	f := newFixture(t)
+	f.linux()
+	f.notifyCode = 1
+	f.notifyStderr = "crook notify: no notification service answers on the session bus (ServiceUnknown); notifications need the desktop's notification daemon\n"
+	if code := f.run(); code != 1 {
+		t.Fatalf("exit %d", code)
+	}
+	f.wantStderr(t, "TODO: no banners: crook notify: no notification service answers on the session bus")
+	if n := modsIn(f.layout("crook")); n != 2 {
+		t.Errorf("%d blocks show the mod, want 2", n)
+	}
+}
+
+func TestOnLinuxHerdrsAppIsFoundWhereItsInstallerPutsIt(t *testing.T) {
+	f := newFixture(t)
+	f.linux()
+	os.Remove(filepath.Join(f.bin, "herdr-app"))
+	if code := f.run(); code != 1 {
+		t.Fatalf("exit %d", code)
+	}
+	f.wantStderr(t, "TODO: herdr-app is not on your login shell's PATH")
+
+	f = newFixture(t)
+	f.linux()
+	f.vars["XDG_DATA_HOME"] = t.TempDir()
+	if code := f.run(); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	f.wantStdout(t, "the core is all this machine needs")
 }
 
 func TestNoMessageNamesAScriptOrACheckout(t *testing.T) {

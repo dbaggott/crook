@@ -167,7 +167,7 @@ func (s *run) setUp(ctx context.Context) {
 // setUpHerdr installs the mod, docks it and sets up its banners, where
 // Herdr's app is installed.
 func (s *run) setUpHerdr(ctx context.Context) {
-	app := s.getenv("CROOK_HERDR_APP", "/Applications/Herdr.app")
+	app := s.getenv("CROOK_HERDR_APP", s.herdrAppDefault())
 	if fi, err := os.Stat(app); err != nil || !fi.IsDir() {
 		s.say("Herdr is not installed here, so the core is all this machine needs")
 		return
@@ -185,6 +185,16 @@ func (s *run) setUpHerdr(ctx context.Context) {
 		s.todo("docking failed: %v; with a Herdr window open, run: %s", err, s.rerun())
 	}
 	bannersFor(s.OS).setUp(ctx, s, app)
+}
+
+// herdrAppDefault is the folder Herdr's app is installed in: its bundle on
+// macOS, and on Linux the folder its installer puts it in, which is there
+// whether or not the installer's herdr-app link is on the login shell's PATH.
+func (s *run) herdrAppDefault() string {
+	if s.OS == "darwin" {
+		return "/Applications/Herdr.app"
+	}
+	return filepath.Join(s.getenv("XDG_DATA_HOME", filepath.Join(s.Home, ".local", "share")), "herdr-app")
 }
 
 // rerun is the command that runs this setup again.

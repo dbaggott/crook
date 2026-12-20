@@ -10,7 +10,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardsLeft, categoryColor, categoryOf, confirms, dismissUnsent, filledIn, leftUnsent, listPlaces, liveSettled, liveSnoozes, machineKey, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk, notifierFailure, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, pressEnded, pressStarted, pruneMarks, sendOf, SETTLE_MS, settledBy, settledDue, settles, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, statusColor, subjectLine, subjectRef, takesChoices, textMarkdown, toCards, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardsLeft, categoryColor, categoryOf, confirms, dismissUnsent, filledIn, leftUnsent, listPlaces, liveSettled, liveSnoozes, machineKey, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk, notifierFor, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, pressEnded, pressStarted, pruneMarks, sendOf, SETTLE_MS, settledBy, settledDue, settles, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, statusColor, subjectLine, subjectRef, takesChoices, textMarkdown, toCards, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -25,7 +25,6 @@ const CARD_PAD = 10;
 // Herdr started from the Dock runs programs with the login shell's PATH, not
 // an interactive shell's.
 const NOT_STARTED_HINT = "If crook is not installed there, install it there with brew or the curl installer, as crook's README says.";
-const NOTIFIER_MISSING = "No banners: the notifier is not installed. Run crook setup.";
 // The version `crook setup` stamped into the mod it wrote; a mod linked with
 // --dev has none.
 const STAMP_FILE = "mods/crook/version";
@@ -120,7 +119,7 @@ export default class Inbox extends View {
     this.seen = null;
     this.fetching = false;
     this.again = false;
-    // Banners: the inbox's in Notification Center, read on the first fetch
+    // Banners: the inbox's showing, read on the first fetch
     // and kept as they are posted and removed; the card keys accounted for;
     // the one queue every notifier run goes through, so a remove never
     // overtakes its post; and the line, if any, saying why banners fail.
@@ -128,7 +127,7 @@ export default class Inbox extends View {
     this.bannerSeen = new Set();
     this.notifierQueue = Promise.resolve();
     this.notifierError = null;
-    this.notifier = `${home()}/Applications/Crook.app/Contents/MacOS/terminal-notifier`;
+    this.notifier = notifierFor(process.platform, home());
     this.herdrApp = undefined;
     // The stamp, and what `crook version` last printed on this computer.
     this.stamp = null;
@@ -231,17 +230,17 @@ export default class Inbox extends View {
     this.notifierQueue = this.notifierQueue.then(async () => {
       try {
         if (this.delivered === null) {
-          const r = await this.runNotifier(["-list", "ALL"]);
+          const r = await this.runNotifier(this.notifier.list);
           if (r) this.delivered = parseBannerList(r.stdout);
         }
         const plan = bannerPlan({ delivered: this.delivered ?? new Set(), seen: this.bannerSeen, keys: [...byKey.keys()], seed, active });
         this.bannerSeen = plan.seen;
         for (const group of plan.remove) {
-          if (await this.runNotifier(["-remove", group])) this.delivered.delete(group);
+          if (await this.runNotifier(this.notifier.remove(group))) this.delivered.delete(group);
         }
         for (const key of plan.post) {
           const card = byKey.get(key);
-          if (await this.runNotifier(bannerArgs(card, await this.clickCommand(card)))) this.delivered?.add(bannerGroup(key));
+          if (await this.runNotifier(this.notifier.post(card, await this.clickCommand(card)))) this.delivered?.add(bannerGroup(key));
         }
       } catch (e) {
         this.notifierError = String(e?.message ?? e);
@@ -278,12 +277,12 @@ export default class Inbox extends View {
   async runNotifier(args) {
     let r;
     try {
-      r = await exec(this.notifier, args);
+      r = await exec(this.notifier.command, args);
     } catch {
-      this.notifierError = NOTIFIER_MISSING;
+      this.notifierError = this.notifier.missing;
       return null;
     }
-    this.notifierError = notifierFailure(r);
+    this.notifierError = this.notifier.failure(r);
     return this.notifierError === null ? r : null;
   }
 
@@ -293,7 +292,7 @@ export default class Inbox extends View {
   async clickCommand(card) {
     if (!this.herdrApp) {
       try {
-        const r = await exec("/usr/bin/which", ["herdr-app"]);
+        const r = await exec("/bin/sh", ["-c", "command -v herdr-app"]);
         this.herdrApp = r.code === 0 ? r.stdout.trim() : null;
       } catch {
         this.herdrApp = null;

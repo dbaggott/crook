@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   aboveKey, actArgs, actionWeight, actOutcome, agentMachines, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardsLeft, CATEGORIES, categoryColor, categoryOf, confirms, dismissUnsent, filledIn, leftUnsent, listPlaces, liveSettled, liveSnoozes, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
-  notifierFailure, notifierValue, openAction, orderActions, sendOf, part, pressEnded, pressStarted, pruneMarks, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, settles, showShellCommand, SNOOZE_LENGTHS, snoozeFor, statusColor, subjectRef, takesChoices, textMarkdown, toCards, TURN_DELAY_MS, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine,
+  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, pressEnded, pressStarted, pruneMarks, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, settles, showShellCommand, SNOOZE_LENGTHS, snoozeFor, statusColor, subjectRef, takesChoices, textMarkdown, toCards, TURN_DELAY_MS, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine,
 } from "../inbox.js";
 
 const examples = fileURLToPath(new URL("../../../protocol/examples/", import.meta.url));
@@ -398,6 +398,40 @@ test("a banner shows the agent, where it runs and the first ask's first line, un
 test("a banner's click shows the terminal through herdr-app, quoted for the shell", () => {
   assert.equal(showShellCommand("/opt/h a/herdr-app", "agent.focus", "vps/t'8"),
     `'/opt/h a/herdr-app' 'do' 'agent.focus' '{"terminal":"vps/t'\\''8"}'`);
+});
+
+test("on Linux a banner is crook notify's, with where the agent runs as the message's first line", () => {
+  const c = toCards([{ machine: "vps", items: parseItemList(read("item-list.json")) }])[0];
+  const card = { ...c, item: { ...c.item, agent: { ...c.item.agent, title: "[bot] fix" }, asks: [{ kind: "question", text: "Merge?\nmore" }] } };
+  assert.deepEqual(notifyArgs(card, "click"), ["notify", "post", "--group", bannerGroup(c.key), "--title", "[bot] fix",
+    "--message", `${c.item.agent.where}\nMerge?`, "--execute", "click"]);
+  const nowhere = { ...card, item: { ...card.item, agent: { ...card.item.agent, where: "" } } };
+  assert.deepEqual(notifyArgs(nowhere, null), ["notify", "post", "--group", bannerGroup(c.key), "--title", "[bot] fix", "--message", "Merge?"]);
+});
+
+test("the notifier is crook notify on Linux and the Crook.app copy of terminal-notifier on a Mac", () => {
+  const linux = notifierFor("linux", "/home/me");
+  assert.equal(linux.command, "crook");
+  assert.deepEqual(linux.list, ["notify", "list"]);
+  assert.deepEqual(linux.remove("crook-x"), ["notify", "remove", "crook-x"]);
+  assert.equal(linux.post, notifyArgs);
+  assert.equal(linux.failure({ code: 0, stderr: "" }), null);
+  assert.equal(linux.failure({ code: 1, stderr: "crook notify: no notification service answers\n" }), "crook notify: no notification service answers");
+  assert.equal(linux.failure({ code: 1, stderr: "" }), "crook notify exited 1");
+  assert.match(linux.missing, /curl installer/);
+
+  const mac = notifierFor("darwin", "/Users/me");
+  assert.equal(mac.command, "/Users/me/Applications/Crook.app/Contents/MacOS/terminal-notifier");
+  assert.deepEqual(mac.list, ["-list", "ALL"]);
+  assert.deepEqual(mac.remove("crook-x"), ["-remove", "crook-x"]);
+  assert.equal(mac.post, bannerArgs);
+  assert.equal(mac.failure, notifierFailure);
+  assert.match(mac.missing, /Run crook setup/);
+});
+
+test("crook notify list is read as terminal-notifier's list is", () => {
+  assert.deepEqual([...parseBannerList(`GroupID\n${bannerGroup("vps/t8:1:2:x")}\n`)], [bannerGroup("vps/t8:1:2:x")]);
+  assert.equal(parseBannerList("GroupID\n").size, 0);
 });
 
 test("a refused notifier says to allow it, another failure says what it printed", () => {

@@ -397,7 +397,7 @@ export function parseBannerList(stdout) {
 }
 
 // Which banners to post and which to remove after a fetch. `delivered` is the
-// inbox's banners in Notification Center; `seen` is the card keys already
+// inbox's banners showing; `seen` is the card keys already
 // accounted for; `keys` are the cards now; `seed` is the cards of machines
 // answering for the first time since the mod started, or since they last had
 // no agent; `active` is whether Herdr is the active app. A card new to `seen`
@@ -431,21 +431,67 @@ export function showShellCommand(herdrApp, command, terminal) {
   return [herdrApp, "do", command, JSON.stringify({ terminal })].map(shellQuote).join(" ");
 }
 
-// The terminal-notifier argv for a card's banner: the agent as title, where
-// it runs as subtitle, and as message the first line of its first ask and how
-// many more there are. `click` is the shell command a click runs, or null when
-// there is none; a click activates Herdr either way.
-export function bannerArgs(card, click) {
+// What a card's banner says: the agent as title, where it runs as subtitle,
+// and as message the first line of its first ask and how many more there
+// are.
+export function bannerText(card) {
   const { agent, asks: [ask, ...more] } = card.item;
+  return {
+    title: agent.title || agent.address,
+    subtitle: agent.where,
+    message: (ask.text.split("\n")[0] || ask.kind) + (more.length ? ` (+${more.length} more)` : ""),
+  };
+}
+
+// The terminal-notifier argv for a card's banner. `click` is the shell
+// command a click runs, or null when there is none; a click activates Herdr
+// either way.
+export function bannerArgs(card, click) {
+  const { title, subtitle, message } = bannerText(card);
   const args = [
-    "-title", agent.title || agent.address,
-    "-message", (ask.text.split("\n")[0] || ask.kind) + (more.length ? ` (+${more.length} more)` : ""),
+    "-title", title,
+    "-message", message,
     "-group", bannerGroup(card.key),
     "-activate", "dev.herdr.app",
   ];
-  if (agent.where) args.push("-subtitle", agent.where);
+  if (subtitle) args.push("-subtitle", subtitle);
   if (click) args.push("-execute", click);
   return args.map((v, i) => (i % 2 ? notifierValue(v) : v));
+}
+
+// The `crook notify` argv for a card's banner. A desktop notification has no
+// subtitle, so where the agent runs is the message's first line.
+export function notifyArgs(card, click) {
+  const { title, subtitle, message } = bannerText(card);
+  const args = ["notify", "post", "--group", bannerGroup(card.key), "--title", title, "--message", subtitle ? `${subtitle}\n${message}` : message];
+  if (click) args.push("--execute", click);
+  return args;
+}
+
+// The notifier the banners go through on the OS `platform` names, as
+// process.platform does, given the home folder: `crook notify` on Linux, and
+// the Crook.app copy of terminal-notifier on a Mac. Each takes the same
+// calls, by group, and lists in the shape parseBannerList reads. `missing` is
+// the line above the cards when the notifier can't be started.
+export function notifierFor(platform, home) {
+  if (platform === "linux") {
+    return {
+      command: "crook",
+      list: ["notify", "list"],
+      remove: (group) => ["notify", "remove", group],
+      post: notifyArgs,
+      failure: ({ code, stderr }) => (code === 0 ? null : stderr.trim() || `crook notify exited ${code}`),
+      missing: "No banners: crook could not be started. Install it with the curl installer, as crook's README says.",
+    };
+  }
+  return {
+    command: `${home}/Applications/Crook.app/Contents/MacOS/terminal-notifier`,
+    list: ["-list", "ALL"],
+    remove: (group) => ["-remove", group],
+    post: bannerArgs,
+    failure: notifierFailure,
+    missing: "No banners: the notifier is not installed. Run crook setup.",
+  };
 }
 
 // What a notifier run that failed means for the operator, as a line for the
