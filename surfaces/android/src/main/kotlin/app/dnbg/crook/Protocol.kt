@@ -37,6 +37,21 @@ data class Item(
     val source: String,
     /** A blocked card whose screen could not be read, which may be any prompt of its agent. */
     val unread: Boolean = false,
+    /** What the core read of the agent to decide the card, from a crook that sends it. */
+    val debug: Debug? = null,
+)
+
+/** What the core read of an agent to decide its card, for the operator to look into. Nothing decides by it. */
+@Serializable
+data class Debug(
+    /** The terminal's foreground pid, and Herdr's turn. */
+    val pid: Int,
+    val turn: Long,
+    /** Herdr's status message. */
+    val message: String? = null,
+    /** The agent's `crook` label as read, and why it was refused. */
+    val label: String? = null,
+    val labelError: String? = null,
 )
 
 /** Whether it is a blocked agent's card, which answers a prompt on its screen. */
