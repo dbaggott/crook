@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 3.1.0 — 2026-12-20
+
+- In the Android app, the inbox is covered while the app connects to the machines whose cards it expects, after a moment, with a line saying how each machine is doing and a "Show cards now" button, so an empty or stale inbox no longer looks final. Tapping a notification now always opens the app on the Inbox tab.
+
 ## 3.0.1 — 2026-12-20
 
 - In the Android app, an event that says an agent moved on takes its card out of the inbox even while the app is in the background, so opening the app from a notification no longer shows cards whose agents finished or moved on hours ago until the list is read again. The event's new card still arrives with that read.
