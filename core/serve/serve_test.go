@@ -90,7 +90,7 @@ func (f *fakeHC) Run(ctx context.Context, args ...string) ([]byte, error) {
 			"address": args[3], "turn": 1, "foreground": map[string]int{"pid": 7},
 			"status": map[string]string{"app": "codex", "state": "idle"},
 			"labels": map[string]string{
-				"crook":        `{"version":3,"writer":"w","pid":7,"turn":1,"ended":true,"asks":[` + asks + `]}`,
+				"crook":        `{"version":4,"writer":"w","time":1766246400000,"pid":7,"turn":1,"ended":true,"asks":[` + asks + `]}`,
 				"crook.hidden": f.hidden[args[3]],
 			},
 		})

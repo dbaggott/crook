@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -143,18 +144,23 @@ func (in *Inbox) TerminalItem(ctx context.Context, t herdr.Terminal) (Item, bool
 	if state == labelStarted || state == labelEnded {
 		turn = WriterTurn(l.Turn)
 	}
+	made := func(c card) (Item, bool) {
+		it := in.item(t, turn, c)
+		it.Debug = debugOf(t, labelErr)
+		return it, true
+	}
 	switch s := t.Status.State; {
 	case s == StateBlocked:
-		return in.item(t, turn, in.blockedCard(ctx, t, l.Prompt)), true
+		return made(in.blockedCard(ctx, t, l.Prompt))
 	case s == StateError && state == labelEnded && hasAsk(l.Asks, KindLimited):
 		// Only the writer knows the failure was the usage limit.
-		return in.item(t, turn, askCard(l)), true
+		return made(askCard(l))
 	case s == StateError:
-		return in.item(t, turn, errorCard(t.Status.Msg)), true
+		return made(errorCard(t.Status.Msg))
 	case state == labelEnded && len(l.Asks) > 0:
 		c := askCard(l)
 		c.finished = hasAsk(l.Asks, KindDone)
-		return in.item(t, turn, c), true
+		return made(c)
 	case state == labelEnded:
 		return Item{}, false
 	case s != StateDone && s != StateIdle:
@@ -168,7 +174,17 @@ func (in *Inbox) TerminalItem(ctx context.Context, t herdr.Terminal) (Item, bool
 	// A started or invalid label is the contract's: a turn that was cut off,
 	// or a writer of another version, may still owe work.
 	c.finished = state == labelMissing
-	return in.item(t, turn, c), true
+	return made(c)
+}
+
+// debugOf is what was read of t, which has a status, to decide its card,
+// with labelErr, the validation error of its label.
+func debugOf(t herdr.Terminal, labelErr error) *Debug {
+	d := &Debug{Pid: t.Pid(), Turn: t.Turn, Message: t.Status.Msg, Label: t.Labels[LabelKey]}
+	if labelErr != nil {
+		d.LabelError = labelErr.Error()
+	}
+	return d
 }
 
 // hasAsk reports whether asks has one of kind.
@@ -230,10 +246,15 @@ func errorCard(msg string) card {
 }
 
 // fallbackCard is the card of an agent that stopped without declaring its
-// next steps, with its label's validation error when the label was invalid.
+// next steps, with why its label could not be read when it was invalid: which
+// side to update for a label of another version, or its validation error.
 func fallbackCard(labelErr error) card {
 	text := "The agent stopped without declaring its next steps."
-	if labelErr != nil {
+	var version *VersionError
+	switch {
+	case errors.As(labelErr, &version):
+		text += " " + version.Error()
+	case labelErr != nil:
 		text += " Its " + LabelKey + " label is not valid: " + labelErr.Error()
 	}
 	return statusCard(KindStopped, text, nil)

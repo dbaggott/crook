@@ -216,6 +216,11 @@ ran a turn in. So an agent without the contract, just started in such a
 terminal, gets the fallback card before its first turn ends, which dismissing
 it hides until then. In a new terminal it gets none.
 
+Every card also carries what the core read of its agent to decide it: the
+terminal's pid, Herdr's turn and status message, and the `crook` label as
+written, with why it was refused. A surface shows it when the operator asks,
+for a card that is not what they expect, and nothing decides by it.
+
 A card holds one ask or more. The cards, with the ask kind each carries:
 
 - **A turn's card** holds the turn's asks, in the label's order, each
@@ -243,8 +248,9 @@ A card holds one ask or more. The cards, with the ask kind each carries:
   a turn that ended with a `limited` ask: Claude Code reports a stop at the
   usage limit as an error, and the writer, not Herdr, knows it was the limit.
 - **The fallback card**, `stopped`, says the agent stopped without declaring next steps,
-  plus the label's validation error when the label was invalid. It shows no
-  screen text.
+  plus, when the label was invalid, which side to update when it is of
+  another version, older or newer than the core's, or its validation error
+  otherwise. It shows no screen text.
 
 One function builds every card's buttons, from its source, its asks' kinds and
 subjects, and whether a merge ask names a head. A card has its own

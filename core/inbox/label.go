@@ -33,26 +33,43 @@ var labelID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 // headSHA is the schema's pattern for an ask's head.
 var headSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
+// maxTime is the schema's maximum for time, as for turn.
+const maxTime = 1<<53 - 1
+
 // ParseLabel decodes and validates a `crook` value against
 // protocol/label.schema.json; the tests hold the two to the same cases.
+// A label of another version is a *VersionError.
 func ParseLabel(value string) (Label, error) {
+	var l Label
+	// Before the fields are held to this version's, which another version's
+	// need not have.
+	if err := sameVersion(value); err != nil {
+		return l, err
+	}
 	// number reads the raw fields; nil tells a missing one.
 	var wire struct {
 		Version json.RawMessage `json:"version"`
 		Writer  string          `json:"writer"`
+		Time    json.RawMessage `json:"time"`
 		Pid     json.RawMessage `json:"pid"`
 		Turn    json.RawMessage `json:"turn"`
 		Ended   json.RawMessage `json:"ended"`
 		Asks    []wireAsk       `json:"asks"`
 		Prompt  json.RawMessage `json:"prompt"`
 	}
-	var l Label
 	if err := decode(value, &wire); err != nil {
 		return l, err
 	}
 	pid, err := writtenFor(wire.Version, wire.Pid)
 	if err != nil {
 		return l, err
+	}
+	written, err := number("time", wire.Time)
+	if err != nil {
+		return l, err
+	}
+	if !written.IsInt() || written.Sign() <= 0 || written.Cmp(big.NewRat(maxTime, 1)) > 0 {
+		return l, fmt.Errorf("time %s is not an integer from 1 to %d", wire.Time, maxTime)
 	}
 	turn, err := number("turn", wire.Turn)
 	if err != nil {
@@ -68,7 +85,7 @@ func ParseLabel(value string) (Label, error) {
 	if err := json.Unmarshal(wire.Ended, &ended); err != nil || string(wire.Ended) == "null" {
 		return l, fmt.Errorf("ended %s is not true or false", wire.Ended)
 	}
-	l = Label{Version: LabelVersion, Writer: wire.Writer, Pid: pid, Turn: turn.Num().Uint64(), Ended: ended}
+	l = Label{Version: LabelVersion, Writer: wire.Writer, Time: written.Num().Int64(), Pid: pid, Turn: turn.Num().Uint64(), Ended: ended}
 	if l.Writer == "" {
 		return l, errors.New("writer is empty")
 	}
@@ -173,15 +190,57 @@ func decode(value string, wire any) error {
 	return nil
 }
 
+// VersionError is a label written for another version of the contract than
+// LabelVersion, the one this crook reads.
+type VersionError struct {
+	// Version is the label's, and Writer its writer, when it names one.
+	Version int64
+	Writer  string
+}
+
+// Error says which side to update: the writer's hooks when they write an
+// older version, and crook when they write a newer one.
+func (e *VersionError) Error() string {
+	hooks := "Its hooks"
+	if e.Writer != "" {
+		hooks += " (" + e.Writer + ")"
+	}
+	if e.Version < LabelVersion {
+		return hooks + " write an older version of the crook contract than this crook reads: update them."
+	}
+	return hooks + " write a newer version of the crook contract than this crook reads: update crook on this machine with crook self-upgrade."
+}
+
+// sameVersion checks that value is a label of LabelVersion, as far as its
+// version and writer can be read without its other fields. A version that is
+// not a whole number is no other version's, and is left for ParseLabel to
+// refuse.
+func sameVersion(value string) error {
+	var head struct {
+		Version json.RawMessage `json:"version"`
+		Writer  any             `json:"writer"`
+	}
+	if json.Unmarshal([]byte(value), &head) != nil || head.Version == nil {
+		return nil
+	}
+	v, err := number("version", head.Version)
+	if err != nil || !v.IsInt() || !v.Num().IsInt64() || v.Num().Int64() == LabelVersion {
+		return nil
+	}
+	writer, _ := head.Writer.(string)
+	return &VersionError{Version: v.Num().Int64(), Writer: writer}
+}
+
 // writtenFor checks a label's version, which must be LabelVersion, and
-// returns the pid it was written for.
+// returns the pid it was written for. A whole version that is not
+// LabelVersion was refused already, by sameVersion.
 func writtenFor(version, pid json.RawMessage) (int, error) {
 	v, err := number("version", version)
 	if err != nil {
 		return 0, err
 	}
 	if v.Cmp(big.NewRat(LabelVersion, 1)) != 0 {
-		return 0, fmt.Errorf("version %s, want %d", version, LabelVersion)
+		return 0, fmt.Errorf("version %s is not %d", version, LabelVersion)
 	}
 	p, err := number("pid", pid)
 	if err != nil {

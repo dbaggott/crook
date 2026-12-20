@@ -16,7 +16,7 @@ const ProtocolVersion = 3
 
 // LabelVersion is the version of the `crook` label, which is the contract's
 // version: a change to any part of the label changes it.
-const LabelVersion = 3
+const LabelVersion = 4
 
 // ItemList is what `crook ls --json` prints and the server answers.
 type ItemList struct {
@@ -44,12 +44,29 @@ type Item struct {
 	// Unread marks a blocked agent's card whose screen could not be read, so it
 	// may be any of the agent's prompts.
 	Unread bool `json:"unread,omitempty"`
+	// Debug is what the core read of the agent to decide the card.
+	Debug *Debug `json:"debug,omitempty"`
 
 	// picker is the picker whose options are the ask's actions, if any.
 	picker *Picker
 	// prompt are the questions of the prompt the card answers as a whole, in
 	// the order of its asks, if it does.
 	prompt []PromptQuestion
+}
+
+// Debug is what the core read of an agent to decide its card, shown to the
+// operator looking into a card that is not what they expect. No decision
+// reads it.
+type Debug struct {
+	// Pid is the terminal's foreground pid, and Turn Herdr's turn.
+	Pid  int    `json:"pid"`
+	Turn uint64 `json:"turn"`
+	// Message is Herdr's status message.
+	Message string `json:"message,omitempty"`
+	// Label is the agent's `crook` label as read, also when it is not valid or
+	// is another pid's, and LabelError why it is not valid.
+	Label      string `json:"label,omitempty"`
+	LabelError string `json:"labelError,omitempty"`
 }
 
 // Agent is the terminal an item belongs to.
@@ -156,6 +173,8 @@ type Target struct {
 type Label struct {
 	Version int    `json:"version"`
 	Writer  string `json:"writer"`
+	// Time is when the writer wrote the label, in Unix milliseconds.
+	Time int64 `json:"time"`
 	// Pid is the terminal's foreground pid when the writer wrote the label:
 	// the agent's process. A label with another pid is another agent's.
 	Pid int `json:"pid"`
