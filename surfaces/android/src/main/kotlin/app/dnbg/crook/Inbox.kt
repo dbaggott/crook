@@ -317,11 +317,13 @@ data class Machine(
     private fun forget(item: Item, ask: Ask?, action: Action) =
         copy(unsent = unsent.filterNot { it.on == item.id && it.isFor(ask, action) && it.reason == null })
 
+    /** The machine with what the operator filled in on [item] kept: on the card while it is listed, and otherwise among what is [left], as when an event took the card away while its press ran. */
     private fun keep(item: Item, ask: Ask?, action: Action, text: String?, answers: List<Given>, reason: String?): Machine {
         val earlier = unsent.find { it.on == item.id && it.isFor(ask, action) }
         val number = earlier?.number ?: ((unsent.maxOfOrNull { it.number } ?: 0) + 1)
+        val on = item.id.takeIf { id -> items.any { it.id == id } }
         // Text that may have reached the agent keeps its warning while the operator edits it.
-        val kept = Unsent(number, agentTitle(item.agent), ask?.key, action.id, action.label, text, answers, reason, item.id, earlier?.mayHaveArrived == true)
+        val kept = Unsent(number, agentTitle(item.agent), ask?.key, action.id, action.label, text, answers, reason, on, earlier?.mayHaveArrived == true)
         return copy(unsent = unsent.filterNot { it.number == number } + kept)
     }
 

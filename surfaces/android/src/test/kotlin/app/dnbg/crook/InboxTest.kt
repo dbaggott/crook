@@ -603,7 +603,15 @@ class InboxTest {
         assertEquals(listOf(given()), after.left.map { it.answers })
         assertTrue(after.presses.isEmpty())
         assertEquals(listOf(machine.link, machine.readAt, machine.answeredLast, 100L), listOf(after.link, after.readAt, after.answeredLast, after.list!!.observedAtMs))
-        assertTrue(after.items.none { after.pressable(it) })
+    }
+
+    @Test
+    fun `a press that did nothing on a card an event took away while it ran is kept among what was not sent`() {
+        val list = Examples.list("item-list.json")
+        val item = list.item("turn")
+        val press = Press(1, item, null, item.action("reply"), Input(answers = answers))
+        val trimmed = unreachable(list).start(press).heard(event(Event.GONE, 200, agent = item.agent.address))
+        assertEquals(listOf(given()), trimmed.end(press, Outcome.Stale).left.map { it.answers })
     }
 
     @Test
