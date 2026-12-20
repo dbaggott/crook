@@ -1,0 +1,34 @@
+[
+  {
+    "item": "t3:7301:w12:turn",
+    "layout": {
+      "header": ["title", "where", "machine"],
+      "corner": ["jump", "snooze", "dismiss"],
+      "asks": [
+        {
+          "key": "92cb8ccc",
+          "parts": ["subject", "text", "command", "facts", "buttons", "box"],
+          "buttons": ["merge"]
+        }
+      ],
+      "bottom": ["reply"],
+      "footer": ["message"]
+    }
+  },
+  {
+    "item": "t5:7420:w3:turn",
+    "layout": {
+      "header": ["title", "where", "machine"],
+      "corner": ["jump", "snooze", "dismiss"],
+      "asks": [
+        {
+          "key": "merge-pr-581",
+          "parts": ["subject", "text", "facts", "buttons", "box"],
+          "buttons": ["merge"]
+        }
+      ],
+      "bottom": ["reply"],
+      "footer": ["message"]
+    }
+  }
+]

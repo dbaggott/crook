@@ -606,6 +606,56 @@ export function openAction(actions) {
   return actions.find((a) => a.id === "open" && a.kind === "navigate");
 }
 
+// The facts of an ask's subject that the card lays out as label and value: all
+// but the title, its headline, and the issues it closes, which follow its
+// reference.
+export const shownFacts = (subject) => (subject?.facts ?? []).filter((f) => f.name !== "title" && f.name !== "closes");
+
+// A press's message, led by the number of the ask it was pressed on when the
+// card's layout numbers its asks.
+export function messageText(layout, ask, text) {
+  const number = layout.asks.find((a) => a.key === ask)?.number;
+  return number === undefined ? text : `${number} · ${text}`;
+}
+
+// What an item's card shows and in what order, by id and kind, which each
+// renderer draws in its own look: the header's lines; the corner row's
+// entries, the card's navigate actions between info and Snooze; each ask's
+// parts; the bottom row's buttons; and the footer, under every button, so a
+// press's message moves none. surfaces/card-layout/ holds it in common with
+// the app's cardLayout.
+export function cardLayout(item) {
+  const card = { item };
+  const send = sendOf(card);
+  const several = item.asks.length > 1;
+  const ask = (a, i) => {
+    const open = openAction(a.actions);
+    const buttons = orderActions(a.actions.filter((b) => b !== open)).map((b) => b.id);
+    const parts = [
+      a.subject && "subject",
+      "text",
+      a.options?.length > 0 && (takesChoices(card) ? "choices" : "numbered"),
+      a.command != null && "command",
+      shownFacts(a.subject).length > 0 && "facts",
+      buttons.length > 0 && "buttons",
+      send && "box",
+    ].filter(Boolean);
+    return { key: a.key, ...(several && { number: i + 1 }), parts, ...(buttons.length > 0 && { buttons }) };
+  };
+  return {
+    header: ["title", whereLine(item.agent.where, item.agent.title) && "where", "machine"].filter(Boolean),
+    corner: [
+      item.debug && "info",
+      ...item.actions.filter((a) => a.kind === "navigate").map((a) => a.id),
+      "snooze",
+      item.actions.some((a) => a.id === "dismiss") && "dismiss",
+    ].filter(Boolean),
+    asks: item.asks.map(ask),
+    bottom: [item.actions.find(confirms)?.id, send?.id].filter(Boolean),
+    footer: [item.debug && "info", "message"].filter(Boolean),
+  };
+}
+
 // How long a button ignores presses after it moved.
 export const SETTLE_MS = 500;
 

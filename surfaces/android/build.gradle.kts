@@ -56,6 +56,9 @@ android {
                 val examples = layout.projectDirectory.dir("../../protocol/examples")
                 it.inputs.dir(examples).withPathSensitivity(PathSensitivity.RELATIVE)
                 it.systemProperty("protocol.examples", examples.asFile.path)
+                val layouts = layout.projectDirectory.dir("../card-layout")
+                it.inputs.dir(layouts).withPathSensitivity(PathSensitivity.RELATIVE)
+                it.systemProperty("card.layouts", layouts.asFile.path)
             }
         }
     }

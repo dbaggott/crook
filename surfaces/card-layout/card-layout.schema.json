@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Card layouts",
+  "description": "The layout of each card of an item list, in the list's order: what the card shows and in what order, by id and kind, which `cardLayout` returns on each surface. Texts come from the item, and each surface draws a part in its own look. card-layout.json is item-list.json's, card-layout.<name>.json item-list.<name>.json's, both in protocol/examples/.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["item", "layout"],
+    "properties": {
+      "item": { "description": "The item's id.", "type": "string" },
+      "layout": { "$ref": "#/$defs/layout" }
+    }
+  },
+  "$defs": {
+    "layout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["header", "corner", "asks", "bottom", "footer"],
+      "properties": {
+        "header": {
+          "description": "The agent's title, then its place line: where it runs, when there is anything to say, and its machine.",
+          "type": "array",
+          "items": { "enum": ["title", "where", "machine"] }
+        },
+        "corner": {
+          "description": "The corner row's entries, left to right: `info` when the item has debug, each card-level navigate action by id, `snooze`, and `dismiss` when the card has one. A surface draws Jump and the fixed entries as icons, and a navigate action to a URL as a text button.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "asks": {
+          "description": "The item's asks, in its order.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/ask" }
+        },
+        "bottom": {
+          "description": "The bottom row's buttons by action id: the card's close, then its Send, the action that takes the answers.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "footer": {
+          "description": "What follows the bottom row, under every button: `info`, where what crook read shows when it is open, when the item has debug; then `message`, what the card's presses said, each led by its ask's number when the card numbers its asks.",
+          "type": "array",
+          "items": { "enum": ["info", "message"] }
+        }
+      }
+    },
+    "ask": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "parts"],
+      "properties": {
+        "key": { "description": "The ask's key.", "type": "string" },
+        "number": { "description": "The ask's number, when the card has several.", "type": "integer", "minimum": 1 },
+        "parts": {
+          "description": "The ask's parts, top to bottom. `numbered` options are read-only, `choices` are picked for the card's Send, and `box` is the answer box for it. `subject` is the subject's title, when it has one, over its reference.",
+          "type": "array",
+          "items": { "enum": ["subject", "text", "numbered", "choices", "command", "facts", "buttons", "box"] }
+        },
+        "buttons": {
+          "description": "The ask's buttons by action id, in orderActions order, when `parts` has `buttons`. The ask's Open is its subject's reference, not a button.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

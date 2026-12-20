@@ -1,0 +1,18 @@
+[
+  {
+    "item": "t8:51234:22:blocked-82893dd6",
+    "layout": {
+      "header": ["title", "where", "machine"],
+      "corner": ["jump", "snooze"],
+      "asks": [
+        {
+          "key": "blocked-82893dd6",
+          "parts": ["text", "buttons"],
+          "buttons": ["option-1-bcf13969", "option-2-bcf13969", "option-3-bcf13969", "option-4-bcf13969"]
+        }
+      ],
+      "bottom": [],
+      "footer": ["message"]
+    }
+  }
+]

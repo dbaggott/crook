@@ -165,6 +165,12 @@ cards.
   sound (on the phone, from the machines' presence), when to list again, the
   navigate actions, such as Jump and Open, and snoozes, which reach no core.
   It decides no card and runs no effect.
+  A card's structure, which parts it shows and in what order, is each
+  surface's `cardLayout` (`surfaces/herdr-mod/inbox.js`, the app's
+  `CardLayout.kt`), held to the golden files in `surfaces/card-layout/`, one
+  per item-list example: a change to the structure changes the golden files,
+  and fails the other surface's tests until it follows. A surface owns how
+  each part looks.
   For half a second after a button appears or moves other than by scrolling, a
   surface ignores presses on it, and the app swipes that start on its card, so
   that a list change does not put another button or card under a press.

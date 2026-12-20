@@ -3,13 +3,17 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardsLeft, CATEGORIES, debugInfo, categoryColor, categoryOf, confirms, dismissUnsent, filledIn, leftUnsent, listPlaces, liveSettled, liveSnoozes, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
+  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardLayout, cardsLeft, CATEGORIES, debugInfo, categoryColor, categoryOf, confirms, dismissUnsent, filledIn, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
   notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, pressEnded, pressStarted, pruneMarks, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, settles, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, takesChoices, textMarkdown, toCards, TURN_DELAY_MS, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine,
 } from "../inbox.js";
 
 const examples = fileURLToPath(new URL("../../../protocol/examples/", import.meta.url));
 const read = (name) => readFileSync(examples + name, "utf8");
 const named = (prefix) => readdirSync(examples).filter((f) => f.startsWith(prefix) && f.endsWith(".json"));
+
+const layouts = fileURLToPath(new URL("../../card-layout/", import.meta.url));
+// card-layout.json holds item-list.json's layout, card-layout.<name>.json item-list.<name>.json's.
+const layoutOf = (file) => file.replace(/^item-list/, "card-layout");
 
 const itemLists = named("item-list");
 const actResults = named("act-result");
@@ -32,6 +36,36 @@ for (const file of itemLists) {
     }
   });
 }
+
+test("every golden layout is of an item list example", () => {
+  const golden = readdirSync(layouts).filter((f) => f.startsWith("card-layout") && !f.endsWith(".schema.json"));
+  assert.deepEqual(golden.sort(), itemLists.map(layoutOf).sort());
+});
+
+for (const file of itemLists) {
+  test(`${file}: each card is laid out as ${layoutOf(file)} says`, () => {
+    const want = JSON.parse(readFileSync(layouts + layoutOf(file), "utf8"));
+    assert.deepStrictEqual(parseItemList(read(file)).map((item) => ({ item: item.id, layout: cardLayout(item) })), want);
+  });
+}
+
+test("a card-level link is in the corner row, in the card's order among its navigate actions", () => {
+  const [item] = parseItemList(read("item-list.json"));
+  const link = { id: "docs", label: "Docs", kind: "navigate", target: { url: "https://example.com/docs" } };
+  assert.deepEqual(cardLayout({ ...item, actions: [link, ...item.actions] }).corner, ["info", "docs", "jump", "snooze"]);
+});
+
+test("a press's message is led by its ask's number only on a card that numbers its asks", () => {
+  const items = parseItemList(read("item-list.json"));
+  const several = cardLayout(items.find((i) => i.asks.length > 1));
+  const [first, second] = several.asks;
+  assert.equal(messageText(several, second.key, "Merge: done"), "2 · Merge: done");
+  assert.equal(messageText(several, first.key, "Merge: done"), "1 · Merge: done");
+  assert.equal(messageText(several, null, "Dismissed"), "Dismissed");
+  assert.equal(messageText(several, undefined, "Dismissed"), "Dismissed");
+  const one = cardLayout(items.find((i) => i.asks.length === 1));
+  assert.equal(messageText(one, one.asks[0].key, "Merge: done"), "Merge: done");
+});
 
 test("an agent's several asks are on its one card, each with its own buttons", () => {
   const c = toCards([{ machine: "vps", items: parseItemList(read("item-list.json")) }]).find((c) => c.agentKey === "vps/t12");

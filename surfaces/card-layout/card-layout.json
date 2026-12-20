@@ -1,0 +1,54 @@
+[
+  {
+    "item": "t8:51234:22:blocked-b8140e27",
+    "layout": {
+      "header": ["title", "where", "machine"],
+      "corner": ["info", "jump", "snooze"],
+      "asks": [
+        {
+          "key": "blocked-b8140e27",
+          "parts": ["text"]
+        }
+      ],
+      "bottom": [],
+      "footer": ["info", "message"]
+    }
+  },
+  {
+    "item": "cremini/t2:6120:46:stopped-90686715",
+    "layout": {
+      "header": ["title", "where", "machine"],
+      "corner": ["info", "jump", "snooze", "dismiss"],
+      "asks": [
+        {
+          "key": "stopped-90686715",
+          "parts": ["text"]
+        }
+      ],
+      "bottom": ["close"],
+      "footer": ["info", "message"]
+    }
+  },
+  {
+    "item": "t12:48810:w9:turn",
+    "layout": {
+      "header": ["title", "where", "machine"],
+      "corner": ["jump", "snooze", "dismiss"],
+      "asks": [
+        {
+          "key": "90aecfa2",
+          "number": 1,
+          "parts": ["subject", "text", "command", "facts", "buttons", "box"],
+          "buttons": ["merge"]
+        },
+        {
+          "key": "old-flag",
+          "number": 2,
+          "parts": ["text", "numbered", "box"]
+        }
+      ],
+      "bottom": ["reply"],
+      "footer": ["message"]
+    }
+  }
+]

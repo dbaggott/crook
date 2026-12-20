@@ -1,0 +1,17 @@
+[
+  {
+    "item": "t8:51234:22:blocked-b8140e27",
+    "layout": {
+      "header": ["title", "where", "machine"],
+      "corner": ["jump", "snooze"],
+      "asks": [
+        {
+          "key": "blocked-b8140e27",
+          "parts": ["text"]
+        }
+      ],
+      "bottom": [],
+      "footer": ["message"]
+    }
+  }
+]

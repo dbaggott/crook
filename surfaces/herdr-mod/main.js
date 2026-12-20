@@ -10,7 +10,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardsLeft, categoryColor, categoryOf, confirms, debugInfo, dismissUnsent, filledIn, leftUnsent, listPlaces, liveSettled, liveSnoozes, machineKey, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk, notifierFor, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, pressEnded, pressStarted, pruneMarks, sendOf, SETTLE_MS, settledBy, settledDue, settles, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectLine, subjectRef, takesChoices, textMarkdown, toCards, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardLayout, cardsLeft, categoryColor, categoryOf, confirms, debugInfo, dismissUnsent, filledIn, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, machineKey, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk, notifierFor, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, pressEnded, pressStarted, pruneMarks, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, settles, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectLine, subjectRef, takesChoices, textMarkdown, toCards, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -51,12 +51,13 @@ const shown = (cards, read) => awake(unsettled(cards, settled(), read), snoozes(
 // The pending action of a card whose Snooze was pressed.
 const SNOOZE = { id: "snooze" };
 
-// The block of a card's Send row, and the block of its info.
+// The block of a card's Send row, the block of its footer, and its info.
 const sendKey = (card) => `${card.key}-send-row`;
+const footerKey = (card) => `${card.key}-footer`;
 const infoKey = (card) => `${card.key}-info`;
 
-// Whether a card has a Send row.
-const hasFooter = (card) => Boolean(sendOf(card) || card.item.actions.some(confirms));
+// Whether a card's footer, as footer() gives it, has anything to show.
+const footerShown = (footer) => footer.info || footer.messages.length > 0;
 
 export default class Inbox extends View {
   init(_props, cx) {
@@ -532,11 +533,10 @@ export default class Inbox extends View {
         this.ifStill(key, (_e, cx) => { cx.stop_propagation(); this.press(cx, card, ask, a); }), this.busy(card), actionWeight(a))));
   }
 
-  // The card's icons, each named by a tooltip, for its top-right corner, away
-  // from the answers, as the app has them: its info, quieter than the rest,
-  // which shows what crook read of the agent; Jump; Snooze; and Dismiss at the
-  // far right, as a close button is.
-  corner(card) {
+  // The card's corner row, its layout's `entries`, each icon named by a
+  // tooltip: its info, quieter than the rest, which shows what crook read of
+  // the agent; Jump; a link, as a text button; Snooze; and Dismiss.
+  corner(card, entries) {
     const t = theme();
     const icon = (id, label, busy, onClick, glyph = id, color = t.muted) => div().id(`${card.key}-${id}`).size(20).flex().items_center().justify_center().rounded(5)
       .accessibility_label(label).tooltip(label).text_color(busy ? t.dim : color)
@@ -544,16 +544,23 @@ export default class Inbox extends View {
         .on_click(this.ifStill(card.key, (_e, cx) => { cx.stop_propagation(); onClick(cx); })))
       .child(svg(`mods/crook/${glyph}.svg`).size(14));
     const open = this.info.has(card.key);
-    const jumps = card.item.actions.filter((a) => a.kind === "navigate" && a.target.terminal);
-    const dismiss = card.item.actions.find((a) => a.id === "dismiss");
-    return h_flex().flex_none()
-      .when(Boolean(card.item.debug), (el) => el.child(icon("info", open ? "Hide what crook read" : "What crook read", false, (cx) => {
-        if (open) this.info.delete(card.key); else this.info.add(card.key);
-        cx.notify();
-      }, "info", open ? t.foreground : t.dim)))
-      .children(jumps.map((a) => icon(a.id, a.label, this.busy(card), (cx) => this.press(cx, card, undefined, a), "jump")))
-      .child(icon("snooze", "Snooze", false, (cx) => { this.cancel(); this.pending = { card, action: SNOOZE }; cx.notify(); }))
-      .when(Boolean(dismiss), (el) => el.child(icon("dismiss", dismiss?.label, this.busy(card), (cx) => this.press(cx, card, undefined, dismiss))));
+    const entry = (id) => {
+      if (id === "info") {
+        return icon("info", open ? "Hide what crook read" : "What crook read", false, (cx) => {
+          if (open) this.info.delete(card.key); else this.info.add(card.key);
+          cx.notify();
+        }, "info", open ? t.foreground : t.dim);
+      }
+      if (id === "snooze") return icon("snooze", "Snooze", false, (cx) => { this.cancel(); this.pending = { card, action: SNOOZE }; cx.notify(); });
+      const a = card.item.actions.find((b) => b.id === id);
+      const press = (cx) => this.press(cx, card, undefined, a);
+      if (a.target?.url) {
+        return div().flex_none().mx(4).child(this.button(`${card.key}-${a.id}`, a.label,
+          this.ifStill(card.key, (_e, cx) => { cx.stop_propagation(); press(cx); }), this.busy(card), actionWeight(a)));
+      }
+      return icon(a.id, a.label, this.busy(card), press, a.target ? "jump" : a.id);
+    };
+    return h_flex().flex_none().items_center().children(entries.map(entry));
   }
 
   // What the pending button of a card's header, or of one of its asks, waits
@@ -586,14 +593,18 @@ export default class Inbox extends View {
     return Input.new(input).flex_1().h(26).px(8).rounded(6).border_1().border_color(t.input).bg(t.background).text_size(12).text_color(t.foreground);
   }
 
-  // What the last press on a card said, beneath what it was pressed on: one of
-  // its asks, or the card. A press that went through says so in its mark; one
-  // that did nothing in its unsent entry.
-  message(el, card, ask) {
+  // What a card's footer shows: what crook read, when it is open, and what the
+  // last presses on the card said. A press that went through says so in its
+  // mark; one that did nothing in its unsent entry.
+  footer(card, layout) {
     const m = this.marks.get(card.key);
-    const line = (text, result) => div().text_size(11.5).text_color(messageColor(theme(), result)).child(text);
-    return el.when(m?.message !== undefined && m.ask === ask?.key, (el) => el.child(line(m.message, "ok")))
-      .children(unsentOn(this.unsent, card, ask?.key).filter((e) => e.reason !== null).map((e) => line(e.reason, "error")));
+    return {
+      info: layout.footer.includes("info") && this.info.has(card.key),
+      messages: [
+        ...(m?.message !== undefined ? [{ text: messageText(layout, m.ask, m.message), result: "ok" }] : []),
+        ...this.unsent.filter((e) => e.on === card.key && e.reason !== null).map((e) => ({ text: messageText(layout, e.ask, e.reason), result: "error" })),
+      ],
+    };
   }
 
   // A line for what was not sent on a card that has left the list: the agent
@@ -617,56 +628,58 @@ export default class Inbox extends View {
         .child(svg("mods/crook/dismiss.svg").size(14)));
   }
 
-  // One of a card's asks: its number when there are several; its subject's
-  // title as the headline, when the subject has one, over the subject's
-  // reference and the issues it closes, with the agent's words beneath; the
-  // rest of the subject's facts, laid out as label and value; its buttons; and
-  // the box for its answer.
-  ask(card, ask) {
+  // One of a card's asks, its parts as its `layout` has them: its number, when
+  // it has one, beside its subject and its text; then the rest, the box for a
+  // button's text after its buttons. The part above the buttons is measured,
+  // so a press just after it changed height is ignored.
+  ask(card, ask, layout) {
     const t = theme();
     const key = askKey(card, ask);
     const lines = (text) => text.split("\n").map((line) => div().child(line || " "));
-    const facts = ask.subject?.facts ?? [];
-    const title = facts.find((f) => f.name === "title");
-    const shown = facts.filter((f) => f !== title && f.name !== "closes");
+    const title = ask.subject?.facts?.find((f) => f.name === "title");
     // The subject's reference is its Open: a click opens it in the browser.
     const open = openAction(ask.actions);
-    const ref = h_flex().id(`${key}-open`).gap(4).items_center().min_w_0().text_size(11).text_color(t.dim)
-      .child(div().min_w_0().truncate().child(ask.subject ? subjectLine(ask.subject) : ""))
+    const ref = () => h_flex().id(`${key}-open`).gap(4).items_center().min_w_0().text_size(11).text_color(t.dim)
+      .child(div().min_w_0().truncate().child(subjectLine(ask.subject)))
       .when(Boolean(open), (el) => el.flex_none().max_w_full().cursor_pointer().tooltip("Open in the browser")
         .hover((s) => s.text_color(t.accent))
         .on_click(this.ifStill(key, (_e, cx) => { cx.stop_propagation(); this.press(cx, card, ask, open); }))
         .child(svg("mods/crook/open.svg").size(11).flex_none()));
-    const head = v_flex().flex_1().min_w_0().gap(6)
-      .when(Boolean(title), (el) => el.child(v_flex().gap(2)
-        .child(div().text_size(13).font_semibold().text_color(t.foreground).child(title.value))
-        .child(ref)))
-      .when(!title && Boolean(ask.subject), (el) => el.child(ref))
-      .child(v_flex().children(lines(ask.text)).text_size(title ? 12.5 : 13).text_color(title ? t.muted : t.foreground));
-    const several = card.item.asks.length > 1;
+    const box = this.boxes.get(key);
+    const draw = {
+      subject: () => (title ? v_flex().gap(2).child(div().text_size(13).font_semibold().text_color(t.foreground).child(title.value)).child(ref()) : ref()),
+      text: () => v_flex().children(lines(ask.text)).text_size(title ? 12.5 : 13).text_color(title ? t.muted : t.foreground),
+      numbered: () => v_flex().gap(2).text_size(12).text_color(t.muted)
+        .children(ask.options.map((o, i) => h_flex().gap(6)
+          .child(div().flex_none().text_color(t.dim).child(`${i + 1}.`)).child(div().min_w_0().child(o)))),
+      choices: () => this.options(key, card, ask),
+      command: () => div().px(8).py(6).rounded(5).bg(t.canvas)
+        .font_family(settings().font_family ?? "JetBrains Mono").text_size(11.5).text_color(t.muted).child(ask.command),
+      facts: () => v_flex().gap(3).px(8).py(6).rounded(5).bg(t.canvas).text_size(11.5)
+        .children(shownFacts(ask.subject).map((f) => h_flex().gap(8).items_start()
+          .child(div().w(64).flex_none().text_color(t.dim).child(f.name))
+          .child(div().flex_1().min_w_0().text_color(t.muted).child(subjectRef(f.value))))),
+      buttons: () => this.buttons(key, card, ask, layout.buttons.map((id) => ask.actions.find((a) => a.id === id))),
+      box: () => (box === undefined ? null : h_flex().child(this.box(box))),
+    };
+    const beside = (part) => part === "subject" || part === "text";
+    // The ask's controls, its buttons and its box, start where the measured part ends.
+    const controls = (part) => part === "buttons" || part === "box";
+    const cut = layout.parts.some(controls) ? layout.parts.findIndex(controls) : layout.parts.length;
     const above = this.measured(v_flex().id(aboveKey(key)), aboveKey(key)).gap(8)
       .child(h_flex().gap(8).items_start()
-        .when(several, (el) => el.child(div().size(18).flex_none().flex().items_center().justify_center().rounded(9).bg(t.selected)
-          .text_size(11).font_medium().text_color(t.foreground).child(String(card.item.asks.indexOf(ask) + 1))))
-        .child(head))
-      .when(Boolean(ask.options?.length) && !takesChoices(card), (el) => el.child(v_flex().gap(2).text_size(12).text_color(t.muted)
-        .children(ask.options.map((o, i) => h_flex().gap(6)
-          .child(div().flex_none().text_color(t.dim).child(`${i + 1}.`)).child(div().min_w_0().child(o))))))
-      .when(Boolean(ask.command), (el) => el.child(div().px(8).py(6).rounded(5).bg(t.canvas)
-        .font_family(settings().font_family ?? "JetBrains Mono").text_size(11.5).text_color(t.muted).child(ask.command)))
-      .when(shown.length > 0, (el) => el.child(v_flex().gap(3).px(8).py(6).rounded(5).bg(t.canvas).text_size(11.5)
-        .children(shown.map((f) => h_flex().gap(8).items_start()
-          .child(div().w(64).flex_none().text_color(t.dim).child(f.name))
-          .child(div().flex_1().min_w_0().text_color(t.muted).child(subjectRef(f.value)))))));
-    const actions = ask.actions.filter((a) => a !== open);
+        .when(layout.number !== undefined, (el) => el.child(div().size(18).flex_none().flex().items_center().justify_center().rounded(9).bg(t.selected)
+          .text_size(11).font_medium().text_color(t.foreground).child(String(layout.number))))
+        .child(v_flex().flex_1().min_w_0().gap(6).children(layout.parts.slice(0, cut).filter(beside).map((p) => draw[p]()))))
+      .children(layout.parts.slice(0, cut).filter((p) => !beside(p)).map((p) => draw[p]()));
     const pending = this.pendingRow(key, card, ask);
-    const box = this.boxes.get(key);
-    return this.message(this.measured(v_flex().id(key), key).gap(8)
+    const rest = layout.parts.slice(cut);
+    const below = rest.includes("buttons")
+      ? rest.flatMap((p) => (p === "buttons" ? [draw.buttons(), pending] : [draw[p]()]))
+      : [pending, ...rest.map((p) => draw[p]())];
+    return this.measured(v_flex().id(key), key).gap(8)
       .child(above)
-      .when(actions.length > 0, (el) => el.child(this.buttons(key, card, ask, actions)))
-      .when(takesChoices(card), (el) => el.child(this.options(key, card, ask)))
-      .when(pending !== null, (el) => el.child(pending))
-      .when(box !== undefined, (el) => el.child(h_flex().child(this.box(box)))), card, ask);
+      .children(below.filter((el) => el !== null));
   }
 
   // The options of a prompt's question to choose from, the chosen one marked.
@@ -684,46 +697,54 @@ export default class Inbox extends View {
     }));
   }
 
-  // An agent's card, laid out as the app's: a stripe down its left edge in the
-  // color of how much it needs; its title, and its place with its machine's
-  // dot, which says whether the last read of it failed; its icons in the
-  // top-right corner; what it asks; and Send, for all the answers given.
+  // An agent's card, as cardLayout lays it out: a stripe down its left edge in
+  // the color of how much it needs; its header, the title over its place, with
+  // its machine's dot, which says whether the last read of it failed, beside
+  // the corner row; what it asks; the bottom row, with Send for all the
+  // answers given; and its footer, what crook read and what its presses said.
   card(card, read, failing) {
     const t = theme();
     const { agent, asks, actions } = card.item;
+    const layout = cardLayout(card.item);
     const pending = this.pendingRow(card.key, card, undefined);
-    // Jump is an icon in the corner; a navigate action to a URL stays a button.
-    const links = actions.filter((a) => a.kind === "navigate" && !a.target.terminal);
     const where = whereLine(agent.where, agent.title);
     const down = failing.has(machineKey(card.machine));
+    const place = {
+      where: () => [div().flex_none().child(`${where} ·`)],
+      machine: () => [div().size(6).flex_none().rounded(3).bg(down ? t.blocked : t.done), div().min_w_0().truncate().child(card.machine ?? "this computer")],
+    };
     const header = this.measured(v_flex().id(card.key), card.key).gap(6)
       .child(this.measured(h_flex().id(aboveKey(card.key)), aboveKey(card.key)).gap(8).items_center()
         .child(v_flex().flex_1().min_w_0()
-          .child(div().truncate().text_size(13).font_semibold().text_color(t.foreground).child(agent.title || agent.address))
+          .when(layout.header.includes("title"), (el) => el.child(div().truncate().text_size(13).font_semibold().text_color(t.foreground).child(agent.title || agent.address)))
           .child(h_flex().min_w_0().gap(4).items_center().text_size(11).text_color(t.dim)
-            .when(Boolean(where), (el) => el.child(div().flex_none().child(`${where} ·`)))
-            .child(div().size(6).flex_none().rounded(3).bg(down ? t.blocked : t.done))
-            .child(div().min_w_0().truncate().child(card.machine ?? "this computer"))))
-        .when(links.length > 0, (el) => el.child(div().flex_none().child(this.buttons(card.key, card, undefined, links))))
-        .child(this.corner(card)))
+            .children(layout.header.filter((p) => p !== "title").flatMap((p) => place[p]()))))
+        .child(this.corner(card, layout.corner)))
       .when(pending !== null, (el) => el.child(pending));
     const send = sendOf(card);
-    const closeTerminal = actions.find(confirms);
     const ready = !takesChoices(card) || canSend(card, this.given(card));
+    const bottom = (id) => {
+      const a = actions.find((b) => b.id === id);
+      if (a === send) return this.button(`${card.key}-${a.id}`, "Send", this.ifStill(sendKey(card), (_e, cx) => { cx.stop_propagation(); this.send(cx, card); }), this.busy(card) || !ready, "primary");
+      return this.button(`${card.key}-${a.id}`, a.label, this.ifStill(sendKey(card), (_e, cx) => { cx.stop_propagation(); this.press(cx, card, undefined, a); }), this.busy(card));
+    };
     // Right padding 7: a corner icon's glyph sits 3 inside its box, so the
     // glyph is 10 from the edge, as the text is from the stripe.
-    const info = this.info.has(card.key) ? debugInfo(card.item, read[machineKey(card.machine)], Date.now()) : null;
+    const footer = this.footer(card, layout);
+    const message = ({ text, result }) => div().text_size(11.5).text_color(messageColor(t, result)).child(text);
     const body = v_flex().flex_1().min_w_0().gap(BLOCK_GAP).py(CARD_PAD).pl(10).pr(7)
       .child(header)
-      .children(asks.map((a) => this.ask(card, a)))
-      .when(hasFooter(card), (el) => el.child(this.measured(h_flex().id(sendKey(card)), sendKey(card)).gap(6).items_center().justify_end()
-        .when(Boolean(closeTerminal), (el) => el.child(this.button(`${card.key}-${closeTerminal?.id}`, closeTerminal?.label,
-          this.ifStill(sendKey(card), (_e, cx) => { cx.stop_propagation(); this.press(cx, card, undefined, closeTerminal); }), this.busy(card))))
-        .when(Boolean(send), (el) => el.child(this.button(`${card.key}-${send?.id}`, "Send", this.ifStill(sendKey(card), (_e, cx) => { cx.stop_propagation(); this.send(cx, card); }), this.busy(card) || !ready, "primary")))))
-      .when(info !== null, (el) => el.child(this.infoBlock(card, info)));
+      .children(layout.asks.map((a, i) => this.ask(card, asks[i], a)))
+      .when(layout.bottom.length > 0, (el) => el.child(this.measured(h_flex().id(sendKey(card)), sendKey(card)).gap(6).items_center().justify_end()
+        .children(layout.bottom.map(bottom))))
+      // Measured, so a message appearing here counts as moving every button below it.
+      .when(footerShown(footer), (el) => el.child(this.measured(v_flex().id(footerKey(card)), footerKey(card)).gap(BLOCK_GAP)
+        .children(layout.footer.flatMap((p) => (p === "info"
+          ? (footer.info ? [this.infoBlock(card, debugInfo(card.item, read[machineKey(card.machine)], Date.now()))] : [])
+          : footer.messages.map(message))))));
     return h_flex().id(`${card.key}-card`).items_stretch().rounded(8).border_1().border_color(t.input).bg(t.popover).shadow_sm().overflow_hidden()
       .child(div().w(3).flex_none().bg(categoryColor(t, categoryOf(asks))))
-      .child(this.message(body, card, undefined));
+      .child(body);
   }
 
   // What the core read of a card's agent, as debugInfo gives it: its lines,
@@ -733,7 +754,7 @@ export default class Inbox extends View {
     const raw = (id, title, text) => v_flex().gap(2)
       .child(div().text_size(11).text_color(t.dim).child(title))
       .child(div().text_size(11).text_color(t.muted).child(TextView.markdown(`${infoKey(card)}-${id}`, textMarkdown(text)).selectable(true)));
-    return this.measured(v_flex().id(infoKey(card)), infoKey(card)).gap(6).px(8).py(6).rounded(5).bg(t.canvas)
+    return v_flex().id(infoKey(card)).gap(6).px(8).py(6).rounded(5).bg(t.canvas)
       .child(v_flex().gap(2).text_size(11.5).text_color(t.muted).children(info.lines.map((line) => div().child(line))))
       .when(info.label !== null, (el) => el.child(raw("label", "Agent's report (crook label)", info.label ?? "")))
       .child(raw("card", "Card", info.card));
@@ -816,13 +837,16 @@ export default class Inbox extends View {
     this.setBlocks([
       ...left.map((e) => ({ key: unsentKey(e), gap: CARD_GAP })),
       ...lines.map(({ key }) => ({ key, gap: CARD_GAP })),
-      ...cards.flatMap((c) => [
-        // The gap also holds what is under the card before it, and both borders.
-        buttonBlock(c.key, CARD_GAP + 2 * CARD_PAD + 2, c.item.actions),
-        ...c.item.asks.map((a) => buttonBlock(askKey(c, a), BLOCK_GAP, a.actions)),
-        ...(hasFooter(c) ? [{ key: sendKey(c), gap: BLOCK_GAP }] : []),
-        ...(this.info.has(c.key) ? [{ key: infoKey(c), gap: BLOCK_GAP }] : []),
-      ]),
+      ...cards.flatMap((c) => {
+        const layout = cardLayout(c.item);
+        return [
+          // The gap also holds what is under the card before it, and both borders.
+          buttonBlock(c.key, CARD_GAP + 2 * CARD_PAD + 2, c.item.actions),
+          ...c.item.asks.map((a) => buttonBlock(askKey(c, a), BLOCK_GAP, a.actions)),
+          ...(layout.bottom.length > 0 ? [{ key: sendKey(c), gap: BLOCK_GAP }] : []),
+          ...(footerShown(this.footer(c, layout)) ? [{ key: footerKey(c), gap: BLOCK_GAP }] : []),
+        ];
+      }),
     ]);
     // Bare, as Herdr's panels are in its main layout: no fill of its own and a
     // 32 pt header, the count where Files shows its folder.

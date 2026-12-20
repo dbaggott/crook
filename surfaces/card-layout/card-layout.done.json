@@ -1,0 +1,32 @@
+[
+  {
+    "item": "t12:48810:w12:turn",
+    "layout": {
+      "header": ["title", "where", "machine"],
+      "corner": ["jump", "snooze", "dismiss"],
+      "asks": [
+        {
+          "key": "fb92ce12",
+          "parts": ["subject", "text", "box"]
+        }
+      ],
+      "bottom": ["close", "reply"],
+      "footer": ["message"]
+    }
+  },
+  {
+    "item": "t14:50112:w13:turn",
+    "layout": {
+      "header": ["title", "where", "machine"],
+      "corner": ["jump", "snooze", "dismiss"],
+      "asks": [
+        {
+          "key": "bd2fbd02",
+          "parts": ["text", "box"]
+        }
+      ],
+      "bottom": ["reply"],
+      "footer": ["message"]
+    }
+  }
+]
