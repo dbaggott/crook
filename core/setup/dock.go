@@ -17,18 +17,19 @@ import (
 const cloneWait = 5 * time.Second
 
 // dock docks the mod as a panel beside Herdr's Files and Changes, with an
-// Inbox button after theirs in the tab row, in the layout name, and switches
-// to it. Herdr's own layouts are read-only and the mod's place is none, so
-// Herdr docks it nowhere itself: this works on a personal layout, cloned from
-// Herdr's main one when it does not exist yet.
+// Inbox button after theirs in the tab row, in the layout name. Herdr's own
+// layouts are read-only and the mod's place is none, so Herdr docks it nowhere
+// itself: this works on a personal layout, cloned from Herdr's main one when
+// it does not exist yet. Only the clone needs Herdr; the window is switched to
+// the layout afterwards, in setUpHerdr.
 func (s *run) dock(ctx context.Context, herdrApp, name string) error {
 	file := filepath.Join(s.appHome(), "layouts", name+".json")
 	if _, err := os.Stat(file); errors.Is(err, fs.ErrNotExist) {
 		if err := s.herdr(ctx, herdrApp, "layout.clone", map[string]string{"name": "main", "as": name}); err != nil {
-			return err
+			return fmt.Errorf("could not clone Herdr's main layout as %s, which needs a Herdr window open: %v", name, err)
 		}
 		if !waitForFile(file, cloneWait) {
-			return fmt.Errorf("Herdr did not write %s", file)
+			return fmt.Errorf("could not clone Herdr's main layout as %s, which needs a Herdr window open: Herdr did not write %s", name, file)
 		}
 	}
 	b, err := os.ReadFile(file)
@@ -53,7 +54,7 @@ func (s *run) dock(ctx context.Context, herdrApp, name string) error {
 		}
 		s.say("docked the crook mod in the layout %s", name)
 	}
-	return s.herdr(ctx, herdrApp, "layout.switch", map[string]string{"name": name})
+	return nil
 }
 
 // herdr runs one of Herdr's commands.

@@ -1,0 +1,1 @@
+- `crook setup` no longer reports a TODO or exits 1 when docking worked and only switching Herdr's window to the layout failed, as when Herdr has no window open; it notes the layout to open instead, and still needs a running Herdr window only on the first run, which clones `main`.

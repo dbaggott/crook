@@ -362,8 +362,9 @@ the card count. As with Files and Changes, each space remembers whether its
 panel was open. Herdr's own layouts are read-only, so it works on a personal
 layout: it clones Herdr's `main` layout as `crook` unless that exists
 (`crook setup --layout <name>` names another), adds the panel and the button
-once each, points both at the mod on every run, and switches to the layout.
-It needs a running Herdr window. The button fetches the
+once each, points both at the mod on every run, and switches to the layout
+when a Herdr window is open. The first run, which clones `main`, needs a
+running Herdr window. The button fetches the
 cards, posts the banners and sets the Dock badge, so they work from the moment
 the layout shows, whether or not the panel was ever opened; the badge is
 cleared when the inbox leaves the layout.
