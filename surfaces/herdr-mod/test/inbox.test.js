@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardLayout, cardsLeft, CATEGORIES, debugInfo, categoryColor, categoryOf, confirms, dismissUnsent, filledIn, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
+  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, cardLayout, cardsLeft, CATEGORIES, debugInfo, categoryColor, categoryOf, confirms, dismissUnsent, filledIn, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
   notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, pressEnded, pressStarted, pruneMarks, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, settles, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, takesChoices, textMarkdown, toCards, TURN_DELAY_MS, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
 } from "../inbox.js";
 
@@ -129,10 +129,10 @@ test("a blocked card's snooze outlasts and hides an unread card of its agent alo
 
 test("a snoozed card loses its banner and gets one when the snooze ends", () => {
   const card = cardOf("w1:turn"), s = [snoozeFor(card, "15m", 0)];
-  const p = bannerPlan({ delivered: new Set([bannerGroup(card.key)]), seen: new Set([card.key]), keys: keys(awake([card], s)), seed: new Set(), active: false });
+  const p = bannerPlan({ delivered: new Set([bannerGroup(card.key)]), seen: new Set([card.key]), keys: keys(awake([card], s)), answered: new Set([null]), known: [null], seed: new Set(), active: false });
   assert.deepEqual(p.remove, [bannerGroup(card.key)]);
   const ended = liveSnoozes(s, [card], SNOOZE_LENGTHS["15m"]);
-  assert.deepEqual(bannerPlan({ delivered: new Set(), seen: p.seen, keys: keys(awake([card], ended)), seed: new Set(), active: false }).post, [card.key]);
+  assert.deepEqual(bannerPlan({ delivered: new Set(), seen: p.seen, keys: keys(awake([card], ended)), answered: new Set([null]), known: [null], seed: new Set(), active: false }).post, [card.key]);
 });
 
 test("an answer box stays through a change of the list for as long as its ask is there", () => {
@@ -224,9 +224,9 @@ test("a settled card asks for one fetch, once that can reflect the press", () =>
 
 test("a card that returns after it was settled gets a banner", () => {
   const c = cardOf("w1:turn"), s = [settledBy(c, 0)];
-  const off = bannerPlan({ delivered: new Set(), seen: new Set([c.key]), keys: keys(unsettled([c], s, {})), seed: new Set(), active: false });
+  const off = bannerPlan({ delivered: new Set(), seen: new Set([c.key]), keys: keys(unsettled([c], s, {})), answered: new Set([null]), known: [null], seed: new Set(), active: false });
   const back = keys(unsettled([c], s, { "": TURN_DELAY_MS }));
-  assert.deepEqual(bannerPlan({ delivered: new Set(), seen: off.seen, keys: back, seed: new Set(), active: false }).post, [c.key]);
+  assert.deepEqual(bannerPlan({ delivered: new Set(), seen: off.seen, keys: back, answered: new Set([null]), known: [null], seed: new Set(), active: false }).post, [c.key]);
 });
 
 test("machines are those with an agent, by address", () => {
@@ -350,8 +350,8 @@ test("only Close terminal asks the operator before it is pressed", () => {
   for (const id of ["dismiss", "reply", "merge", "answer"]) assert.equal(confirms({ id }), false);
 });
 
-const plan = (delivered, seen, keys, active, seed = []) =>
-  bannerPlan({ delivered: new Set(delivered.map(bannerGroup)), seen: new Set(seen), keys, seed: new Set(seed), active });
+const plan = (delivered, seen, keys, active, seed = [], { answered = [null], known = [null, "vps"] } = {}) =>
+  bannerPlan({ delivered: new Set(delivered.map(bannerGroup)), seen: new Set(seen), keys, answered: new Set(answered), known, seed: new Set(seed), active });
 
 test("a card new while Herdr is not active gets a banner", () => {
   const p = plan([], ["a"], ["a", "b"], false);
@@ -383,6 +383,37 @@ test("on the first fetch, a banner from an earlier run whose card is gone is rem
   const p = plan(["gone", "kept"], [], ["kept"], false, ["kept"]);
   assert.deepEqual(p.remove, [bannerGroup("gone")]);
   assert.deepEqual(p.post, []);
+});
+
+test("a fetch that asked no machine removes no banner", () => {
+  assert.deepEqual(plan(["a", "vps/b"], [], [], false, [], { answered: [] }).remove, []);
+});
+
+test("a machine that answered without a banner's card removes it, as when its last agent closed", () => {
+  const p = plan(["a", "vps/b"], ["a", "vps/b"], [], false, [], { answered: [null] });
+  assert.deepEqual(p.remove, [bannerGroup("a")]);
+});
+
+test("a machine's answer leaves another machine's banners alone", () => {
+  assert.deepEqual(plan(["a", "vps/b"], [], ["a"], false, ["a"], { answered: [null] }).remove, []);
+  assert.deepEqual(plan(["a", "vps/b"], [], [], false, [], { answered: ["vps"] }).remove, [bannerGroup("vps/b")]);
+});
+
+test("a banner whose machine Herdr no longer has is removed", () => {
+  assert.deepEqual(plan(["a", "lab/c"], [], [], false, [], { answered: [], known: [null, "vps"] }).remove, [bannerGroup("lab/c")]);
+});
+
+test("a banner stays while an agent terminal is on its machine, though Herdr's machines do not list it", () => {
+  const known = knownMachines([{ name: null, layout: "ready" }], [{ address: "box/t1", status: "idle" }]);
+  assert.deepEqual(known, [null, "box"]);
+  assert.deepEqual(plan(["box/t1:1:w1:turn"], [], [], false, [], { answered: [], known }).remove, []);
+});
+
+test("the machines of the banners showing are asked, while Herdr has them, whether or not they have agents", () => {
+  const delivered = new Set(["vps/t3:1:w2:turn", "lab/t1:1:w1:turn", "t9:1:w1:turn"].map(bannerGroup));
+  const bannered = bannerMachines(delivered);
+  assert.deepEqual(bannered, ["vps", "lab", null]);
+  assert.deepEqual(machinesToAsk([], new Map(), [null, "vps"], bannered), ["vps", null]);
 });
 
 test("a card that leaves and returns is new again", () => {

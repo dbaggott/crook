@@ -29,15 +29,27 @@ export function agentMachines(terminals) {
   return [...machines];
 }
 
+// The names of the machines Herdr has, from its `machines` and its
+// `terminals`: those on its connection, and those an agent terminal is on.
+export function knownMachines(machines, terminals) {
+  return [...machines.map((m) => m.name), ...agentMachines(terminals)];
+}
+
+// Whether Herdr has a machine, `known` naming those it has; it always has
+// this computer, null.
+const herdrHas = (known, machine) => machine === null || known.has(machine);
+
 // The machines to ask `crook ls`: those with an agent among Herdr's terminals,
-// and those whose last answer, in `answered` by machine, still has cards, so
-// that a card leaves only when its own machine's answer no longer has it, or
-// when Herdr no longer has its machine. `known` names the machines Herdr has,
-// null for this computer.
-export function machinesToAsk(terminals, answered, known) {
+// those whose last answer, in `answered` by machine, still has cards, and
+// those in `bannered` that a banner showing belongs to, so that a card, and its
+// banner, leaves only when its own machine's answer no longer has it, or when
+// Herdr no longer has its machine. `known` names the machines Herdr has, null
+// for this computer.
+export function machinesToAsk(terminals, answered, known, bannered = []) {
   const machines = new Set(agentMachines(terminals));
   const has = new Set(known);
-  for (const [machine, items] of answered) if (items.length && (machine === null || has.has(machine))) machines.add(machine);
+  for (const [machine, items] of answered) if (items.length && herdrHas(has, machine)) machines.add(machine);
+  for (const machine of bannered) if (herdrHas(has, machine)) machines.add(machine);
   return [...machines];
 }
 
@@ -391,20 +403,32 @@ export function parseBannerList(stdout) {
   return groups;
 }
 
-// Which banners to post and which to remove after a fetch. `delivered` is the
-// inbox's banners showing; `seen` is the card keys already
-// accounted for; `keys` are the cards now; `seed` is the cards of machines
-// answering for the first time since the mod started, or since they last had
-// no agent; `active` is whether Herdr is the active app. A card new to `seen`
-// gets a banner only while Herdr is not active and its machine is not
-// seeding: the operator saw it arrive, or it was there before the mod could
-// see it. Every banner whose card is gone is removed, those from an earlier
-// run included. `seen` comes back as `keys`, so a card that leaves and returns
-// is new again.
-export function bannerPlan({ delivered, seen, keys, seed, active }) {
-  const now = new Set(keys);
+// The card key a banner's group is named for.
+const bannerKey = (group) => group.slice(BANNER_GROUP_PREFIX.length);
+
+// The machines the inbox's banners showing, `delivered`, belong to.
+export function bannerMachines(delivered) {
+  return [...new Set([...delivered].map((g) => machineOf(bannerKey(g))))];
+}
+
+// Which banners to post and which to remove. `delivered` is the inbox's
+// banners showing; `seen` is the card keys already accounted for; `keys` are
+// the cards shown now; `answered` is the machines whose answers those cards
+// come from; `known` is the machines Herdr has; `seed` is the cards of
+// machines answering for the first time since the mod started, or since they
+// last had no agent; `active` is whether Herdr is the active app. A card new
+// to `seen` gets a banner only while Herdr is not active and its machine is
+// not seeding: the operator saw it arrive, or it was there before the mod
+// could see it. A banner whose card is not shown is removed when its
+// machine answered, or when Herdr no longer has its machine, those from an
+// earlier run included; a machine not yet answered says nothing about its
+// cards. `seen` comes back as `keys`, so a card that leaves and returns is new
+// again.
+export function bannerPlan({ delivered, seen, keys, answered, known, seed, active }) {
+  const now = new Set(keys), has = new Set(known);
   const post = active ? [] : keys.filter((k) => !seen.has(k) && !seed.has(k));
-  const remove = [...delivered].filter((g) => !now.has(g.slice(BANNER_GROUP_PREFIX.length)));
+  const gone = (machine) => answered.has(machine) || !herdrHas(has, machine);
+  const remove = [...delivered].filter((g) => !now.has(bannerKey(g)) && gone(machineOf(bannerKey(g))));
   return { post, remove, seen: now };
 }
 
