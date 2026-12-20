@@ -1,7 +1,8 @@
 // What the mod makes of the core's output, kept free of `herdr` imports so
 // `node --test` can load it: the item list's parsing, the snoozes, the cards a
 // press settled, the answers on a card, the argv of a press, what an `act` result means for the view,
-// what the operator has not got through, an agent's status color, and the badge's text.
+// what the operator has not got through, an agent's status color, the badge's text,
+// and what a card's info shows.
 // The protocol is protocol/; nothing here decides what an agent
 // needs.
 
@@ -650,4 +651,50 @@ export function movedBlocks(before, after, view) {
     && view.offset >= Math.max(0, after.height - view.height) - 1;
   const stayed = (a, b) => a !== undefined && a.top === b.top && a.above === b.above && a.buttons === b.buttons;
   return [...after.places].filter(([key, place]) => pulled || !stayed(before.places.get(key), place)).map(([key]) => key);
+}
+
+// What a card's info shows of what the core read of its agent, or null when
+// its crook sends none: readable lines, the label as written, laid out when it
+// is JSON, and the card as listed, without what was read. `fetched` is when the
+// list holding it was asked for, and `now` the time to count back from, both
+// in Unix milliseconds.
+export function debugInfo(item, fetched, now) {
+  const d = item.debug;
+  if (!d) return null;
+  let label = null;
+  if (d.label !== undefined) try { label = JSON.parse(d.label); } catch { /* shown as written */ }
+  const valid = label !== null && typeof label === "object" && !Array.isArray(label);
+  const lines = [];
+  if (valid && Number.isInteger(label.time)) lines.push(`Label written ${clock(label.time)}, ${ago(now - label.time)}`);
+  if (fetched !== undefined) lines.push(`Listed ${clock(fetched)}, ${ago(now - fetched)}`);
+  lines.push(`Terminal pid ${d.pid}, Herdr turn ${d.turn}, ${item.agent.status}`);
+  if (d.message) lines.push(`Herdr says: ${d.message}`);
+  if (d.label === undefined) lines.push("No crook label");
+  else if (valid) {
+    const turn = `turn ${label.turn}, ${label.ended ? "ended" : "started"}`;
+    const other = label.pid !== d.pid ? `, written for pid ${label.pid}: another agent's` : "";
+    lines.push(`Label version ${label.version} by ${label.writer}, ${turn}${other}`);
+  }
+  if (d.labelError) lines.push(`Label refused: ${d.labelError}`);
+  const { debug: _read, ...card } = item;
+  return {
+    lines,
+    label: d.label === undefined ? null : valid ? JSON.stringify(label, null, 2) : d.label,
+    card: JSON.stringify(card, null, 2),
+  };
+}
+
+// A time as the local date and time to the second.
+function clock(ms) {
+  const t = new Date(ms);
+  const two = (n) => String(n).padStart(2, "0");
+  return `${t.getFullYear()}-${two(t.getMonth() + 1)}-${two(t.getDate())} ${two(t.getHours())}:${two(t.getMinutes())}:${two(t.getSeconds())}`;
+}
+
+// How long ago a span of milliseconds was, in its largest whole unit.
+function ago(ms) {
+  if (ms < 0) return "in the future";
+  const s = Math.floor(ms / 1000);
+  for (const [unit, size] of [["d", 86400], ["h", 3600], ["m", 60]]) if (s >= size) return `${Math.floor(s / size)}${unit} ago`;
+  return `${s}s ago`;
 }
