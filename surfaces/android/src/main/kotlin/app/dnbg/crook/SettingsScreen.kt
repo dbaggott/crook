@@ -51,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -58,7 +59,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 
-/** The Settings tab: the theme, what a swipe does, how cards notify, by category, and how each machine's cards notify. */
+/** The Settings tab: the theme, what a swipe does, how cards notify, by category, how each machine's cards notify, and the app's version. */
 @Composable
 fun SettingsList(machines: List<Machine>, on: SettingsHandlers, notifying: Boolean) {
     val settings = on.settings
@@ -155,7 +156,23 @@ fun SettingsList(machines: List<Machine>, on: SettingsHandlers, notifying: Boole
                 }
             }
         }
+        item { Heading("About") }
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text("Version", style = MaterialTheme.typography.bodyLarge)
+                    // The release's X.Y.Z, as `crook version` prints it, or dev for a build that is not a release.
+                    Muted(appVersion())
+                }
+            }
+        }
     }
+}
+
+@Composable
+private fun appVersion(): String {
+    val context = LocalContext.current
+    return remember(context) { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
 }
 
 @Composable

@@ -1,1 +1,3 @@
 .worktrees/
+# GoReleaser's output, and the APK .github/release-apk.sh builds.
+dist/

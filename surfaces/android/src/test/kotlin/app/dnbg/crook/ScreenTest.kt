@@ -380,6 +380,14 @@ class ScreenTest {
     }
 
     @Test
+    fun `the settings show the app's version, dev for a build that is not a release`() {
+        show("item-list.json", "turn")
+        icon("Settings")
+        screen.onNodeWithText("Version").assertIsDisplayed()
+        screen.onNodeWithText("dev").assertIsDisplayed()
+    }
+
+    @Test
     fun `a swipe that starts just after the card moved is not taken`() {
         val (first, second) = showTwo()
         list(second)

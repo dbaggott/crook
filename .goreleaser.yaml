@@ -1,0 +1,56 @@
+version: 2
+
+project_name: crook
+
+builds:
+  - id: crook
+    main: ./core/cmd/crook
+    binary: crook
+    env:
+      - CGO_ENABLED=0
+    goos: [darwin, linux]
+    goarch: [amd64, arm64]
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+
+archives:
+  - formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: checksums.txt
+
+# The release stays a draft until the workflow has attested its archives and
+# added the APK, so nothing is public before it can be verified. The workflow
+# publishes it. A re-run replaces a draft a failed run left behind rather than
+# adding another.
+release:
+  draft: true
+  replace_existing_draft: true
+
+# Writes the Homebrew formula for dbaggott/homebrew-tap into dist/ without
+# pushing it: its URLs would 404 while the release is a draft. The release
+# workflow commits it to the tap after publishing the release.
+brews:
+  - name: crook
+    directory: Formula
+    skip_upload: true
+    repository:
+      owner: dbaggott
+      name: homebrew-tap
+    homepage: https://github.com/dbaggott/crook
+    description: Operator inbox for coding agents running under Herdr
+    dependencies:
+      # The mod's banners on macOS go through a copy of it.
+      - name: terminal-notifier
+        os: mac
+    install: |
+      bin.install "crook"
+    test: |
+      system "#{bin}/crook", "version"
+    # Setup writes into the home folder, which a formula leaves alone, so
+    # the user runs it.
+    caveats: |
+      Run crook setup to install the Herdr mod, where Herdr's app is, and
+      again after each upgrade, so that the mod and the server match the new
+      crook. crook setup --serve also sets up the server the phone app reaches.

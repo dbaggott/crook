@@ -6,8 +6,9 @@ plugins {
     id("com.google.gms.google-services") version "4.6.0"
 }
 
-// Set only by .github/workflows/android-release.yml.
-val releaseNumber = providers.environmentVariable("CROOK_RELEASE_NUMBER")
+// Set only by .github/release-apk.sh, for a release's version.
+val releaseVersionName = providers.environmentVariable("CROOK_VERSION_NAME")
+val releaseVersionCode = providers.environmentVariable("CROOK_VERSION_CODE")
 val keystore = providers.environmentVariable("CROOK_KEYSTORE")
 val keystorePassword = providers.environmentVariable("CROOK_KEYSTORE_PASSWORD")
 
@@ -23,8 +24,8 @@ android {
         // Notification buttons that need the phone unlocked came with 31.
         minSdk = 31
         targetSdk = 37
-        versionCode = releaseNumber.map(String::toInt).getOrElse(1)
-        versionName = releaseNumber.getOrElse("dev")
+        versionCode = releaseVersionCode.map(String::toInt).getOrElse(1)
+        versionName = releaseVersionName.getOrElse("dev")
     }
     signingConfigs {
         if (keystore.isPresent) {
