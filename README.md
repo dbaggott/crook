@@ -83,7 +83,7 @@ crook has three parts, each installed on its own:
   cards of every machine its Herdr has added. The core carries it, and for
   banners it needs Homebrew's `terminal-notifier`.
 - **The Android app**, on your phone, with **the server** on each machine
-  whose cards it shows. The server runs on macOS and needs
+  whose cards it shows. The server runs on macOS and Linux and needs
   [Tailscale](https://tailscale.com) on the machine and the phone, in one
   tailnet. Notifications also need a Firebase project of your own
   ([Notifications](#notifications)).
@@ -141,8 +141,7 @@ after pulling.
 
 ### The server
 
-To reach this Mac's cards from your phone over Tailscale, add `--serve`, on
-macOS:
+To reach this machine's cards from your phone over Tailscale, add `--serve`:
 
 ```bash
 crook setup --serve
@@ -151,26 +150,51 @@ crook setup --serve
 Tailscale must be signed in, and HTTPS certificates enabled for the tailnet
 first, on the [DNS page](https://login.tailscale.com/admin/dns) of its admin
 console, which puts your machines' names in public certificate logs. Setup
-records this Mac's Tailscale login as the one that may use the server, with the
-Mac's tailnet name, in the `server` key of `~/.config/crook/config.json`.
-It installs the launchd agent `app.dnbg.crook-server`, which runs
-`crook serve` from login on, with the `crook` on the login shell's `PATH`, so
-that an upgrade does not leave it running a removed version, and starts it
-again if it fails. It publishes it at `https://<this Mac's tailnet name>:8738`,
+records this machine's Tailscale login as the one that may use the server, with
+its tailnet name, in the `server` key of `~/.config/crook/config.json`.
+It runs `crook serve` as a service, with the `crook` on the login shell's
+`PATH`, so that an upgrade does not leave it running a removed version, and
+starts it again if it fails: on macOS the launchd agent
+`app.dnbg.crook-server`, from login on, and on Linux the systemd user service
+`crook-server`, under `~/.config/systemd/user/` (or the `XDG_CONFIG_HOME` that
+`systemctl --user show-environment` shows, where systemd looks for it). It publishes it at `https://<this machine's tailnet name>:8738`,
 leaving your other `tailscale serve` entries as they are. The first request can take half a minute,
 while Tailscale gets the certificate. Every later `crook setup`, with or
 without `--serve`, restarts an installed server with the new core, waiting for
-a running press to finish. Run it with `--serve` again after the Mac's tailnet
-name or login changes. The server logs to `~/Library/Logs/crook-server.log`.
-What it answers, and to whom, is in [`ARCHITECTURE.md`](ARCHITECTURE.md),
-"The press model".
+a running press to finish. Run it with `--serve` again after the machine's
+tailnet name or login changes. The server logs to
+`~/Library/Logs/crook-server.log` on macOS, and to the journal on Linux
+(`journalctl --user -u crook-server`). What it answers, and to whom, is in
+[`ARCHITECTURE.md`](ARCHITECTURE.md), "The press model".
 
-To remove it:
+On Linux, the service needs a systemd user session, and two steps need `sudo`,
+which setup names rather than runs:
+
+- `sudo loginctl enable-linger $USER`, so that the server starts at boot and
+  keeps running with nobody logged in. Without it, it runs only while you are.
+  If `gh` keeps its login in a desktop keyring, the keyring can be locked
+  while nobody is logged in; `gh auth login --insecure-storage` keeps it in
+  `gh`'s config file instead.
+- `sudo tailscale set --operator=$USER`, so that you may publish with
+  `tailscale serve`, which Tailscale otherwise lets only root do.
+
+A Linux server does not report whether you are at the machine, so using it
+does not keep the phone quiet ([Notifications](#notifications)).
+
+To remove it on macOS:
 
 ```bash
 tailscale serve --https=8738 off
 launchctl bootout "gui/$(id -u)/app.dnbg.crook-server"
 rm ~/Library/LaunchAgents/app.dnbg.crook-server.plist
+```
+
+On Linux:
+
+```bash
+tailscale serve --https=8738 off
+systemctl --user disable --now crook-server
+rm ~/.config/systemd/user/crook-server.service
 ```
 
 ### The phone

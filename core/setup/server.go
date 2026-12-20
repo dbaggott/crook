@@ -20,10 +20,22 @@ import (
 // HTTPSPort is the tailnet port Tailscale publishes the server at.
 const HTTPSPort = 8738
 
-// A serviceManager runs `crook serve` as a service of this OS, from login on.
+const (
+	// serverExitTimeout is how long the service manager gives the server to
+	// finish a running press before it kills it: far longer than a merge
+	// takes.
+	serverExitTimeout = 300 * time.Second
+	// serverStartTimeout bounds the wait for a started server to answer.
+	serverStartTimeout = 10 * time.Second
+)
+
+// A serviceManager runs `crook serve` as a service of this OS.
 type serviceManager interface {
+	// check reports, as a step left, what this machine lacks for the server
+	// to run as a service, and is false when it can't run as one at all.
+	check(ctx context.Context, s *run) bool
 	// installed says whether the server's service is installed.
-	installed(s *run) bool
+	installed(ctx context.Context, s *run) bool
 	// start writes the service's definition, running crook, and starts the
 	// service, or restarts it with a running press let finish. It returns once
 	// the server answers.
@@ -35,8 +47,11 @@ type serviceManager interface {
 // serviceManagerFor is the service manager of goos, or nil where crook has
 // none yet.
 func serviceManagerFor(goos string) serviceManager {
-	if goos == "darwin" {
+	switch goos {
+	case "darwin":
 		return launchd{}
+	case "linux":
+		return systemd{}
 	}
 	return nil
 }
@@ -45,11 +60,14 @@ func serviceManagerFor(goos string) serviceManager {
 // installed one, so that it runs the crook on the login PATH as it is now.
 func (s *run) setUpServer(ctx context.Context) {
 	mgr := serviceManagerFor(s.OS)
-	if !s.opts.Serve && (mgr == nil || !mgr.installed(s)) {
+	if !s.opts.Serve && (mgr == nil || !mgr.installed(ctx, s)) {
 		return
 	}
 	if mgr == nil {
 		s.todo("the server can't be set up on %s yet", s.OS)
+		return
+	}
+	if !mgr.check(ctx, s) {
 		return
 	}
 	// The crook on the login PATH survives an upgrade, where the running
@@ -157,6 +175,10 @@ func (s *run) publish(ctx context.Context, ts string, self tailnetSelf) {
 		return
 	case free:
 		res, err := s.Runner.Run(ctx, ts, "serve", "--bg", "--https="+strconv.Itoa(HTTPSPort), target)
+		if err == nil && s.refusedNonOperator(res) {
+			s.todo("Tailscale lets only root and its operator publish; run sudo tailscale set --operator=$USER, then %s", s.rerun())
+			return
+		}
 		if err == nil && res.Code != 0 {
 			err = fmt.Errorf("exit %d: %s", res.Code, strings.TrimSpace(res.Stderr))
 		}
@@ -166,6 +188,13 @@ func (s *run) publish(ctx context.Context, ts string, self tailnetSelf) {
 		}
 	}
 	s.say("the server is published at https://%s:%d", self.host, HTTPSPort)
+}
+
+// refusedNonOperator says whether Tailscale refused a change because the
+// user is neither root nor Tailscale's operator, which on Linux it reports as
+// "Access denied:".
+func (s *run) refusedNonOperator(res Result) bool {
+	return s.OS == "linux" && res.Code != 0 && strings.Contains(res.Stderr, "Access denied:")
 }
 
 type portHolder int
@@ -230,23 +259,20 @@ type launchd struct{}
 
 const (
 	serverLabel = "app.dnbg.crook-server"
-	// serverExitTimeout is how long launchd gives the server to finish a
-	// running press before it kills it: far longer than a merge takes.
-	serverExitTimeout = 300 * time.Second
-	// serverStartTimeout bounds the wait for a started server to answer.
-	serverStartTimeout = 10 * time.Second
-	launchctl          = "/bin/launchctl"
+	launchctl   = "/bin/launchctl"
 )
 
 func (launchd) plist(s *run) string {
 	return filepath.Join(s.Home, "Library", "LaunchAgents", serverLabel+".plist")
 }
 
+func (launchd) check(context.Context, *run) bool { return true }
+
 func (launchd) log(s *run) string {
 	return filepath.Join(s.Home, "Library", "Logs", "crook-server.log")
 }
 
-func (l launchd) installed(s *run) bool {
+func (l launchd) installed(_ context.Context, s *run) bool {
 	_, err := os.Stat(l.plist(s))
 	return err == nil
 }
@@ -281,9 +307,18 @@ func (l launchd) start(ctx context.Context, s *run, crook string) error {
 	return nil
 }
 
-// writePlist writes the agent's plist. A launchd agent gets a minimal
-// environment, so the plist carries what the server needs: the login shell's
-// PATH, for hc and gh, and where the config and its own state are.
+// serverEnv is the environment a service manager gives the server, which is
+// not the login shell's: the login shell's PATH, for hc and gh, and where the
+// config and the server's own state are.
+func (s *run) serverEnv() [][2]string {
+	return [][2]string{
+		{"PATH", s.LoginPath},
+		{"XDG_CONFIG_HOME", s.getenv("XDG_CONFIG_HOME", filepath.Join(s.Home, ".config"))},
+		{"XDG_STATE_HOME", s.getenv("XDG_STATE_HOME", filepath.Join(s.Home, ".local", "state"))},
+	}
+}
+
+// writePlist writes the agent's plist, with the server's environment.
 func (l launchd) writePlist(s *run, crook string) error {
 	logFile := l.log(s)
 	for _, dir := range []string{filepath.Dir(l.plist(s)), filepath.Dir(logFile)} {
@@ -296,6 +331,10 @@ func (l launchd) writePlist(s *run, crook string) error {
 		_ = xml.EscapeText(&b, []byte(v))
 		return "<string>" + b.String() + "</string>"
 	}
+	var env strings.Builder
+	for _, kv := range s.serverEnv() {
+		env.WriteString("\n    <key>" + kv[0] + "</key>" + str(kv[1]))
+	}
 	plist := `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -304,10 +343,7 @@ func (l launchd) writePlist(s *run, crook string) error {
   <key>ProgramArguments</key>
   <array>` + str(crook) + str("serve") + `</array>
   <key>EnvironmentVariables</key>
-  <dict>
-    <key>PATH</key>` + str(s.LoginPath) + `
-    <key>XDG_CONFIG_HOME</key>` + str(s.getenv("XDG_CONFIG_HOME", filepath.Join(s.Home, ".config"))) + `
-    <key>XDG_STATE_HOME</key>` + str(s.getenv("XDG_STATE_HOME", filepath.Join(s.Home, ".local", "state"))) + `
+  <dict>` + env.String() + `
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>

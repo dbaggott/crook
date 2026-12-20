@@ -34,10 +34,17 @@ type fixture struct {
 	// Whether launchd has the server loaded, and whether it refuses to load
 	// it; a loaded server answers on localhost.
 	loaded, noBootstrap bool
+	// Whether systemctl --user reaches no user session, and whether the
+	// user's services linger.
+	noUserSession, linger bool
+	// What systemctl --user show-environment prints.
+	managerEnv string
 	// What tailscale status --json and tailscale serve status --json print.
 	tailnet, served string
-	calls           []string
-	out, err        bytes.Buffer
+	// Whether tailscale refuses a change from a user who is not its operator.
+	notOperator bool
+	calls       []string
+	out, err    bytes.Buffer
 }
 
 var mod = fstest.MapFS{
@@ -137,12 +144,34 @@ func (f *fixture) Run(_ context.Context, path string, args ...string) (Result, e
 				return Result{Code: 113}, nil
 			}
 		}
+	case "systemctl":
+		switch args[1] {
+		case "show-environment":
+			if f.noUserSession {
+				return Result{Code: 1, Stderr: "Failed to connect to bus: No medium found"}, nil
+			}
+			return Result{Stdout: f.managerEnv}, nil
+		case "restart":
+			if f.noBootstrap {
+				return Result{Code: 1, Stderr: "Job for crook-server.service failed"}, nil
+			}
+			f.loaded = true
+		}
+	case "loginctl":
+		if f.linger {
+			return Result{Stdout: "Linger=yes\n"}, nil
+		}
+		return Result{Stdout: "Linger=no\n"}, nil
 	case "tailscale", "no-tailscale":
 		switch strings.Join(args, " ") {
 		case "status --json":
 			return Result{Stdout: f.tailnet}, nil
 		case "serve status --json":
 			return Result{Stdout: f.served}, nil
+		case "serve --bg --https=8738 http://127.0.0.1:8737":
+			if f.notOperator {
+				return Result{Code: 1, Stderr: "Access denied: serve config denied\n\nUse 'sudo tailscale serve --bg --https=8738 http://127.0.0.1:8737'.\nTo not require root, use 'sudo tailscale set --operator=$USER' once.\n"}, nil
+			}
 		}
 	}
 	return Result{}, nil
