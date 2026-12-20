@@ -139,6 +139,19 @@ makes. Until you rerun it after an upgrade between releases, the mod says,
 above its cards, that it and the `crook` beside it are from different
 versions; from one `dev` build to another, it cannot tell.
 
+To upgrade to the newest release in one step:
+
+```bash
+crook self-upgrade
+```
+
+It upgrades `crook` the way it was installed, with `brew upgrade` for a
+Homebrew copy, or the newest release's curl installer into the same folder,
+and then runs the new build's `crook setup`, the one on the login shell's
+`PATH`, exiting as that does. It refuses, before changing anything, a `dev`
+build, a copy that is neither Homebrew's nor in a `bin` folder you can write,
+and one that is not the `crook` on the login shell's `PATH`.
+
 #### Versions
 
 crook has one version, `X.Y.Z`, shared by the core, the mod it carries and the

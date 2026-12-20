@@ -153,7 +153,12 @@ func (s *run) getenv(key, fallback string) string {
 
 // look finds an executable on the login shell's PATH.
 func (s *run) look(name string) (string, bool) {
-	for _, dir := range filepath.SplitList(s.LoginPath) {
+	return Look(s.LoginPath, name)
+}
+
+// Look finds the executable name in the folders of path, a PATH value.
+func Look(path, name string) (string, bool) {
+	for _, dir := range filepath.SplitList(path) {
 		if dir == "" {
 			continue
 		}

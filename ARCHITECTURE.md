@@ -175,7 +175,8 @@ cards.
   the notifier differs; which banners show is the mod's alone. While the stamp
   and the `crook` beside the mod differ, as after an upgrade not yet followed
   by `crook setup`, the mod says so above its cards; the stamp decides nothing
-  about cards or compatibility.
+  about cards or compatibility. `crook self-upgrade` (`core/selfupgrade/`)
+  follows its upgrade with the new build's `crook setup` itself.
 
 ## The contract
 
