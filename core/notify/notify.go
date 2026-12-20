@@ -320,6 +320,7 @@ func (c *cmd) remove(ctx context.Context, group string) int {
 		return c.fail(err)
 	}
 	rec, ok := readRecord(dir, group)
+	var only *record
 	if ok {
 		conn, err := sessionBus()
 		if err != nil {
@@ -329,8 +330,10 @@ func (c *cmd) remove(ctx context.Context, group string) int {
 		if err := closeThrough(ctx, conn, rec); err != nil {
 			return c.fail(fmt.Errorf("the notification service did not close it: %v", err))
 		}
+		// A post for the group may have replaced it since.
+		only = &rec
 	}
-	if err := deleteRecord(dir, group, nil); err != nil {
+	if err := deleteRecord(dir, group, only); err != nil {
 		return c.fail(err)
 	}
 	return 0
@@ -350,14 +353,24 @@ type closer struct {
 }
 
 func (c closer) Close() *dbus.Error {
-	if err := c.svc.close(context.Background(), c.id); err != nil {
-		var e dbus.Error
-		if errors.As(err, &e) {
-			return &e
-		}
-		return dbus.MakeFailedError(err)
+	return closeReply(c.svc.close(context.Background(), c.id))
+}
+
+// noAnswer is closer's error when the notification service did not answer its
+// close, which leaves open whether the notification still shows.
+const noAnswer = closerIface + ".Error.NoAnswer"
+
+// closeReply is closer's answer to a close that ended in err: the service's
+// own answer, which closedAlready reads, or noAnswer when it gave none.
+func closeReply(err error) *dbus.Error {
+	if err == nil {
+		return nil
 	}
-	return nil
+	var e dbus.Error
+	if errors.As(err, &e) && !unanswered(e) {
+		return &e
+	}
+	return dbus.NewError(noAnswer, []any{err.Error()})
 }
 
 // closeThrough has the copy of rec close its notification. Nil when it is
@@ -381,14 +394,15 @@ func closeThrough(ctx context.Context, conn *dbus.Conn, rec record) error {
 // closedAlready reports whether an error from a close means the notification
 // is not showing: its copy is gone, and with it the connection that alone may
 // close it, or the service is gone, or, as the spec has it do, the service
-// answered that it has no such notification. Only a call that got no answer
-// leaves that open.
+// answered that it has no such notification. Only a call that got no answer,
+// from the copy or from the service it asked, leaves that open.
 func closedAlready(err error) bool {
 	var e dbus.Error
-	if !errors.As(err, &e) {
-		return false
-	}
-	return e.Name != "org.freedesktop.DBus.Error.NoReply" && e.Name != "org.freedesktop.DBus.Error.Timeout"
+	return errors.As(err, &e) && !unanswered(e) && e.Name != noAnswer
+}
+
+func unanswered(e dbus.Error) bool {
+	return e.Name == "org.freedesktop.DBus.Error.NoReply" || e.Name == "org.freedesktop.DBus.Error.Timeout"
 }
 
 // list prints the groups showing in the shape of `terminal-notifier -list

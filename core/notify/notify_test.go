@@ -81,6 +81,8 @@ type fakeService struct {
 	conn *dbus.Conn
 	// markup is whether it says it reads bodies as markup.
 	markup bool
+	// onClose runs as it takes a close, before it answers.
+	onClose func()
 
 	mu     sync.Mutex
 	last   uint32
@@ -151,6 +153,9 @@ func (f *fakeService) CloseNotification(sender dbus.Sender, id uint32) *dbus.Err
 	delete(f.poster, id)
 	f.closed = append(f.closed, id)
 	f.mu.Unlock()
+	if f.onClose != nil {
+		f.onClose()
+	}
 	f.emit("NotificationClosed", id, uint32(3))
 	return nil
 }
@@ -349,6 +354,49 @@ func TestRemoveClosesTheNotification(t *testing.T) {
 		t.Errorf("the group's file is still there")
 	}
 	eventually(t, "the copy exited", func() bool { return exited(rec.pid) })
+}
+
+// A post for the group between remove's close and its delete leaves its
+// own file.
+func TestRemoveLeavesTheFileOfAPostThatReplacedItsNotification(t *testing.T) {
+	privateBus(t)
+	f := startService(t, &fakeService{})
+	post(t, "crook-a", "")
+	dir, err := Dir(os.Getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	later := record{id: 99, pid: os.Getpid(), bus: ":1.999"}
+	f.onClose = func() {
+		if err := writeRecord(dir, "crook-a", later); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, stderr, code := crook(t, "remove", "crook-a"); code != 0 {
+		t.Fatalf("remove: exit %d: %s", code, stderr)
+	}
+	if rec, ok := recordOf(t, "crook-a"); !ok || rec != later {
+		t.Errorf("the group's file holds %+v (%v), want the later post's %+v", rec, ok, later)
+	}
+}
+
+func TestACloseTheServiceDidNotAnswerIsNotTakenForClosed(t *testing.T) {
+	for _, err := range []error{
+		context.DeadlineExceeded,
+		dbus.Error{Name: "org.freedesktop.DBus.Error.NoReply"},
+		dbus.Error{Name: "org.freedesktop.DBus.Error.Timeout"},
+	} {
+		reply := closeReply(err)
+		if reply == nil || closedAlready(*reply) {
+			t.Errorf("the copy's answer to %v, %v, is taken for closed", err, reply)
+		}
+	}
+	if reply := closeReply(*invalidID); reply == nil || !closedAlready(*reply) {
+		t.Errorf("the service's answer that it has no such notification, %v, is not taken for closed", reply)
+	}
+	if closeReply(nil) != nil {
+		t.Errorf("a close that worked is answered with an error")
+	}
 }
 
 func TestRemovingAGroupNotShowingDoesNothing(t *testing.T) {

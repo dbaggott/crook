@@ -92,18 +92,17 @@ func writeRecord(dir, group string, r record) error {
 	return os.Rename(tmp.Name(), filepath.Join(dir, fileName(group)))
 }
 
-// deleteRecord deletes the group's file, taking the lock: only while it is
-// still `only`'s, when that is given.
+// deleteRecord deletes the group's file, taking the lock: only while it names
+// `only`, or, when that is nil, while it names no running copy.
 func deleteRecord(dir, group string, only *record) error {
 	unlock, err := lock(dir)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	if only != nil {
-		if r, ok := readRecord(dir, group); !ok || r != *only {
-			return nil
-		}
+	r, live := readRecord(dir, group)
+	if only == nil && live || only != nil && (!live || r != *only) {
+		return nil
 	}
 	if err := os.Remove(filepath.Join(dir, fileName(group))); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err

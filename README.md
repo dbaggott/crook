@@ -107,16 +107,16 @@ Then, on the computer where you use Herdr's app:
 crook setup
 ```
 
-It checks that `crook`, Herdr's `hc` and `gh` are on the login shell's
-`PATH`, which `zsh -lc 'echo $PATH'` (or your shell's equivalent) prints:
-Herdr, started from the Dock or Finder, runs programs with that `PATH`,
-without what an interactive shell adds to it (a version manager's `activate`,
-for example). The `crook` it finds there must be the one you ran. Where
-Herdr's app is installed it writes the [Herdr mod](#the-herdr-mod) this
-`crook` carries to `~/.local/share/crook/herdr-mod/` (under
-`$XDG_DATA_HOME` when that is set), stamped with its version, links it into
-Herdr's mods folder, docks it, and sets up [banners](#the-herdr-mod).
-Without Herdr's app it says the core is all the machine needs. It names each step it could not finish, and exits 1 while
+It checks that `crook`, Herdr's `hc` and `gh` are on the login shell's `PATH`,
+which `zsh -lc 'echo $PATH'` (or your shell's equivalent) prints: Herdr,
+started from the Dock or Finder, runs programs with that `PATH`, without what
+an interactive shell adds to it (a version manager's `activate`, for example).
+The `crook` it finds there must be the one you ran. Where Herdr's app is
+installed it writes the [Herdr mod](#the-herdr-mod) this `crook` carries to
+`~/.local/share/crook/herdr-mod/` (under `$XDG_DATA_HOME` when that is set),
+stamped with its version, links it into Herdr's mods folder, docks it, and
+sets up [banners](#the-herdr-mod). Without Herdr's app it says the core is all
+the machine needs. It names each step it could not finish, and exits 1 while
 one is left. Run it again after upgrading crook. `crook version` prints the
 version, `dev` for a build that is not a release, such as one `go install`
 makes. Until you rerun it after an upgrade between releases, the mod says,
@@ -260,35 +260,33 @@ change order.
 When a card arrives while Herdr is not the active app, the mod posts a banner,
 a macOS banner on a Mac and a desktop notification on Linux: the agent, where
 it runs, and the card's first line. Clicking it shows the agent in Herdr, and
-the banner is closed when its card leaves the inbox. Cards that arrive while Herdr is in front get no banner,
-and neither do cards already there when the mod starts or when a machine's
-agents first come into view.
+the banner is closed when its card leaves the inbox. Cards that arrive while
+Herdr is in front get no banner, and neither do cards already there when the
+mod starts or when a machine's agents first come into view.
 
 [`crook setup`](#the-core-and-the-mod) links the mod into Herdr's mods folder,
 docks it and sets up banners; the rest of this section says what those steps
 do.
 
-On a Mac, banners go through a notifier installed once per Mac, which needs Homebrew's
-`terminal-notifier` (`brew install terminal-notifier`).
-`crook setup` installs
-`~/Applications/Crook.app`, a copy of terminal-notifier with Herdr's
-icon, and posts a test banner, which makes macOS ask whether to allow
-notifications from Crook. Allow them. They then have their own entry,
-Crook, in System Settings → Notifications. It makes the copy again when
+On a Mac, banners go through a notifier installed once per Mac, which needs
+Homebrew's `terminal-notifier` (`brew install terminal-notifier`). `crook
+setup` installs `~/Applications/Crook.app`, a copy of terminal-notifier with
+Herdr's icon, and posts a test banner, which makes macOS ask whether to allow
+notifications from Crook. Allow them. They then have their own entry, Crook,
+in System Settings → Notifications. It makes the copy again when
 terminal-notifier or Herdr's icon has changed since, so run it again after
-updating either. Without the notifier, or with its notifications
-not allowed, the inbox posts no banners and says why above its cards.
+updating either. Without the notifier, or with its notifications not allowed,
+the inbox posts no banners and says why above its cards.
 
-On Linux, banners go through `crook notify`, which posts them to the
-desktop's notification service over the session bus, with Herdr's icon. Each notification
-keeps a `crook` process running until it closes, which runs the click and
-lets the mod close the notification later, even after Herdr restarts.
-`crook setup` takes Herdr's app to be installed when `herdr-app` is on the
-login shell's `PATH` or the app is where its installer puts it,
+On Linux, banners go through `crook notify`, which posts them to the desktop's
+notification service over the session bus, with Herdr's icon. Each
+notification keeps a `crook` process running until it closes, which runs the
+click and lets the mod close the notification later, even after Herdr
+restarts. `crook setup` takes Herdr's app to be installed when `herdr-app` is
+on the login shell's `PATH` or the app is where its installer puts it,
 `~/.local/share/herdr-app`; failing both, run in a terminal, it asks you. It
-posts a test notification. With no
-notification service, the inbox posts no banners and says why above its
-cards.
+posts a test notification. With no notification service, the inbox posts no
+banners and says why above its cards.
 
 `crook setup` makes the inbox a panel beside Herdr's Files and Changes, with an
 Crook button after theirs in the tab row that opens and closes it and shows

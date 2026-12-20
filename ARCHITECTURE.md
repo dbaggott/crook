@@ -171,10 +171,11 @@ cards.
   out, stamped with the build's version, links them into Herdr's mods folder
   and docks the mod, so the laptop's mod and core come from one build. The
   mod's banners go through terminal-notifier's Crook.app copy on a Mac and
-  `crook notify` (`core/notify/`) on Linux, which take the same calls, so
-  only the notifier differs; which banners show is the mod's alone. While the stamp and the `crook` beside the mod differ,
-  as after an upgrade not yet followed by `crook setup`, the mod says so above
-  its cards; the stamp decides nothing about cards or compatibility.
+  `crook notify` (`core/notify/`) on Linux, which take the same calls, so only
+  the notifier differs; which banners show is the mod's alone. While the stamp
+  and the `crook` beside the mod differ, as after an upgrade not yet followed
+  by `crook setup`, the mod says so above its cards; the stamp decides nothing
+  about cards or compatibility.
 
 ## The contract
 
