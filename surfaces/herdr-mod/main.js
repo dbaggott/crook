@@ -658,14 +658,20 @@ export default class Inbox extends View {
       box: () => (box === undefined ? null : h_flex().child(this.box(box))),
     };
     const beside = (part) => part === "subject" || part === "text";
-    const cut = layout.parts.includes("buttons") ? layout.parts.indexOf("buttons") : layout.parts.length;
+    // The ask's controls, its buttons and its box, start where the measured part ends.
+    const controls = (part) => part === "buttons" || part === "box";
+    const cut = layout.parts.some(controls) ? layout.parts.findIndex(controls) : layout.parts.length;
     const above = this.measured(v_flex().id(aboveKey(key)), aboveKey(key)).gap(8)
       .child(h_flex().gap(8).items_start()
         .when(layout.number !== undefined, (el) => el.child(div().size(18).flex_none().flex().items_center().justify_center().rounded(9).bg(t.selected)
           .text_size(11).font_medium().text_color(t.foreground).child(String(layout.number))))
         .child(v_flex().flex_1().min_w_0().gap(6).children(layout.parts.slice(0, cut).filter(beside).map((p) => draw[p]()))))
       .children(layout.parts.slice(0, cut).filter((p) => !beside(p)).map((p) => draw[p]()));
-    const below = layout.parts.slice(cut).flatMap((p) => (p === "buttons" ? [draw.buttons(), this.pendingRow(key, card, ask)] : [draw[p]()]));
+    const pending = this.pendingRow(key, card, ask);
+    const rest = layout.parts.slice(cut);
+    const below = rest.includes("buttons")
+      ? rest.flatMap((p) => (p === "buttons" ? [draw.buttons(), pending] : [draw[p]()]))
+      : [pending, ...rest.map((p) => draw[p]())];
     return this.message(this.measured(v_flex().id(key), key).gap(8)
       .child(above)
       .children(below.filter((el) => el !== null)), card, ask);
