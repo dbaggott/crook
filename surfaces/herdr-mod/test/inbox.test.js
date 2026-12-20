@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   aboveKey, actArgs, actionWeight, actOutcome, agentMachines, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardsLeft, CATEGORIES, debugInfo, categoryColor, categoryOf, confirms, dismissUnsent, filledIn, leftUnsent, listPlaces, liveSettled, liveSnoozes, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
-  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, pressEnded, pressStarted, pruneMarks, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, settles, showShellCommand, SNOOZE_LENGTHS, snoozeFor, statusColor, subjectRef, takesChoices, textMarkdown, toCards, TURN_DELAY_MS, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine,
+  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, pressEnded, pressStarted, pruneMarks, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, settles, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, takesChoices, textMarkdown, toCards, TURN_DELAY_MS, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine,
 } from "../inbox.js";
 
 const examples = fileURLToPath(new URL("../../../protocol/examples/", import.meta.url));
@@ -295,13 +295,6 @@ test("the badge is the item count up to nine, 9+ past it, and null at zero", () 
   assert.equal(badgeText(9), "9");
   assert.equal(badgeText(10), "9+");
   assert.equal(badgeText(120), "9+");
-});
-
-test("an agent's status picks its theme color, error taking blocked's", () => {
-  const theme = { blocked: "red", done: "green", unknown: "grey" };
-  assert.equal(statusColor(theme, "done"), "green");
-  assert.equal(statusColor(theme, "error"), "red");
-  assert.equal(statusColor(theme, "working"), "grey");
 });
 
 test("a card's category is its most urgent ask's, as the app's, and picks its theme color", () => {

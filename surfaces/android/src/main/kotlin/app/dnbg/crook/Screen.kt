@@ -843,10 +843,10 @@ private class Filling(start: List<Answer>, typing: String?) {
 
 /**
  * An agent's card, laid out as herdr-mod/main.js's: a stripe in the color of
- * how much it needs; the agent's title and place, with Jump, and Snooze
- * and Dismiss in the top-right corner; each ask, numbered when there are
- * several; and Send, for all the answers given, with the info button in the
- * bottom-right corner, which shows what crook read of the agent.
+ * how much it needs; the agent's title and place; in the top-right corner its
+ * info, which shows what crook read of the agent, Jump, Snooze and Dismiss;
+ * each ask, numbered when there are several; and Send, for all the answers
+ * given.
  */
 @Composable
 private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) {
@@ -893,6 +893,12 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
                     Text(agentTitle(item.agent), style = MaterialTheme.typography.titleMedium)
                     PlaceLine(host, item.agent, machine)
                 }
+                if (item.debug != null) {
+                    val label = if (showInfo) "Hide what crook read" else "What crook read"
+                    CloseIconButton({ showInfo = !showInfo }, buttons.button("info")) {
+                        Icon(painterResource(R.drawable.info), label, Modifier.size(18.dp), tint = if (showInfo) LocalContentColor.current else MaterialTheme.colorScheme.outline)
+                    }
+                }
                 for (action in item.actions.filter { it.target != null }) {
                     key(action.id) {
                         if (action.target?.url == null) {
@@ -926,8 +932,8 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
                         AskBlock(card, ask, if (item.asks.size > 1) i + 1 else null, buttons, filling, on, ::filled, last = i == item.asks.lastIndex)
                     }
                 }
-                if (send != null || close != null || item.debug != null) {
-                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.End), Alignment.CenterVertically) {
+                if (send != null || close != null) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                         if (close != null) {
                             OutlinedButton({ closing = true }, buttons.button(close.id), enabled = card.enabled) { Text(close.label) }
                         }
@@ -937,12 +943,6 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
                                 buttons.button(send.id),
                                 enabled = card.enabled && canSend(item, answers),
                             ) { Text("Send") }
-                        }
-                        if (item.debug != null) {
-                            val label = if (showInfo) "Hide what crook read" else "What crook read"
-                            CloseIconButton({ showInfo = !showInfo }, buttons.button("info")) {
-                                Icon(painterResource(R.drawable.info), label, Modifier.size(18.dp), tint = if (showInfo) LocalContentColor.current else MaterialTheme.colorScheme.outline)
-                            }
                         }
                     }
                 }

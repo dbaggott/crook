@@ -1,7 +1,7 @@
 // What the mod makes of the core's output, kept free of `herdr` imports so
 // `node --test` can load it: the item list's parsing, the snoozes, the cards a
 // press settled, the answers on a card, the argv of a press, what an `act` result means for the view,
-// what the operator has not got through, an agent's status color, the badge's text,
+// what the operator has not got through, the badge's text,
 // and what a card's info shows.
 // The protocol is protocol/; nothing here decides what an agent
 // needs.
@@ -341,12 +341,6 @@ export function textMarkdown(text) {
 // press succeeded.
 export function messageColor(theme, result) {
   return result === "ok" ? theme.done : theme.blocked;
-}
-
-// An agent's status in the theme's color for it. The theme has none for
-// `error`, which wants attention as `blocked` does.
-export function statusColor(theme, status) {
-  return theme[status === "error" ? "blocked" : status] ?? theme.unknown;
 }
 
 // How much a card needs of the operator, most first, as the Android app

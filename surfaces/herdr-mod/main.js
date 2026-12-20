@@ -10,7 +10,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardsLeft, categoryColor, categoryOf, confirms, debugInfo, dismissUnsent, filledIn, leftUnsent, listPlaces, liveSettled, liveSnoozes, machineKey, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk, notifierFor, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, pressEnded, pressStarted, pruneMarks, sendOf, SETTLE_MS, settledBy, settledDue, settles, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, statusColor, subjectLine, subjectRef, takesChoices, textMarkdown, toCards, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardsLeft, categoryColor, categoryOf, confirms, debugInfo, dismissUnsent, filledIn, leftUnsent, listPlaces, liveSettled, liveSnoozes, machineKey, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk, notifierFor, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, pressEnded, pressStarted, pruneMarks, sendOf, SETTLE_MS, settledBy, settledDue, settles, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectLine, subjectRef, takesChoices, textMarkdown, toCards, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -51,13 +51,12 @@ const shown = (cards, read) => awake(unsettled(cards, settled(), read), snoozes(
 // The pending action of a card whose Snooze was pressed.
 const SNOOZE = { id: "snooze" };
 
-// The block of a card's bottom row, with Send, Close terminal and its info
-// button, and the block of its info.
+// The block of a card's Send row, and the block of its info.
 const sendKey = (card) => `${card.key}-send-row`;
 const infoKey = (card) => `${card.key}-info`;
 
-// Whether a card has a bottom row.
-const hasFooter = (card) => Boolean(sendOf(card) || card.item.actions.some(confirms) || card.item.debug);
+// Whether a card has a Send row.
+const hasFooter = (card) => Boolean(sendOf(card) || card.item.actions.some(confirms));
 
 export default class Inbox extends View {
   init(_props, cx) {
@@ -533,18 +532,26 @@ export default class Inbox extends View {
         this.ifStill(key, (_e, cx) => { cx.stop_propagation(); this.press(cx, card, ask, a); }), this.busy(card), actionWeight(a))));
   }
 
-  // Snooze and Dismiss as an icon each, named by a tooltip, for the card's
-  // top-right corner, away from the answers. Dismiss is at the far right, as a
-  // close button is.
+  // The card's icons, each named by a tooltip, for its top-right corner, away
+  // from the answers, as the app has them: its info, quieter than the rest,
+  // which shows what crook read of the agent; Jump; Snooze; and Dismiss at the
+  // far right, as a close button is.
   corner(card) {
     const t = theme();
-    const icon = (id, label, busy, onClick) => div().id(`${card.key}-${id}`).size(20).flex().items_center().justify_center().rounded(5)
-      .accessibility_label(label).tooltip(label).text_color(busy ? t.dim : t.muted)
+    const icon = (id, label, busy, onClick, glyph = id, color = t.muted) => div().id(`${card.key}-${id}`).size(20).flex().items_center().justify_center().rounded(5)
+      .accessibility_label(label).tooltip(label).text_color(busy ? t.dim : color)
       .when(!busy, (el) => el.cursor_pointer().hover((s) => s.bg(t.selected).text_color(t.foreground))
         .on_click(this.ifStill(card.key, (_e, cx) => { cx.stop_propagation(); onClick(cx); })))
-      .child(svg(`mods/crook/${id}.svg`).size(14));
+      .child(svg(`mods/crook/${glyph}.svg`).size(14));
+    const open = this.info.has(card.key);
+    const jumps = card.item.actions.filter((a) => a.kind === "navigate" && a.target.terminal);
     const dismiss = card.item.actions.find((a) => a.id === "dismiss");
     return h_flex().flex_none()
+      .when(Boolean(card.item.debug), (el) => el.child(icon("info", open ? "Hide what crook read" : "What crook read", false, (cx) => {
+        if (open) this.info.delete(card.key); else this.info.add(card.key);
+        cx.notify();
+      }, "info", open ? t.foreground : t.dim)))
+      .children(jumps.map((a) => icon(a.id, a.label, this.busy(card), (cx) => this.press(cx, card, undefined, a), "jump")))
       .child(icon("snooze", "Snooze", false, (cx) => { this.cancel(); this.pending = { card, action: SNOOZE }; cx.notify(); }))
       .when(Boolean(dismiss), (el) => el.child(icon("dismiss", dismiss?.label, this.busy(card), (cx) => this.press(cx, card, undefined, dismiss))));
   }
@@ -643,8 +650,8 @@ export default class Inbox extends View {
           .text_size(11).font_medium().text_color(t.foreground).child(String(card.item.asks.indexOf(ask) + 1))))
         .child(head))
       .when(Boolean(ask.options?.length) && !takesChoices(card), (el) => el.child(v_flex().gap(2).text_size(12).text_color(t.muted)
-        .children(ask.options.map((o) => h_flex().gap(6)
-          .child(div().flex_none().text_color(t.dim).child("•")).child(div().min_w_0().child(o))))))
+        .children(ask.options.map((o, i) => h_flex().gap(6)
+          .child(div().flex_none().text_color(t.dim).child(`${i + 1}.`)).child(div().min_w_0().child(o))))))
       .when(Boolean(ask.command), (el) => el.child(div().px(8).py(6).rounded(5).bg(t.canvas)
         .font_family(settings().font_family ?? "JetBrains Mono").text_size(11.5).text_color(t.muted).child(ask.command)))
       .when(shown.length > 0, (el) => el.child(v_flex().gap(3).px(8).py(6).rounded(5).bg(t.canvas).text_size(11.5)
@@ -677,21 +684,27 @@ export default class Inbox extends View {
     }));
   }
 
-  // An agent's card: a stripe down its left edge in the color of how much it
-  // needs; its status, title and place, with Jump, and Snooze and Dismiss in
-  // the top-right corner; what it asks; and Send, for all the answers given.
-  card(card, read) {
+  // An agent's card, laid out as the app's: a stripe down its left edge in the
+  // color of how much it needs; its title, and its place with its machine's
+  // dot, which says whether the last read of it failed; its icons in the
+  // top-right corner; what it asks; and Send, for all the answers given.
+  card(card, read, failing) {
     const t = theme();
     const { agent, asks, actions } = card.item;
     const pending = this.pendingRow(card.key, card, undefined);
-    const jump = actions.filter((a) => a.kind === "navigate");
+    // Jump is an icon in the corner; a navigate action to a URL stays a button.
+    const links = actions.filter((a) => a.kind === "navigate" && !a.target.terminal);
+    const where = whereLine(agent.where, agent.title);
+    const down = failing.has(machineKey(card.machine));
     const header = this.measured(v_flex().id(card.key), card.key).gap(6)
       .child(this.measured(h_flex().id(aboveKey(card.key)), aboveKey(card.key)).gap(8).items_center()
-        .child(div().w(8).h(8).flex_none().rounded(4).bg(statusColor(t, agent.status)))
         .child(v_flex().flex_1().min_w_0()
           .child(div().truncate().text_size(13).font_semibold().text_color(t.foreground).child(agent.title || agent.address))
-          .child(div().truncate().text_size(11).text_color(t.dim).child(whereLine(agent.where, agent.title))))
-        .child(div().flex_none().child(this.buttons(card.key, card, undefined, jump)))
+          .child(h_flex().min_w_0().gap(4).items_center().text_size(11).text_color(t.dim)
+            .when(Boolean(where), (el) => el.child(div().flex_none().child(`${where} ·`)))
+            .child(div().size(6).flex_none().rounded(3).bg(down ? t.blocked : t.done))
+            .child(div().min_w_0().truncate().child(card.machine ?? "this computer"))))
+        .when(links.length > 0, (el) => el.child(div().flex_none().child(this.buttons(card.key, card, undefined, links))))
         .child(this.corner(card)))
       .when(pending !== null, (el) => el.child(pending));
     const send = sendOf(card);
@@ -706,28 +719,11 @@ export default class Inbox extends View {
       .when(hasFooter(card), (el) => el.child(this.measured(h_flex().id(sendKey(card)), sendKey(card)).gap(6).items_center().justify_end()
         .when(Boolean(closeTerminal), (el) => el.child(this.button(`${card.key}-${closeTerminal?.id}`, closeTerminal?.label,
           this.ifStill(sendKey(card), (_e, cx) => { cx.stop_propagation(); this.press(cx, card, undefined, closeTerminal); }), this.busy(card))))
-        .when(Boolean(send), (el) => el.child(this.button(`${card.key}-${send?.id}`, "Send", this.ifStill(sendKey(card), (_e, cx) => { cx.stop_propagation(); this.send(cx, card); }), this.busy(card) || !ready, "primary")))
-        .when(Boolean(card.item.debug), (el) => el.child(this.infoButton(card)))))
+        .when(Boolean(send), (el) => el.child(this.button(`${card.key}-${send?.id}`, "Send", this.ifStill(sendKey(card), (_e, cx) => { cx.stop_propagation(); this.send(cx, card); }), this.busy(card) || !ready, "primary")))))
       .when(info !== null, (el) => el.child(this.infoBlock(card, info)));
     return h_flex().id(`${card.key}-card`).items_stretch().rounded(8).border_1().border_color(t.input).bg(t.popover).shadow_sm().overflow_hidden()
       .child(div().w(3).flex_none().bg(categoryColor(t, categoryOf(asks))))
       .child(this.message(body, card, undefined));
-  }
-
-  // The card's info button, a small icon that opens and closes its info.
-  infoButton(card) {
-    const t = theme();
-    const open = this.info.has(card.key);
-    const label = open ? "Hide what crook read" : "What crook read";
-    return div().id(`${card.key}-info-button`).size(18).flex_none().flex().items_center().justify_center().rounded(5)
-      .accessibility_label(label).tooltip(label).text_color(open ? t.foreground : t.dim).cursor_pointer()
-      .hover((s) => s.bg(t.selected).text_color(t.foreground))
-      .on_click(this.ifStill(sendKey(card), (_e, cx) => {
-        cx.stop_propagation();
-        if (open) this.info.delete(card.key); else this.info.add(card.key);
-        cx.notify();
-      }))
-      .child(svg("mods/crook/info.svg").size(12));
   }
 
   // What the core read of a card's agent, as debugInfo gives it: its lines,
@@ -808,6 +804,7 @@ export default class Inbox extends View {
     const { cards: all, failures, notices, read, loading } = this.sync(cx);
     const cards = shown(all, read);
     const left = leftUnsent(this.unsent);
+    const failing = new Set(failures.map((f) => machineKey(f.machine)));
     const unsentKey = (e) => `unsent-${e.number}`;
     const t = theme();
     const where = (m) => m ?? "this computer";
@@ -842,7 +839,7 @@ export default class Inbox extends View {
         .children(left.map((e) => this.unsentLine(e, unsentKey(e))))
         .children(lines.map(({ key, text }) => this.measured(div().id(key), key).text_size(11.5).text_color(t.blocked).child(text)))
         .when(!cards.length && !failures.length && !left.length, (el) => el.child(div().text_size(12).text_color(t.dim).child(loading ? "Loading" : "Nothing waiting")))
-        .children(cards.map((c) => this.card(c, read))));
+        .children(cards.map((c) => this.card(c, read, failing))));
   }
 
   // The button copy takes the inbox out of the shared panels it added it to,
