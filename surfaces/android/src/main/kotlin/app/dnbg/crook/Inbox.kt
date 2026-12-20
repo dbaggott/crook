@@ -101,20 +101,38 @@ data class Unsent(
  */
 @Serializable
 data class Snooze(val id: String, val agent: String, val blocked: Boolean, val until: Long, val card: Item? = null, val time: Long = 0) {
-    /** Whether it keeps [item] away: its own card, and, for a blocked card's, one whose screen could not be read, since that may be the snoozed prompt. */
-    fun covers(item: Item) = item.id == id || (blocked && item.unread && item.agent.address == agent)
+    /** Whether it keeps [item] away: one that may be its card. */
+    fun covers(item: Item) = item.mayBe(id, agent, blocked)
 
     /** Whether it goes on at [now] beside [items]: its time is not up and its agent has no other card. A card that is only missing ends none, since a server leaves out a terminal it could not read. */
     fun liveAt(now: Long, items: List<Item>) = until > now && items.none { it.agent.address == agent && !covers(it) }
 
     /** Whether [event], from its machine, says that the agent moved on: it ends the snooze for good. */
-    fun endedBy(event: Event): Boolean = event.observedAtMs > time && when (event.kind) {
-        Event.CARD -> event.card!!.agent.address == agent && !covers(event.card)
-        Event.GONE -> event.agent == agent
-        Event.CURRENT -> agent !in event.agents && agent !in event.unread
-        else -> false
-    }
+    fun endedBy(event: Event): Boolean = event.movesOnFrom(id, agent, blocked, time)
 }
+
+/**
+ * Whether it may be the card [id] of [agent], a blocked one when [blocked]:
+ * that card, or, for a blocked one, a card of its agent whose screen could not
+ * be read, since that may be the same prompt.
+ */
+fun Item.mayBe(id: String, agent: String, blocked: Boolean) = this.id == id || (blocked && unread && this.agent.address == agent)
+
+/**
+ * Whether it says, from its machine, that [agent] has moved on from its card
+ * [id], a blocked one when [blocked], as of [time]: it is newer, and has a card
+ * of the agent that may not be that one, the agent gone, or the current agents
+ * without it.
+ */
+fun Event.movesOnFrom(id: String, agent: String, blocked: Boolean, time: Long): Boolean = observedAtMs > time && when (kind) {
+    Event.CARD -> card!!.agent.address == agent && !card.mayBe(id, agent, blocked)
+    Event.GONE -> this.agent == agent
+    Event.CURRENT -> agent !in agents && agent !in unread
+    else -> false
+}
+
+/** Whether it says that the agent of [card], as of [time], has moved on from it. */
+fun Event.movesOnFrom(card: Item, time: Long): Boolean = movesOnFrom(card.id, card.agent.address, card.isBlocked, time)
 
 /** The hour of the day a snooze until the morning ends. */
 const val MORNING = 9
@@ -203,23 +221,30 @@ data class Machine(
             presses[item.id]?.settled != false
 
     /**
-     * The machine with [list] in place of its last one. [ended] are the
-     * numbers of the presses that had ended before the list was requested:
-     * one is settled once such a list no longer names its card as pressed.
-     * What was not sent on a card that left stays behind.
+     * The machine with [list], read at [at], in place of its last one. [ended]
+     * are the numbers of the presses that had ended before the list was
+     * requested: one is settled once such a list no longer names its card as
+     * pressed.
      */
-    fun read(list: ItemList, at: Long, ended: Set<Long>): Machine {
+    fun read(list: ItemList, at: Long, ended: Set<Long>): Machine = copy(
+        readAt = at,
+        link = Link.Reachable,
+        answeredLast = true,
+        presses = presses.mapValues { (_, p) -> if (p.number in ended && p.item.id !in list.pressed) p.copy(settled = true) else p },
+        snoozes = snoozes.filter { it.liveAt(at, list.items) },
+    ).listing(list)
+
+    /**
+     * The machine with [list] in place of its last one, whether read or
+     * trimmed by an event. A settled press on a card that left goes, and what
+     * was not sent on one stays behind.
+     */
+    private fun listing(list: ItemList): Machine {
         val shown = list.items.map { it.id }.toSet()
         return copy(
             list = list,
-            readAt = at,
-            link = Link.Reachable,
-            answeredLast = true,
-            presses = presses
-                .mapValues { (_, p) -> if (p.number in ended && p.item.id !in list.pressed) p.copy(settled = true) else p }
-                .filter { (id, p) -> !p.settled || id in shown },
+            presses = presses.filter { (id, p) -> !p.settled || id in shown },
             unsent = unsent.map { if (it.on in shown) it else it.copy(on = null) },
-            snoozes = snoozes.filter { it.liveAt(at, list.items) },
         )
     }
 
@@ -249,11 +274,21 @@ data class Machine(
         snoozes = snoozes.filterNot { it.id == item.id } + Snooze(item.id, item.agent.address, item.isBlocked, until, item, time),
     )
 
-    /** The machine without the snoozes that [event] ends, and with the presence it says when newer. */
-    fun heard(event: Event): Machine = copy(
-        snoozes = snoozes.filterNot { it.endedBy(event) },
-        presence = Presence.of(event)?.takeIf { it.time > (presence?.time ?: 0) } ?: presence,
-    )
+    /**
+     * The machine without the cards and snoozes that [event] says their agents
+     * moved on from, and with the presence it says when newer. The list keeps
+     * the time of its read, and nothing records a read: the buttons stay as
+     * they were.
+     */
+    fun heard(event: Event): Machine {
+        val heard = copy(
+            snoozes = snoozes.filterNot { it.endedBy(event) },
+            presence = Presence.of(event)?.takeIf { it.time > (presence?.time ?: 0) } ?: presence,
+        )
+        val list = list ?: return heard
+        val left = list.items.filterNot { event.movesOnFrom(it, list.observedAtMs) }
+        return if (left.size == list.items.size) heard else heard.listing(list.copy(items = left))
+    }
 
     /**
      * The machine with what came of [press], made on a notification: what it
@@ -282,11 +317,13 @@ data class Machine(
     private fun forget(item: Item, ask: Ask?, action: Action) =
         copy(unsent = unsent.filterNot { it.on == item.id && it.isFor(ask, action) && it.reason == null })
 
+    /** The machine with what the operator filled in on [item] kept: on the card while it is listed, and otherwise among what is [left], as when an event took the card away while its press ran. */
     private fun keep(item: Item, ask: Ask?, action: Action, text: String?, answers: List<Given>, reason: String?): Machine {
         val earlier = unsent.find { it.on == item.id && it.isFor(ask, action) }
         val number = earlier?.number ?: ((unsent.maxOfOrNull { it.number } ?: 0) + 1)
+        val on = item.id.takeIf { id -> items.any { it.id == id } }
         // Text that may have reached the agent keeps its warning while the operator edits it.
-        val kept = Unsent(number, agentTitle(item.agent), ask?.key, action.id, action.label, text, answers, reason, item.id, earlier?.mayHaveArrived == true)
+        val kept = Unsent(number, agentTitle(item.agent), ask?.key, action.id, action.label, text, answers, reason, on, earlier?.mayHaveArrived == true)
         return copy(unsent = unsent.filterNot { it.number == number } + kept)
     }
 
@@ -508,7 +545,7 @@ class Inbox(
         }
     }
 
-    /** Applies [event] of [host] to its snoozes and its presence. */
+    /** Applies [event] of [host] to its cards, its snoozes and its presence. */
     fun heard(host: String, event: Event) {
         change(host) { it.heard(event) }
     }

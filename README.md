@@ -434,7 +434,8 @@ included, and keeps your machines. The Settings tab shows the app's version,
 the same as `crook version` prints on a machine of the same release.
 
 A machine the app can't reach keeps its last cards, marked with the time
-they were read, and with their buttons off; the Machines tab says why the
+they were read, and with their buttons off, less those its events say have
+gone; the Machines tab says why the
 request failed, in the machine's help. Jump, with the Herdr app's icon, opens
 the Herdr app and says which agent to look for, since Herdr has no link to one
 agent. The app never sends a press again by itself: when the answer is lost, it

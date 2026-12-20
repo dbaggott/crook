@@ -557,4 +557,74 @@ class InboxTest {
         assertEquals(null, hostOf("my mac"))
         assertEquals(null, hostOf("  "))
     }
+
+    /** [list], as of [time], on a machine whose last read failed. */
+    private fun unreachable(list: ItemList, time: Long = 100) =
+        Machine("enoki", list.copy(observedAtMs = time), readAt = 1, link = Link.Failed("no answer"), answeredLast = false)
+
+    private fun event(kind: String, at: Long, card: Item? = null, agent: String? = null, agents: List<String> = emptyList(), unread: List<String> = emptyList()) =
+        Event(PROTOCOL_VERSION, "enoki", at, kind, card, agent, agents, unread)
+
+    @Test
+    fun `a newer event takes away the cards it says their agents moved on from, and nothing else`() {
+        val list = Examples.list("item-list.json")
+        val turn = list.item("turn")
+        val machine = unreachable(list)
+        fun leftAfter(event: Event) = machine.heard(event).items.map { it.id.substringAfterLast(":") }
+        val all = list.items.map { it.id.substringAfterLast(":") }
+        assertEquals("another card", all - "turn", leftAfter(event(Event.CARD, 200, turn.copy(id = turn.id + "0"))))
+        assertEquals("gone", all - "turn", leftAfter(event(Event.GONE, 200, agent = turn.agent.address)))
+        assertEquals("current", listOf("turn"), leftAfter(event(Event.CURRENT, 200, agents = listOf(turn.agent.address))))
+        assertEquals("the same card", all, leftAfter(event(Event.CARD, 200, turn)))
+        assertEquals("facts", all, leftAfter(event(Event.FACTS, 200, agent = turn.agent.address)))
+        assertEquals("an older card", all, leftAfter(event(Event.CARD, 50, turn.copy(id = turn.id + "0"))))
+        assertEquals("a gone as old", all, leftAfter(event(Event.GONE, 100, agent = turn.agent.address)))
+        assertEquals("any event is newer than ls", all - "turn", unreachable(list, time = 0).heard(event(Event.GONE, 1, agent = turn.agent.address)).items.map { it.id.substringAfterLast(":") })
+    }
+
+    @Test
+    fun `a card whose screen could not be read leaves its agent's blocked card in place`() {
+        val list = Examples.list("item-list.json")
+        val blocked = list.item("blocked-b8140e27")
+        val unread = Examples.list("item-list.unread.json").items.single().copy(id = blocked.id.replace("22", "23"), agent = blocked.agent)
+        assertTrue(blocked in unreachable(list).heard(event(Event.CARD, 200, unread)).items)
+        assertTrue(blocked in unreachable(list).heard(event(Event.CURRENT, 200, unread = listOf(blocked.agent.address))).items)
+        val turn = list.item("turn")
+        assertFalse(turn in unreachable(list).heard(event(Event.CARD, 200, unread.copy(agent = turn.agent))).items)
+    }
+
+    @Test
+    fun `a card an event takes away leaves what was not sent on it, as a read does, and records no read`() {
+        val list = Examples.list("item-list.json")
+        val item = list.item("turn")
+        val press = Press(1, item, null, item.action("reply"), Input(answers = answers), Outcome.Done(null), settled = true)
+        val machine = unreachable(list).fill(item, item.action("reply"), answers).copy(presses = mapOf(item.id to press))
+        val after = machine.heard(event(Event.GONE, 200, agent = item.agent.address))
+        assertEquals(listOf(given()), after.left.map { it.answers })
+        assertTrue(after.presses.isEmpty())
+        assertEquals(listOf(machine.link, machine.readAt, machine.answeredLast, 100L), listOf(after.link, after.readAt, after.answeredLast, after.list!!.observedAtMs))
+    }
+
+    @Test
+    fun `a press that did nothing on a card an event took away while it ran is kept among what was not sent`() {
+        val list = Examples.list("item-list.json")
+        val item = list.item("turn")
+        val press = Press(1, item, null, item.action("reply"), Input(answers = answers))
+        val trimmed = unreachable(list).start(press).heard(event(Event.GONE, 200, agent = item.agent.address))
+        assertEquals(listOf(given()), trimmed.end(press, Outcome.Stale).left.map { it.answers })
+    }
+
+    @Test
+    fun `an event with the app away takes the cards away from what is saved`() = runBlocking {
+        val store = Store(folder.root.resolve("inbox.json"))
+        val list = Examples.list("item-list.json")
+        val turn = list.item("turn")
+        store.save(Saved(listOf(SavedMachine("enoki", list, readAt = 1))))
+        val running = Job(coroutineContext[Job])
+        val inbox = Inbox(store, CoroutineScope(coroutineContext + running), now = { clock }) { HttpServer(server(it).web.url("/")) }
+        inbox.heard("enoki", event(Event.GONE, 200, agent = turn.agent.address))
+        withTimeout(5.seconds) { while (store.load().machines.single().list!!.items.any { it.id == turn.id }) delay(10) }
+        assertEquals(list.items - turn, store.load().machines.single().list!!.items)
+        running.cancelAndJoin()
+    }
 }

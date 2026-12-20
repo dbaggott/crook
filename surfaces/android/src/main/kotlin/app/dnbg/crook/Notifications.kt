@@ -161,17 +161,11 @@ class Notifications(
             Event.CARD -> {
                 val card = event.card!!
                 val shown = showing[card.agent.address]
-                if (shown != null && event.observedAtMs <= shown.time) return
-                if (shown?.card?.id == card.id) return
+                if (shown != null && !event.movesOnFrom(shown.card, shown.time)) return
                 if (snoozed != null && snoozed.covers(card)) return
-                // An unread card may be any prompt of its agent, so a blocked one that shows stays.
-                if (card.unread && shown?.card?.isBlocked == true) return
                 notify(host, card, event.observedAtMs)
             }
-            Event.GONE -> showing[event.agent]?.takeIf { event.observedAtMs > it.time }?.let(::cancel)
-            Event.CURRENT -> showing.values
-                .filter { event.observedAtMs > it.time && it.card.agent.address !in event.agents && it.card.agent.address !in event.unread }
-                .forEach(::cancel)
+            Event.GONE, Event.CURRENT -> showing.values.filter { event.movesOnFrom(it.card, it.time) }.forEach(::cancel)
         }
     }
 
