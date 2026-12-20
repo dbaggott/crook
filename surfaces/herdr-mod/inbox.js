@@ -29,6 +29,12 @@ export function agentMachines(terminals) {
   return [...machines];
 }
 
+// The names of the machines Herdr has, from its `machines` and its
+// `terminals`: those on its connection, and those an agent terminal is on.
+export function knownMachines(machines, terminals) {
+  return [...machines.map((m) => m.name), ...agentMachines(terminals)];
+}
+
 // Whether Herdr has a machine, `known` naming those it has; it always has
 // this computer, null.
 const herdrHas = (known, machine) => machine === null || known.has(machine);

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, cardLayout, cardsLeft, CATEGORIES, debugInfo, categoryColor, categoryOf, confirms, dismissUnsent, filledIn, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
+  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, cardLayout, cardsLeft, CATEGORIES, debugInfo, categoryColor, categoryOf, confirms, dismissUnsent, filledIn, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
   notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, pressEnded, pressStarted, pruneMarks, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, settles, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, takesChoices, textMarkdown, toCards, TURN_DELAY_MS, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
 } from "../inbox.js";
 
@@ -401,6 +401,12 @@ test("a machine's answer leaves another machine's banners alone", () => {
 
 test("a banner whose machine Herdr no longer has is removed", () => {
   assert.deepEqual(plan(["a", "lab/c"], [], [], false, [], { answered: [], known: [null, "vps"] }).remove, [bannerGroup("lab/c")]);
+});
+
+test("a banner stays while an agent terminal is on its machine, though Herdr's machines do not list it", () => {
+  const known = knownMachines([{ name: null, layout: "ready" }], [{ address: "box/t1", status: "idle" }]);
+  assert.deepEqual(known, [null, "box"]);
+  assert.deepEqual(plan(["box/t1:1:w1:turn"], [], [], false, [], { answered: [], known }).remove, []);
 });
 
 test("the machines of the banners showing are asked, while Herdr has them, whether or not they have agents", () => {
