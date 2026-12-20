@@ -408,7 +408,7 @@ class Inbox(
         /** Whether the next reads follow a press. */
         @Volatile var pressed = false
 
-        /** How many follow the machine now: more than one while the screen turns. */
+        /** How many follow the machine now. */
         val following = java.util.concurrent.atomic.AtomicInteger()
     }
 
@@ -417,9 +417,6 @@ class Inbox(
     private val state = MutableStateFlow(saved.machines.map { Machine(it.host, it.list, it.readAt, unsent = it.unsent, snoozes = it.snoozes, presence = it.presence, heardCardAt = it.heardCardAt) })
     private val removed = MutableStateFlow(saved.removed)
     private val front = MutableStateFlow(Front())
-
-    /** How many follow the machines now: more than one while the screen turns. */
-    private val following = java.util.concurrent.atomic.AtomicInteger()
 
     private var pressed = 0L
 
@@ -472,22 +469,14 @@ class Inbox(
     /**
      * Keeps every machine's cards up to date while the app is in front, each on
      * its own, until cancelled. It registers the phone with each, and has each
-     * removed one drop it.
+     * removed one drop it. Each call is a new [Front].
      */
-    suspend fun follow() {
-        if (following.getAndIncrement() == 0) {
-            front.value = Front(now(), connecting = true)
-            settle()
-        }
-        try {
-            coroutineScope {
-                launch { unregisterRemoved() }
-                state.map { all -> all.map { it.host } }.distinctUntilChanged().collectLatest { hosts ->
-                    coroutineScope { hosts.forEach { launch { follow(it) } } }
-                }
-            }
-        } finally {
-            following.decrementAndGet()
+    suspend fun follow(): Unit = coroutineScope {
+        front.value = Front(now(), connecting = true)
+        settle()
+        launch { unregisterRemoved() }
+        state.map { all -> all.map { it.host } }.distinctUntilChanged().collectLatest { hosts ->
+            coroutineScope { hosts.forEach { launch { follow(it) } } }
         }
     }
 

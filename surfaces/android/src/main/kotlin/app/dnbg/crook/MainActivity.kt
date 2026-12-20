@@ -15,13 +15,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as InboxApp
@@ -43,9 +39,6 @@ class MainActivity : ComponentActivity() {
         }
         // A screen that turned was opened before, by its intent then.
         if (savedInstanceState == null) opened(intent)
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) { inbox.follow() }
-        }
         val snooze = { host: String, item: Item, millis: Long ->
             app.notifications.remove(host, item.id)
             val until = inbox.snooze(host, item, millis)

@@ -4,6 +4,7 @@ import android.text.format.DateFormat
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -34,6 +35,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -116,10 +119,16 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -143,13 +152,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.time.LocalTime
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathMeasure
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.vector.PathParser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -333,18 +335,21 @@ private fun ConnectingCover(machines: List<Machine>, now: () -> Long, onShow: ()
     val clock = rememberClock(machines, now)
     // A Surface takes the touches meant for the cards below it.
     Surface(Modifier.fillMaxSize().testTag(CONNECTING), color = MaterialTheme.colorScheme.surface) {
-        Column(
-            Modifier.fillMaxSize().padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Crook(Modifier.size(32.dp, 64.dp))
-            Text("Connecting to your machines and checking your agents", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val (online, offline) = onlineFirst(machines)
-                for (machine in online + offline) MachineLine(machine, clock)
+        // It scrolls, so that "Show cards now" can be reached on a short screen.
+        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Crook(Modifier.size(32.dp, 64.dp))
+                Text("Connecting to your machines and checking your agents", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val (online, offline) = onlineFirst(machines)
+                    for (machine in online + offline) MachineLine(machine, clock)
+                }
+                TextButton(onShow) { Text("Show cards now") }
             }
-            TextButton(onShow) { Text("Show cards now") }
         }
     }
 }

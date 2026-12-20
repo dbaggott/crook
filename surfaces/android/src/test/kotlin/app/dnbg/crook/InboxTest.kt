@@ -735,17 +735,13 @@ class InboxTest {
     }
 
     @Test
-    fun `each coming to the front connects again, and the screen turning does not`() = runBlocking {
+    fun `each coming to the front connects again`() = runBlocking {
         val running = Job(coroutineContext[Job])
         val inbox = CoroutineScope(coroutineContext + running).savedInbox("enoki" to Examples.list("item-list.json"))
         val front = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { inbox.follow() }
         assertTrue(inbox.fronts.value.connecting)
-        val connected = inbox.connected()
-        // The new screen follows before the old one stops.
-        val turned = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { inbox.follow() }
+        inbox.connected()
         front.cancelAndJoin()
-        assertEquals(connected, inbox.fronts.value)
-        turned.cancelAndJoin()
 
         clock = 2_000L
         val again = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { inbox.follow() }
