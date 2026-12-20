@@ -196,8 +196,16 @@ data class Machine(
     val answeredLast: Boolean? = null,
     /** What it last said of whether someone is at it. */
     val presence: Presence? = null,
+    /** The time of the newest card event newer than [list], whose card a read has yet to bring. */
+    val heardCardAt: Long? = null,
 ) {
     val items: List<Item> get() = list?.items.orEmpty()
+
+    /** Whether it has cards the phone expects to see: listed, or announced by an event newer than its list. */
+    val inPlay: Boolean get() = items.isNotEmpty() || heardCardAt != null
+
+    /** Whether it holds the app's [Front]: it is in play and has neither answered nor been shown failing since the app came to the front. */
+    val holdsFront: Boolean get() = inPlay && link == Link.Waiting
 
     /** The cards to show at [now]: those no snooze keeps away and no press has just answered. */
     fun shown(now: Long): List<Item> = items.filter { item ->
@@ -230,6 +238,7 @@ data class Machine(
         readAt = at,
         link = Link.Reachable,
         answeredLast = true,
+        heardCardAt = heardCardAt?.takeIf { it > list.observedAtMs },
         presses = presses.mapValues { (_, p) -> if (p.number in ended && p.item.id !in list.pressed) p.copy(settled = true) else p },
         snoozes = snoozes.filter { it.liveAt(at, list.items) },
     ).listing(list)
@@ -276,14 +285,17 @@ data class Machine(
 
     /**
      * The machine without the cards and snoozes that [event] says their agents
-     * moved on from, and with the presence it says when newer. The list keeps
-     * the time of its read, and nothing records a read: the buttons stay as
-     * they were.
+     * moved on from, with the presence it says when newer, and with the time
+     * of a card it announces that is newer than the list. The list keeps the
+     * time of its read, and nothing records a read: the buttons stay as they
+     * were.
      */
     fun heard(event: Event): Machine {
+        val newest = maxOf(list?.observedAtMs ?: 0, heardCardAt ?: 0)
         val heard = copy(
             snoozes = snoozes.filterNot { it.endedBy(event) },
             presence = Presence.of(event)?.takeIf { it.time > (presence?.time ?: 0) } ?: presence,
+            heardCardAt = if (event.kind == Event.CARD && event.observedAtMs > newest) event.observedAtMs else heardCardAt,
         )
         val list = list ?: return heard
         val left = list.items.filterNot { event.movesOnFrom(it, list.observedAtMs) }
@@ -349,6 +361,13 @@ interface Pushes {
     fun removed(host: String)
 }
 
+/**
+ * The app's latest coming to the front, at [since] in Unix milliseconds, or 0
+ * before the first, and whether a machine still [Machine.holdsFront] since
+ * then. Once that ends it stays ended until the app next comes to the front.
+ */
+data class Front(val since: Long = 0, val connecting: Boolean = false)
+
 /** The pause after a press before its card's list is read again, while the list still names it as pressed. */
 private val PRESSED_PAUSE = 1.seconds
 private const val PRESSED_READS = 5
@@ -395,12 +414,19 @@ class Inbox(
 
     private val connections = java.util.concurrent.ConcurrentHashMap<String, Connection>()
     private val saved = store.load()
-    private val state = MutableStateFlow(saved.machines.map { Machine(it.host, it.list, it.readAt, unsent = it.unsent, snoozes = it.snoozes, presence = it.presence) })
+    private val state = MutableStateFlow(saved.machines.map { Machine(it.host, it.list, it.readAt, unsent = it.unsent, snoozes = it.snoozes, presence = it.presence, heardCardAt = it.heardCardAt) })
     private val removed = MutableStateFlow(saved.removed)
+    private val front = MutableStateFlow(Front())
+
+    /** How many follow the machines now: more than one while the screen turns. */
+    private val following = java.util.concurrent.atomic.AtomicInteger()
 
     private var pressed = 0L
 
     val machines: StateFlow<List<Machine>> = state.asStateFlow()
+
+    /** The app's latest coming to the front, and whether it is still connecting to the machines in play. */
+    val fronts: StateFlow<Front> = front.asStateFlow()
 
     init {
         scope.launch {
@@ -420,21 +446,21 @@ class Inbox(
     }
 
     fun add(host: String) {
-        state.update { all -> if (all.any { it.host == host }) all else all + Machine(host) }
+        update { all -> if (all.any { it.host == host }) all else all + Machine(host) }
         removed.update { it - host }
     }
 
     /** Puts [to] in [host]'s place: a machine of its own, as if [host] were removed and [to] added there. Nothing changes when [to] is already listed. */
     fun replace(host: String, to: String) {
         if (state.value.any { it.host == to }) return
-        state.update { all -> all.map { if (it.host == host) Machine(to) else it } }
+        update { all -> all.map { if (it.host == host) Machine(to) else it } }
         removed.update { it - to }
         dropped(host)
     }
 
     /** Removes [host], which is asked to drop this phone whenever the app is in front until it has answered. */
     fun remove(host: String) {
-        state.update { all -> all.filter { it.host != host } }
+        update { all -> all.filter { it.host != host } }
         dropped(host)
     }
 
@@ -448,10 +474,20 @@ class Inbox(
      * its own, until cancelled. It registers the phone with each, and has each
      * removed one drop it.
      */
-    suspend fun follow(): Unit = coroutineScope {
-        launch { unregisterRemoved() }
-        state.map { all -> all.map { it.host } }.distinctUntilChanged().collectLatest { hosts ->
-            coroutineScope { hosts.forEach { launch { follow(it) } } }
+    suspend fun follow() {
+        if (following.getAndIncrement() == 0) {
+            front.value = Front(now(), connecting = true)
+            settle()
+        }
+        try {
+            coroutineScope {
+                launch { unregisterRemoved() }
+                state.map { all -> all.map { it.host } }.distinctUntilChanged().collectLatest { hosts ->
+                    coroutineScope { hosts.forEach { launch { follow(it) } } }
+                }
+            }
+        } finally {
+            following.decrementAndGet()
         }
     }
 
@@ -665,12 +701,22 @@ class Inbox(
     private fun machine(host: String) = state.value.find { it.host == host }
 
     private fun saved(machines: List<Machine>, removed: Set<String>) =
-        Saved(machines.map { SavedMachine(it.host, it.list, it.readAt, it.unsent, it.snoozes, it.presence) }, removed)
+        Saved(machines.map { SavedMachine(it.host, it.list, it.readAt, it.unsent, it.snoozes, it.presence, it.heardCardAt) }, removed)
 
     private fun connection(host: String) = connections.getOrPut(host) { Connection(server(host)) }
 
     private fun change(host: String, to: (Machine) -> Machine) {
-        state.update { all -> all.map { if (it.host == host) to(it) else it } }
+        update { all -> all.map { if (it.host == host) to(it) else it } }
+    }
+
+    private fun update(to: (List<Machine>) -> List<Machine>) {
+        state.update(to)
+        settle()
+    }
+
+    /** Ends the front's connecting once no machine holds it. */
+    private fun settle() {
+        front.update { if (it.connecting && state.value.none { m -> m.holdsFront }) it.copy(connecting = false) else it }
     }
 }
 

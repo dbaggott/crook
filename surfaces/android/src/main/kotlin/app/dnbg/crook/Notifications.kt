@@ -35,6 +35,9 @@ private const val EXTRA_SHOWN = "app.dnbg.crook.shown"
 const val EXTRA_BUTTON = "app.dnbg.crook.button"
 const val EXTRA_HOST = "app.dnbg.crook.host"
 const val EXTRA_CARD = "app.dnbg.crook.card"
+
+/** Marks an intent that opens the app on its Inbox tab. */
+const val EXTRA_INBOX = "app.dnbg.crook.inbox"
 const val INPUT_TEXT = "app.dnbg.crook.text"
 
 /** The notification that some cards may have been missed. */
@@ -284,7 +287,7 @@ class Notifications(
             .setSmallIcon(R.drawable.notification)
             .setContentTitle("Some cards may have been missed")
             .setContentText("Open the inbox to see them all.")
-            .setContentIntent(PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+            .setContentIntent(PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java).putExtra(EXTRA_INBOX, true), PendingIntent.FLAG_IMMUTABLE))
             .setAutoCancel(true)
         manager.notify(MISSED_TAG, 0, built.build())
     }
@@ -360,7 +363,7 @@ class Notifications(
                 PendingIntent.getActivity(
                     context,
                     0,
-                    Intent(context, MainActivity::class.java).setData(uri(host, card.id)).putExtra(EXTRA_HOST, host).putExtra(EXTRA_CARD, card.id),
+                    Intent(context, MainActivity::class.java).setData(uri(host, card.id)).putExtra(EXTRA_HOST, host).putExtra(EXTRA_CARD, card.id).putExtra(EXTRA_INBOX, true),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 ),
             )

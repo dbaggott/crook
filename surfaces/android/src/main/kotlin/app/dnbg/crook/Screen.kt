@@ -143,8 +143,17 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.time.LocalTime
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.vector.PathParser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 
 /** What the cards do with the operator's presses and input. */
@@ -202,9 +211,15 @@ fun InboxScreen(
     /** Whether the app's traffic goes through a VPN, or null when Android can't say. */
     onVpn: () -> Boolean? = { null },
     settings: SettingsHandlers = SettingsHandlers(),
+    /** The app's latest coming to the front, which the inbox is covered for while it connects. */
+    front: Front = Front(),
+    /** Each time it emits, the Inbox tab is chosen, as when a notification opened the app. */
+    showInbox: Flow<Unit> = emptyFlow(),
 ) {
     var chosen by rememberSaveable { mutableStateOf(Tab.INBOX) }
+    LaunchedEffect(showInbox) { showInbox.collect { chosen = Tab.INBOX } }
     val tab = if (machines.isEmpty()) Tab.MACHINES else chosen
+    val (covered, uncover) = rememberCover(front, now)
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val latest by rememberUpdatedState(machines)
@@ -261,7 +276,10 @@ fun InboxScreen(
         // The keyboard covers the bottom bar, so only what it rises above that bar pads the content.
         Box(Modifier.padding(insets).consumeWindowInsets(insets).imePadding().fillMaxSize()) {
             when (tab) {
-                Tab.INBOX -> Pulled(on.refresh) { QueueList(machines, cards, asleep, on, notifying, settings.settings) { card, swipe -> swipes.run(card, swipe, settings.settings.snooze, on) } }
+                Tab.INBOX -> {
+                    Pulled(on.refresh) { QueueList(machines, cards, asleep, on, notifying, settings.settings) { card, swipe -> swipes.run(card, swipe, settings.settings.snooze, on) } }
+                    if (covered) ConnectingCover(machines, now, uncover)
+                }
                 Tab.MACHINES -> Pulled(on.refresh) { MachineList(machines, onAdd, onReplace, onRemove, on.retry, onVpn, now, settings.settings.awayAfter) }
                 Tab.SETTINGS -> SettingsList(machines, settings, notifying)
             }
@@ -271,6 +289,103 @@ fun InboxScreen(
 
 /** The test tag of a machine's card on the Machines tab while its list is read. */
 const val SYNCING = "syncing"
+
+/** The test tag of the overlay that covers the inbox while the app connects. */
+const val CONNECTING = "connecting"
+
+/** How long the app connects before the overlay shows, and how long it then shows at least, so that it never just flickers. */
+private const val COVER_AFTER = 500L
+private const val COVER_SHOWN = 600L
+
+/**
+ * Whether the inbox is covered while the app connects after [front], and what
+ * uncovers it at once. Its state outlives the screen turning, and each coming
+ * to the front starts it again.
+ */
+@Composable
+private fun rememberCover(front: Front, now: () -> Long): Pair<Boolean, () -> Unit> {
+    // The coming to the front the rest is about: a new one starts afresh.
+    var of by rememberSaveable { mutableLongStateOf(0L) }
+    var shownAt by rememberSaveable { mutableStateOf<Long?>(null) }
+    var over by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(front, over) {
+        if (front.since != of) {
+            of = front.since
+            shownAt = null
+            over = false
+        }
+        if (over || front.since == 0L) return@LaunchedEffect
+        val shown = shownAt
+        if (!front.connecting) {
+            if (shown != null) delay(COVER_SHOWN - (now() - shown))
+            over = true
+        } else if (shown == null) {
+            delay(COVER_AFTER - (now() - front.since))
+            shownAt = now()
+        }
+    }
+    return (of == front.since && shownAt != null && !over) to { over = true }
+}
+
+/** What covers the inbox while the app connects: the crook tracing itself, and how each machine is doing. */
+@Composable
+private fun ConnectingCover(machines: List<Machine>, now: () -> Long, onShow: () -> Unit) {
+    val clock = rememberClock(machines, now)
+    // A Surface takes the touches meant for the cards below it.
+    Surface(Modifier.fillMaxSize().testTag(CONNECTING), color = MaterialTheme.colorScheme.surface) {
+        Column(
+            Modifier.fillMaxSize().padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Crook(Modifier.size(32.dp, 64.dp))
+            Text("Connecting to your machines and checking your agents", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val (online, offline) = onlineFirst(machines)
+                for (machine in online + offline) MachineLine(machine, clock)
+            }
+            TextButton(onShow) { Text("Show cards now") }
+        }
+    }
+}
+
+/** A machine on one line: a dot in the color of how it is doing, its name, and its status. */
+@Composable
+private fun MachineLine(machine: Machine, now: Long) {
+    val color = rememberMachineColor(machine)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Canvas(Modifier.size(10.dp)) { drawCircle(color) }
+        Text(machineName(machine.host), style = MaterialTheme.typography.bodyMedium)
+        Muted(machineStatus(machine, now))
+    }
+}
+
+/** The crook glyph's one stroke, as `surfaces/herdr-mod/crook.svg` draws it before its turn. */
+private const val CROOK = "M16 22V8a5 5 0 1 0-10 0q0 2 1.8 2.6"
+
+/** The crook, traced on and then off, over and over. */
+@Composable
+private fun Crook(modifier: Modifier) {
+    val path = remember { PathParser().parsePathString(CROOK).toPath() }
+    val measure = remember(path) { PathMeasure().apply { setPath(path, false) } }
+    val traced by rememberInfiniteTransition("crook").animateFloat(0f, 2f, infiniteRepeatable(tween(1600, easing = LinearEasing)), "trace")
+    val color = MaterialTheme.colorScheme.primary
+    Canvas(modifier.clearAndSetSemantics {}) {
+        val length = measure.length
+        val stroke = Path()
+        if (traced < 1) measure.getSegment(0f, traced * length, stroke) else measure.getSegment((traced - 1) * length, length, stroke)
+        // The SVG's view box is 12 by 24 from x 6.6, and the stroke turns 22° about (12, 12).
+        val scale = minOf(size.width / 12f, size.height / 24f)
+        withTransform({
+            translate((size.width - 12 * scale) / 2, (size.height - 24 * scale) / 2)
+            scale(scale, scale, Offset.Zero)
+            translate(-6.6f, 0f)
+            rotate(22f, Offset(12f, 12f))
+        }) {
+            drawPath(stroke, color, style = Stroke(2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+    }
+}
 
 /** How a machine's link reads at a glance, in the order its bars are drawn. */
 enum class Health(val word: String, val color: Color) {
@@ -329,6 +444,25 @@ fun countsText(counts: Map<Health, Int>) = counts.entries.joinToString(", ") { (
 /** The most offline machines shown before they are folded away. */
 private const val OFFLINE_SHOWN = 3
 
+/** The machines as the Machines tab lists them: the online ones, then the offline ones, each by host. */
+private fun onlineFirst(machines: List<Machine>): Pair<List<Machine>, List<Machine>> =
+    machines.sortedBy { it.host }.partition { !it.offline }
+
+/** The time [now] gives, moving each second only while a machine waits to retry, for the countdown to it. */
+@Composable
+private fun rememberClock(machines: List<Machine>, now: () -> Long): Long {
+    var clock by remember { mutableLongStateOf(now()) }
+    if (machines.any { it.retryAt != null }) {
+        LaunchedEffect(Unit) {
+            while (true) {
+                clock = now()
+                delay(1000)
+            }
+        }
+    }
+    return clock
+}
+
 @Composable
 private fun MachineList(
     machines: List<Machine>,
@@ -343,19 +477,10 @@ private fun MachineList(
     var adding by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var removing by rememberSaveable { mutableStateOf<String?>(null) }
-    // The countdown to each retry moves only while one waits.
-    var clock by remember { mutableLongStateOf(now()) }
-    if (machines.any { it.retryAt != null }) {
-        LaunchedEffect(Unit) {
-            while (true) {
-                clock = now()
-                delay(1000)
-            }
-        }
-    }
+    val clock = rememberClock(machines, now)
     val phone = phoneOnTailnet(machines, onVpn)
     // The offline ones rest below the rest, quieter.
-    val (offline, online) = machines.sortedBy { it.host }.partition { it.offline }
+    val (online, offline) = onlineFirst(machines)
     // Many offline machines start folded away, and a machine being edited stays in sight.
     val taken = machines.map { it.host }.toSet()
     var offlineOpen by rememberSaveable { mutableStateOf<Boolean?>(null) }
@@ -415,15 +540,7 @@ private fun MachineList(
 @Composable
 private fun MachineRow(machine: Machine, phone: Boolean?, now: Long, awayAfter: Long, onRetry: () -> Unit, onEdit: () -> Unit, onRemove: () -> Unit) {
     val resting = machine.offline
-    val busy = rememberBusy(machine.reads, machine.reading)
-    val color by animateColorAsState(if (busy) Health.CONNECTING.color else machine.health.color, label = "stripe")
-    // A read in progress breathes.
-    val breath = if (busy) {
-        rememberInfiniteTransition("breath").animateFloat(1f, 0.3f, infiniteRepeatable(tween(600), RepeatMode.Reverse), "breath").value
-    } else {
-        1f
-    }
-    val stripe = color.copy(alpha = breath)
+    val stripe = rememberMachineColor(machine)
     val failed = machine.link as? Link.Failed
     var helping by rememberSaveable(machine.host) { mutableStateOf(false) }
     Card(
@@ -445,6 +562,19 @@ private fun MachineRow(machine: Machine, phone: Boolean?, now: Long, awayAfter: 
             if (failed != null && helping) MachineHelp(failed, phone, Modifier.padding(top = 12.dp, end = 12.dp))
         }
     }
+}
+
+/** The color of how [machine] is doing: yellow while its list is read, and for a moment after each read so that a quick one is seen, breathing meanwhile. */
+@Composable
+private fun rememberMachineColor(machine: Machine): Color {
+    val busy = rememberBusy(machine.reads, machine.reading)
+    val color by animateColorAsState(if (busy) Health.CONNECTING.color else machine.health.color, label = "health")
+    val breath = if (busy) {
+        rememberInfiniteTransition("breath").animateFloat(1f, 0.3f, infiniteRepeatable(tween(600), RepeatMode.Reverse), "breath").value
+    } else {
+        1f
+    }
+    return color.copy(alpha = breath)
 }
 
 /** A machine's name, with the rest of its address smaller after it. */
