@@ -683,13 +683,13 @@ test("the mod says nothing when unstamped, when the versions match, or when croo
   assert.equal(versionReminder("1.3.0", null), null);
 });
 
-test("a card's info reads its label's time, pid and turn, and shows the label laid out and the card without what was read", () => {
+test("a card's info reads when the agent reported, its pid and turn, and shows the label laid out and the card without what was read", () => {
   const label = { version: 4, writer: "dnbg", time: Date.UTC(2026, 11, 20, 12), pid: 7, turn: 9, ended: true, asks: [] };
   const item = { id: "t1:7:w9:turn", agent: { status: "idle" }, asks: [], debug: { pid: 7, turn: 12, label: JSON.stringify(label) } };
   const info = debugInfo(item, label.time + 30000, label.time + 5 * 60000);
-  assert.match(info.lines[0], /^Label written \d{4}-\d\d-\d\d \d\d:\d\d:\d\d, 5m ago$/);
-  assert.match(info.lines[1], /^Listed .*, 4m ago$/);
-  assert.deepEqual(info.lines.slice(2), ["Terminal pid 7, Herdr turn 12, idle", "Label version 4 by dnbg, turn 9, ended"]);
+  assert.match(info.lines[0], /^Agent reported \d{4}-\d\d-\d\d \d\d:\d\d:\d\d, 5m ago$/);
+  assert.match(info.lines[1], /^Cards fetched .*, 4m ago$/);
+  assert.deepEqual(info.lines.slice(2), ["Terminal pid 7, Herdr turn 12, idle"]);
   assert.equal(info.label, JSON.stringify(label, null, 2));
   assert.deepEqual(JSON.parse(info.card), { id: "t1:7:w9:turn", agent: { status: "idle" }, asks: [] });
 });
@@ -697,12 +697,12 @@ test("a card's info reads its label's time, pid and turn, and shows the label la
 test("a card's info says when the label is another agent's, refused, or missing, and is null from a crook that sends none", () => {
   const item = (debug) => ({ id: "t1:7:3:stopped-1", agent: { status: "done" }, asks: [], debug });
   const other = debugInfo(item({ pid: 7, turn: 3, label: '{"version":4,"writer":"w","time":1,"pid":8,"turn":2,"ended":false,"asks":[]}' }), undefined, 1000);
-  assert.ok(other.lines.includes("Label version 4 by w, turn 2, started, written for pid 8: another agent's"));
+  assert.ok(other.lines.includes("Reported by another agent, pid 8"));
   const refused = debugInfo(item({ pid: 7, turn: 3, message: "Stopped", label: "not json", labelError: "invalid character" }), undefined, 0);
-  assert.deepEqual(refused.lines, ["Terminal pid 7, Herdr turn 3, done", "Herdr says: Stopped", "Label refused: invalid character"]);
+  assert.deepEqual(refused.lines, ["Terminal pid 7, Herdr turn 3, done", "Herdr says: Stopped", "Report refused: invalid character"]);
   assert.equal(refused.label, "not json");
   const none = debugInfo(item({ pid: 7, turn: 3 }), undefined, 0);
-  assert.deepEqual(none.lines, ["Terminal pid 7, Herdr turn 3, done", "No crook label"]);
+  assert.deepEqual(none.lines, ["Terminal pid 7, Herdr turn 3, done", "The agent has reported nothing"]);
   assert.equal(none.label, null);
   assert.equal(debugInfo(item(undefined), undefined, 0), null);
 });

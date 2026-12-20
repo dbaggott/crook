@@ -978,7 +978,7 @@ private fun DebugBlock(info: DebugInfo) = Inset {
         Text(title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(top = 4.dp))
         SelectionContainer { Muted(text, fontFamily = FontFamily.Monospace) }
     }
-    info.label?.let { raw("Label", it) }
+    info.label?.let { raw("Agent's report (crook label)", it) }
     raw("Card", info.card)
 }
 

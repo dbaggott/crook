@@ -5,7 +5,6 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -45,19 +44,15 @@ fun debugInfo(item: Item, listed: Long?, now: Long, zone: ZoneId = ZoneId.system
     fun at(ms: Long) = "${clock.format(Instant.ofEpochMilli(ms).atZone(zone))}, ${ago(now - ms)}"
     fun field(name: String): String? = label?.get(name)?.let { runCatching { it.jsonPrimitive }.getOrNull() }?.contentOrNull
     val lines = buildList {
-        label?.get("time")?.let { runCatching { it.jsonPrimitive.longOrNull }.getOrNull() }?.let { add("Label written ${at(it)}") }
-        listed?.let { add("Listed ${at(it)}") }
+        label?.get("time")?.let { runCatching { it.jsonPrimitive.longOrNull }.getOrNull() }?.let { add("Agent reported ${at(it)}") }
+        listed?.let { add("Cards fetched ${at(it)}") }
         add("Terminal pid ${d.pid}, Herdr turn ${d.turn}, ${item.agent.status}")
         d.message?.takeIf { it.isNotEmpty() }?.let { add("Herdr says: $it") }
         when {
-            d.label == null -> add("No crook label")
-            label != null -> {
-                val ended = label["ended"]?.let { runCatching { it.jsonPrimitive.booleanOrNull }.getOrNull() } == true
-                val other = field("pid")?.takeIf { it != d.pid.toString() }?.let { ", written for pid $it: another agent's" }.orEmpty()
-                add("Label version ${field("version")} by ${field("writer")}, turn ${field("turn")}, ${if (ended) "ended" else "started"}$other")
-            }
+            d.label == null -> add("The agent has reported nothing")
+            label != null -> field("pid")?.takeIf { it != d.pid.toString() }?.let { add("Reported by another agent, pid $it") }
         }
-        d.labelError?.let { add("Label refused: $it") }
+        d.labelError?.let { add("Report refused: $it") }
     }
     return DebugInfo(
         lines,

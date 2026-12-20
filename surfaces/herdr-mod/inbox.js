@@ -659,17 +659,13 @@ export function debugInfo(item, fetched, now) {
   if (d.label !== undefined) try { label = JSON.parse(d.label); } catch { /* shown as written */ }
   const valid = label !== null && typeof label === "object" && !Array.isArray(label);
   const lines = [];
-  if (valid && Number.isInteger(label.time)) lines.push(`Label written ${clock(label.time)}, ${ago(now - label.time)}`);
-  if (fetched !== undefined) lines.push(`Listed ${clock(fetched)}, ${ago(now - fetched)}`);
+  if (valid && Number.isInteger(label.time)) lines.push(`Agent reported ${clock(label.time)}, ${ago(now - label.time)}`);
+  if (fetched !== undefined) lines.push(`Cards fetched ${clock(fetched)}, ${ago(now - fetched)}`);
   lines.push(`Terminal pid ${d.pid}, Herdr turn ${d.turn}, ${item.agent.status}`);
   if (d.message) lines.push(`Herdr says: ${d.message}`);
-  if (d.label === undefined) lines.push("No crook label");
-  else if (valid) {
-    const turn = `turn ${label.turn}, ${label.ended ? "ended" : "started"}`;
-    const other = label.pid !== d.pid ? `, written for pid ${label.pid}: another agent's` : "";
-    lines.push(`Label version ${label.version} by ${label.writer}, ${turn}${other}`);
-  }
-  if (d.labelError) lines.push(`Label refused: ${d.labelError}`);
+  if (d.label === undefined) lines.push("The agent has reported nothing");
+  else if (valid && label.pid !== d.pid) lines.push(`Reported by another agent, pid ${label.pid}`);
+  if (d.labelError) lines.push(`Report refused: ${d.labelError}`);
   const { debug: _read, ...card } = item;
   return {
     lines,

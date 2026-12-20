@@ -735,7 +735,7 @@ export default class Inbox extends View {
       .child(div().text_size(11).text_color(t.muted).child(TextView.markdown(`${infoKey(card)}-${id}`, textMarkdown(text)).selectable(true)));
     return this.measured(v_flex().id(infoKey(card)), infoKey(card)).gap(6).px(8).py(6).rounded(5).bg(t.canvas)
       .child(v_flex().gap(2).text_size(11.5).text_color(t.muted).children(info.lines.map((line) => div().child(line))))
-      .when(info.label !== null, (el) => el.child(raw("label", "Label", info.label ?? "")))
+      .when(info.label !== null, (el) => el.child(raw("label", "Agent's report (crook label)", info.label ?? "")))
       .child(raw("card", "Card", info.card));
   }
 
