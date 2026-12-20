@@ -829,3 +829,19 @@ func TestRegistering(t *testing.T) {
 		t.Errorf("unregister: %d %s", w.Code, w.Body)
 	}
 }
+
+// An agent's refused label is logged once while its error stays the same, and
+// again once it changes.
+func TestRefusedLabelIsLoggedOnce(t *testing.T) {
+	var out strings.Builder
+	s := &Server{log: slog.New(slog.NewTextHandler(&out, nil))}
+	refused := func(why string) []inbox.Item {
+		return []inbox.Item{{Agent: inbox.Agent{Address: "t1"}, Debug: &inbox.Debug{Label: "{}", LabelError: why}}}
+	}
+	for _, items := range [][]inbox.Item{refused("ended is missing"), refused("ended is missing"), nil, refused("ended is missing"), refused("turn is missing")} {
+		s.logRefused(items)
+	}
+	if got := strings.Count(out.String(), "refused an agent's crook label"); got != 3 {
+		t.Errorf("logged %d times, want 3:\n%s", got, out.String())
+	}
+}

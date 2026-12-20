@@ -203,7 +203,13 @@ func serveCards(ctx context.Context, in *inbox.Inbox, args []string, stderr io.W
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return failed(err)
 	}
-	log := slog.New(slog.NewTextHandler(stderr, nil))
+	var level slog.Level
+	if c.Log != "" {
+		if err := level.UnmarshalText([]byte(c.Log)); err != nil {
+			return failed(fmt.Errorf("the config's log level: %w", err))
+		}
+	}
+	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
 	pusher := newPusher(config.PhonesPath(os.Getenv, home), config.KeyPath(os.Getenv, home), c.Server.Host, log)
 	srv, err := serve.New(in, herdr.ExecRunner{}, c.Server, pusher, time.Now, log)
 	if err != nil {

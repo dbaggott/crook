@@ -1,0 +1,1 @@
+- Every card can show what crook read of its agent, from an ⓘ in its corner in the Herdr mod and the Android app: when the label was written, the pid, the turns, Herdr's status message, why a label was refused, and the raw label and card. The server logs each press, each refused request and each refused label, and logs more with `"log": "debug"` in its config.

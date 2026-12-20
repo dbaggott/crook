@@ -204,7 +204,11 @@ without `--serve`, restarts an installed server with the new core, waiting for
 a running press to finish. Run it with `--serve` again after the machine's
 tailnet name or login changes. The server logs to
 `~/Library/Logs/crook-server.log` on macOS, and to the journal on Linux
-(`journalctl --user -u crook-server`). What it answers, and to whom, is in
+(`journalctl --user -u crook-server`): each press and its result, a request
+it refused, and an agent's `crook` label it could not read, once until its
+error changes. For more, such as every list it computes and every request, put
+`"log": "debug"` in `~/.config/crook/config.json` and run `crook setup` to
+restart it. What it answers, and to whom, is in
 [`ARCHITECTURE.md`](ARCHITECTURE.md), "The press model".
 
 On Linux, the service needs a systemd user session, and two steps need `sudo`,

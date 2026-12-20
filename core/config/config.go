@@ -26,6 +26,9 @@ var PhonesFile = filepath.Join("crook", "phones.json")
 type Config struct {
 	// Server is who may use this machine's inbox server, and where.
 	Server Server `json:"server"`
+	// Log is the level the inbox server logs at, as log/slog names it, such as
+	// debug; empty is info.
+	Log string `json:"log,omitempty"`
 }
 
 // Server is what the inbox server checks each request against.
