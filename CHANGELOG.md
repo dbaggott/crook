@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 1.2.0 — 2026-12-20
+
+- The Android app's Settings tab chooses how long without input on a Mac counts as away, "Away after", 2, 5, 10 or 15 minutes, 5 to start with, and opening the app no longer ends the quiet. An app older than this release, paired with a server of this one, counts you away after 2 minutes.
+
 ## 1.1.0 — 2026-12-20
 
 - The Herdr mod runs on Linux too, and posts its banners there as desktop notifications through the new `crook notify`; `crook setup` sets it up on either system.
