@@ -422,13 +422,13 @@ func TestAMergePressReadsThePullRequestAgain(t *testing.T) {
 		s := newServer(t, hc, prs)
 		s.inbox.Merger = prs
 		start(t, s)
-		wantFacts(t, s, "a card appears", "read=1 merge=nothing to merge yet: head-moved")
+		wantFacts(t, s, "a card appears", "read=1 merge=nothing to merge: head-moved")
 		wantFailure(t, do(s, request("POST", "/v2/act", askPressBody(card2, "m", "merge"))), http.StatusInternalServerError, "Not merged")
 		synctest.Wait()
-		wantFacts(t, s, "after Merge", "read=2 merge=nothing to merge yet: head-moved")
+		wantFacts(t, s, "after Merge", "read=2 merge=nothing to merge: head-moved")
 		do(s, request("POST", "/v2/act", pressBody(card1, "dismiss")))
 		synctest.Wait()
-		wantFacts(t, s, "after another press", "read=2 merge=nothing to merge yet: head-moved")
+		wantFacts(t, s, "after another press", "read=2 merge=nothing to merge: head-moved")
 	})
 }
 

@@ -354,7 +354,8 @@ func TestLsComposesTheMergeCommand(t *testing.T) {
 		fact    string
 	}{
 		{"plain", mergeGH(mergeHead), "gh pr merge 5 --repo o/r --squash --match-head-commit " + mergeHead + " --delete-branch", ""},
-		{"head moved", mergeGH(moved), "", "nothing to merge yet: head-moved"},
+		{"head moved", mergeGH(moved), "", "nothing to merge: head-moved"},
+		{"merged", &stubGH{out: strings.Replace(mergePR(mergeHead), `"state":"OPEN"`, `"state":"MERGED"`, 1), repo: mergeRepo}, "", "nothing to merge: merged"},
 		{"repo unreadable", &stubGH{out: mergePR(mergeHead)}, "", "could not compose the merge command: could not read the repo's merge settings: gh pr: exit status 1: could not resolve host: api.github.com"},
 	}
 	for _, c := range cases {

@@ -462,8 +462,9 @@ writer decides that the operator should merge, and which commit: the ask's
 `head`. The core decides how.
 
 - **The form** comes from one read of the repo's merge settings and one of the
-  PR, in this order: `none` with reason `head-moved` when the PR's head is not
-  the ask's; `none` with `waits-on-base` when its base is not the default
+  PR, in this order: `none` with the PR's state, `merged` or `closed`, as the
+  reason when it is no longer open, since that is final whatever its head;
+  `none` with `head-moved` when the PR's head is not the ask's; `none` with `waits-on-base` when its base is not the default
   branch; `plain` when GitHub says it is clean, has hooks or is unstable;
   `auto`, or `after-checks` where the repo has no auto-merge, when it is
   blocked only on checks running or not yet reported; and otherwise `none`,
@@ -479,7 +480,8 @@ writer decides that the operator should merge, and which commit: the ask's
   its error. An ask with no head gets the command unpinned, and no Merge.
 - **A Merge press** reads both again, waiting up to 30 seconds for a merge
   status GitHub is still computing, and runs the command under the operator's
-  own `gh` login only at `plain` or `auto`. Otherwise it merges nothing, and
+  own `gh` login only at `plain` or `auto`. A PR already merged answers ok,
+  since what the press asked for is done. Otherwise it merges nothing, and
   its result gives the form and reason. GitHub refuses the merge if the head
   moved after the read. Merge does not check the review: the ask is the
   approval, and the head keeps it true.

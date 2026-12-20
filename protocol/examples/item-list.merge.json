@@ -55,7 +55,7 @@
               { "name": "mergeable", "value": "mergeable (blocked)" },
               { "name": "diff", "value": "+20 -3" },
               { "name": "closes", "value": "none" },
-              { "name": "merge", "value": "nothing to merge yet: head-moved" }
+              { "name": "merge", "value": "nothing to merge: head-moved" }
             ]
           },
           "actions": [

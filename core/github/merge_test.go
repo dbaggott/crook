@@ -71,10 +71,15 @@ func (g *mergeGH) Run(_ context.Context, args ...string) ([]byte, error) {
 	return nil, errors.New("unexpected call")
 }
 
-func (g *mergeGH) merges() [][]string {
+func (g *mergeGH) merges() [][]string { return g.callsOf("merge") }
+
+func (g *mergeGH) views() [][]string { return g.callsOf("view") }
+
+// callsOf is the recorded `gh pr <sub>` calls.
+func (g *mergeGH) callsOf(sub string) [][]string {
 	var out [][]string
 	for _, c := range g.calls {
-		if c[0] == "pr" && c[1] == "merge" {
+		if c[0] == "pr" && c[1] == sub {
 			out = append(out, c)
 		}
 	}
@@ -126,6 +131,14 @@ func TestCompose(t *testing.T) {
 			s.HeadRefOid = otherSHA
 			s.BaseRefName = "feature"
 		}), head, inbox.MergeCommand{Form: "none", Reason: "head-moved"}},
+		{"merged", repoJSON, pr("UNKNOWN").with(func(s *prState) { s.State = "MERGED" }), head,
+			inbox.MergeCommand{Form: "none", Reason: "merged"}},
+		{"closed", repoJSON, pr("UNKNOWN").with(func(s *prState) { s.State = "CLOSED" }), head,
+			inbox.MergeCommand{Form: "none", Reason: "closed"}},
+		{"not open, ahead of a moved head", repoJSON, pr("UNKNOWN").with(func(s *prState) {
+			s.State = "MERGED"
+			s.HeadRefOid = otherSHA
+		}), head, inbox.MergeCommand{Form: "none", Reason: "merged"}},
 		{"no head: unpinned", repoJSON, pr("CLEAN"), "",
 			inbox.MergeCommand{Form: "plain", Command: "gh pr merge 5 --repo o/r --squash --delete-branch"}},
 		{"repo deletes branches itself", strings.Replace(repoJSON, `"delete_branch_on_merge":false`, `"delete_branch_on_merge":true`, 1), pr("CLEAN"), head,
@@ -186,10 +199,11 @@ func TestMergePress(t *testing.T) {
 		wantMsg  string
 	}{
 		{"plain", pr("CLEAN"), strings.Fields(plainCmd)[1:], "Merged."},
-		{"auto", pr("BLOCKED"), strings.Fields(autoCmd)[1:], "Auto-merge is on"},
-		{"after checks", pr("BLOCKED"), nil, "form after-checks, reason none"},
-		{"not mergeable", pr("DIRTY"), nil, "form none, reason dirty"},
-		{"head moved", pr("CLEAN").with(func(s *prState) { s.HeadRefOid = otherSHA }), nil, "form none, reason head-moved"},
+		{"auto", pr("BLOCKED"), strings.Fields(autoCmd)[1:], "Auto-merge is on: GitHub merges the PR once its required checks pass."},
+		{"after checks", pr("BLOCKED"), nil, "Not merged (form after-checks, reason none)."},
+		{"not mergeable", pr("DIRTY"), nil, "Not merged (form none, reason dirty)."},
+		{"head moved", pr("CLEAN").with(func(s *prState) { s.HeadRefOid = otherSHA }), nil, "Not merged (form none, reason head-moved)."},
+		{"closed", pr("UNKNOWN").with(func(s *prState) { s.State = "CLOSED" }), nil, "Not merged (form none, reason closed)."},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -202,8 +216,11 @@ func TestMergePress(t *testing.T) {
 			if c.wantArgs == nil {
 				wantResult = inbox.ResultError
 			}
-			if res.Result != wantResult || !strings.Contains(res.Message, c.wantMsg) {
+			if res.Result != wantResult || res.Message != c.wantMsg {
 				t.Errorf("result = %+v, want %s saying %q", res, wantResult, c.wantMsg)
+			}
+			if n := len(g.views()); n != 1 {
+				t.Errorf("PR reads = %d, want 1", n)
 			}
 			var want [][]string
 			if c.wantArgs != nil {
@@ -213,6 +230,16 @@ func TestMergePress(t *testing.T) {
 				t.Errorf("merges = %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+// A press on a PR already merged, as one is once auto-merge has run, finds
+// the press's goal met: it answers ok after one PR read and merges nothing.
+func TestMergePressAlreadyMerged(t *testing.T) {
+	g := gh(pr("UNKNOWN").with(func(s *prState) { s.State = "MERGED" }))
+	res := Merger{Runner: g}.Merge(t.Context(), mergeURL, head)
+	if res.Result != inbox.ResultOK || res.Message != "Already merged." || len(g.views()) != 1 || len(g.merges()) != 0 {
+		t.Errorf("result = %+v, PR reads %d, merges %q", res, len(g.views()), g.merges())
 	}
 }
 
