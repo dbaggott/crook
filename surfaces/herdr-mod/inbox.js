@@ -611,6 +611,13 @@ export function openAction(actions) {
 // reference.
 export const shownFacts = (subject) => (subject?.facts ?? []).filter((f) => f.name !== "title" && f.name !== "closes");
 
+// A press's message, led by the number of the ask it was pressed on when the
+// card's layout numbers its asks.
+export function messageText(layout, ask, text) {
+  const number = layout.asks.find((a) => a.key === ask)?.number;
+  return number === undefined ? text : `${number} · ${text}`;
+}
+
 // What an item's card shows and in what order, by id and kind, which each
 // renderer draws in its own look: the header's lines; the corner row's
 // entries, the card's navigate actions between info and Snooze; each ask's

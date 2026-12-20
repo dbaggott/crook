@@ -481,6 +481,17 @@ class ScreenTest {
     }
 
     @Test
+    fun `a press's result is led by its ask's number on a card with several asks, and a card's own press by none`() {
+        val item = show("item-list.json", "turn")
+        val first = item.asks[0]
+        val merge = first.actions.first { it.id == "merge" }
+        machines = machines.map { it.copy(presses = mapOf(item.id to Press(1, item, first, merge, outcome = Outcome.Done(null), settled = true))) }
+        screen.onNodeWithText("1 · Merge: done").assertIsDisplayed()
+        machines = machines.map { it.copy(presses = mapOf(item.id to item.reply(Outcome.Done(null), settled = true))) }
+        screen.onNodeWithText("Reply: done").assertIsDisplayed()
+    }
+
+    @Test
     fun `answers whose press was lost can be sent again without giving them again`() {
         show("item-list.json", "turn") { m -> m.copy(presses = m.items.associate { it.id to it.reply(Outcome.Lost("timeout"), settled = true) }) }
         screen.onNode(hasText("Drop it") and hasSetTextAction()).assertIsDisplayed()

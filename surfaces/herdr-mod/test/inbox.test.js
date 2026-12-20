@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardLayout, cardsLeft, CATEGORIES, debugInfo, categoryColor, categoryOf, confirms, dismissUnsent, filledIn, leftUnsent, listPlaces, liveSettled, liveSnoozes, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
+  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardLayout, cardsLeft, CATEGORIES, debugInfo, categoryColor, categoryOf, confirms, dismissUnsent, filledIn, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
   notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, pressEnded, pressStarted, pruneMarks, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, settles, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, takesChoices, textMarkdown, toCards, TURN_DELAY_MS, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine,
 } from "../inbox.js";
 
@@ -53,6 +53,18 @@ test("a card-level link is in the corner row, in the card's order among its navi
   const [item] = parseItemList(read("item-list.json"));
   const link = { id: "docs", label: "Docs", kind: "navigate", target: { url: "https://example.com/docs" } };
   assert.deepEqual(cardLayout({ ...item, actions: [link, ...item.actions] }).corner, ["info", "docs", "jump", "snooze"]);
+});
+
+test("a press's message is led by its ask's number only on a card that numbers its asks", () => {
+  const items = parseItemList(read("item-list.json"));
+  const several = cardLayout(items.find((i) => i.asks.length > 1));
+  const [first, second] = several.asks;
+  assert.equal(messageText(several, second.key, "Merge: done"), "2 · Merge: done");
+  assert.equal(messageText(several, first.key, "Merge: done"), "1 · Merge: done");
+  assert.equal(messageText(several, null, "Dismissed"), "Dismissed");
+  assert.equal(messageText(several, undefined, "Dismissed"), "Dismissed");
+  const one = cardLayout(items.find((i) => i.asks.length === 1));
+  assert.equal(messageText(one, one.asks[0].key, "Merge: done"), "Merge: done");
 });
 
 test("an agent's several asks are on its one card, each with its own buttons", () => {

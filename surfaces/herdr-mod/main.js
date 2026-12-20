@@ -10,7 +10,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardLayout, cardsLeft, categoryColor, categoryOf, confirms, debugInfo, dismissUnsent, filledIn, leftUnsent, listPlaces, liveSettled, liveSnoozes, machineKey, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk, notifierFor, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, pressEnded, pressStarted, pruneMarks, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, settles, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectLine, subjectRef, takesChoices, textMarkdown, toCards, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardLayout, cardsLeft, categoryColor, categoryOf, confirms, debugInfo, dismissUnsent, filledIn, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, machineKey, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk, notifierFor, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, pressEnded, pressStarted, pruneMarks, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, settles, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectLine, subjectRef, takesChoices, textMarkdown, toCards, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -51,12 +51,13 @@ const shown = (cards, read) => awake(unsettled(cards, settled(), read), snoozes(
 // The pending action of a card whose Snooze was pressed.
 const SNOOZE = { id: "snooze" };
 
-// The block of a card's Send row, and the block of its info.
+// The block of a card's Send row, the block of its footer, and its info.
 const sendKey = (card) => `${card.key}-send-row`;
+const footerKey = (card) => `${card.key}-footer`;
 const infoKey = (card) => `${card.key}-info`;
 
-// Whether a card has a bottom row.
-const hasFooter = (card) => cardLayout(card.item).bottom.length > 0;
+// Whether a card's footer, as footer() gives it, has anything to show.
+const footerShown = (footer) => footer.info || footer.messages.length > 0;
 
 export default class Inbox extends View {
   init(_props, cx) {
@@ -592,19 +593,18 @@ export default class Inbox extends View {
     return Input.new(input).flex_1().h(26).px(8).rounded(6).border_1().border_color(t.input).bg(t.background).text_size(12).text_color(t.foreground);
   }
 
-  // What the last presses on a card said, each led by the number of the ask
-  // it was pressed on when the layout numbers it. A press that went through
-  // says so in its mark; one that did nothing in its unsent entry.
-  messages(card, layout) {
+  // What a card's footer shows: what crook read, when it is open, and what the
+  // last presses on the card said. A press that went through says so in its
+  // mark; one that did nothing in its unsent entry.
+  footer(card, layout) {
     const m = this.marks.get(card.key);
-    const line = (text, result, ask) => {
-      const number = layout.asks.find((a) => a.key === ask)?.number;
-      return div().text_size(11.5).text_color(messageColor(theme(), result)).child(number === undefined ? text : `${number} · ${text}`);
+    return {
+      info: layout.footer.includes("info") && this.info.has(card.key),
+      messages: [
+        ...(m?.message !== undefined ? [{ text: messageText(layout, m.ask, m.message), result: "ok" }] : []),
+        ...this.unsent.filter((e) => e.on === card.key && e.reason !== null).map((e) => ({ text: messageText(layout, e.ask, e.reason), result: "error" })),
+      ],
     };
-    return [
-      ...(m?.message !== undefined ? [line(m.message, "ok", m.ask)] : []),
-      ...this.unsent.filter((e) => e.on === card.key && e.reason !== null).map((e) => line(e.reason, "error", e.ask)),
-    ];
   }
 
   // A line for what was not sent on a card that has left the list: the agent
@@ -730,13 +730,18 @@ export default class Inbox extends View {
     };
     // Right padding 7: a corner icon's glyph sits 3 inside its box, so the
     // glyph is 10 from the edge, as the text is from the stripe.
-    const info = this.info.has(card.key) ? debugInfo(card.item, read[machineKey(card.machine)], Date.now()) : null;
+    const footer = this.footer(card, layout);
+    const message = ({ text, result }) => div().text_size(11.5).text_color(messageColor(t, result)).child(text);
     const body = v_flex().flex_1().min_w_0().gap(BLOCK_GAP).py(CARD_PAD).pl(10).pr(7)
       .child(header)
       .children(layout.asks.map((a, i) => this.ask(card, asks[i], a)))
       .when(layout.bottom.length > 0, (el) => el.child(this.measured(h_flex().id(sendKey(card)), sendKey(card)).gap(6).items_center().justify_end()
         .children(layout.bottom.map(bottom))))
-      .children(layout.footer.flatMap((p) => (p === "info" ? (info === null ? [] : [this.infoBlock(card, info)]) : this.messages(card, layout))));
+      // Measured, so a message appearing here counts as moving every button below it.
+      .when(footerShown(footer), (el) => el.child(this.measured(v_flex().id(footerKey(card)), footerKey(card)).gap(BLOCK_GAP)
+        .children(layout.footer.flatMap((p) => (p === "info"
+          ? (footer.info ? [this.infoBlock(card, debugInfo(card.item, read[machineKey(card.machine)], Date.now()))] : [])
+          : footer.messages.map(message))))));
     return h_flex().id(`${card.key}-card`).items_stretch().rounded(8).border_1().border_color(t.input).bg(t.popover).shadow_sm().overflow_hidden()
       .child(div().w(3).flex_none().bg(categoryColor(t, categoryOf(asks))))
       .child(body);
@@ -749,7 +754,7 @@ export default class Inbox extends View {
     const raw = (id, title, text) => v_flex().gap(2)
       .child(div().text_size(11).text_color(t.dim).child(title))
       .child(div().text_size(11).text_color(t.muted).child(TextView.markdown(`${infoKey(card)}-${id}`, textMarkdown(text)).selectable(true)));
-    return this.measured(v_flex().id(infoKey(card)), infoKey(card)).gap(6).px(8).py(6).rounded(5).bg(t.canvas)
+    return v_flex().id(infoKey(card)).gap(6).px(8).py(6).rounded(5).bg(t.canvas)
       .child(v_flex().gap(2).text_size(11.5).text_color(t.muted).children(info.lines.map((line) => div().child(line))))
       .when(info.label !== null, (el) => el.child(raw("label", "Agent's report (crook label)", info.label ?? "")))
       .child(raw("card", "Card", info.card));
@@ -832,13 +837,16 @@ export default class Inbox extends View {
     this.setBlocks([
       ...left.map((e) => ({ key: unsentKey(e), gap: CARD_GAP })),
       ...lines.map(({ key }) => ({ key, gap: CARD_GAP })),
-      ...cards.flatMap((c) => [
-        // The gap also holds what is under the card before it, and both borders.
-        buttonBlock(c.key, CARD_GAP + 2 * CARD_PAD + 2, c.item.actions),
-        ...c.item.asks.map((a) => buttonBlock(askKey(c, a), BLOCK_GAP, a.actions)),
-        ...(hasFooter(c) ? [{ key: sendKey(c), gap: BLOCK_GAP }] : []),
-        ...(this.info.has(c.key) ? [{ key: infoKey(c), gap: BLOCK_GAP }] : []),
-      ]),
+      ...cards.flatMap((c) => {
+        const layout = cardLayout(c.item);
+        return [
+          // The gap also holds what is under the card before it, and both borders.
+          buttonBlock(c.key, CARD_GAP + 2 * CARD_PAD + 2, c.item.actions),
+          ...c.item.asks.map((a) => buttonBlock(askKey(c, a), BLOCK_GAP, a.actions)),
+          ...(layout.bottom.length > 0 ? [{ key: sendKey(c), gap: BLOCK_GAP }] : []),
+          ...(footerShown(this.footer(c, layout)) ? [{ key: footerKey(c), gap: BLOCK_GAP }] : []),
+        ];
+      }),
     ]);
     // Bare, as Herdr's panels are in its main layout: no fill of its own and a
     // 32 pt header, the count where Files shows its folder.
