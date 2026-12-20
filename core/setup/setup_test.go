@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -28,8 +31,13 @@ type fixture struct {
 	bannerCode  int
 	// The code codesign exits with.
 	codesignCode int
-	calls        []string
-	out, err     bytes.Buffer
+	// Whether launchd has the server loaded, and whether it refuses to load
+	// it; a loaded server answers on localhost.
+	loaded, noBootstrap bool
+	// What tailscale status --json and tailscale serve status --json print.
+	tailnet, served string
+	calls           []string
+	out, err        bytes.Buffer
 }
 
 var mod = fstest.MapFS{
@@ -51,7 +59,11 @@ func newFixture(t *testing.T) *fixture {
 	}
 	f.vars["HERDR_APP_HOME"] = f.appHome
 	f.vars["CROOK_HERDR_APP"] = f.herdrApp
-	for _, cmd := range []string{"crook", "hc", "gh", "herdr-app", "brew"} {
+	f.vars["CROOK_TAILSCALE_APP"] = filepath.Join(root, "no-tailscale")
+	f.tailnet = `{"Self": {"UserID": 12, "DNSName": "mac.example.ts.net."}, "CertDomains": ["mac.example.ts.net"],
+ "User": {"12": {"LoginName": "me@example.com"}}}`
+	f.served = `{}`
+	for _, cmd := range []string{"crook", "hc", "gh", "herdr-app", "brew", "tailscale"} {
 		f.tool(cmd)
 	}
 	f.write(filepath.Join(f.herdrApp, "Contents", "Resources", "Herdr.icns"), "icon")
@@ -72,6 +84,7 @@ func newFixture(t *testing.T) *fixture {
 		LoginPath:  f.bin,
 		Mod:        mod,
 		Runner:     f,
+		HTTP:       &http.Client{Transport: f},
 		Out:        &f.out,
 		Err:        &f.err,
 	}
@@ -110,8 +123,42 @@ func (f *fixture) Run(_ context.Context, path string, args ...string) (Result, e
 		return Result{Code: f.bannerCode}, nil
 	case "codesign":
 		return Result{Code: f.codesignCode, Stderr: "codesign failed"}, nil
+	case "launchctl":
+		switch args[0] {
+		case "bootstrap":
+			if f.noBootstrap {
+				return Result{Code: 5, Stderr: "Bootstrap failed: 5: Input/output error"}, nil
+			}
+			f.loaded = true
+		case "bootout":
+			f.loaded = false
+		case "print":
+			if !f.loaded {
+				return Result{Code: 113}, nil
+			}
+		}
+	case "tailscale", "no-tailscale":
+		switch strings.Join(args, " ") {
+		case "status --json":
+			return Result{Stdout: f.tailnet}, nil
+		case "serve status --json":
+			return Result{Stdout: f.served}, nil
+		}
 	}
 	return Result{}, nil
+}
+
+// RoundTrip answers a request to the server on localhost as a running server
+// refuses one without a login.
+func (f *fixture) RoundTrip(r *http.Request) (*http.Response, error) {
+	if !f.loaded || r.URL.String() != "http://127.0.0.1:8737/v2/cards" {
+		return nil, errors.New("connection refused")
+	}
+	return &http.Response{
+		StatusCode: http.StatusForbidden,
+		Body:       io.NopCloser(strings.NewReader(`{"version":1,"result":"error","message":"refused"}`)),
+		Request:    r,
+	}, nil
 }
 
 // mainLayout is shaped like Herdr's main layout, in the places docking uses.
@@ -478,6 +525,14 @@ func TestNoMessageNamesAScriptOrACheckout(t *testing.T) {
 			}
 		},
 		func(f *fixture) { f.write(filepath.Join(f.appHome, "layouts", "crook.json"), `{}`) },
+		func(f *fixture) {
+			f.opts.Serve = true
+			f.noBootstrap = true
+		},
+		func(f *fixture) {
+			f.opts.Serve = true
+			os.Remove(filepath.Join(f.bin, "tailscale"))
+		},
 	} {
 		f := newFixture(t)
 		set(f)

@@ -1,7 +1,8 @@
-// Package setup installs crook's Herdr side on this machine: it checks that
-// the core is on the login shell's PATH, writes out the mod this build
-// carries, links it into Herdr's mods folder, docks it and sets up banners.
-// Every step is safe to repeat, so it is run again after each upgrade.
+// Package setup installs crook on this machine: it checks that the core is on
+// the login shell's PATH, writes out the mod this build carries, links it into
+// Herdr's mods folder, docks it and sets up banners, and sets up the server
+// for a phone, or restarts the one set up before. Every step is safe to
+// repeat, so it is run again after each upgrade.
 package setup
 
 import (
@@ -11,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,6 +26,10 @@ type Options struct {
 	// Dev, when set, is a crook source tree whose mod is linked in place of
 	// the one this build carries, and no version is stamped.
 	Dev string
+	// Serve sets up the server for a phone: it records this machine's
+	// Tailscale login as the operator's, runs `crook serve` as a service and
+	// publishes it on the tailnet.
+	Serve bool
 }
 
 // Env is the machine setup works on, passed in so a test can give it a
@@ -43,8 +49,10 @@ type Env struct {
 	// Mod is the mod this build carries.
 	Mod    fs.FS
 	Runner Runner
-	Out    io.Writer
-	Err    io.Writer
+	// HTTP asks the server on localhost whether it is up.
+	HTTP *http.Client
+	Out  io.Writer
+	Err  io.Writer
 }
 
 // Result is what a program run by a Runner printed and how it exited.
@@ -134,12 +142,16 @@ func (s *run) look(name string) (string, bool) {
 		if dir == "" {
 			continue
 		}
-		p := filepath.Join(dir, name)
-		if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() && fi.Mode()&0o111 != 0 {
+		if p := filepath.Join(dir, name); isExecutable(p) {
 			return p, true
 		}
 	}
 	return "", false
+}
+
+func isExecutable(path string) bool {
+	fi, err := os.Stat(path)
+	return err == nil && fi.Mode().IsRegular() && fi.Mode()&0o111 != 0
 }
 
 func (s *run) appHome() string {
@@ -148,6 +160,13 @@ func (s *run) appHome() string {
 
 func (s *run) setUp(ctx context.Context) {
 	s.checkCore()
+	s.setUpHerdr(ctx)
+	s.setUpServer(ctx)
+}
+
+// setUpHerdr installs the mod, docks it and sets up its banners, where
+// Herdr's app is installed.
+func (s *run) setUpHerdr(ctx context.Context) {
 	app := s.getenv("CROOK_HERDR_APP", "/Applications/Herdr.app")
 	if fi, err := os.Stat(app); err != nil || !fi.IsDir() {
 		s.say("Herdr is not installed here, so the core is all this machine needs")
@@ -176,6 +195,9 @@ func (s *run) rerun() string {
 	}
 	if s.opts.Layout != DefaultLayout {
 		cmd += " --layout " + s.opts.Layout
+	}
+	if s.opts.Serve {
+		cmd += " --serve"
 	}
 	return cmd
 }

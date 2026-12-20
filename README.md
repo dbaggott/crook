@@ -136,29 +136,31 @@ of the copy the build carries, so that your edits show when the mod reloads,
 and stamps no version on it. It installs from the repo's main checkout even
 when run from a worktree, so removing the worktree does not break the mod;
 `--here` installs from the checkout the script is in, to try a branch.
-`--layout <name>` is passed to `crook setup`. `install.sh` runs it, and sets
-up the server with `--serve`. Run it again after pulling.
+`--layout <name>` and `--serve` are passed to `crook setup`. Run it again
+after pulling.
 
 ### The server
 
-To reach this Mac's cards from your phone over Tailscale, add `--serve`:
+To reach this Mac's cards from your phone over Tailscale, add `--serve`, on
+macOS:
 
 ```bash
-crook/install.sh --serve
+crook setup --serve
 ```
 
 Tailscale must be signed in, and HTTPS certificates enabled for the tailnet
 first, on the [DNS page](https://login.tailscale.com/admin/dns) of its admin
-console, which puts your machines' names in public certificate logs. The script
+console, which puts your machines' names in public certificate logs. Setup
 records this Mac's Tailscale login as the one that may use the server, with the
 Mac's tailnet name, in the `server` key of `~/.config/crook/config.json`.
 It installs the launchd agent `app.dnbg.crook-server`, which runs
-`crook serve` from login on and starts it again if it fails, and publishes
-it at `https://<this Mac's tailnet name>:8738`, leaving your other
-`tailscale serve` entries as they are. The first request can take half a minute,
-while Tailscale gets the certificate. Every later run, with or without
-`--serve`, restarts an installed server with the new core, waiting for a
-running press to finish. Run it with `--serve` again after the Mac's tailnet
+`crook serve` from login on, with the `crook` on the login shell's `PATH`, so
+that an upgrade does not leave it running a removed version, and starts it
+again if it fails. It publishes it at `https://<this Mac's tailnet name>:8738`,
+leaving your other `tailscale serve` entries as they are. The first request can take half a minute,
+while Tailscale gets the certificate. Every later `crook setup`, with or
+without `--serve`, restarts an installed server with the new core, waiting for
+a running press to finish. Run it with `--serve` again after the Mac's tailnet
 name or login changes. The server logs to `~/Library/Logs/crook-server.log`.
 What it answers, and to whom, is in [`ARCHITECTURE.md`](ARCHITECTURE.md),
 "The press model".
@@ -404,7 +406,7 @@ your Firebase project, in `~/.config/crook/firebase-key.json` (under
 gcloud auth login
 (umask 077 && gcloud iam service-accounts keys create ~/.config/crook/firebase-key.json --iam-account=<email>)
 gcloud auth revoke <Google account>
-crook/install.sh
+crook setup
 ```
 
 `<email>` is the project's service account that may send messages. The last
