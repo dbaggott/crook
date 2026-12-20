@@ -1,11 +1,12 @@
-// Package config names crook's files on this machine, and reads the one
-// that says how it is set up. The core writes none of that one:
-// install.sh writes its own keys and keeps the rest.
+// Package config names crook's files on this machine, and reads and records
+// the one that says how it is set up.
 package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 )
@@ -72,4 +73,31 @@ func Read(path string) (Config, error) {
 		return c, fmt.Errorf("%s: %w", path, err)
 	}
 	return c, nil
+}
+
+// SetServer records server in the config file at path, keeping its other
+// keys, its mode, and a symlink to it. A file that is not a JSON object is
+// replaced.
+func SetServer(path string, server Server) error {
+	keys := map[string]any{}
+	if data, err := os.ReadFile(path); err == nil {
+		var current map[string]json.RawMessage
+		if json.Unmarshal(data, &current) == nil && current != nil {
+			for k, v := range current {
+				keys[k] = v
+			}
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	keys["server"] = server
+	data, err := json.MarshalIndent(keys, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	// Written in place, which follows a symlink and keeps the mode.
+	return os.WriteFile(path, append(data, '\n'), 0o644)
 }

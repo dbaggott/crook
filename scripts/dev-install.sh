@@ -7,9 +7,10 @@
 # By default it installs from the repo's main checkout, even when run from a
 # linked worktree, so that removing a worktree does not leave Herdr's mod link
 # pointing at nothing. --here installs from the checkout this script is in,
-# for trying a branch. --layout is passed to `crook setup`.
+# for trying a branch. --layout and --serve are passed to `crook setup`, and
+# --serve sets up the server for a phone.
 #
-#   scripts/dev-install.sh [--here] [--layout <name>]
+#   scripts/dev-install.sh [--here] [--serve] [--layout <name>]
 #
 # CROOK_BIN names the folder for the core, ~/.local/bin by default (not
 # GOBIN, which version managers set to a folder of their own).
@@ -18,7 +19,7 @@
 # installed, so setup did not run.
 set -euo pipefail
 
-usage() { echo "usage: dev-install.sh [--here] [--layout <name>]" >&2; exit 2; }
+usage() { echo "usage: dev-install.sh [--here] [--serve] [--layout <name>]" >&2; exit 2; }
 
 here=$(cd "$(dirname "$0")/.." && pwd)
 from_main=true
@@ -26,6 +27,7 @@ setup_args=()
 while [ $# -gt 0 ]; do
   case $1 in
     --here) from_main=false ;;
+    --serve) setup_args+=(--serve) ;;
     --layout) [ $# -ge 2 ] || usage; setup_args+=(--layout "$2"); shift ;;
     *) usage ;;
   esac

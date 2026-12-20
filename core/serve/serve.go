@@ -24,7 +24,7 @@ import (
 	"github.com/dbaggott/crook/core/push"
 )
 
-// Port is the localhost port the server listens on. install.sh
+// Port is the localhost port the server listens on. `crook setup --serve`
 // publishes it.
 const Port = 8737
 
@@ -50,7 +50,7 @@ const (
 	// the cards again after a failure.
 	retryDelay = 5 * time.Second
 	// pressTimeout ends a press that hangs. It is far longer than a merge
-	// takes, and shorter than the time install.sh has launchd allow a
+	// takes, and shorter than the time `crook setup` has launchd allow a
 	// stopping server, so that its client still gets an answer.
 	pressTimeout = 4 * time.Minute
 	// readTimeout bounds how long a client may take to send a request.
@@ -102,7 +102,7 @@ type press struct {
 // pusher too.
 func New(in *inbox.Inbox, events herdr.Streamer, access config.Server, pusher *push.Pusher, now func() time.Time, log *slog.Logger) (*Server, error) {
 	if access.Login == "" || access.Host == "" {
-		return nil, errors.New("no operator's Tailscale login and machine name are recorded; run install.sh --serve from a checkout of crook")
+		return nil, errors.New("no operator's Tailscale login and machine name are recorded; run crook setup --serve")
 	}
 	return &Server{
 		inbox: in, events: events, access: access, pusher: pusher, now: now, log: log,

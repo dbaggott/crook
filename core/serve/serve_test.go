@@ -671,7 +671,7 @@ func TestBadRequestsFailInTheActResultForm(t *testing.T) {
 
 func TestNeedsALoginAndAHost(t *testing.T) {
 	for _, access := range []config.Server{{}, {Login: login}, {Host: host}} {
-		if _, err := New(nil, nil, access, nil, time.Now, nil); err == nil || !strings.Contains(err.Error(), "install.sh") {
+		if _, err := New(nil, nil, access, nil, time.Now, nil); err == nil || !strings.Contains(err.Error(), "crook setup --serve") {
 			t.Errorf("%+v: err = %v, want one naming the installer", access, err)
 		}
 	}
@@ -778,17 +778,6 @@ func TestAStoppingServerTakesNoPress(t *testing.T) {
 	wantFailure(t, do(s, request("POST", "/v2/act", pressBody(card1, "dismiss"))), http.StatusServiceUnavailable, "stopping")
 	if got := hc.effects(); got != "" {
 		t.Errorf("a stopping server ran %s", got)
-	}
-}
-
-// The installer publishes the port the server listens on.
-func TestInstallerPublishesThePort(t *testing.T) {
-	data, err := os.ReadFile("../../install.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := fmt.Sprintf("\nserve_port=%d\n", Port); !strings.Contains(string(data), want) {
-		t.Errorf("install.sh has no line %q", strings.TrimSpace(want))
 	}
 }
 

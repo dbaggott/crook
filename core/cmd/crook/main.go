@@ -4,7 +4,7 @@
 //	crook ls [--json]
 //	crook act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]...
 //	crook serve
-//	crook setup [--layout <name>] [--dev <dir>]
+//	crook setup [--layout <name>] [--dev <dir>] [--serve]
 //	crook version
 package main
 
@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"runtime"
@@ -41,7 +42,7 @@ const usage = `usage:
   crook ls [--json]
   crook act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]...
   crook serve
-  crook setup [--layout <name>] [--dev <dir>]
+  crook setup [--layout <name>] [--dev <dir>] [--serve]
   crook version
 `
 
@@ -202,13 +203,15 @@ func serveCards(ctx context.Context, in *inbox.Inbox, args []string, stderr io.W
 }
 
 // setUp installs the mod this build carries, or a source tree's with --dev,
-// and the rest of what Herdr needs on this machine.
+// and the rest of what Herdr needs on this machine, and with --serve the
+// server for a phone.
 func setUp(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("setup", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	var opts setup.Options
 	fs.StringVar(&opts.Layout, "layout", setup.DefaultLayout, "the Herdr layout to dock the mod in")
 	fs.StringVar(&opts.Dev, "dev", "", "link the mod of the crook source tree `dir` in place of this build's, for development")
+	fs.BoolVar(&opts.Serve, "serve", false, "set up the server for a phone, published on the tailnet")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return 2
 	}
@@ -235,7 +238,10 @@ func setUp(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	return setup.Run(ctx, setup.Env{
 		OS: runtime.GOOS, Getenv: os.Getenv, Home: home, Version: version, Executable: exe,
-		LoginPath: loginPath, Mod: herdrmod.Files, Runner: runner, Out: stdout, Err: stderr,
+		LoginPath: loginPath, Mod: herdrmod.Files, Runner: runner,
+		// Proxy unset: the server is on localhost.
+		HTTP: &http.Client{Transport: &http.Transport{}},
+		Out:  stdout, Err: stderr,
 	}, opts)
 }
 

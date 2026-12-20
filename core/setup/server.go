@@ -1,0 +1,355 @@
+package setup
+
+import (
+	"context"
+	"encoding/json"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/dbaggott/crook/core/config"
+	"github.com/dbaggott/crook/core/serve"
+)
+
+// HTTPSPort is the tailnet port Tailscale publishes the server at.
+const HTTPSPort = 8738
+
+// A serviceManager runs `crook serve` as a service of this OS, from login on.
+type serviceManager interface {
+	// installed says whether the server's service is installed.
+	installed(s *run) bool
+	// start writes the service's definition, running crook, and starts the
+	// service, or restarts it with a running press let finish. It returns once
+	// the server answers.
+	start(ctx context.Context, s *run, crook string) error
+	// log is where the server logs.
+	log(s *run) string
+}
+
+// serviceManagerFor is the service manager of goos, or nil where crook has
+// none yet.
+func serviceManagerFor(goos string) serviceManager {
+	if goos == "darwin" {
+		return launchd{}
+	}
+	return nil
+}
+
+// setUpServer sets the server up with --serve, and otherwise restarts an
+// installed one, so that it runs the crook on the login PATH as it is now.
+func (s *run) setUpServer(ctx context.Context) {
+	mgr := serviceManagerFor(s.OS)
+	if !s.opts.Serve && (mgr == nil || !mgr.installed(s)) {
+		return
+	}
+	if mgr == nil {
+		s.todo("the server can't be set up on %s yet", s.OS)
+		return
+	}
+	// The crook on the login PATH survives an upgrade, where the running
+	// binary's own path may not.
+	crook, ok := s.look("crook")
+	if !ok {
+		s.todo("the server was not set up, as crook is not on your login shell's PATH")
+		return
+	}
+	var ts string
+	var self tailnetSelf
+	if s.opts.Serve {
+		if ts, ok = s.tailscale(); !ok {
+			s.todo("the server needs Tailscale; install it and run %s", s.rerun())
+			return
+		}
+		if self, ok = s.tailnetSelf(ctx, ts); !ok {
+			s.todo("Tailscale gave no login and machine name; sign in to it and run %s", s.rerun())
+			return
+		}
+		path := config.Path(s.Getenv, s.Home)
+		if err := config.SetServer(path, config.Server{Login: self.login, Host: self.host}); err != nil {
+			s.todo("could not record the server's access in %s: %v", path, err)
+			return
+		}
+	}
+	if err := mgr.start(ctx, s, crook); err != nil {
+		s.todo("the server did not start: %v; see %s, then run %s", err, mgr.log(s), s.rerun())
+		return
+	}
+	s.say("the server runs %s", crook)
+	if s.opts.Serve {
+		s.publish(ctx, ts, self)
+	}
+}
+
+// tailscale is the tailscale command on the login PATH, or the Tailscale
+// app's own.
+func (s *run) tailscale() (string, bool) {
+	if ts, ok := s.look("tailscale"); ok {
+		return ts, true
+	}
+	app := s.getenv("CROOK_TAILSCALE_APP", "/Applications/Tailscale.app/Contents/MacOS/Tailscale")
+	return app, isExecutable(app)
+}
+
+// tailnetSelf is what Tailscale says of this machine.
+type tailnetSelf struct {
+	login, host string
+	// certificates says whether the tailnet has HTTPS certificates enabled.
+	certificates bool
+}
+
+// tailnetSelf reads this machine's Tailscale login and name. A tagged machine
+// has no user, so its login is nobody's.
+func (s *run) tailnetSelf(ctx context.Context, ts string) (tailnetSelf, bool) {
+	res, err := s.Runner.Run(ctx, ts, "status", "--json")
+	if err != nil || res.Code != 0 {
+		return tailnetSelf{}, false
+	}
+	var status struct {
+		Self struct {
+			UserID  json.Number
+			DNSName string
+			Tags    []string
+		}
+		User        map[string]struct{ LoginName string }
+		CertDomains []string
+	}
+	if json.Unmarshal([]byte(res.Stdout), &status) != nil || len(status.Self.Tags) > 0 {
+		return tailnetSelf{}, false
+	}
+	self := tailnetSelf{
+		login:        status.User[status.Self.UserID.String()].LoginName,
+		host:         strings.TrimSuffix(status.Self.DNSName, "."),
+		certificates: len(status.CertDomains) > 0,
+	}
+	return self, self.login != "" && self.host != ""
+}
+
+// publish adds the server's own entry to this machine's `tailscale serve`,
+// unless another entry has the port.
+func (s *run) publish(ctx context.Context, ts string, self tailnetSelf) {
+	// Without certificates, `tailscale serve` would wait for someone to
+	// enable them.
+	if !self.certificates {
+		s.todo("HTTPS certificates are not enabled for your tailnet; enable them at https://login.tailscale.com/admin/dns and run %s", s.rerun())
+		return
+	}
+	target := "http://127.0.0.1:" + strconv.Itoa(serve.Port)
+	res, err := s.Runner.Run(ctx, ts, "serve", "status", "--json")
+	var held portHolder
+	if err == nil && res.Code == 0 {
+		held, err = portHeld(res.Stdout, self.host, target)
+	} else if err == nil {
+		err = fmt.Errorf("exit %d: %s", res.Code, strings.TrimSpace(res.Stderr))
+	}
+	if err != nil {
+		s.todo("could not read this machine's tailscale serve entries: %v; run %s", err, s.rerun())
+		return
+	}
+	switch held {
+	case heldByOther:
+		s.todo("another tailscale serve entry has port %d; remove it and run %s", HTTPSPort, s.rerun())
+		return
+	case free:
+		res, err := s.Runner.Run(ctx, ts, "serve", "--bg", "--https="+strconv.Itoa(HTTPSPort), target)
+		if err == nil && res.Code != 0 {
+			err = fmt.Errorf("exit %d: %s", res.Code, strings.TrimSpace(res.Stderr))
+		}
+		if err != nil {
+			s.todo("tailscale serve failed: %v; run %s", err, s.rerun())
+			return
+		}
+	}
+	s.say("the server is published at https://%s:%d", self.host, HTTPSPort)
+}
+
+type portHolder int
+
+const (
+	free portHolder = iota
+	heldByUs
+	heldByOther
+)
+
+// portHeld says who holds HTTPSPort in `tailscale serve status --json`. An
+// entry proxying to target under an earlier name of this machine is the
+// server's own, and is published again under host.
+func portHeld(statusJSON, host, target string) (portHolder, error) {
+	type tcp map[string]json.RawMessage
+	var status struct {
+		TCP tcp
+		Web map[string]struct {
+			Handlers map[string]map[string]any
+		}
+		Foreground map[string]struct{ TCP tcp }
+	}
+	if err := json.Unmarshal([]byte(statusJSON), &status); err != nil {
+		return 0, err
+	}
+	port := strconv.Itoa(HTTPSPort)
+	has := func(t tcp) bool {
+		v, ok := t[port]
+		return ok && string(v) != "null"
+	}
+	for _, session := range status.Foreground {
+		if has(session.TCP) {
+			return heldByOther, nil
+		}
+	}
+	if !has(status.TCP) {
+		return free, nil
+	}
+	ours, on := false, false
+	for hostPort, web := range status.Web {
+		if !strings.HasSuffix(hostPort, ":"+port) {
+			continue
+		}
+		on = true
+		root, ok := web.Handlers["/"]
+		if len(web.Handlers) != 1 || !ok || len(root) != 1 || root["Proxy"] != target {
+			return heldByOther, nil
+		}
+		ours = ours || hostPort == host+":"+port
+	}
+	switch {
+	case !on:
+		return heldByOther, nil
+	case ours:
+		return heldByUs, nil
+	}
+	return free, nil
+}
+
+// launchd runs the server as the launchd agent serverLabel.
+type launchd struct{}
+
+const (
+	serverLabel = "app.dnbg.crook-server"
+	// serverExitTimeout is how long launchd gives the server to finish a
+	// running press before it kills it: far longer than a merge takes.
+	serverExitTimeout = 300 * time.Second
+	// serverStartTimeout bounds the wait for a started server to answer.
+	serverStartTimeout = 10 * time.Second
+	launchctl          = "/bin/launchctl"
+)
+
+func (launchd) plist(s *run) string {
+	return filepath.Join(s.Home, "Library", "LaunchAgents", serverLabel+".plist")
+}
+
+func (launchd) log(s *run) string {
+	return filepath.Join(s.Home, "Library", "Logs", "crook-server.log")
+}
+
+func (l launchd) installed(s *run) bool {
+	_, err := os.Stat(l.plist(s))
+	return err == nil
+}
+
+// start writes the agent's plist and loads it again. bootout stops a running
+// server with SIGTERM, which lets a running press finish, where kickstart -k
+// would kill it.
+func (l launchd) start(ctx context.Context, s *run, crook string) error {
+	if err := l.writePlist(s, crook); err != nil {
+		return err
+	}
+	domain := "gui/" + strconv.Itoa(os.Getuid())
+	service := domain + "/" + serverLabel
+	_, _ = s.Runner.Run(ctx, launchctl, "bootout", service)
+	loaded := func() bool {
+		res, err := s.Runner.Run(ctx, launchctl, "print", service)
+		return err == nil && res.Code == 0
+	}
+	if !poll(ctx, serverExitTimeout+10*time.Second, func() bool { return !loaded() }) {
+		return errors.New("the old server did not stop")
+	}
+	res, err := s.Runner.Run(ctx, launchctl, "bootstrap", domain, l.plist(s))
+	if err == nil && res.Code != 0 {
+		err = fmt.Errorf("launchctl bootstrap failed (exit %d): %s", res.Code, strings.TrimSpace(res.Stderr))
+	}
+	if err != nil {
+		return err
+	}
+	if !poll(ctx, serverStartTimeout, func() bool { return serverAnswers(ctx, s.HTTP) }) {
+		return errors.New("it did not answer on localhost")
+	}
+	return nil
+}
+
+// writePlist writes the agent's plist. A launchd agent gets a minimal
+// environment, so the plist carries what the server needs: the login shell's
+// PATH, for hc and gh, and where the config and its own state are.
+func (l launchd) writePlist(s *run, crook string) error {
+	logFile := l.log(s)
+	for _, dir := range []string{filepath.Dir(l.plist(s)), filepath.Dir(logFile)} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+	}
+	str := func(v string) string {
+		var b strings.Builder
+		_ = xml.EscapeText(&b, []byte(v))
+		return "<string>" + b.String() + "</string>"
+	}
+	plist := `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>` + str(serverLabel) + `
+  <key>ProgramArguments</key>
+  <array>` + str(crook) + str("serve") + `</array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>` + str(s.LoginPath) + `
+    <key>XDG_CONFIG_HOME</key>` + str(s.getenv("XDG_CONFIG_HOME", filepath.Join(s.Home, ".config"))) + `
+    <key>XDG_STATE_HOME</key>` + str(s.getenv("XDG_STATE_HOME", filepath.Join(s.Home, ".local", "state"))) + `
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ExitTimeOut</key><integer>` + strconv.Itoa(int(serverExitTimeout/time.Second)) + `</integer>
+  <key>StandardErrorPath</key>` + str(logFile) + `
+</dict>
+</plist>
+`
+	return os.WriteFile(l.plist(s), []byte(plist), 0o644)
+}
+
+// poll checks done once a second until it holds, and gives up after
+// timeout.
+func poll(ctx context.Context, timeout time.Duration, done func() bool) bool {
+	deadline := time.Now().Add(timeout)
+	for !done() {
+		if time.Now().After(deadline) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(time.Second):
+		}
+	}
+	return true
+}
+
+// serverAnswers says whether the server on localhost answers. It refuses a
+// request without a login, and in refusing shows it is up.
+func serverAnswers(ctx context.Context, client *http.Client) bool {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:"+strconv.Itoa(serve.Port)+"/v2/cards", nil)
+	if err != nil {
+		return false
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	var body struct{ Result string }
+	return json.NewDecoder(resp.Body).Decode(&body) == nil && body.Result == "error"
+}
