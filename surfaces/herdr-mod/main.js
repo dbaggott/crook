@@ -10,7 +10,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerGroup, bannerPlan, boxPlan, buttonBlock, canSend, cardLayout, cardsLeft, categoryColor, categoryOf, confirms, debugInfo, dismissUnsent, filledIn, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, machineKey, machinesToAsk, messageColor, modVersion, movedBlocks, navigation, nextAsk, notifierFor, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, pressEnded, pressStarted, pruneMarks, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, settles, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectLine, subjectRef, takesChoices, textMarkdown, toCards, unavailableText, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, cardLayout, cardsLeft, categoryColor, categoryOf, confirms, debugInfo, dismissUnsent, filledIn, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, machineKey, machinesToAsk, messageColor, modVersion, movedBlocks, navigation, nextAsk, notifierFor, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, pressEnded, pressStarted, pruneMarks, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, settles, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectLine, subjectRef, takesChoices, textMarkdown, toCards, unavailableText, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -117,6 +117,8 @@ export default class Inbox extends View {
     // Each machine's last good answer, kept while a fetch of it fails.
     this.answered = new Map();
     this.cards = [];
+    // The machines whose answers `cards` hold, as the last fetch left them.
+    this.cardsFrom = new Set();
     this.failures = [];
     this.asked = 0;
     this.read = {};
@@ -195,7 +197,7 @@ export default class Inbox extends View {
     this.fetching = true;
     const asked = shared(REFRESH_KEY) ?? 0;
     const began = this.fetchedAt = Date.now();
-    const machines = machinesToAsk(terminals(), this.answered, herdrMachines().map((m) => m.name));
+    const machines = machinesToAsk(terminals(), this.answered, herdrMachines().map((m) => m.name), bannerMachines(this.delivered ?? []));
     cx.spawn(async (cx) => {
       try {
         // An upgrade under a running mod shows at the next list of this computer.
@@ -219,6 +221,7 @@ export default class Inbox extends View {
         if (version) this.crookHere = await version;
         for (const m of this.answered.keys()) if (!machines.includes(m)) this.answered.delete(m);
         this.cards = toCards(answers);
+        this.cardsFrom = new Set(this.answered.keys());
         const failed = answers.filter((a) => a.error);
         this.failures = failed.map(({ machine, error }) => ({ machine, error }));
         this.machines = { total: answers.length, unavailable: failed.length };
@@ -235,18 +238,19 @@ export default class Inbox extends View {
     });
   }
 
-  // Brings the inbox's banners in line with the cards a fetch found, through
-  // the notifier queue.
+  // Brings the inbox's banners in line with the cards shown, through the
+  // notifier queue.
   banners(cx, cards, seeding, active) {
     const byKey = new Map(cards.map((c) => [c.key, c]));
     const seed = new Set(cards.filter((c) => seeding.has(c.machine)).map((c) => c.key));
+    const answered = this.cardsFrom, known = herdrMachines().map((m) => m.name);
     this.notifierQueue = this.notifierQueue.then(async () => {
       try {
         if (this.delivered === null) {
           const r = await this.runNotifier(this.notifier.list);
           if (r) this.delivered = parseBannerList(r.stdout);
         }
-        const plan = bannerPlan({ delivered: this.delivered ?? new Set(), seen: this.bannerSeen, keys: [...byKey.keys()], seed, active });
+        const plan = bannerPlan({ delivered: this.delivered ?? new Set(), seen: this.bannerSeen, keys: [...byKey.keys()], answered, known, seed, active });
         this.bannerSeen = plan.seen;
         for (const group of plan.remove) {
           if (await this.runNotifier(this.notifier.remove(group))) this.delivered.delete(group);
