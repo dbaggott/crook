@@ -54,8 +54,7 @@ type Report struct {
 // Watch reads the machine's input with read every ReadEvery until ctx ends,
 // and has send each report: once after the first read, when someone comes to
 // or leaves the machine or its screen locks, and every RenewEvery while they
-// stay. A read that
-// fails sends nothing.
+// stay. A read that fails sends nothing.
 func Watch(ctx context.Context, read Reader, send func(Report), log *slog.Logger) {
 	var t tracker
 	failing := false
