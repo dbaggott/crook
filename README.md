@@ -283,8 +283,10 @@ On Linux, banners go through `crook notify`, which posts them to the
 desktop's notification service over the session bus, with Herdr's icon. Each notification
 keeps a `crook` process running until it closes, which runs the click and
 lets the mod close the notification later, even after Herdr restarts.
-`crook setup` finds Herdr's app where its installer puts it,
-`~/.local/share/herdr-app`, and posts a test notification. With no
+`crook setup` takes Herdr's app to be installed when `herdr-app` is on the
+login shell's `PATH` or the app is where its installer puts it,
+`~/.local/share/herdr-app`; failing both, run in a terminal, it asks you. It
+posts a test notification. With no
 notification service, the inbox posts no banners and says why above its
 cards.
 

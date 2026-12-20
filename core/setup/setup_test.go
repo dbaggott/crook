@@ -574,14 +574,78 @@ func TestOnLinuxHerdrsAppIsFoundWhereItsInstallerPutsIt(t *testing.T) {
 		t.Fatalf("exit %d", code)
 	}
 	f.wantStderr(t, "TODO: herdr-app is not on your login shell's PATH")
+}
 
-	f = newFixture(t)
+func TestOnLinuxHerdrAppOnThePathIsHerdrsApp(t *testing.T) {
+	f := newFixture(t)
 	f.linux()
 	f.vars["XDG_DATA_HOME"] = t.TempDir()
 	if code := f.run(); code != 0 {
 		t.Fatalf("exit %d", code)
 	}
+	if f.link() == "" {
+		t.Error("the mod was not linked")
+	}
+}
+
+// onLinuxWithoutHerdr is a Linux machine with herdr-app neither on the
+// login PATH nor where Herdr's installer puts it, whose operator answers
+// answer when asked, or who can't be asked when answer is nil.
+func onLinuxWithoutHerdr(t *testing.T, answer *bool) (*fixture, *[]string) {
+	f := newFixture(t)
+	f.linux()
+	f.vars["XDG_DATA_HOME"] = t.TempDir()
+	os.Remove(filepath.Join(f.bin, "herdr-app"))
+	var asked []string
+	if answer != nil {
+		f.env.Ask = func(q string) bool { asked = append(asked, q); return *answer }
+	}
+	return f, &asked
+}
+
+func TestOnLinuxWithoutHerdrSetupAsksWhetherItIsInstalled(t *testing.T) {
+	yes, no := true, false
+	f, asked := onLinuxWithoutHerdr(t, &no)
+	if code := f.run(); code != 0 {
+		t.Fatalf("no: exit %d", code)
+	}
 	f.wantStdout(t, "the core is all this machine needs")
+	if len(*asked) != 1 || !strings.Contains((*asked)[0], "Is Herdr's app installed on this computer?") {
+		t.Errorf("asked %q", *asked)
+	}
+
+	f, _ = onLinuxWithoutHerdr(t, &yes)
+	if code := f.run(); code != 1 {
+		t.Fatalf("yes: exit %d", code)
+	}
+	f.wantStderr(t, "TODO: herdr-app is not on your login shell's PATH; put it there and run crook setup again")
+
+	f, _ = onLinuxWithoutHerdr(t, nil)
+	if code := f.run(); code != 0 {
+		t.Fatalf("not asked: exit %d", code)
+	}
+	f.wantStdout(t, "the core is all this machine needs")
+}
+
+func TestAMacIsNotAsked(t *testing.T) {
+	f := newFixture(t)
+	f.vars["CROOK_HERDR_APP"] = filepath.Join(t.TempDir(), "none")
+	f.env.Ask = func(q string) bool { t.Errorf("asked %q", q); return true }
+	if code := f.run(); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+}
+
+func TestTerminalAskTakesALineStartingWithYAsYes(t *testing.T) {
+	for in, want := range map[string]bool{"y\n": true, " Yes\n": true, "n\n": false, "\n": false, "": false} {
+		var out bytes.Buffer
+		if got := TerminalAsk(strings.NewReader(in), &out)("Installed?"); got != want {
+			t.Errorf("%q: %v, want %v", in, got, want)
+		}
+		if out.String() != "crook setup: Installed? [y/N] " {
+			t.Errorf("asked %q", out.String())
+		}
+	}
 }
 
 func TestNoMessageNamesAScriptOrACheckout(t *testing.T) {

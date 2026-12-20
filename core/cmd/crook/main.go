@@ -250,13 +250,22 @@ func setUp(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return failed(fmt.Errorf("could not read your login shell's PATH: %w", err))
 	}
-	return setup.Run(ctx, setup.Env{
+	env := setup.Env{
 		OS: runtime.GOOS, Getenv: os.Getenv, Home: home, Version: version, Executable: exe,
 		LoginPath: loginPath, Mod: herdrmod.Files, Runner: runner,
 		// Proxy unset: the server is on localhost.
 		HTTP: &http.Client{Transport: &http.Transport{}},
 		Out:  stdout, Err: stderr,
-	}, opts)
+	}
+	if isTerminal(os.Stdin) && isTerminal(os.Stdout) {
+		env.Ask = setup.TerminalAsk(os.Stdin, stdout)
+	}
+	return setup.Run(ctx, env, opts)
+}
+
+func isTerminal(f *os.File) bool {
+	fi, err := f.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
 }
 
 // newPusher returns the pusher of the machine host, which sends nothing
