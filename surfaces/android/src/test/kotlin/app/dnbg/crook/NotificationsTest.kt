@@ -464,7 +464,7 @@ class NotificationsTest {
         Store(inboxFile).save(Saved(listOf(SavedMachine(HOST))))
         val server = FakeServer(Outcome.Done(null))
         process(server) { inbox, _ ->
-            quietUntil = { inbox.quietUntil() }
+            quietUntil = { inbox.quietUntil(settings.awayAfter) }
             // The inbox goes by the phone's clock.
             val until = System.currentTimeMillis() + 1_800_000
             take(inbox, Event(PROTOCOL_VERSION, HOST, ++time, Event.PRESENCE, present = true, until = until))
@@ -474,6 +474,119 @@ class NotificationsTest {
             take(inbox, Event(PROTOCOL_VERSION, HOST, ++time, Event.PRESENCE, present = false))
             assertTrue(sounds(showing().getValue("t1")))
             assertTrue(server.reads.isEmpty())
+        }
+    }
+
+    /**
+     * Runs [body] with the app closed on [hosts], its inbox on the test's
+     * clock, and the quiet that the machines' presence makes.
+     */
+    private fun presenceOn(vararg hosts: String, body: suspend CoroutineScope.(Inbox) -> Unit) = runBlocking {
+        Store(inboxFile).save(Saved(hosts.map { SavedMachine(it) }))
+        val running = Job(coroutineContext[Job])
+        val inbox = Inbox(Store(inboxFile), CoroutineScope(coroutineContext + running), now = { clock }, pushes = pushes) { FakeServer(Outcome.Done(null)) }
+        quietUntil = { inbox.quietUntil(settings.awayAfter) }
+        body(inbox)
+        running.cancelAndJoin()
+    }
+
+    /** Takes a presence of [host] whose last input was at [input]: present for 30 minutes, or away. */
+    private suspend fun presence(inbox: Inbox, present: Boolean, input: Long, host: String = HOST, locked: Boolean? = null) = take(
+        inbox,
+        Event(PROTOCOL_VERSION, host, ++time, Event.PRESENCE, present = present, until = if (present) clock + 30 * MINUTE else null, input = input, locked = locked),
+    )
+
+    @Test
+    fun `an away keeps the phone quiet until Away after has passed since the last input, and then the catch-up sounds`() {
+        settings = Settings(awayAfter = 10 * MINUTE)
+        presenceOn(HOST) { inbox ->
+            val input = clock - 2 * MINUTE
+            presence(inbox, false, input)
+            take(inbox, event(Event.CARD, card("w1")))
+            assertTrue(shown().quiet)
+            assertFalse(sounds(showing().getValue("t1")))
+            assertEquals(input + 10 * MINUTE, wakes.last())
+            clock = input + 10 * MINUTE
+            notifications.settleQuiet()
+            assertTrue(sounds(showing().getValue("t1")))
+        }
+    }
+
+    @Test
+    fun `a present that comes before Away after has passed cancels the catch-up`() {
+        settings = Settings(awayAfter = 10 * MINUTE)
+        presenceOn(HOST) { inbox ->
+            val input = clock - 2 * MINUTE
+            presence(inbox, false, input)
+            take(inbox, event(Event.CARD, card("w1")))
+            clock += 5 * MINUTE
+            presence(inbox, true, clock)
+            assertEquals(clock + 30 * MINUTE, wakes.last())
+            clock = input + 10 * MINUTE
+            notifications.settleQuiet()
+            assertTrue(shown().quiet)
+            assertFalse(sounds(showing().getValue("t1")))
+        }
+    }
+
+    @Test
+    fun `a lock ends the quiet at once, also after an away without one`() {
+        settings = Settings(awayAfter = 15 * MINUTE)
+        presenceOn(HOST) { inbox ->
+            presence(inbox, false, clock - 2 * MINUTE)
+            take(inbox, event(Event.CARD, card("w1")))
+            assertTrue(shown().quiet)
+            presence(inbox, false, clock, locked = true)
+            assertTrue(sounds(showing().getValue("t1")))
+            assertFalse(shown().quiet)
+        }
+    }
+
+    @Test
+    fun `leaving one machine while another says someone is at it sounds nothing, until the last of them ends`() {
+        val other = "cremini.ts.net"
+        presenceOn(HOST, other) { inbox ->
+            presence(inbox, true, clock, host = other)
+            val until = clock + 30 * MINUTE
+            take(inbox, event(Event.CARD, card("w1")))
+            presence(inbox, false, clock - 2 * MINUTE)
+            clock += 10 * MINUTE
+            notifications.settleQuiet()
+            assertTrue(shown().quiet)
+            assertEquals(until, wakes.last())
+            clock = until
+            notifications.settleQuiet()
+            assertTrue(sounds(showing().getValue("t1")))
+        }
+    }
+
+    @Test
+    fun `lowering Away after moves the catch-up, and sounds it at once when that time has passed`() {
+        settings = Settings(awayAfter = 15 * MINUTE)
+        presenceOn(HOST) { inbox ->
+            val input = clock - 2 * MINUTE
+            presence(inbox, false, input)
+            take(inbox, event(Event.CARD, card("w1")))
+            assertEquals(input + 15 * MINUTE, wakes.last())
+            settings = settings.copy(awayAfter = 10 * MINUTE)
+            notifications.settleQuiet()
+            assertEquals(input + 10 * MINUTE, wakes.last())
+            assertTrue(shown().quiet)
+            clock = input + 6 * MINUTE
+            settings = settings.copy(awayAfter = 5 * MINUTE)
+            notifications.settleQuiet()
+            assertTrue(sounds(showing().getValue("t1")))
+        }
+    }
+
+    @Test
+    fun `opening the app leaves the phone quiet while a machine says someone is at it`() {
+        presenceOn(HOST) { inbox ->
+            presence(inbox, true, clock)
+            notifications.opened()
+            take(inbox, event(Event.CARD, card("w1")))
+            assertTrue(shown().quiet)
+            assertFalse(sounds(showing().getValue("t1")))
         }
     }
 

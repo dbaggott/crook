@@ -38,12 +38,12 @@ func TestReports(t *testing.T) {
 		{"at the start, locked", []Reading{lockedAt(time.Second)}, []string{"away locked"}},
 		{
 			"nothing more while someone stays, until the renewal",
-			[]Reading{idle(0), idle(time.Minute), idle(0), idle(3 * time.Minute)},
-			[]string{"present until +30m0s input -0s", "", "", "present until +30m0s input -3m0s"},
+			[]Reading{idle(0), idle(time.Minute), idle(0), idle(time.Minute)},
+			[]string{"present until +30m0s input -0s", "", "", "present until +30m0s input -1m0s"},
 		},
 		{
-			"leaving after 5 minutes without input, and coming back",
-			[]Reading{idle(0), idle(4*time.Minute + 59*time.Second), idle(5 * time.Minute), idle(6 * time.Minute), idle(2 * time.Second)},
+			"leaving after 2 minutes without input, and coming back",
+			[]Reading{idle(0), idle(time.Minute + 59*time.Second), idle(2 * time.Minute), idle(6 * time.Minute), idle(2 * time.Second)},
 			[]string{"present until +30m0s input -0s", "", "away", "", "present until +30m0s input -2s"},
 		},
 		{
@@ -52,6 +52,11 @@ func TestReports(t *testing.T) {
 			"a lock while input is recent, then a renewal due and input at the lock screen",
 			[]Reading{idle(0), lockedAt(time.Second), lockedAt(0), lockedAt(0), idle(0)},
 			[]string{"present until +30m0s input -0s", "away locked", "", "", "present until +30m0s input -0s"},
+		},
+		{
+			"a lock after leaving without one",
+			[]Reading{idle(0), idle(3 * time.Minute), lockedAt(0), lockedAt(4 * time.Minute)},
+			[]string{"present until +30m0s input -0s", "away", "away locked", ""},
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {

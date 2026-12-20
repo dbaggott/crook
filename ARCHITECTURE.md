@@ -63,9 +63,12 @@ machine. Each server
 publishes every change of an agent's card as an event: `card` when the agent's
 card is another one, `gone` when it has none, `facts` when what was read from
 GitHub for it changed, and, once after the server starts, `current`, which
-names the agents that have one. A Mac's server also publishes `presence`,
-whether someone is at it: input within the last 5 minutes and the screen
-unlocked. It sends it once after it starts, when that changes, and every 10
+names the agents that have one. A Mac's server also publishes `presence`:
+whether someone is at it, which is input within the last 2 minutes and the
+screen unlocked, with when the last input was and whether the screen is
+locked. The phone counts the operator as away only once its own "Away after"
+has passed since that input, or at once when the screen locks. The server
+sends it once after it starts, when that or the lock changes, and every 10
 minutes while someone stays, each lasting 30 minutes unless renewed, so that a
 Mac that sleeps or stops can't keep the phone quiet for good. Each event is
 sealed for the phone's own key and goes through Google's push service, which
@@ -99,10 +102,10 @@ right whatever an event got wrong.
 | Part | What it stores |
 | --- | --- |
 | Herdr's labels | `crook`, the agent's, and `crook.hidden`, the dismissed card's id |
-| Server | The registered phones, in a file of their own. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, the refused labels it last logged, and whether someone was at the Mac at its last read, all of it a copy it can lose |
+| Server | The registered phones, in a file of their own. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, the refused labels it last logged, and what its last read said of the Mac, all of it a copy it can lose |
 | Herdr mod | Its snoozes, in a value Herdr keeps for it |
 | `crook notify`, on Linux | `$XDG_RUNTIME_DIR/crook/notify/`: a file for each banner posted and not yet closed, an expired one included, named for its group (escaped), holding the notification's id and the pid and bus name of the `crook` process that waits on it, the one process the notification service lets close it. Cleared at logout, with the notifications |
-| Android app | Its machines, their last lists, its snoozes, each with its card, what the operator did not get through, each machine's last presence and when it was heard, the machines removed that have yet to drop the phone, and when the app was last in front, in its saved file; its settings (theme, how each category of card notifies and with which sound, each machine's own of those, what a swipe each way does, how long a swiped or notification snooze lasts, and whether to keep quiet while someone is at a Mac), in a file of their own; its key pair and id; each notification keeps its own card, the time of its event, and whether it was posted quietly |
+| Android app | Its machines, their last lists, its snoozes, each with its card, what the operator did not get through, each machine's last presence, and the machines removed that have yet to drop the phone, in its saved file; its settings (theme, how each category of card notifies and with which sound, each machine's own of those, what a swipe each way does, how long a swiped or notification snooze lasts, and whether to keep quiet while someone is at a Mac, and after how long without input they count as away), in a file of their own; its key pair and id; each notification keeps its own card, the time of its event, and whether it was posted quietly |
 
 **What the agents are given**, by dnbg-workflow: the closing line its skills
 end a turn on, which says what the turn asks of the operator; the turn hooks

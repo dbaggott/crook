@@ -68,7 +68,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        app.inbox.opened()
         app.notifications.opened()
         app.notifications.settled(app.inbox.machines.value.map { it.host })
         notifying = app.notifications.allowed
@@ -79,6 +78,8 @@ class MainActivity : ComponentActivity() {
         val now = app.settings.change(to)
         if (now.theme != was.theme) app.applyTheme(now.theme)
         app.notifications.settled(app.inbox.machines.value.map { it.host })
+        // The switch and "Away after" move when the quiet ends.
+        app.notifications.settleQuiet()
         notifying = app.notifications.allowed
     }
 
