@@ -1,0 +1,1 @@
+- A merge ask on a pull request that has merged or closed reads `nothing to merge: merged` (or `closed`) instead of `nothing to merge yet: indeterminate`, and a Merge press on it answers at once instead of after 30 seconds.

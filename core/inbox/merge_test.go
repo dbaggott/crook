@@ -94,7 +94,7 @@ func TestMergeOffered(t *testing.T) {
 	}
 }
 
-// Merge stays on an ask whose pull request has nothing to merge yet, with the
+// Merge stays on an ask whose pull request has nothing to merge, with the
 // reason as a fact, and pressing it gives the Merger's reason.
 func TestMergeNotReady(t *testing.T) {
 	refused := ActResult{Version: ProtocolVersion, Result: ResultError, Message: "Not merged: head-moved"}
@@ -102,7 +102,7 @@ func TestMergeNotReady(t *testing.T) {
 	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: mergeLabel(t, writer, KindMerge, mergePR, head1)}))
 	in := mergeInbox(f, m)
 	a := withFacts(t, in)[0].Asks[0]
-	if want := []Fact{{Name: FactMerge, Value: "nothing to merge yet: head-moved"}}; !reflect.DeepEqual(a.Subject.Facts, want) || a.Command != "" {
+	if want := []Fact{{Name: FactMerge, Value: "nothing to merge: head-moved"}}; !reflect.DeepEqual(a.Subject.Facts, want) || a.Command != "" {
 		t.Errorf("facts = %+v, command %q, want %+v and none", a.Subject.Facts, a.Command, want)
 	}
 	if got := actionIDs(a.Actions); !reflect.DeepEqual(got, []string{ActMerge}) {

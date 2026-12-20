@@ -462,8 +462,9 @@ writer decides that the operator should merge, and which commit: the ask's
 `head`. The core decides how.
 
 - **The form** comes from one read of the repo's merge settings and one of the
-  PR, in this order: `none` with reason `head-moved` when the PR's head is not
-  the ask's; `none` with `waits-on-base` when its base is not the default
+  PR, in this order: `none` with the PR's state, `merged` or `closed`, as the
+  reason when it is no longer open, since that is final whatever its head;
+  `none` with `head-moved` when the PR's head is not the ask's; `none` with `waits-on-base` when its base is not the default
   branch; `plain` when GitHub says it is clean, has hooks or is unstable;
   `auto`, or `after-checks` where the repo has no auto-merge, when it is
   blocked only on checks running or not yet reported; and otherwise `none`,

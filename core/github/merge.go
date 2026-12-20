@@ -72,7 +72,7 @@ func (m Merger) Merge(ctx context.Context, prURL, head string) inbox.ActResult {
 	switch mg.form {
 	case formPlain, formAuto:
 	default:
-		return failed("Not merged: the PR is not ready to merge now (form %s, reason %s).", mg.form, orNone(mg.reason))
+		return failed("Not merged (form %s, reason %s).", mg.form, orNone(mg.reason))
 	}
 	if _, err := m.Runner.Run(ctx, mg.args()...); err != nil {
 		return failed("Not merged: GitHub refused the merge: %v", whyStopped(ctx, "gh pr merge", err))
@@ -128,6 +128,7 @@ func (m Merger) read(ctx context.Context, pull, head string, press bool) (merge,
 
 // choose chooses the form of a PR's merge, and the reason for a FormNone:
 //
+//	the PR is not open                      none, its state: merged, closed
 //	head is set and is not the PR's head    none, head-moved
 //	the base is not the default branch      none, waits-on-base
 //	clean, unstable                         plain
@@ -136,6 +137,9 @@ func (m Merger) read(ctx context.Context, pull, head string, press bool) (merge,
 //	blocked on anything else                none, the block's cause
 //	any other status                        none, the status
 func choose(repo repoSettings, pr prView, head string) (form, reason string) {
+	if pr.State != "OPEN" {
+		return inbox.FormNone, strings.ToLower(pr.State)
+	}
 	if head != "" && pr.HeadRefOid != head {
 		return inbox.FormNone, reasonHeadMoved
 	}

@@ -291,7 +291,7 @@ option's number into the agent's input.
 
 A `merge` ask about a GitHub pull request, from any agent, shows the merge
 command the core composes from GitHub's state when the inbox is listed, in
-place of the one the agent wrote, or, when there is nothing to merge yet, why.
+place of the one the agent wrote, or, when there is nothing to merge, why.
 When the ask names the head commit the agent judged ready, the command is
 pinned to it and the ask offers Merge. Pressing Merge reads GitHub again and,
 under your own `gh` login, merges that commit only when the merge works now;

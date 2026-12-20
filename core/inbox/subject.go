@@ -42,7 +42,7 @@ type MergeCommand struct {
 	Form, Reason, Command string
 }
 
-// FormNone is the form of a pull request with nothing to merge yet.
+// FormNone is the form of a pull request with nothing to merge.
 const FormNone = "none"
 
 // FactMerge is the fact a merge ask gets when it has no command: why.
@@ -202,7 +202,7 @@ func WithReadings(items []Item, readings map[SubjectRef]Reading) []Item {
 			case r.mergeErr != nil:
 				s.Facts = append(s.Facts, Fact{Name: FactMerge, Value: "could not compose the merge command: " + r.mergeErr.Error()})
 			case r.merge.Form == FormNone:
-				s.Facts = append(s.Facts, Fact{Name: FactMerge, Value: "nothing to merge yet: " + r.merge.Reason})
+				s.Facts = append(s.Facts, Fact{Name: FactMerge, Value: "nothing to merge: " + r.merge.Reason})
 			default:
 				a.Command = r.merge.Command
 			}
