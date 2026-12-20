@@ -109,7 +109,8 @@ curl -fsSL https://raw.githubusercontent.com/dbaggott/crook/main/install.sh | sh
 It downloads the newest release's `crook`, checks it against the release's
 checksums and, when `gh` is installed and signed in, its build provenance, and
 installs it in `~/.local/bin`, or the `bin` folder of `PREFIX` when that is
-set. `CROOK_VERSION=<version>` installs that release instead. That folder must
+set. With `CROOK_VERSION=<version>` before `sh`, it installs that release
+instead. That folder must
 be on the login shell's `PATH`, and the installer says when it is not. To
 upgrade, run `brew upgrade crook`, or the curl installer again. With Go,
 `GOBIN=<dir> go install github.com/dbaggott/crook/core/cmd/crook@latest`

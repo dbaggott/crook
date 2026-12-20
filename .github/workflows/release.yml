@@ -185,8 +185,10 @@ jobs:
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
           # A concurrent run for an older version may publish after a newer
           # one, so Latest goes to the newest published version, not this one.
+          # Only v<version> tags count: the app's releases before 1.0.0 were
+          # tagged crook-android-v<n>.
           newest="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
-            --json tagName --jq '.[].tagName' | sort -V | tail -1)"
+            --json tagName --jq '.[].tagName | select(startswith("v"))' | sort -V | tail -1)"
           gh release edit "$newest" --repo "$GITHUB_REPOSITORY" --latest
 
       - name: Push the Homebrew formula
