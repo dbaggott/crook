@@ -427,8 +427,8 @@ names, or `sdk.dir` in `surfaces/android/local.properties`. Its tests run on
 the JDK, with no phone or emulator, and read the same examples.
 `scripts/android-dev.sh` builds the debug app, installs it beside a released
 one on the phone connected over USB or wireless debugging, and opens it. It
-first checks for the JDK, the SDK, `adb` (the SDK's, else one on `PATH`) and a
-ready device, and names the fix for whichever is missing: an unauthorized
+first checks for the JDK, the SDK, the SDK's `platform-tools/adb` and a ready
+device, and names the fix for whichever is missing: an unauthorized
 phone, an offline one, or none at all. With several connected, name one:
 `scripts/android-dev.sh <serial>`. A merge to main that changes the app or the
 protocol publishes a release

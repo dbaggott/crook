@@ -79,7 +79,6 @@ adb -s $1 shell monkey -p app.dnbg.crook.debug -c android.intent.category.LAUNCH
 
 @test "no SDK says to set ANDROID_HOME or sdk.dir" {
   unset ANDROID_HOME
-  ln -s "$ADB" "$STUB/adb"
   device phone1 device
   run_dev
   [ "$status" -eq 1 ]
@@ -103,20 +102,14 @@ adb -s $1 shell monkey -p app.dnbg.crook.debug -c android.intent.category.LAUNCH
   installed_on phone1
 }
 
-@test "no adb in the SDK or on PATH says to install platform-tools" {
-  rm "$T/sdk/platform-tools/adb"
-  run_dev
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"no adb"*"platform-tools"* ]]
-}
-
-@test "adb on PATH serves when the SDK has none" {
+@test "no platform-tools in the SDK says to install them, even with adb on PATH" {
   rm "$T/sdk/platform-tools/adb"
   ln -s "$ADB" "$STUB/adb"
   device phone1 device
   run_dev
-  [ "$status" -eq 0 ]
-  installed_on phone1
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no adb in the Android SDK at $T/sdk"*"platform-tools"* ]]
+  [ ! -e "$D/calls" ]
 }
 
 @test "no device says to connect one over USB or wireless debugging" {

@@ -36,13 +36,9 @@ if [ -z "$sdk" ]; then
 fi
 [ -d "$sdk" ] || fail "the Android SDK folder $sdk does not exist: point ANDROID_HOME, or sdk.dir in $android/local.properties, at an installed SDK"
 
-if [ -x "$sdk/platform-tools/adb" ]; then
-  adb=$sdk/platform-tools/adb
-elif command -v adb >/dev/null; then
-  adb=adb
-else
-  fail "no adb: install the SDK's platform-tools (sdkmanager platform-tools), or put adb on PATH"
-fi
+# Gradle's installDebug uses the SDK's adb, so the checks use it too.
+adb=$sdk/platform-tools/adb
+[ -x "$adb" ] || fail "no adb in the Android SDK at $sdk: install its platform-tools (sdkmanager platform-tools, or Android Studio's SDK Manager)"
 
 # `adb devices` prints a header, then one "<serial><tab><state>" line each.
 devices=$("$adb" devices | awk -F'\t' 'NF == 2')
@@ -65,8 +61,7 @@ ${devices:-(none)}" ;;
 esac
 
 ANDROID_SERIAL=$serial "$android/gradlew" -p "$android" installDebug
-# monkey reports a launch it could not make in its output, and older adb
-# drops the remote exit status.
+# monkey can report a launch it could not make in its output alone.
 if ! launched=$("$adb" -s "$serial" shell monkey -p "$app" -c android.intent.category.LAUNCHER 1 2>&1) ||
   [[ $launched == *aborted* ]]; then
   fail "installed $app on $serial but could not open it:
