@@ -164,6 +164,13 @@ cards.
   For half a second after a button appears or moves other than by scrolling, a
   surface ignores presses on it, and the app swipes that start on its card, so
   that a list change does not put another button or card under a press.
+  The Herdr mod reaches the Mac inside the `crook` binary, which embeds the
+  files Herdr loads (`surfaces/herdr-mod/mod.go`): `crook setup`
+  (`core/setup/`) writes them out, stamped with the build's version, links
+  them into Herdr's mods folder and docks the mod, so the Mac's mod and core
+  come from one build. While the stamp and the `crook` beside the mod differ,
+  as after an upgrade not yet followed by `crook setup`, the mod says so above
+  its cards; the stamp decides nothing about cards or compatibility.
 
 ## The contract
 

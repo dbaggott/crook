@@ -54,8 +54,8 @@ export function parseItemList(stdout) {
   const list = JSON.parse(stdout);
   const version = list?.version;
   if (!Number.isInteger(version)) throw new Error("not an item list");
-  if (version > PROTOCOL_VERSION) throw new Error("its crook is newer than this mod. Update the mod, as crook's README says.");
-  if (version < PROTOCOL_VERSION) throw new Error("its crook is older than this mod. Update crook there, as its README says.");
+  if (version > PROTOCOL_VERSION) throw new Error("its crook is newer than this mod. Upgrade crook on this computer with brew or the curl installer, then run crook setup.");
+  if (version < PROTOCOL_VERSION) throw new Error("its crook is older than this mod. Upgrade crook there with brew or the curl installer.");
   if (!Array.isArray(list.items)) throw new Error("not an item list");
   return list.items;
 }
@@ -454,6 +454,16 @@ export function notifierFailure({ code, stderr }) {
   if (code === 0) return null;
   if (code === 3) return "Notifications are not allowed for Crook. Allow them in System Settings → Notifications → Crook.";
   return stderr.trim() || `the notifier exited ${code}`;
+}
+
+// The line above the cards while the mod and this computer's crook are from
+// different builds, or null: stamp is the version `crook setup` wrote into the
+// mod, null for an unstamped one, and version what `crook version` printed
+// here. Equality, not order, so a downgrade and `dev` count too.
+export function versionReminder(stamp, version) {
+  const from = stamp?.trim(), here = version?.trim();
+  if (!from || !here || from === here) return null;
+  return `This mod is from crook ${from}, but crook here is ${here}: run crook setup.`;
 }
 
 // Herdr's main layout shows Files and Changes as children of the `panel-body`

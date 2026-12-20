@@ -1,28 +1,23 @@
 #!/usr/bin/env bash
 # Installs or updates crook on this machine from a checkout of this repo:
-# builds the core into a folder on the login shell's PATH and, where Herdr is
-# installed, links the mod into Herdr's mods folder, docks it and installs
-# the banner notifier. Run it again after pulling; every step is safe to
-# repeat.
+# runs scripts/dev-install.sh, which builds the core into a folder on the
+# login shell's PATH and runs `crook setup --dev` to link the checkout's mod
+# into Herdr, dock it and install the banner notifier. Run it again after
+# pulling; every step is safe to repeat.
 #
 # --serve also sets up the server for a phone, on macOS: it records this
 # machine's Tailscale login as the operator's, runs `crook serve` as a
 # launchd agent and publishes it on the tailnet. Once it is set up, every run
 # restarts it with the new core.
 #
-# By default it installs from the repo's main checkout, even when run from a
-# linked worktree, so that removing a worktree does not leave Herdr's mod link
-# pointing at nothing. --here installs from the checkout this script is in,
-# for trying a branch.
+# --here and --layout are dev-install.sh's: by default it installs from the
+# repo's main checkout, even when run from a linked worktree, and --here from
+# the checkout this script is in.
 #
 #   install.sh [--here] [--serve] [--layout <name>]
 #
-# CROOK_BIN names the folder for the core, ~/.local/bin by default (not
-# GOBIN, which version managers set to a folder of their own). --layout is
-# the Herdr layout dock.sh docks the inbox in, crook by default.
-# CROOK_HERDR_APP names Herdr's app bundle, /Applications/Herdr.app by
-# default, and CROOK_TAILSCALE_APP the Tailscale app's own command, for
-# tests.
+# CROOK_BIN names the folder for the core, ~/.local/bin by default.
+# CROOK_TAILSCALE_APP names the Tailscale app's own command, for tests.
 # Exits 0 when every step is done, 1 when one is left for you (each says
 # what to do), 2 on a usage error.
 set -euo pipefail
@@ -30,53 +25,36 @@ set -euo pipefail
 usage() { echo "usage: install.sh [--here] [--serve] [--layout <name>]" >&2; exit 2; }
 
 here=$(cd "$(dirname "$0")" && pwd)
-from_main=true
 serve=false
-layout=crook
+dev_args=()
 while [ $# -gt 0 ]; do
   case $1 in
-    --here) from_main=false ;;
+    --here) dev_args+=(--here) ;;
     --serve) serve=true ;;
-    --layout) [ $# -ge 2 ] || usage; layout=$2; shift ;;
+    --layout) [ $# -ge 2 ] || usage; dev_args+=(--layout "$2"); shift ;;
     *) usage ;;
   esac
   shift
 done
 
-src=$here
-if $from_main; then
-  # The first entry of git worktree list is the main checkout, or the bare
-  # repository when there is none.
-  main=$(git -C "$here" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
-  if [ -n "$main" ] && [ -d "$main/core" ]; then
-    src=$main
-  else
-    echo "install.sh: found no main checkout with core/; pull it, or run with --here to install from $here" >&2
-    exit 1
-  fi
-fi
-
 left=0
 say() { echo "install.sh: $*"; }
 todo() { echo "install.sh: TODO: $*" >&2; left=1; }
 
-# The core. Herdr, started from the Dock or Finder, runs programs with the
-# login shell's PATH, so the core and hc must be on that one.
+# A core that was not installed leaves nothing for the server to run.
+code=0
+"$here/scripts/dev-install.sh" ${dev_args[@]+"${dev_args[@]}"} || code=$?
+case $code in
+  0) ;;
+  1) left=1 ;;
+  *) exit 1 ;;
+esac
+
 bin=${CROOK_BIN:-$HOME/.local/bin}
-command -v go >/dev/null || { echo "install.sh: go is not on PATH" >&2; exit 1; }
-mkdir -p "$bin"
-(cd "$src/core" && GOBIN="$bin" go install ./cmd/crook)
-say "installed $bin/crook from $src"
 # Between markers, so that what the login shell's startup files print is not
 # taken for part of the PATH.
 # shellcheck disable=SC2016 # expanded by the login shell
 login_path=$("${SHELL:-/bin/zsh}" -lc 'printf "\n<path>%s</path>\n" "$PATH"' | sed -n 's|^<path>\(.*\)</path>$|\1|p')
-case ":$login_path:" in
-  *":$bin:"*) ;;
-  *) todo "$bin is not on your login shell's PATH; add it, or rerun with CROOK_BIN set to a folder that is" ;;
-esac
-PATH=$login_path command -v hc >/dev/null || todo "Herdr's hc is not on your login shell's PATH"
-PATH=$login_path command -v gh >/dev/null || todo "gh is not on your login shell's PATH; cards about pull requests need it"
 
 # The server. The core listens on serve_port on localhost (Port, in
 # core/serve), and Tailscale publishes it on the tailnet at serve_https_port.
@@ -209,45 +187,6 @@ if $serve && ! command -v launchctl >/dev/null; then
   todo "the server can be set up on macOS only"
 elif $serve || [ -f "$serve_plist" ]; then
   set_up_server
-fi
-
-if [ ! -d "${CROOK_HERDR_APP:-/Applications/Herdr.app}" ]; then
-  say "Herdr is not installed here, so the core is all this machine needs"
-  exit "$left"
-fi
-# The mod runs herdr-app to show an agent from a banner's click.
-PATH=$login_path command -v herdr-app >/dev/null || { todo "herdr-app is not on your login shell's PATH"; exit "$left"; }
-
-# The mod.
-mods="${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods"
-link="$mods/crook"
-target="$src/surfaces/herdr-mod"
-if [ -e "$link" ] && [ ! -L "$link" ]; then
-  echo "install.sh: $link is not a symlink; move it away and run this again" >&2
-  exit 1
-fi
-old=$(readlink "$link" 2>/dev/null || true)
-mkdir -p "$mods"
-ln -sfn "$target" "$link"
-touch -h "$link"
-say "linked $link -> $target"
-
-# Herdr reports a mod whose link moved as missing until the layout is
-# switched away and back; dock.sh switches back.
-if [ -n "$old" ] && [ "$old" != "$target" ]; then
-  herdr-app "do" layout.switch '{"name":"main"}' >/dev/null 2>&1 || true
-fi
-if ! "$target/dock.sh" "$layout"; then
-  todo "docking failed; it needs jq and an open Herdr window; then run: $target/dock.sh $layout"
-fi
-
-# The banner notifier, once per Mac.
-if [ -d "$HOME/Applications/Crook.app" ]; then
-  say "the banner notifier is installed; after updating terminal-notifier or Herdr, run $target/notifier.sh"
-elif ! command -v terminal-notifier >/dev/null; then
-  todo "for banners, run: brew install terminal-notifier && $target/notifier.sh"
-elif ! "$target/notifier.sh"; then
-  todo "the banner notifier is not working; see above, then run $target/notifier.sh"
 fi
 
 exit "$left"

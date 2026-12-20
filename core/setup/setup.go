@@ -1,0 +1,317 @@
+// Package setup installs crook's Herdr side on this machine: it checks that
+// the core is on the login shell's PATH, writes out the mod this build
+// carries, links it into Herdr's mods folder, docks it and sets up banners.
+// Every step is safe to repeat, so it is run again after each upgrade.
+package setup
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+// Options are the choices `crook setup` takes.
+type Options struct {
+	// Layout is the Herdr layout to dock the mod in.
+	Layout string
+	// Dev, when set, is a crook source tree whose mod is linked in place of
+	// the one this build carries, and no version is stamped.
+	Dev string
+}
+
+// Env is the machine setup works on, passed in so a test can give it a
+// temporary home, fake commands and another OS.
+type Env struct {
+	// OS is runtime.GOOS on a real run.
+	OS     string
+	Getenv func(string) string
+	Home   string
+	// Version is this build's, stamped into the mod it writes.
+	Version string
+	// Executable is the running crook.
+	Executable string
+	// LoginPath is the login shell's PATH, which Herdr runs programs with
+	// when it is started from the Dock or Finder.
+	LoginPath string
+	// Mod is the mod this build carries.
+	Mod    fs.FS
+	Runner Runner
+	Out    io.Writer
+	Err    io.Writer
+}
+
+// Result is what a program run by a Runner printed and how it exited.
+type Result struct {
+	Stdout, Stderr string
+	Code           int
+}
+
+// Runner runs the program at path. Its error is for a program that could
+// not be started; one that ran and failed is a Result with a nonzero Code.
+type Runner interface {
+	Run(ctx context.Context, path string, args ...string) (Result, error)
+}
+
+// ExecRunner runs programs for real.
+type ExecRunner struct{}
+
+func (ExecRunner) Run(ctx context.Context, path string, args ...string) (Result, error) {
+	cmd := exec.CommandContext(ctx, path, args...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	res := Result{Stdout: stdout.String(), Stderr: stderr.String()}
+	if exit := (*exec.ExitError)(nil); errors.As(err, &exit) {
+		res.Code = exit.ExitCode()
+		return res, nil
+	}
+	return res, err
+}
+
+// LoginPath asks the login shell for its PATH. It reads the PATH between
+// markers, so that what the shell's startup files print is not taken for
+// part of it.
+func LoginPath(ctx context.Context, r Runner, shell string) (string, error) {
+	res, err := r.Run(ctx, shell, "-lc", `printf '\n<path>%s</path>\n' "$PATH"`)
+	if err != nil {
+		return "", err
+	}
+	for line := range strings.Lines(res.Stdout) {
+		line = strings.TrimRight(line, "\n")
+		if p, ok := strings.CutPrefix(line, "<path>"); ok {
+			if p, ok := strings.CutSuffix(p, "</path>"); ok {
+				return p, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("%s printed no PATH (exit %d)", shell, res.Code)
+}
+
+// Run sets this machine up and returns the exit code: 0 when every step is
+// done, 1 when one is left, each having printed what to do.
+func Run(ctx context.Context, env Env, opts Options) int {
+	s := &run{Env: env, opts: opts}
+	s.setUp(ctx)
+	if s.left {
+		return 1
+	}
+	return 0
+}
+
+type run struct {
+	Env
+	opts Options
+	left bool
+}
+
+func (s *run) say(format string, args ...any) {
+	fmt.Fprintf(s.Out, "crook setup: "+format+"\n", args...)
+}
+
+// todo reports a step left for the operator, with what to do about it.
+func (s *run) todo(format string, args ...any) {
+	fmt.Fprintf(s.Err, "crook setup: TODO: "+format+"\n", args...)
+	s.left = true
+}
+
+func (s *run) getenv(key, fallback string) string {
+	if v := s.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
+
+// look finds an executable on the login shell's PATH.
+func (s *run) look(name string) (string, bool) {
+	for _, dir := range filepath.SplitList(s.LoginPath) {
+		if dir == "" {
+			continue
+		}
+		p := filepath.Join(dir, name)
+		if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() && fi.Mode()&0o111 != 0 {
+			return p, true
+		}
+	}
+	return "", false
+}
+
+func (s *run) appHome() string {
+	return s.getenv("HERDR_APP_HOME", filepath.Join(s.Home, ".config", "herdr-app"))
+}
+
+func (s *run) setUp(ctx context.Context) {
+	s.checkCore()
+	app := s.getenv("CROOK_HERDR_APP", "/Applications/Herdr.app")
+	if fi, err := os.Stat(app); err != nil || !fi.IsDir() {
+		s.say("Herdr is not installed here, so the core is all this machine needs")
+		return
+	}
+	// The mod runs herdr-app to show an agent from a banner's click.
+	herdrApp, ok := s.look("herdr-app")
+	if !ok {
+		s.todo("herdr-app is not on your login shell's PATH; put it there and run crook setup again")
+		return
+	}
+	if !s.installMod(ctx, herdrApp) {
+		return
+	}
+	if err := s.dock(ctx, herdrApp, s.opts.Layout); err != nil {
+		s.todo("docking failed: %v; with a Herdr window open, run: %s", err, s.rerun())
+	}
+	bannersFor(s.OS).setUp(ctx, s, app)
+}
+
+// rerun is the command that runs this setup again.
+func (s *run) rerun() string {
+	cmd := "crook setup"
+	if s.opts.Dev != "" {
+		cmd += " --dev " + s.opts.Dev
+	}
+	if s.opts.Layout != DefaultLayout {
+		cmd += " --layout " + s.opts.Layout
+	}
+	return cmd
+}
+
+// DefaultLayout is the Herdr layout the mod is docked in unless another is
+// named.
+const DefaultLayout = "crook"
+
+// checkCore reports what the core needs on the login shell's PATH: Herdr,
+// started from the Dock, runs crook, hc and gh from there. What setup writes
+// names that crook, not the running one, which under brew can be a versioned
+// path an upgrade removes.
+func (s *run) checkCore() {
+	if crook, ok := s.look("crook"); !ok {
+		s.todo("crook is not on your login shell's PATH; put the folder it is in on that PATH and run crook setup again")
+	} else if !sameFile(crook, s.Executable) {
+		s.todo("this crook (%s) is not the one on your login shell's PATH (%s); run %s setup, or put this one's folder first on that PATH", s.Executable, crook, crook)
+	}
+	if _, ok := s.look("hc"); !ok {
+		s.todo("Herdr's hc is not on your login shell's PATH")
+	}
+	if _, ok := s.look("gh"); !ok {
+		s.todo("gh is not on your login shell's PATH; cards about pull requests need it")
+	}
+}
+
+// sameFile compares by file, not path: the running binary's path may or may
+// not have its links resolved, depending on the OS.
+func sameFile(a, b string) bool {
+	x, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	y, err := os.Stat(b)
+	return err == nil && os.SameFile(x, y)
+}
+
+// installMod writes the mod out, or finds the --dev one, and links it from
+// Herdr's mods folder. False when nothing was linked.
+func (s *run) installMod(ctx context.Context, herdrApp string) bool {
+	target, err := s.modFolder()
+	if err != nil {
+		s.todo("%v", err)
+		return false
+	}
+	mods := filepath.Join(s.appHome(), "mods")
+	link := filepath.Join(mods, "crook")
+	if fi, err := os.Lstat(link); err == nil && fi.Mode()&fs.ModeSymlink == 0 {
+		s.todo("%s is not a symlink; move it away and run crook setup again", link)
+		return false
+	}
+	old, _ := os.Readlink(link)
+	// Removed and made again, rather than changed, so the link is new and
+	// Herdr reloads the mod.
+	if err := os.MkdirAll(mods, 0o755); err != nil {
+		s.todo("could not make %s: %v", mods, err)
+		return false
+	}
+	if err := os.Remove(link); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		s.todo("could not replace %s: %v", link, err)
+		return false
+	}
+	if err := os.Symlink(target, link); err != nil {
+		s.todo("could not link %s: %v", link, err)
+		return false
+	}
+	s.say("linked %s -> %s", link, target)
+	// Herdr reports a mod whose link moved as missing until the layout is
+	// switched away and back; docking switches back.
+	if old != "" && old != target {
+		_, _ = s.Runner.Run(ctx, herdrApp, "do", "layout.switch", `{"name":"main"}`)
+	}
+	return true
+}
+
+// modFolder is the folder the mods-folder link points at: the --dev tree's
+// mod, or this build's, written out and stamped with its version.
+func (s *run) modFolder() (string, error) {
+	if s.opts.Dev != "" {
+		dir, err := filepath.Abs(filepath.Join(s.opts.Dev, "surfaces", "herdr-mod"))
+		if err != nil {
+			return "", err
+		}
+		if _, err := os.Stat(filepath.Join(dir, "mod.json")); err != nil {
+			return "", fmt.Errorf("%s has no mod.json, so --dev %s is not a crook source tree", dir, s.opts.Dev)
+		}
+		return dir, nil
+	}
+	dir := filepath.Join(s.getenv("XDG_DATA_HOME", filepath.Join(s.Home, ".local", "share")), "crook", "herdr-mod")
+	if err := writeMod(s.Mod, s.Version, dir); err != nil {
+		return "", fmt.Errorf("could not write the mod to %s: %v", dir, err)
+	}
+	s.say("wrote the mod of crook %s to %s", s.Version, dir)
+	return dir, nil
+}
+
+// StampFile is the file, beside mod.json, holding the version of the crook
+// that wrote the mod out.
+const StampFile = "version"
+
+// writeMod replaces dir with mod and its stamp. It writes them beside dir
+// first, so that dir is never half written.
+func writeMod(mod fs.FS, version, dir string) error {
+	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.MkdirTemp(filepath.Dir(dir), ".herdr-mod-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	if err := os.Chmod(tmp, 0o755); err != nil {
+		return err
+	}
+	err = fs.WalkDir(mod, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || path == "." {
+			return err
+		}
+		to := filepath.Join(tmp, filepath.FromSlash(path))
+		if d.IsDir() {
+			return os.Mkdir(to, 0o755)
+		}
+		b, err := fs.ReadFile(mod, path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(to, b, 0o644)
+	})
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(tmp, StampFile), []byte(version+"\n"), 0o644); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		return err
+	}
+	return os.Rename(tmp, dir)
+}

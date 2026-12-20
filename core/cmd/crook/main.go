@@ -4,6 +4,8 @@
 //	crook ls [--json]
 //	crook act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]...
 //	crook serve
+//	crook setup [--layout <name>] [--dev <dir>]
+//	crook version
 package main
 
 import (
@@ -15,6 +17,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -26,12 +29,20 @@ import (
 	"github.com/dbaggott/crook/core/presence"
 	"github.com/dbaggott/crook/core/push"
 	"github.com/dbaggott/crook/core/serve"
+	"github.com/dbaggott/crook/core/setup"
+	herdrmod "github.com/dbaggott/crook/surfaces/herdr-mod"
 )
+
+// version is this build's release version, which a release sets with
+// -ldflags "-X main.version=<version>".
+var version = "dev"
 
 const usage = `usage:
   crook ls [--json]
   crook act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]...
   crook serve
+  crook setup [--layout <name>] [--dev <dir>]
+  crook version
 `
 
 func main() {
@@ -62,6 +73,15 @@ func run(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.
 		return act(ctx, in, args[1:], stdout, stderr)
 	case "serve":
 		return serveCards(ctx, in, args[1:], stderr)
+	case "setup":
+		return setUp(ctx, args[1:], stdout, stderr)
+	case "version":
+		if len(args) != 1 {
+			fmt.Fprint(stderr, usage)
+			return 2
+		}
+		fmt.Fprintln(stdout, version)
+		return 0
 	case "-h", "--help", "help":
 		fmt.Fprint(stdout, usage)
 		return 0
@@ -179,6 +199,44 @@ func serveCards(ctx context.Context, in *inbox.Inbox, args []string, stderr io.W
 		return failed(err)
 	}
 	return 0
+}
+
+// setUp installs the mod this build carries, or a source tree's with --dev,
+// and the rest of what Herdr needs on this machine.
+func setUp(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("setup", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var opts setup.Options
+	fs.StringVar(&opts.Layout, "layout", setup.DefaultLayout, "the Herdr layout to dock the mod in")
+	fs.StringVar(&opts.Dev, "dev", "", "link the mod of the crook source tree `dir` in place of this build's, for development")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
+		return 2
+	}
+	failed := func(err error) int {
+		fmt.Fprintf(stderr, "crook setup: %v\n", err)
+		return 1
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return failed(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return failed(err)
+	}
+	shell := os.Getenv("SHELL")
+	if shell == "" {
+		shell = "/bin/zsh"
+	}
+	runner := setup.ExecRunner{}
+	loginPath, err := setup.LoginPath(ctx, runner, shell)
+	if err != nil {
+		return failed(fmt.Errorf("could not read your login shell's PATH: %w", err))
+	}
+	return setup.Run(ctx, setup.Env{
+		OS: runtime.GOOS, Getenv: os.Getenv, Home: home, Version: version, Executable: exe,
+		LoginPath: loginPath, Mod: herdrmod.Files, Runner: runner, Out: stdout, Err: stderr,
+	}, opts)
 }
 
 // newPusher returns the pusher of the machine host, which sends nothing

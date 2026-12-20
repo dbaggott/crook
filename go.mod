@@ -1,4 +1,4 @@
-module github.com/dbaggott/crook/core
+module github.com/dbaggott/crook
 
 go 1.25.0
 
