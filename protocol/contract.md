@@ -18,7 +18,8 @@ at their hooks. It reads a turn's asks from the line the agent ends the turn on
 ## The version
 
 `version` is the contract's version. A change to any part of the contract
-changes it, and crook reads only the version it knows. A document crook cannot
+changes it, but one to when a writer writes that no reader can tell, and crook
+reads only the version it knows. A document crook cannot
 read, one of another version included, shows the operator neither its asks nor
 its prompt. For one of another version, crook says which side to update: the
 writer, when its version is older, and crook, when it is newer. It reads
@@ -45,6 +46,10 @@ turn.
   `ended: true`, no asks and no `prompt`, so the terminal stops showing the
   previous session's asks. A resumed or compacted session writes nothing then,
   since its turn may still be running.
+- **When the terminal moves to another session whose state the writer knows**,
+  write that state under the next turn number: a turn started when one is
+  running or ended with nothing declared, the last turn's end with its asks, or
+  a new session's start.
 - **Just before the harness shows a prompt of questions**, write the label as
   it stands with that prompt as its `prompt`, so that the label always holds
   the turn's last prompt. When the label is not valid or has another `pid`, no

@@ -209,7 +209,7 @@ type driver struct {
 	start   string
 	session func(source string) string
 	end     func(t *testing.T, message string) string
-	// dispatched is input as a subagent's hook has it.
+	// dispatched is input as a subagent's hook has it, or nil where none runs.
 	dispatched func(t *testing.T, input string) string
 	// silentEnd is whether a turn's end with no final message writes nothing.
 	silentEnd bool
@@ -258,6 +258,20 @@ func drivers(t *testing.T) []driver {
 			},
 			silentEnd: true,
 			told:      asJSON(t, map[string]any{"injectSteps": []any{map[string]any{"systemMessage": map[string]any{"systemMessage": instruction}}}}),
+		},
+		{
+			name:  "opencode",
+			start: `{"moment":"turn-start"}`,
+			session: func(source string) string {
+				if source == "startup" || source == "clear" {
+					return `{"moment":"session-start","instruct":true}`
+				}
+				return `{"instruct":true}`
+			},
+			end: func(t *testing.T, message string) string {
+				return asJSON(t, map[string]any{"moment": "turn-end", "message": message})
+			},
+			silentEnd: true, told: instruction, sources: true,
 		},
 	}
 }
@@ -429,6 +443,9 @@ func TestTheInstructionsDoneLineIsADoneAsk(t *testing.T) {
 
 func TestASubagentsHooksDoNothing(t *testing.T) {
 	eachHarness(t, func(t *testing.T, d driver) {
+		if d.dispatched == nil {
+			t.Skip("crook's own plugin runs no hook for a subagent")
+		}
 		for _, input := range []string{d.start, d.session("startup"), d.end(t, "**Your move:** merge.")} {
 			f := newHC(at(5, false))
 			if out := f.run(t, d.name, d.dispatched(t, input)); out != "" {

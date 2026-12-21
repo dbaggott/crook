@@ -61,12 +61,16 @@ a process group of its own. A subagent's hooks do nothing:
   shows a question, `PreToolUse` on its question tool with the questions and
   their options, and one before a permission prompt, `PermissionRequest` with
   the tool and its input.
-- **OpenCode**: crook has no hooks for it, so nothing is written. OpenCode has
-  turn-start, turn-end and session-start hooks, but they run in a plugin of its
-  server. By default that server is shared by every OpenCode window on the
-  machine, so a hook cannot tell which terminal a session is in, or which
-  terminal's label to write. That takes a plugin running in each window's own
-  process. OpenCode has no hook of
+- **OpenCode**: writes the contract at turn start, turn end and a new
+  session's start, from a plugin of crook's own that OpenCode 2.5.1 loads in
+  each of its windows. OpenCode's own hooks run in a server that every window
+  shares by default, which cannot tell which terminal a session is in. A
+  window's label is that of the session it shows: `/new` and a switch to
+  another session take the last one's card away, and going back brings it back,
+  dismissed or not. A turn that fails or is interrupted keeps its started
+  label. The plugin tells each session it shows how to end a turn through an
+  OpenCode API marked experimental, and a session told so stays told once the
+  hooks are taken out. OpenCode has no hook of
   its own for a picker or a permission prompt. A server plugin sees both as the
   `form.created` and `permission.asked` events, and sees each permission check
   through its `evaluate` hook, whose `effect` is `ask` when a prompt is shown.
@@ -163,8 +167,8 @@ and one that is not the `crook` on the login shell's `PATH`.
 #### The hooks
 
 `crook setup` asks once whether to install crook's hooks, in each of Claude
-Code, Codex and Antigravity CLI it finds: one whose command, `claude`, `codex`
-or `agy`, is on the login shell's `PATH`, or that has run here. Run it on every
+Code, Codex, Antigravity CLI and OpenCode it finds: one whose command,
+`claude`, `codex`, `agy` or `opencode`, is on the login shell's `PATH`, or that has run here. Run it on every
 machine that runs agents. It keeps the answer as `hooks` in
 `~/.config/crook/config.json`, and later runs bring the hooks up to date, add
 them to a harness installed since, or leave them out, without asking.
@@ -182,6 +186,9 @@ entries that run `crook hook`:
 | Claude Code | `~/.claude/settings.json`, or in `$CLAUDE_CONFIG_DIR` |
 | Codex | `~/.codex/hooks.json`, or in `$CODEX_HOME` |
 | Antigravity CLI | `~/.gemini/config/hooks.json` |
+
+OpenCode gets a plugin instead, in a folder of crook's own,
+`~/.config/opencode/plugins/crook`, or in `$OPENCODE_CONFIG_DIR/plugins`.
 
 Codex runs new or changed hooks only once you trust them: its next session
 asks, or run `/hooks` in it. One agent must have one writer, so leave crook's
