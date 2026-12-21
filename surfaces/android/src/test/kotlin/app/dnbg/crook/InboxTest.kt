@@ -323,7 +323,7 @@ class InboxTest {
             val after = inbox.until { it.single().readAt == read }
             assertEquals(shown, after.cardOrNull("turn") != null)
             assertFalse(after.cardOrNull("turn")?.enabled ?: false)
-            assertTrue(after.card("stopped-90686715").enabled)
+            assertTrue(after.card("stopped-c1982a96").enabled)
         }
 
         server("enoki").list = old

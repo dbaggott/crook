@@ -90,7 +90,8 @@ crook has three parts, each installed on its own:
   ([Notifications](#notifications)).
 
 Your agents need a writer of [the contract](protocol/contract.md), such as
-dnbg-workflow. Without one, an agent's card only says that it stopped.
+dnbg-workflow. Without one, an agent's card says only that it is waiting for a
+prompt, and Reply sends it one.
 
 ### The core and the mod
 

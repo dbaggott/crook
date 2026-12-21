@@ -62,7 +62,7 @@ class QueueTest {
     fun `a snoozed card is away until its time is up, or until its agent has another card`() {
         val blocked = cards.item("blocked-b8140e27")
         val snoozed = machine("m", cards).snooze(blocked, until = 100)
-        assertEquals(listOf("stopped-90686715", "turn"), snoozed.shown(50).map { it.id.substringAfterLast(":") })
+        assertEquals(listOf("stopped-c1982a96", "turn"), snoozed.shown(50).map { it.id.substringAfterLast(":") })
         assertEquals(3, snoozed.shown(100).size)
 
         // A list without the agent, as when its terminal could not be read, ends no snooze.

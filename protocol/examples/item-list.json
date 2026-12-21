@@ -20,17 +20,18 @@
       "report": { "state": "none" }
     },
     {
-      "id": "cremini/t2:6120:46:stopped-90686715",
+      "id": "cremini/t2:6120:46:stopped-c1982a96",
       "agent": { "address": "cremini/t2", "where": "dnbg-plugins / 1", "title": "dnbg-plugins", "harness": "codex", "status": "done", "pid": 6120, "turn": 46 },
       "asks": [
         {
-          "key": "stopped-90686715",
+          "key": "stopped-c1982a96",
           "kind": "stopped",
-          "text": "The agent stopped without declaring its next steps.",
+          "text": "The agent is waiting for a prompt. It hasn't reported any next steps.",
           "actions": []
         }
       ],
       "actions": [
+        { "id": "reply", "label": "Reply", "kind": "effect", "input": "answers" },
         { "id": "jump", "label": "Jump", "kind": "navigate", "target": { "terminal": "cremini/t2" } },
         { "id": "dismiss", "label": "Dismiss", "kind": "effect" },
         { "id": "close", "label": "Close terminal", "kind": "effect" }
