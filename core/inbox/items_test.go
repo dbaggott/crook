@@ -184,16 +184,16 @@ func TestStatusCards(t *testing.T) {
 	// A newer label has fields an older crook does not know, and an older one
 	// may lack this one's: either way the card says which side to update.
 	t.Run("the fallback card says which side to update for a label of another version", func(t *testing.T) {
-		older := `{"version":3,"writer":"dnbg","pid":100,"turn":3,"ended":true,"asks":[]}`
-		newer := `{"version":5,"writer":"dnbg","time":1,"pid":100,"turn":3,"ended":true,"asks":[],"since":2}`
+		older := `{"version":3,"writer":"crook","pid":100,"turn":3,"ended":true,"asks":[]}`
+		newer := `{"version":5,"writer":"crook","time":1,"pid":100,"turn":3,"ended":true,"asks":[],"since":2}`
 		got := items(t, newFakeHC(
 			agent("t1", StateDone, 3, map[string]string{LabelKey: older}),
 			agent("t2", StateDone, 3, map[string]string{LabelKey: newer}),
 		))
 		const stopped = "The agent stopped without declaring its next steps. "
 		for i, want := range []string{
-			stopped + "Its hooks (dnbg) write an older version of the crook contract than this crook reads: update them.",
-			stopped + "Its hooks (dnbg) write a newer version of the crook contract than this crook reads: update crook on this machine with crook self-upgrade.",
+			stopped + "Its hooks (crook) write an older version of the crook contract than this crook reads: update them.",
+			stopped + "Its hooks (crook) write a newer version of the crook contract than this crook reads: update crook on this machine with crook self-upgrade.",
 		} {
 			if got[i].Asks[0].Text != want {
 				t.Errorf("%s: text = %q, want %q", got[i].Agent.Address, got[i].Asks[0].Text, want)

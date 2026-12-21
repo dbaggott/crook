@@ -188,7 +188,7 @@ test("Enter goes to the next ask without an answer, and sends when there is none
 
 test("every press but Merge settles its card", () => {
   for (const id of ["reply", "answer", "dismiss", "option-1-x"]) assert.equal(settles({ id }), true);
-  assert.equal(settles({ id: "merge" }), false);
+  for (const id of ["merge", "merge-3f1c2a9"]) assert.equal(settles({ id }), false);
 });
 
 test("a settled card is off before any new list, and an older list does not bring it back", () => {
@@ -547,9 +547,10 @@ test("a GitHub subject reads as owner/repo #n, any other URL as itself", () => {
 });
 
 test("Merge is the primary button and comes first, the rest in the core's order", () => {
-  assert.equal(actionWeight({ id: "merge" }), "primary");
+  for (const id of ["merge", "merge-3f1c2a9"]) assert.equal(actionWeight({ id }), "primary");
   assert.equal(actionWeight({ id: "option-1-x" }), "plain");
   assert.deepEqual(orderActions([{ id: "b" }, { id: "a" }, { id: "merge" }]).map((a) => a.id), ["merge", "b", "a"]);
+  assert.deepEqual(orderActions([{ id: "open" }, { id: "merge-3f1c2a9" }]).map((a) => a.id), ["merge-3f1c2a9", "open"]);
 });
 
 test("a subject's line names the issues it closes, by number in its own repository", () => {
@@ -768,7 +769,7 @@ test("a list names the crook that sent it", () => {
 });
 
 test("a card's info reads when the agent reported, the crook that listed it, its pid and turn, and shows the label laid out and the card without the report", () => {
-  const label = { version: 4, writer: "dnbg", time: Date.UTC(2026, 11, 20, 12), pid: 7, turn: 9, ended: true, asks: [] };
+  const label = { version: 4, writer: "crook", time: Date.UTC(2026, 11, 20, 12), pid: 7, turn: 9, ended: true, asks: [] };
   const agent = { status: "idle", pid: 7, turn: 12 };
   const item = { id: "t1:7:w9:turn", agent, asks: [], report: { raw: JSON.stringify(label), state: "ended" } };
   const info = debugInfo(item, { fetched: label.time + 30000, crookVersion: "3.0.0" }, label.time + 5 * 60000);

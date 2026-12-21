@@ -57,7 +57,7 @@ data class Press(
      * goes until a list that reflects the press decides about it. Merge does
      * not answer the agent.
      */
-    val settlesCard: Boolean get() = outcome is Outcome.Done && action.id != "merge"
+    val settlesCard: Boolean get() = outcome is Outcome.Done && !isMerge(action)
 }
 
 /** An answer to one ask, with the ask's text, so that it can be read once the card has left. */

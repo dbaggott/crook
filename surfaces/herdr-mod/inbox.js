@@ -132,9 +132,13 @@ export function awake(cards, snoozes) {
 // turnDelay: until then a list can still have the card as it was.
 export const TURN_DELAY_MS = 1000;
 
+// Whether an action is Merge, whose id goes on with the commit when the agent
+// named none.
+export const isMerge = (action) => action.id === "merge" || action.id.startsWith("merge-");
+
 // Whether a press that went through settles its card. Merge does not, since the
 // agent has not been answered.
-export const settles = (action) => action.id !== "merge";
+export const settles = (action) => !isMerge(action);
 
 // The name of a machine in `read`, the time the last good fetch of each began.
 export const machineKey = (machine) => machine ?? "";
@@ -605,12 +609,12 @@ export function subjectRef(url) {
 // How a card's button is drawn: Merge, the one press that changes the world,
 // solid; the rest plain.
 export function actionWeight(action) {
-  return action.id === "merge" ? "primary" : "plain";
+  return isMerge(action) ? "primary" : "plain";
 }
 
 // Merge first, then the others in the core's order.
 export function orderActions(actions) {
-  return [...actions].sort((a, b) => (b.id === "merge") - (a.id === "merge"));
+  return [...actions].sort((a, b) => isMerge(b) - isMerge(a));
 }
 
 // The line under a subject's title: its short reference, and the issues it

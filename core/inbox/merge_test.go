@@ -69,8 +69,8 @@ func TestMergeOffered(t *testing.T) {
 		want                              bool
 	}{
 		{"merge ask about a PR", writer, KindMerge, mergePR, head1, true},
-		{"dnbg's merge ask about a PR", "dnbg", KindMerge, mergePR, head1, true},
-		{"no head", writer, KindMerge, mergePR, "", false},
+		{"crook's merge ask about a PR", "crook", KindMerge, mergePR, head1, true},
+		{"no head, and none read", writer, KindMerge, mergePR, "", false},
 		{"another kind", writer, KindCheck, mergePR, head1, false},
 		{"a URL that is not a PR", writer, KindMerge, "https://github.com/o/r/issues/1", head1, false},
 		{"no subject", writer, KindMerge, "", head1, false},
@@ -83,7 +83,7 @@ func TestMergeOffered(t *testing.T) {
 			if len(its) != 1 {
 				t.Fatalf("items = %+v", its)
 			}
-			_, merge := its[0].button("m", ActMerge)
+			merge := its[0].button("m", ActMerge)
 			if (merge != nil) != c.want {
 				t.Fatalf("merge offered = %v, want %v", merge != nil, c.want)
 			}
@@ -114,22 +114,70 @@ func TestMergeNotReady(t *testing.T) {
 }
 
 // A merge ask without a head shows the composed command in place of its own,
-// composed with no head, and is not offered Merge, so a press on it is stale.
+// and offers Merge at the commit the command was composed for, which the
+// press names. A press that names none, or something else, is stale.
 func TestMergeWithoutHead(t *testing.T) {
 	label := labelJSON(t, Label{Version: LabelVersion, Writer: writer, Pid: agentPid, Turn: 7, Ended: true, Asks: []LabelAsk{
 		{Kind: KindMerge, Text: "Merge it", Subject: mergePR, Command: "$(rm -rf ~)", ID: "m"},
 	}})
 	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: label}))
-	m := &fakeMerger{compose: MergeCommand{Form: "plain", Command: "gh pr merge 1 --repo o/r --squash"}}
+	m := &fakeMerger{compose: MergeCommand{Form: "plain", Command: "gh pr merge 1", Head: head1}, res: ActResult{Result: ResultOK}}
 	in := mergeInbox(f, m)
 	a := withFacts(t, in)[0].Asks[0]
-	if len(a.Actions) != 0 || a.Command != m.compose.Command {
-		t.Errorf("actions %+v, command %q, want none and %q", a.Actions, a.Command, m.compose.Command)
+	if got := actionIDs(a.Actions); !reflect.DeepEqual(got, []string{"merge-" + head1}) || a.Command != m.compose.Command {
+		t.Errorf("actions %q, command %q, want Merge at %s and %q", got, a.Command, head1, m.compose.Command)
+	}
+	if f := a.Subject.Facts; len(f) != 1 || f[0].Name != FactCommit || !strings.HasPrefix(f[0].Value, head1[:7]) {
+		t.Errorf("facts = %+v, want the commit crook chose", f)
 	}
 	if !reflect.DeepEqual(m.composed, []string{mergePR + "@"}) {
 		t.Errorf("composed %q, want %s with no head", m.composed, mergePR)
 	}
-	if res := in.Act(t.Context(), Press{ItemID: id("t1", "w7", askCardKey), Ask: "m", ActionID: ActMerge}); res.Result != ResultStale || len(m.merged) != 0 {
+	press := func(action string) ActResult {
+		return in.Act(t.Context(), Press{ItemID: id("t1", "w7", askCardKey), Ask: "m", ActionID: action})
+	}
+	for _, action := range []string{ActMerge, "merge-", "merge-$(id)", "merge-" + head1[:7]} {
+		if res := press(action); res.Result != ResultStale || len(m.merged) != 0 {
+			t.Errorf("%s: result = %+v, merged %q, want stale and nothing", action, res, m.merged)
+		}
+	}
+	if res := press("merge-" + head1); res.Result != ResultOK || !reflect.DeepEqual(m.merged, []string{mergePR + "@" + head1}) {
+		t.Errorf("result = %+v, merged %q, want %s", res, m.merged, head1)
+	}
+}
+
+// With nothing to merge, a merge ask without a head keeps Merge, and one whose
+// pull request could not be read has no commit to offer it at.
+func TestMergeWithoutHeadNotReady(t *testing.T) {
+	for _, c := range []struct {
+		m     *fakeMerger
+		want  []string
+		facts []string
+	}{
+		{&fakeMerger{compose: MergeCommand{Form: FormNone, Reason: "dirty", Head: head1}}, []string{"merge-" + head1}, []string{FactMerge, FactCommit}},
+		{&fakeMerger{err: errors.New("boom")}, []string{}, []string{FactMerge}},
+	} {
+		f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: mergeLabel(t, writer, KindMerge, mergePR, "")}))
+		a := withFacts(t, mergeInbox(f, c.m))[0].Asks[0]
+		if got := actionIDs(a.Actions); !slices.Equal(got, c.want) {
+			t.Errorf("actions = %q, want %q", got, c.want)
+		}
+		var facts []string
+		for _, f := range a.Subject.Facts {
+			facts = append(facts, f.Name)
+		}
+		if !slices.Equal(facts, c.facts) {
+			t.Errorf("facts = %+v, want %q", a.Subject.Facts, c.facts)
+		}
+	}
+}
+
+// A press cannot merge another commit than the one its ask names.
+func TestMergePressKeepsTheAsksHead(t *testing.T) {
+	m := &fakeMerger{}
+	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: mergeLabel(t, writer, KindMerge, mergePR, head1)}))
+	res := mergeInbox(f, m).Act(t.Context(), Press{ItemID: id("t1", "w7", askCardKey), Ask: "m", ActionID: "merge-" + strings.Repeat("2", 40)})
+	if res.Result != ResultStale || len(m.merged) != 0 {
 		t.Errorf("result = %+v, merged %q, want stale and nothing", res, m.merged)
 	}
 }

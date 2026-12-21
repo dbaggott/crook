@@ -86,8 +86,10 @@ its next.
   URL the ask is about, and `command` is shown to the operator, never run.
 - **`head`** is optional, on a `merge` ask whose `subject` is a GitHub pull
   request: the 40-character lowercase hex SHA of the PR head the writer judged
-  ready to merge. The card offers Merge only on a merge ask that has one, and
-  Merge merges that commit and no other.
+  ready to merge. With one, Merge merges that commit and no other. Without
+  one, it merges the commit that was the PR's head when crook read the PR for
+  the card, and the card says so. A writer that was given a commit it cannot
+  write here in full does not write a `merge` ask without it.
 - **A turn's asks are one card**, which shows them in the label's order and
   sends the operator's answers to them back as one message.
 - **`id`** is optional: the writer's own key for the ask, which names it on its

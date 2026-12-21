@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -335,7 +336,7 @@ func TestActRunsNoGH(t *testing.T) {
 // mergeHead is the head mergeLabel asks to merge.
 const mergeHead = "1111111111111111111111111111111111111111"
 
-// mergeLabel is a label for t1's turn 4, from a writer other than dnbg,
+// mergeLabel is a label for t1's turn 4, from a writer other than crook,
 // asking for prSubject's merge at mergeHead, with a command of its own.
 const mergeLabel = `{"version":4,"writer":"test","time":1766246400000,"pid":4242,"turn":4,"ended":true,"asks":[{"kind":"merge","text":"Merge it","subject":"` + prSubject + `","command":"$(rm -rf ~)","head":"` + mergeHead + `","id":"m"}]}`
 
@@ -420,17 +421,22 @@ func TestLsComposesTheMergeCommand(t *testing.T) {
 	}
 }
 
-// A merge ask with no head shows the command, unpinned, and offers no Merge,
-// so a press on it is stale.
-func TestLsOffersNoMergeWithoutAHead(t *testing.T) {
-	it := lsMerge(t, noHeadLabel, mergeGH(mergeHead), 0)
-	if hasAction(it, inbox.ActMerge) || it.Asks[0].Command != "gh pr merge 5 --repo o/r --squash --delete-branch" {
-		t.Errorf("merge offered %v, command %q", hasAction(it, inbox.ActMerge), it.Asks[0].Command)
+// A merge ask with no head gets the command, and Merge, at the pull request's
+// own head. A press merges that commit, and nothing once the head has moved.
+func TestMergeWithNoHeadOnTheAsk(t *testing.T) {
+	const moved = "2222222222222222222222222222222222222222"
+	want := "gh pr merge 5 --repo o/r --squash --match-head-commit " + mergeHead + " --delete-branch"
+	action := "merge-" + mergeHead
+	if it := lsMerge(t, noHeadLabel, mergeGH(mergeHead), 0); !hasAction(it, action) || it.Asks[0].Command != want {
+		t.Errorf("actions %+v, command %q, want %s and %q", it.Asks[0].Actions, it.Asks[0].Command, action, want)
 	}
-	gh := mergeGH(mergeHead)
-	code, out, _ := runWith(t, &stubHC{label: noHeadLabel}, gh, "act", "t1:4242:w4:turn", "merge", "--ask", "m")
-	if code != 0 || !strings.Contains(out, `"result":"stale"`) || len(gh.calls) != 0 {
-		t.Errorf("act without a head: exit %d, out %s, gh calls %q", code, out, gh.calls)
+	for head, result := range map[string]string{mergeHead: "Merged.", moved: "reason head-moved"} {
+		gh := mergeGH(head)
+		_, out, _ := runWith(t, &stubHC{label: noHeadLabel}, gh, "act", "t1:4242:w4:turn", action, "--ask", "m")
+		merged := slices.ContainsFunc(gh.calls, func(c []string) bool { return "gh "+strings.Join(c, " ") == want })
+		if !strings.Contains(out, result) || merged != (head == mergeHead) {
+			t.Errorf("head %s: out %s, gh calls %q", head, out, gh.calls)
+		}
 	}
 }
 
