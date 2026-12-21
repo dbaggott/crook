@@ -10,7 +10,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, cardLayout, cardsLeft, categoryColor, categoryOf, confirms, debugInfo, dismissUnsent, filledIn, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, movedBlocks, navigation, nextAsk, notifierFor, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, pressEnded, pressStarted, pruneMarks, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, settles, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectLine, subjectRef, takesChoices, textMarkdown, toCards, unavailableText, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, cardLayout, cardsLeft, categoryColor, categoryOf, confirms, debugInfo, dismissUnsent, filledIn, HOLD_MS, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, movedBlocks, navigation, nextAsk, notifierFor, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, pressEnded, pressStarted, pruneMarks, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, settles, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectLine, subjectRef, takesChoices, textMarkdown, toCards, unavailableText, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -107,11 +107,12 @@ export default class Inbox extends View {
       this.places = listPlaces([], this.heights);
       this.movedAt = new Map();
       this.scroll = checking() ? null : ScrollHandle.new();
-      // The list's slots, as placeCards keeps them, whether the pointer is over
-      // the pane, which holds them, and the height of each card drawn, by agentKey.
+      // The list's slots, as placeCards keeps them, when the pointer last held
+      // them, and the height of each card drawn, by agentKey.
       this.slots = [];
-      this.hovered = false;
+      this.heldAt = 0;
       this.cardHeights = new Map();
+      if (!checking()) cx.timer.every(1000, (cx) => { if (!this.holding() && this.slots.some((s) => s.least > 0)) cx.notify(); });
       // The published cards, and the published state the marks were last brought in line with.
       this.listed = [];
       this.synced = undefined;
@@ -453,6 +454,10 @@ export default class Inbox extends View {
     this.place();
   }
 
+  holding() {
+    return Date.now() - this.heldAt < HOLD_MS;
+  }
+
   // Calls `keep` with an element's height, at first and when it changes, in
   // the pixels the gaps and the scroll area's place are in.
   onHeight(el, keep) {
@@ -472,6 +477,7 @@ export default class Inbox extends View {
   // moved, which may have been meant for what was there before.
   ifStill(key, handler) {
     return (e, cx) => {
+      this.heldAt = Date.now();
       if (Date.now() - (this.movedAt.get(key) ?? 0) < SETTLE_MS) { cx.stop_propagation(); return; }
       handler(e, cx);
     };
@@ -864,7 +870,7 @@ export default class Inbox extends View {
     if (this.part === "button") return this.renderButton();
     const { cards: all, failures, notices, read, crook = {}, machines = { total: 0, unavailable: 0 }, version = null } = this.sync(cx);
     const cards = shown(all, read);
-    this.slots = placeCards(this.slots, cards, this.hovered ? this.cardHeights : null);
+    this.slots = placeCards(this.slots, cards, this.holding() ? this.cardHeights : null);
     const slotted = new Set(this.slots.map((s) => s.agentKey));
     for (const key of this.cardHeights.keys()) if (!slotted.has(key)) this.cardHeights.delete(key);
     const left = leftUnsent(this.unsent);
@@ -896,7 +902,10 @@ export default class Inbox extends View {
     // Bare, as Herdr's panels are in its main layout: no fill of its own and a
     // 32 pt header, the count where Files shows its folder.
     const bare = props()?.bare === true;
-    return v_flex().id("crook").size_full().on_hover((hovered, cx) => { this.hovered = hovered; cx.notify(); }).when(!bare, (el) => el.bg(t.chrome))
+    return v_flex().id("crook").size_full()
+      .on_hover((hovered, cx) => { this.heldAt = hovered ? Date.now() : 0; cx.notify(); })
+      .on_mouse_move(() => { this.heldAt = Date.now(); })
+      .when(!bare, (el) => el.bg(t.chrome))
       .child(bare
         ? h_flex().h(32).flex_none().px(14).gap(8).items_center().text_size(12.5)
           .child(div().font_medium().text_color(t.foreground).child("Crook"))

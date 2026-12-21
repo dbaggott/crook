@@ -105,7 +105,9 @@ export function toCards(results) {
 // or, while no card may move up, the height each agent's card was drawn at, by
 // agentKey: a card that left then leaves its slot empty, its card null, and
 // `least` is the height that the slot keeps for whatever its agent shows next.
+// With no card left there are no slots, so that the empty inbox shows.
 export function placeCards(slots, cards, held) {
+  if (cards.length === 0) return [];
   const byAgent = new Map(cards.map((c) => [c.agentKey, c]));
   const kept = slots.flatMap((slot) => {
     const card = byAgent.get(slot.agentKey) ?? null;
@@ -727,6 +729,10 @@ export function buttonBlock(key, gap, actions) {
   return { key, gap, buttons: JSON.stringify(orderActions(actions).map((a) => [a.id, a.label])) };
 }
 
+// How long the pointer holds the cards in place after it last moved over the
+// pane or pressed in it, so that one left resting there does not hold them for good.
+export const HOLD_MS = 10000;
+
 // Where each block of the list sits in it, what places its buttons inside it,
 // and how tall the list is, from the gap above each block and the measured
 // heights. A block with a `least` starts a card, whose blocks together take up
@@ -734,15 +740,15 @@ export function buttonBlock(key, gap, actions) {
 export function listPlaces(blocks, heights) {
   const places = new Map();
   let y = 0, cardEnd = 0;
-  for (const [i, { key, gap, buttons, least }] of blocks.entries()) {
+  for (const { key, gap, buttons, least } of blocks) {
     if (!heights.has(key) || (buttons !== undefined && !heights.has(aboveKey(key)))) return null;
     if (least !== undefined) y = Math.max(y, cardEnd);
-    if (i > 0) y += gap;
+    y += gap;
     if (least !== undefined) cardEnd = y + least;
     places.set(key, { top: y, above: heights.get(aboveKey(key)), buttons });
     y += heights.get(key);
   }
-  return { places, height: Math.max(y, cardEnd) };
+  return { places, height: Math.max(y, cardEnd) - (blocks[0]?.gap ?? 0) };
 }
 
 // The keys of the blocks with a button that a change from one listPlaces to

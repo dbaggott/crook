@@ -366,7 +366,8 @@ status, turn or labels change and once a minute besides, and puts the item
 count on the Dock icon, as 9+ past nine. A new card goes to the end of the
 list, and an agent's next card takes its last one's place. While the pointer is
 over the pane, a card that leaves keeps its space, empty, so the cards beneath
-it stay put, and the space closes once the pointer leaves. Cards found at the
+it stay put. The space closes once the pointer leaves or has rested for 10
+seconds, or no card is left. Cards found at the
 same time, as at a start, are listed this computer's first, then by machine
 and agent. The mod's version is at the bottom right of its pane. When no
 card is waiting, the pane shows the Android app's empty screen, with the app's

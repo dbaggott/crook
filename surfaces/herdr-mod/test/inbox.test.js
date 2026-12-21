@@ -122,6 +122,10 @@ test("once no longer held, empty slots close and none keeps a height", () => {
   assert.deepEqual(slotsOf(placeCards(held, [agentCard("t1", "w2:turn"), agentCard("t3")], null)), [["t1", "t1:7:w2:turn", 0], ["t3", "t3:7:w1:turn", 0]]);
 });
 
+test("with no card left there are no slots, held or not", () => {
+  assert.deepEqual(placeCards(placeCards([], [agentCard("t1")], null), [], drawn), []);
+});
+
 test("a snoozed card is away until its time is up, and no other card is", () => {
   const card = cardOf("w1:turn"), other = cardOf("w1:turn", { agent: "t2" });
   for (const [length, ms] of Object.entries(SNOOZE_LENGTHS)) {
@@ -648,13 +652,24 @@ test("a block's place a rounding away has not moved", () => {
   assert.deepEqual(movedBlocks(list(A, ["c1", 8, 100.1 + 0.2], C2), list(A, ["c1", 8, 100.3], C2), top), []);
 });
 
+test("an empty slot takes its card's place without moving the next, first in the list or not", () => {
+  // A card's header gap holds the 22 of its box, which an empty slot's height holds instead.
+  const next = { key: "b", gap: 34, least: 0 }, sizes = new Map([["line", 15], ["a", 78], ["gone", 100], ["b", 50]]);
+  for (const above of [[], [{ key: "line", gap: 12 }]]) {
+    const before = listPlaces([...above, { key: "a", gap: 34, least: 0 }, next], sizes);
+    const after = listPlaces([...above, { key: "gone", gap: 12, least: 0 }, next], sizes);
+    assert.deepEqual(movedBlocks(before, after, top), ["gone"]);
+  }
+});
+
 test("a card in a slot taller than it leaves the next where the slot ends", () => {
   const at = (height, least) => listPlaces(
     [{ key: "a", gap: 34, least }, { key: "b", gap: 34, least: 0 }],
     new Map([["a", height], ["b", 50]]),
   );
-  assert.equal(at(60, 100).places.get("b").top, 134);
-  assert.equal(at(120, 100).places.get("b").top, 154);
+  const next = (places) => places.places.get("b").top - places.places.get("a").top;
+  assert.equal(next(at(60, 100)), 134);
+  assert.equal(next(at(120, 100)), 154);
   assert.equal(listPlaces([{ key: "a", gap: 34, least: 100 }], new Map([["a", 60]])).height, 100);
 });
 
