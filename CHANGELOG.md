@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 3.4.0 — 2026-12-21
+
+- A card offers Merge whenever its agent asks you to merge a GitHub pull request, also when it only writes "merge" and the pull request's link, or gives a merge command without a commit. When the agent names no commit, Merge is pinned to the pull request's latest commit when the card was read, the card says so, and pressing it merges nothing if someone has pushed since. A commit the agent names is still the only one merged, and an ask that leaves open which pull request it means gets no Merge. Such a card's phone notification has no Merge button: open the card for it.
+
 ## 3.3.0 — 2026-12-21
 
 - **Full cards without dnbg-workflow**: `crook setup` offers to install crook's own hooks in Claude Code, Codex and Antigravity CLI. They tell your agents how to end a turn, and turn that ending into the card's asks. `crook setup --hooks` installs them whatever you answered, and `--no-hooks` takes them out. Leave them out while an installed dnbg-workflow still writes the label itself.
