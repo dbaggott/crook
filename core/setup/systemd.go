@@ -82,23 +82,50 @@ func (d systemd) start(ctx context.Context, s *run, crook string) error {
 	if err := d.writeUnit(s, unit, crook); err != nil {
 		return err
 	}
-	for _, args := range [][]string{
-		{"--user", "daemon-reload"},
-		{"--user", "enable", serverUnit},
-		{"--user", "restart", serverUnit},
-	} {
-		res, err := s.Runner.Run(ctx, systemctl, args...)
-		if err == nil && res.Code != 0 {
-			err = fmt.Errorf("systemctl %s failed (exit %d): %s", strings.Join(args, " "), res.Code, strings.TrimSpace(res.Stderr))
-		}
-		if err != nil {
-			return err
-		}
+	if err := runSystemctl(ctx, s, systemctl, "daemon-reload"); err != nil {
+		return err
+	}
+	if err := runSystemctl(ctx, s, systemctl, "enable", serverUnit); err != nil {
+		return err
+	}
+	if err := runSystemctl(ctx, s, systemctl, "restart", serverUnit); err != nil {
+		return err
 	}
 	if !poll(ctx, serverStartTimeout, func() bool { return serverAnswers(ctx, s.HTTP) }) {
 		return errors.New("it did not answer on localhost")
 	}
 	return nil
+}
+
+// remove stops the server as restart does, and removes the unit.
+func (d systemd) remove(ctx context.Context, s *run) error {
+	systemctl, ok := s.look("systemctl")
+	if !ok {
+		return errors.New("systemctl is not on your login shell's PATH")
+	}
+	unit, _ := d.manager(ctx, s)
+	if err := runSystemctl(ctx, s, systemctl, "disable", "--now", serverUnit); err != nil {
+		return err
+	}
+	if err := os.Remove(unit); err != nil {
+		return err
+	}
+	return runSystemctl(ctx, s, systemctl, "daemon-reload")
+}
+
+func runSystemctl(ctx context.Context, s *run, systemctl string, args ...string) error {
+	res, err := s.Runner.Run(ctx, systemctl, append([]string{"--user"}, args...)...)
+	if err = failure(res, err); err != nil {
+		return fmt.Errorf("systemctl --user %s: %w", strings.Join(args, " "), err)
+	}
+	return nil
+}
+
+func (systemd) starts(ctx context.Context, s *run) string {
+	if lingers(ctx, s) {
+		return "when this machine starts"
+	}
+	return "when you log in, and stops when you log out"
 }
 
 // writeUnit writes the unit, with the server's environment. KillMode=mixed spares a running press's gh or git

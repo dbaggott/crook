@@ -677,7 +677,7 @@ func TestBadRequestsFailInTheActResultForm(t *testing.T) {
 
 func TestNeedsALoginAndAHost(t *testing.T) {
 	for _, access := range []config.Server{{}, {Login: login}, {Host: host}} {
-		if _, err := New(nil, nil, access, nil, testVersion, time.Now, nil); err == nil || !strings.Contains(err.Error(), "crook setup --serve") {
+		if _, err := New(nil, nil, access, nil, testVersion, time.Now, nil); err == nil || !strings.Contains(err.Error(), "crook setup --phone") {
 			t.Errorf("%+v: err = %v, want one naming the installer", access, err)
 		}
 	}

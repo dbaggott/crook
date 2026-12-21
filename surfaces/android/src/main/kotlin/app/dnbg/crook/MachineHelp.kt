@@ -52,12 +52,12 @@ fun hintText(fault: Fault, phone: Boolean?): String? = when {
             if (phone == true) "." else ", that this phone is connected to Tailscale, and that Tailscale's settings let crook use it."
         Fault.SILENT -> "No connection to it was made in time. The machine may be asleep or off Tailscale, or up with nothing published at port $SERVER_PORT, behind a firewall that drops the connection instead of refusing it" +
             (if (phone == true) "." else ", or this phone may not be reaching Tailscale.") +
-            " If Tailscale shows the machine connected, crook setup --serve on it publishes the server."
-        Fault.UNPUBLISHED -> "The machine is up, but nothing is published at port $SERVER_PORT. crook setup --serve on it publishes the server."
-        Fault.SERVER -> "Tailscale answered for crook's server, which isn't running. crook setup --serve on it starts it again, and its log says why it stopped."
-        Fault.STUCK -> "crook's server took the request but didn't answer in time, so it may be stuck. Its log says what it was doing, and crook setup --serve on it restarts it."
+            " If Tailscale shows the machine connected, crook setup --phone on it publishes the server."
+        Fault.UNPUBLISHED -> "The machine is up, but nothing is published at port $SERVER_PORT. crook setup --phone on it publishes the server."
+        Fault.SERVER -> "Tailscale answered for crook's server, which isn't running. crook setup --phone on it starts it again, and its log says why it stopped."
+        Fault.STUCK -> "crook's server took the request but didn't answer in time, so it may be stuck. Its log says what it was doing, and crook setup --phone on it restarts it."
         Fault.HERDR -> null
-        Fault.REFUSED -> "crook serve turned this phone away. It serves only the Tailscale login it was set up with, at the machine's name then: sign this phone in to that login, or after a rename run crook setup --serve on it again."
+        Fault.REFUSED -> "crook serve turned this phone away. It serves only the Tailscale login it was set up with, at the machine's name then: sign this phone in to that login, or after a rename run crook setup --phone on it again."
         Fault.VERSION -> "crook on the machine and this app are of different versions. The error below says which to update."
         Fault.STRANGER -> "Something answered at port $SERVER_PORT that isn't crook's server. Another service on the machine may have the port."
         Fault.UNKNOWN -> "The error below is all the app has to go on."

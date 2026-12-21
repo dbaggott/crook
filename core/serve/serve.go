@@ -24,7 +24,7 @@ import (
 	"github.com/dbaggott/crook/core/push"
 )
 
-// Port is the localhost port the server listens on. `crook setup --serve`
+// Port is the localhost port the server listens on. `crook setup --phone`
 // publishes it.
 const Port = 8737
 
@@ -107,7 +107,7 @@ type press struct {
 // missing. Run runs pusher too.
 func New(in *inbox.Inbox, events herdr.Streamer, access config.Server, pusher *push.Pusher, version string, now func() time.Time, log *slog.Logger) (*Server, error) {
 	if access.Login == "" || access.Host == "" {
-		return nil, errors.New("no operator's Tailscale login and machine name are recorded; run crook setup --serve")
+		return nil, errors.New("no operator's Tailscale login and machine name are recorded; run crook setup --phone")
 	}
 	return &Server{
 		inbox: in, events: events, access: access, pusher: pusher, version: version, now: now, log: log,

@@ -664,7 +664,7 @@ class ScreenTest {
         screen.onNodeWithContentDescription("Tailscale configured to publish crook's server: up").assertIsDisplayed()
         screen.onNodeWithContentDescription("crook's server running on the machine: down").assertIsDisplayed()
         screen.onNodeWithContentDescription("Herdr running on the machine: unknown").assertIsDisplayed()
-        screen.onNodeWithText("crook setup --serve", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("crook setup --phone", substring = true).assertIsDisplayed()
         icon("Hide help")
         screen.onNodeWithText("HTTP 502").assertDoesNotExist()
     }

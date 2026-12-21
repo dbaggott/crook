@@ -166,9 +166,21 @@ func TestActStalePrintsStale(t *testing.T) {
 }
 
 func TestUsage(t *testing.T) {
-	for _, args := range [][]string{{}, {"nope"}, {"act", "t1:4242:w4:m"}, {"act", "t1:4242:w4:m", "reply", "extra"}, {"ls", "x"}, {"act", "a", "b", "--for", "1h"}, {"act", "a", "b", "--answer", "no key"}, {"act", "a", "b", "--choose", "no key"}, {"serve", "x"}, {"version", "x"}, {"setup", "x"}, {"setup", "--bogus"}, {"setup", "--hooks", "--no-hooks"}} {
+	for _, args := range [][]string{{}, {"nope"}, {"act", "t1:4242:w4:m"}, {"act", "t1:4242:w4:m", "reply", "extra"}, {"ls", "x"}, {"act", "a", "b", "--for", "1h"}, {"act", "a", "b", "--answer", "no key"}, {"act", "a", "b", "--choose", "no key"}, {"serve", "x"}, {"version", "x"}, {"setup", "x"}, {"setup", "--bogus"}, {"setup", "--hooks", "--no-hooks"}, {"setup", "--phone", "--no-phone"}, {"setup", "--serve", "--no-phone"}, {"status", "x"}} {
 		if code, _, _ := runCmd(t, &stubHC{}, args...); code != 2 {
 			t.Errorf("%q: exit %d, want 2", args, code)
+		}
+	}
+}
+
+func TestSetupHelpNamesEveryFlagChoice(t *testing.T) {
+	code, out, errs := runCmd(t, &stubHC{}, "setup", "--help")
+	if code != 0 || errs != "" {
+		t.Errorf("exit %d, stderr %q", code, errs)
+	}
+	for _, flag := range []string{"--hooks, --no-hooks", "--phone, --no-phone", "--layout", "--dev"} {
+		if !strings.Contains(out, flag) {
+			t.Errorf("help lacks %s", flag)
 		}
 	}
 }

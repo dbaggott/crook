@@ -86,8 +86,8 @@ make_repo() {
   [ "$status" -eq 1 ]
 }
 
-@test "--serve reaches setup" {
-  run "$R/main/scripts/dev-install.sh" --serve --layout mine
+@test "--phone reaches setup" {
+  run "$R/main/scripts/dev-install.sh" --phone --layout mine
   [ "$status" -eq 0 ]
-  [ "$(cat "$D/crook")" = "setup --dev $R/main --serve --layout mine" ]
+  [ "$(cat "$D/crook")" = "setup --dev $R/main --phone --layout mine" ]
 }

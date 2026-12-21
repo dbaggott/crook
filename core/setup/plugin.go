@@ -77,6 +77,32 @@ func editPlugin(dir string, install bool) (bool, error) {
 	return changed, nil
 }
 
+// pluginIn reports whether dir holds crook's plugin, and whether it is the one
+// this build carries.
+func pluginIn(dir string) (there, current bool, err error) {
+	files, err := fs.Sub(openCodePlugin, "opencode")
+	if err != nil {
+		return false, false, err
+	}
+	if there, err = ownsPlugin(files, dir); err != nil || !there {
+		return false, false, err
+	}
+	entries, err := fs.ReadDir(files, ".")
+	if err != nil {
+		return false, false, err
+	}
+	for _, e := range entries {
+		want, err := fs.ReadFile(files, e.Name())
+		if err != nil {
+			return false, false, err
+		}
+		if got, err := os.ReadFile(filepath.Join(dir, e.Name())); err != nil || !bytes.Equal(got, want) {
+			return true, false, nil
+		}
+	}
+	return true, true, nil
+}
+
 // manifest is the file whose name field says whose plugin a folder holds.
 const manifest = "package.json"
 

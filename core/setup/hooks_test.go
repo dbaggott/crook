@@ -31,10 +31,14 @@ func newHooksFixture(t *testing.T) (f *fixture, files map[string]string) {
 	}
 }
 
-// answers has setup ask, and records the questions.
+// answers has setup ask, answers the question about hooks, and records it; no
+// other question gets an answer.
 func (f *fixture) answers(yes bool) *[]string {
 	asked := &[]string{}
 	f.env.Ask = func(q string) (bool, bool) {
+		if !strings.Contains(q, "hooks") {
+			return false, false
+		}
 		*asked = append(*asked, q)
 		return yes, true
 	}

@@ -32,6 +32,9 @@ type Config struct {
 	// Hooks is whether the operator wants crook's hooks in their agent
 	// harnesses, or nil when they have not said.
 	Hooks *bool `json:"hooks,omitempty"`
+	// Phone is whether the operator wants this machine's server, for their
+	// phone, or nil when they have not said.
+	Phone *bool `json:"phone,omitempty"`
 	// ClosingLine is which sessions crook's hooks tell to end turns on a
 	// closing line: InHerdr, or, when empty, every one.
 	ClosingLine string `json:"closingLine,omitempty"`
@@ -94,6 +97,10 @@ func SetServer(path string, server Server) error { return set(path, "server", se
 // SetHooks records in the config file at path whether the operator wants
 // crook's hooks, as set does.
 func SetHooks(path string, hooks bool) error { return set(path, "hooks", hooks) }
+
+// SetPhone records in the config file at path whether the operator wants the
+// server for their phone, as set does.
+func SetPhone(path string, phone bool) error { return set(path, "phone", phone) }
 
 // set records key's value in the config file at path, keeping its other keys,
 // its mode, and a symlink to it. A file that is not a JSON object is replaced.

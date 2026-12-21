@@ -3,7 +3,7 @@
 // Herdr's mods folder, docks it and sets up banners, sets up the server for a
 // phone, or restarts the one set up before, and installs crook's hooks in the
 // agent harnesses here. Every step is safe to repeat, so it is run again after
-// each upgrade.
+// each upgrade. Status reports what is there, changing nothing.
 package setup
 
 import (
@@ -28,10 +28,11 @@ type Options struct {
 	// Dev, when set, is a crook source tree whose mod is linked in place of
 	// the one this build carries, and no version is stamped.
 	Dev string
-	// Serve sets up the server for a phone: it records this machine's
+	// Phone, when set, is whether to have the server for a phone here,
+	// whatever was answered before. Setting it up records this machine's
 	// Tailscale login as the operator's, runs `crook serve` as a service and
 	// publishes it on the tailnet.
-	Serve bool
+	Phone *bool
 	// Hooks, when set, is whether to have crook's hooks in the agent harnesses
 	// here, whatever was answered before.
 	Hooks *bool
@@ -121,11 +122,13 @@ func LoginPath(ctx context.Context, r Runner, shell string) (string, error) {
 	return "", fmt.Errorf("%s printed no PATH (exit %d)", shell, res.Code)
 }
 
-// Run sets this machine up and returns the exit code: 0 when every step is
-// done, 1 when one is left, each having printed what to do.
+// Run sets this machine up, prints its Status, and returns the exit code: 0
+// when every step is done, 1 when one is left, each having printed what to do.
 func Run(ctx context.Context, env Env, opts Options) int {
 	s := &run{Env: env, opts: opts}
 	s.setUp(ctx)
+	fmt.Fprintln(s.Out)
+	Status(ctx, env)
 	if s.left {
 		return 1
 	}
@@ -196,7 +199,6 @@ func (s *run) setUpHerdr(ctx context.Context) {
 	// The mod runs herdr-app to show an agent from a banner's click.
 	herdrApp, onPath := s.look("herdr-app")
 	if !s.herdrInstalled(app, onPath) {
-		s.say("Herdr is not installed here, so the core is all this machine needs")
 		return
 	}
 	if !onPath {
@@ -256,8 +258,8 @@ func (s *run) rerun() string {
 	if s.opts.Layout != DefaultLayout {
 		cmd += " --layout " + s.opts.Layout
 	}
-	if s.opts.Serve {
-		cmd += " --serve"
+	if s.opts.Phone != nil {
+		cmd += map[bool]string{true: " --phone", false: " --no-phone"}[*s.opts.Phone]
 	}
 	if s.opts.Hooks != nil {
 		cmd += map[bool]string{true: " --hooks", false: " --no-hooks"}[*s.opts.Hooks]
@@ -269,22 +271,31 @@ func (s *run) rerun() string {
 // named.
 const DefaultLayout = "crook"
 
-// checkCore reports what the core needs on the login shell's PATH: Herdr,
-// started from the Dock, runs crook, hc and gh from there. What setup writes
-// names that crook, not the running one, which under brew can be a versioned
-// path an upgrade removes.
+// checkCore reports, as steps left, what the core lacks.
 func (s *run) checkCore() {
+	for _, lack := range s.coreLacks() {
+		s.todo("%s", lack)
+	}
+}
+
+// coreLacks is what the core needs on the login shell's PATH and does not
+// have there: Herdr, started from the Dock, runs crook, hc and gh from there.
+// What setup writes names that crook, not the running one, which under brew
+// can be a versioned path an upgrade removes.
+func (s *run) coreLacks() []string {
+	var lacks []string
 	if crook, ok := s.look("crook"); !ok {
-		s.todo("crook is not on your login shell's PATH; put the folder it is in on that PATH and run crook setup again")
+		lacks = append(lacks, "crook is not on your login shell's PATH; put the folder it is in on that PATH and run crook setup again")
 	} else if !sameFile(crook, s.Executable) {
-		s.todo("this crook (%s) is not the one on your login shell's PATH (%s); run %s setup, or put this one's folder first on that PATH", s.Executable, crook, crook)
+		lacks = append(lacks, fmt.Sprintf("this crook (%s) is not the one on your login shell's PATH (%s); run %s setup, or put this one's folder first on that PATH", s.Executable, crook, crook))
 	}
 	if _, ok := s.look("hc"); !ok {
-		s.todo("Herdr's hc is not on your login shell's PATH")
+		lacks = append(lacks, "Herdr's hc is not on your login shell's PATH")
 	}
 	if _, ok := s.look("gh"); !ok {
-		s.todo("gh is not on your login shell's PATH; cards about pull requests need it")
+		lacks = append(lacks, "gh is not on your login shell's PATH; cards about pull requests need it")
 	}
+	return lacks
 }
 
 // sameFile compares by file, not path: the running binary's path may or may
@@ -306,8 +317,8 @@ func (s *run) installMod(ctx context.Context, herdrApp string) bool {
 		s.todo("%v", err)
 		return false
 	}
-	mods := filepath.Join(s.appHome(), "mods")
-	link := filepath.Join(mods, "crook")
+	link := s.modLink()
+	mods := filepath.Dir(link)
 	if fi, err := os.Lstat(link); err == nil && fi.Mode()&fs.ModeSymlink == 0 {
 		s.todo("%s is not a symlink; move it away and run crook setup again", link)
 		return false
@@ -349,13 +360,19 @@ func (s *run) modFolder() (string, error) {
 		}
 		return dir, nil
 	}
-	dir := filepath.Join(s.dataHome(), "crook", "herdr-mod")
+	dir := s.modCopy()
 	if err := writeMod(s.Mod, s.Version, dir); err != nil {
 		return "", fmt.Errorf("could not write the mod to %s: %v", dir, err)
 	}
 	s.say("wrote the mod of crook %s to %s", s.Version, dir)
 	return dir, nil
 }
+
+// modLink is where Herdr's mods folder links the mod from.
+func (s *run) modLink() string { return filepath.Join(s.appHome(), "mods", "crook") }
+
+// modCopy is where setup writes this build's mod.
+func (s *run) modCopy() string { return filepath.Join(s.dataHome(), "crook", "herdr-mod") }
 
 // StampFile is the file, beside mod.json, holding the version of the crook
 // that wrote the mod out.
