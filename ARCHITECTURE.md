@@ -195,6 +195,10 @@ that writes the contract gets the same cards.
   For half a second after a button appears or moves other than by scrolling, a
   surface ignores presses on it, and the app swipes that start on its card, so
   that a list change does not put another button or card under a press.
+  The Herdr mod also keeps its cards in place (`placeCards` in `inbox.js`): an
+  agent keeps its slot in the list while it has a card, a new agent's slot goes
+  at the end, and while the pointer is over the pane, a slot whose card left
+  stays, empty and at its height, for that agent's next card alone.
   The Herdr mod reaches the laptop, a Mac or a Linux computer, inside the
   `crook` binary, which embeds the files Herdr loads
   (`surfaces/herdr-mod/mod.go`): `crook setup` (`core/setup/`) writes them

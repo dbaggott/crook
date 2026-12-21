@@ -363,9 +363,12 @@ such as a sub-agent, peeks at it, where Keep gives it a tab. It runs
 the list and is among Herdr's machines, and each machine's core reports only its own agents, leaving out
 those of any machine added to its Herdr. It runs it again whenever an agent's
 status, turn or labels change and once a minute besides, and puts the item
-count on the Dock icon, as 9+ past nine. Cards are listed this computer's
-first, then by machine and agent, so they stay put when Herdr's terminals
-change order. The mod's version is at the bottom right of its pane. When no
+count on the Dock icon, as 9+ past nine. A new card goes to the end of the
+list, and an agent's next card takes its last one's place. While the pointer is
+over the pane, a card that leaves keeps its space, empty, so the cards beneath
+it stay put, and the space closes once the pointer leaves. Cards found at the
+same time, as at a start, are listed this computer's first, then by machine
+and agent. The mod's version is at the bottom right of its pane. When no
 card is waiting, the pane shows the Android app's empty screen, with the app's
 icon, `Baa-ram-ewe, baa-ram-ewe` over `There are no messages for you`, and how
 many of the machines it read did not answer.

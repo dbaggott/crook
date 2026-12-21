@@ -99,6 +99,24 @@ export function toCards(results) {
   return cards.sort((a, b) => byMachine(a, b) || naturalCompare(a.item.agent.address, b.item.agent.address));
 }
 
+// The slots of the list, { agentKey, card, least }, brought in line with
+// `cards`: an agent keeps its slot while it has a card, and one without a slot
+// gets the next at the end, so no card arrives above another. `held` is null,
+// or, while no card may move up, the height each agent's card was drawn at, by
+// agentKey: a card that left then leaves its slot empty, its card null, and
+// `least` is the height that the slot keeps for whatever its agent shows next.
+export function placeCards(slots, cards, held) {
+  const byAgent = new Map(cards.map((c) => [c.agentKey, c]));
+  const kept = slots.flatMap((slot) => {
+    const card = byAgent.get(slot.agentKey) ?? null;
+    byAgent.delete(slot.agentKey);
+    if (held === null) return card ? [{ agentKey: slot.agentKey, card, least: 0 }] : [];
+    const left = slot.card !== null && slot.card.key !== card?.key;
+    return [{ agentKey: slot.agentKey, card, least: left ? Math.max(slot.least, held.get(slot.agentKey) ?? 0) : slot.least }];
+  });
+  return [...kept, ...[...byAgent.values()].map((card) => ({ agentKey: card.agentKey, card, least: 0 }))];
+}
+
 // The key of one ask of a card.
 export const askKey = (card, ask) => `${card.key}/${ask.key}`;
 
@@ -711,17 +729,20 @@ export function buttonBlock(key, gap, actions) {
 
 // Where each block of the list sits in it, what places its buttons inside it,
 // and how tall the list is, from the gap above each block and the measured
-// heights. Null until every height is known.
+// heights. A block with a `least` starts a card, whose blocks together take up
+// at least that height. Null until every height is known.
 export function listPlaces(blocks, heights) {
   const places = new Map();
-  let y = 0;
-  for (const [i, { key, gap, buttons }] of blocks.entries()) {
+  let y = 0, cardEnd = 0;
+  for (const [i, { key, gap, buttons, least }] of blocks.entries()) {
     if (!heights.has(key) || (buttons !== undefined && !heights.has(aboveKey(key)))) return null;
+    if (least !== undefined) y = Math.max(y, cardEnd);
     if (i > 0) y += gap;
+    if (least !== undefined) cardEnd = y + least;
     places.set(key, { top: y, above: heights.get(aboveKey(key)), buttons });
     y += heights.get(key);
   }
-  return { places, height: y };
+  return { places, height: Math.max(y, cardEnd) };
 }
 
 // The keys of the blocks with a button that a change from one listPlaces to
@@ -734,7 +755,8 @@ export function listPlaces(blocks, heights) {
 export function movedBlocks(before, after, view) {
   const pulled = after.height < before.height && before.height > view.height
     && view.offset >= Math.max(0, after.height - view.height) - 1;
-  const stayed = (a, b) => a !== undefined && a.top === b.top && a.above === b.above && a.buttons === b.buttons;
+  // An empty slot's height is measured as one and its card's as a sum, which can differ by a rounding.
+  const stayed = (a, b) => a !== undefined && Math.abs(a.top - b.top) < 0.5 && a.above === b.above && a.buttons === b.buttons;
   return [...after.places].filter(([key, place]) => pulled || !stayed(before.places.get(key), place)).map(([key]) => key);
 }
 
