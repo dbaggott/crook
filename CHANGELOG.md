@@ -2,6 +2,12 @@
 
 <!-- releases below -->
 
+## 3.4.1 — 2026-12-21
+
+- The Herdr mod keeps cards in place: a new card goes to the end of the list,
+  and while the pointer is over the pane, a card that leaves keeps its space,
+  so another card's button does not move under a press.
+
 ## 3.4.0 — 2026-12-21
 
 - A card offers Merge whenever its agent asks you to merge a GitHub pull request, also when it only writes "merge" and the pull request's link, or gives a merge command without a commit. When the agent names no commit, Merge is pinned to the pull request's latest commit when the card was read, the card says so, and pressing it merges nothing if someone has pushed since. A commit the agent names is still the only one merged, and an ask that leaves open which pull request it means gets no Merge. Such a card's phone notification has no Merge button: open the card for it.
