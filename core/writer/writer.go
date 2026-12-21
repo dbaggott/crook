@@ -40,7 +40,9 @@ type Env struct {
 }
 
 // HarnessGroup is the process group of the process that ran this one, or 0
-// when it cannot be told.
+// when it cannot be told. That process is the harness only where the hook's
+// command replaces the shell it runs in, as the one `crook setup` installs
+// does.
 func HarnessGroup() int {
 	group, err := syscall.Getpgid(os.Getppid())
 	if err != nil {

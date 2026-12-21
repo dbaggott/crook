@@ -155,15 +155,16 @@ func (s *run) changeHooks(h hookHost, install bool) {
 const hookTimeout = 10
 
 // command is what h's hooks run. It names no folder, so it survives an
-// upgrade and a settings file shared between machines. A crook too old to know
-// the command exits 2, with which a hook refuses the operator's prompt, so its
-// exit is passed over.
-func (h hookHost) command() string { return "crook hook " + h.Name + " || true" }
+// upgrade and a settings file shared between machines. The shell a harness runs
+// it in can have a process group of its own, so crook takes its place: crook
+// knows the agent's terminal by the group of the process that ran it
+// (writer.HarnessGroup), which is then the harness.
+func (h hookHost) command() string { return "exec crook hook " + h.Name }
 
 // owns reports whether command is one crook installed for h, by whatever path
 // it names crook.
 func (h hookHost) owns(command string) bool {
-	words := strings.Fields(command)
+	words := strings.Fields(strings.TrimPrefix(command, "exec "))
 	return len(words) >= 3 && filepath.Base(words[0]) == "crook" && words[1] == "hook" && words[2] == h.Name
 }
 

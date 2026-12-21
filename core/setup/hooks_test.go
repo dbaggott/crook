@@ -67,11 +67,11 @@ func wantJSON(t *testing.T, got, want string) {
 }
 
 const claudeHooks = `{"hooks": {
-  "SessionStart": [{"hooks": [{"type": "command", "command": "crook hook claude || true", "timeout": 10}]}],
-  "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "crook hook claude || true", "timeout": 10}]}],
-  "Stop": [{"hooks": [{"type": "command", "command": "crook hook claude || true", "timeout": 10}]}],
-  "StopFailure": [{"hooks": [{"type": "command", "command": "crook hook claude || true", "timeout": 10}]}],
-  "PreToolUse": [{"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "crook hook claude || true", "timeout": 10}]}]
+  "SessionStart": [{"hooks": [{"type": "command", "command": "exec crook hook claude", "timeout": 10}]}],
+  "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "exec crook hook claude", "timeout": 10}]}],
+  "Stop": [{"hooks": [{"type": "command", "command": "exec crook hook claude", "timeout": 10}]}],
+  "StopFailure": [{"hooks": [{"type": "command", "command": "exec crook hook claude", "timeout": 10}]}],
+  "PreToolUse": [{"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "exec crook hook claude", "timeout": 10}]}]
 }}`
 
 func TestYesInstallsEachHarnessesHooksAndIsNotAskedAgain(t *testing.T) {
@@ -85,14 +85,14 @@ func TestYesInstallsEachHarnessesHooksAndIsNotAskedAgain(t *testing.T) {
 	}
 	wantJSON(t, f.read(files["claude"]), claudeHooks)
 	wantJSON(t, f.read(files["codex"]), `{"hooks": {
-	  "SessionStart": [{"hooks": [{"type": "command", "command": "crook hook codex || true", "timeout": 10}]}],
-	  "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "crook hook codex || true", "timeout": 10}]}],
-	  "Stop": [{"hooks": [{"type": "command", "command": "crook hook codex || true", "timeout": 10}]}]
+	  "SessionStart": [{"hooks": [{"type": "command", "command": "exec crook hook codex", "timeout": 10}]}],
+	  "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "exec crook hook codex", "timeout": 10}]}],
+	  "Stop": [{"hooks": [{"type": "command", "command": "exec crook hook codex", "timeout": 10}]}]
 	}}`)
 	wantJSON(t, f.read(files["agy"]), `{"crook": {
-	  "SessionStart": [{"type": "command", "command": "crook hook agy || true", "timeout": 10}],
-	  "PreInvocation": [{"type": "command", "command": "crook hook agy || true", "timeout": 10}],
-	  "Stop": [{"type": "command", "command": "crook hook agy || true", "timeout": 10}]
+	  "SessionStart": [{"type": "command", "command": "exec crook hook agy", "timeout": 10}],
+	  "PreInvocation": [{"type": "command", "command": "exec crook hook agy", "timeout": 10}],
+	  "Stop": [{"type": "command", "command": "exec crook hook agy", "timeout": 10}]
 	}}`)
 	f.wantStdout(t, "/hooks")
 
@@ -274,7 +274,7 @@ func TestAnOlderEntryIsUpdatedInItsPlace(t *testing.T) {
 	  "SessionEnd": [{"hooks": [{"type": "command", "command": "crook hook codex"}]}]
 	}}`)
 	f.runWith(true)
-	const own = `{"hooks": [{"type": "command", "command": "crook hook codex || true", "timeout": 10}]}`
+	const own = `{"hooks": [{"type": "command", "command": "exec crook hook codex", "timeout": 10}]}`
 	wantJSON(t, f.read(files["codex"]), `{"hooks": {
 	  "Stop": [`+own+`, {"hooks": [{"type": "command", "command": "mine"}]}],
 	  "SessionStart": [`+own+`], "UserPromptSubmit": [`+own+`]
