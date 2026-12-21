@@ -68,7 +68,8 @@ a process group of its own. A subagent's hooks do nothing:
   window's label is that of the session it shows: `/new` and a switch to
   another session take the last one's card away, and going back brings it back,
   dismissed or not. A turn that fails or is interrupted keeps its started
-  label. The plugin's part in the server tells each session's agent, but not a
+  label, but one interrupted before the agent says anything is taken back by
+  OpenCode, and the label is again that of the turn before it. The plugin's part in the server tells each session's agent, but not a
   subagent, how to end a turn. OpenCode has no hook of
   its own for a picker or a permission prompt. A server plugin sees both as the
   `form.created` and `permission.asked` events, and sees each permission check
