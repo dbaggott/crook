@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 3.2.0 — 2026-12-21
+
+- The card of an agent that stopped without reporting its next steps takes a Reply, in the Android app, in its notification and in the Herdr mod, which goes to the agent as its next prompt. For an agent without crook hooks, the card now says "The agent is waiting for a prompt. It hasn't reported any next steps."
+
 ## 3.1.0 — 2026-12-20
 
 - In the Android app, the inbox is covered while the app connects to the machines whose cards it expects, after a moment, with a line saying how each machine is doing and a "Show cards now" button, so an empty or stale inbox no longer looks final. Tapping a notification now always opens the app on the Inbox tab.

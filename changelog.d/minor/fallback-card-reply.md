@@ -1,1 +1,0 @@
-- The card of an agent that stopped without reporting its next steps takes a Reply, in the Android app, in its notification and in the Herdr mod, which goes to the agent as its next prompt. For an agent without crook hooks, the card now says "The agent is waiting for a prompt. It hasn't reported any next steps."
