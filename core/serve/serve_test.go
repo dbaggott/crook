@@ -21,6 +21,7 @@ import (
 
 	"github.com/dbaggott/crook/core/config"
 	"github.com/dbaggott/crook/core/herdr"
+	"github.com/dbaggott/crook/core/identity"
 	"github.com/dbaggott/crook/core/inbox"
 	"github.com/dbaggott/crook/core/push"
 )
@@ -153,18 +154,30 @@ const (
 
 func newServer(t *testing.T, hc *fakeHC, providers ...inbox.SubjectProvider) *Server {
 	t.Helper()
+	s, _ := newServerOn(t, hc, providers...)
+	return s
+}
+
+// newServerOn is newServer, with the phones it keeps.
+func newServerOn(t *testing.T, hc *fakeHC, providers ...inbox.SubjectProvider) (*Server, *push.Phones) {
+	t.Helper()
 	in := inbox.New(herdr.Client{Runner: hc})
 	in.Providers = providers
 	log := slog.New(slog.DiscardHandler)
-	phones, err := push.OpenPhones(filepath.Join(t.TempDir(), "phones.json"))
+	state := t.TempDir()
+	phones, err := push.OpenPhones(filepath.Join(state, "phones.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(in, hc, config.Server{Login: login, Host: host}, push.NewPusher(phones, nil, host, nil, log), testVersion, time.Now, log)
+	id, err := identity.Open(filepath.Join(state, "identity.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return s
+	s, err := New(in, hc, config.Server{Login: login, Host: host}, id, push.NewPusher(phones, nil, host, nil, log), testVersion, time.Now, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, phones
 }
 
 // start runs s's list and event stream, without a listener, until the test's
@@ -622,7 +635,7 @@ func TestRefusals(t *testing.T) {
 		{"localhost", func(r *http.Request) { r.Host = "127.0.0.1:8737" }, "name"},
 		{"no app header", func(r *http.Request) { r.Header.Del(ClientHeader) }, ClientHeader},
 	}
-	for _, req := range [][2]string{{"GET", "/v2/cards"}, {"POST", "/v2/act"}, {"POST", "/v2/register"}, {"POST", "/v2/unregister"}} {
+	for _, req := range [][2]string{{"GET", "/v2/cards"}, {"POST", "/v2/act"}, {"POST", "/v2/register"}, {"POST", "/v2/unregister"}, {"POST", "/v2/roster"}} {
 		for _, c := range cases {
 			t.Run(req[1]+" "+c.name, func(t *testing.T) {
 				hc := newHC()
@@ -677,7 +690,7 @@ func TestBadRequestsFailInTheActResultForm(t *testing.T) {
 
 func TestNeedsALoginAndAHost(t *testing.T) {
 	for _, access := range []config.Server{{}, {Login: login}, {Host: host}} {
-		if _, err := New(nil, nil, access, nil, testVersion, time.Now, nil); err == nil || !strings.Contains(err.Error(), "crook setup --phone") {
+		if _, err := New(nil, nil, access, nil, nil, testVersion, time.Now, nil); err == nil || !strings.Contains(err.Error(), "crook setup --phone") {
 			t.Errorf("%+v: err = %v, want one naming the installer", access, err)
 		}
 	}
@@ -827,8 +840,15 @@ func TestRegistering(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w := do(s, request("POST", "/v2/register", string(key))); w.Code != http.StatusOK {
-		t.Errorf("register: %d %s", w.Code, w.Body)
+	w := do(s, request("POST", "/v2/register", string(key)))
+	var res inbox.RegisterResult
+	dec := json.NewDecoder(w.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&res); err != nil || w.Code != http.StatusOK || res.Result != inbox.ResultOK {
+		t.Errorf("register: %d %+v (%v)", w.Code, res, err)
+	}
+	if res.ID != s.identity.ID || !slices.Equal(res.PublicKey, s.identity.PublicKey) || res.ID == "" {
+		t.Errorf("the answer's identity is %s, not the server's %s", res.ID, s.identity.ID)
 	}
 	wantFailure(t, do(s, request("POST", "/v2/register", `{"phone":"p","token":"t","public_key":"AAAA"}`)), http.StatusBadRequest, "")
 	if w := do(s, request("POST", "/v2/unregister", `{"phone":"5b0f2c1e-8d0a-4a39-9a51-7f5a3c3d1e42"}`)); w.Code != http.StatusOK {
@@ -859,5 +879,39 @@ func TestARefusalNamesTheServersVersion(t *testing.T) {
 	w := do(newServer(t, newHC()), r)
 	if got := w.Header().Get("Server"); w.Code != http.StatusForbidden || got != "crook/"+testVersion {
 		t.Errorf("answered %d from %q", w.Code, got)
+	}
+}
+
+func TestARosterIsKeptFromARegisteredPhone(t *testing.T) {
+	s, phones := newServerOn(t, newHC())
+	roster, err := os.ReadFile("../../protocol/examples/roster-request.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantFailure(t, do(s, request("POST", "/v2/roster", string(roster))), http.StatusBadRequest, "not registered")
+	if len(phones.Peers(s.identity.ID)) != 0 {
+		t.Error("kept the roster of an unknown phone")
+	}
+
+	registration, err := os.ReadFile("../../protocol/examples/register-request.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := do(s, request("POST", "/v2/register", string(registration))); w.Code != http.StatusOK {
+		t.Fatalf("register: %d %s", w.Code, w.Body)
+	}
+	if w := do(s, request("POST", "/v2/roster", string(roster))); w.Code != http.StatusOK {
+		t.Errorf("roster: %d %s", w.Code, w.Body)
+	}
+	var want inbox.RosterRequest
+	if err := json.Unmarshal(roster, &want); err != nil {
+		t.Fatal(err)
+	}
+	if got := phones.Peers(s.identity.ID); !reflect.DeepEqual(got, want.Peers) {
+		t.Errorf("the peers are %+v, want %+v", got, want.Peers)
+	}
+	wantFailure(t, do(s, request("POST", "/v2/roster", `{"phone":"5b0f2c1e-8d0a-4a39-9a51-7f5a3c3d1e42","peers":[{"id":"c","publicKey":"AAAA","address":"cremini"}]}`)), http.StatusBadRequest, "public key")
+	if got := phones.Peers(s.identity.ID); !reflect.DeepEqual(got, want.Peers) {
+		t.Errorf("a refused roster changed the peers to %+v", got)
 	}
 }

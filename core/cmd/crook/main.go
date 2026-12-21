@@ -20,6 +20,7 @@ import (
 	"github.com/dbaggott/crook/core/config"
 	"github.com/dbaggott/crook/core/github"
 	"github.com/dbaggott/crook/core/herdr"
+	"github.com/dbaggott/crook/core/identity"
 	"github.com/dbaggott/crook/core/inbox"
 	"github.com/dbaggott/crook/core/notify"
 	"github.com/dbaggott/crook/core/presence"
@@ -254,8 +255,12 @@ func serveCards(ctx context.Context, in *inbox.Inbox, args []string, stderr io.W
 		}
 	}
 	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
+	id, err := identity.Open(config.IdentityPath(os.Getenv, home))
+	if err != nil {
+		return failed(err)
+	}
 	pusher := newPusher(config.PhonesPath(os.Getenv, home), config.KeyPath(os.Getenv, home), c.Server.Host, log)
-	srv, err := serve.New(in, herdr.ExecRunner{}, c.Server, pusher, version, time.Now, log)
+	srv, err := serve.New(in, herdr.ExecRunner{}, c.Server, id, pusher, version, time.Now, log)
 	if err != nil {
 		return failed(err)
 	}

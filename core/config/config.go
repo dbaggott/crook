@@ -22,6 +22,10 @@ var KeyFile = filepath.Join("crook", "firebase-key.json")
 // directory.
 var PhonesFile = filepath.Join("crook", "phones.json")
 
+// IdentityFile is the path of this machine's identity under the user's state
+// directory.
+var IdentityFile = filepath.Join("crook", "identity.json")
+
 // Config is the config file. A key nobody has recorded is empty.
 type Config struct {
 	// Server is who may use this machine's inbox server, and where.
@@ -67,6 +71,11 @@ func KeyPath(getenv func(string) string, home string) string {
 // home's .local/state when that is unset.
 func PhonesPath(getenv func(string) string, home string) string {
 	return filepath.Join(base(getenv, "XDG_STATE_HOME", home, ".local", "state"), PhonesFile)
+}
+
+// IdentityPath returns this machine's identity's path, beside the phones'.
+func IdentityPath(getenv func(string) string, home string) string {
+	return filepath.Join(base(getenv, "XDG_STATE_HOME", home, ".local", "state"), IdentityFile)
 }
 
 // base returns the folder the variable names, or the one under home when it

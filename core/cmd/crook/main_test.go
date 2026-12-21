@@ -531,7 +531,7 @@ func TestServeAnswersWhatTheCommandsPrint(t *testing.T) {
 	hc := &stubHC{label: prLabel}
 	in := newInbox(hc, &stubGH{})
 	log := slog.New(slog.DiscardHandler)
-	srv, err := serve.New(in, quiet{}, config.Server{Login: "me@example.com", Host: "mac.example.ts.net"}, push.NewPusher(&push.Phones{}, nil, "mac.example.ts.net", nil, log), version, time.Now, log)
+	srv, err := serve.New(in, quiet{}, config.Server{Login: "me@example.com", Host: "mac.example.ts.net"}, nil, push.NewPusher(&push.Phones{}, nil, "mac.example.ts.net", nil, log), version, time.Now, log)
 	if err != nil {
 		t.Fatal(err)
 	}

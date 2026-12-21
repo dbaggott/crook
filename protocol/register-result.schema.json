@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dbaggott/crook/protocol/register-result.schema.json",
+  "title": "crook register result",
+  "description": "What `crook serve` answers to a POST /v2/register it took: an ok act result with the machine's identity. A registration it refuses or fails is answered with an act result. An older server answers a bare act result, without the identity.",
+  "type": "object",
+  "required": ["protocolVersion", "result", "id", "publicKey"],
+  "additionalProperties": false,
+  "properties": {
+    "protocolVersion": { "const": 4 },
+    "result": { "const": "ok" },
+    "message": { "type": "string" },
+    "id": {
+      "description": "The machine's id among the operator's machines, made at the server's first start. It does not change when its key does.",
+      "type": "string",
+      "minLength": 1
+    },
+    "publicKey": {
+      "description": "The key that verifies what the machine signs: a Tink public keyset for signatures, in its binary form, in base64.",
+      "type": "string",
+      "contentEncoding": "base64",
+      "minLength": 1
+    }
+  }
+}

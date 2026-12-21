@@ -1,0 +1,10 @@
+{
+  "phone": "5b0f2c1e-8d0a-4a39-9a51-7f5a3c3d1e42",
+  "peers": [
+    {
+      "id": "ee640195569241ee8ec0da117b7aa3d2",
+      "publicKey": "CJuKhuYCEmsKXwo3dHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUuY3J5cHRvLnRpbmsuRWQyNTUxOVB1YmxpY0tleRIiEiCV+3OMjpXhhG8REC2i7gnFJq19icQRSVbDy8LqatMQUhgDEAEYm4qG5gIgAQ==",
+      "address": "cremini.example.ts.net"
+    }
+  ]
+}

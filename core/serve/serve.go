@@ -20,6 +20,7 @@ import (
 
 	"github.com/dbaggott/crook/core/config"
 	"github.com/dbaggott/crook/core/herdr"
+	"github.com/dbaggott/crook/core/identity"
 	"github.com/dbaggott/crook/core/inbox"
 	"github.com/dbaggott/crook/core/push"
 )
@@ -64,6 +65,8 @@ type Server struct {
 	inbox  *inbox.Inbox
 	events herdr.Streamer
 	access config.Server
+	// identity is this machine's, which a registration's answer carries.
+	identity *identity.Identity
 	// version is this crook's release version, which its lists name.
 	version string
 	now     func() time.Time
@@ -103,14 +106,14 @@ type press struct {
 }
 
 // New returns the server for in, which follows events and answers only the
-// requests access allows, as crook version. It refuses an access with a part
-// missing. Run runs pusher too.
-func New(in *inbox.Inbox, events herdr.Streamer, access config.Server, pusher *push.Pusher, version string, now func() time.Time, log *slog.Logger) (*Server, error) {
+// requests access allows, as crook version on the machine id names. It
+// refuses an access with a part missing. Run runs pusher too.
+func New(in *inbox.Inbox, events herdr.Streamer, access config.Server, id *identity.Identity, pusher *push.Pusher, version string, now func() time.Time, log *slog.Logger) (*Server, error) {
 	if access.Login == "" || access.Host == "" {
 		return nil, errors.New("no operator's Tailscale login and machine name are recorded; run crook setup --phone")
 	}
 	return &Server{
-		inbox: in, events: events, access: access, pusher: pusher, version: version, now: now, log: log,
+		inbox: in, events: events, access: access, identity: id, pusher: pusher, version: version, now: now, log: log,
 		wake:     make(chan struct{}, 1),
 		read:     make(chan struct{}, 1),
 		readings: map[inbox.SubjectRef]inbox.Reading{},
@@ -426,6 +429,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.register(w, r)
 	case "POST /v2/unregister":
 		s.unregister(w, r)
+	case "POST /v2/roster":
+		s.roster(w, r)
 	default:
 		fail(w, http.StatusNotFound, fmt.Errorf("no request %s %s", r.Method, r.URL.Path))
 	}
@@ -545,7 +550,11 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	s.registered(w, s.pusher.Register(req))
+	if err := s.pusher.Register(req); err != nil {
+		s.failedSave(w, err)
+		return
+	}
+	answer(w, http.StatusOK, inbox.RegisterResult{ActResult: ok(), ID: s.identity.ID, PublicKey: s.identity.PublicKey})
 }
 
 func (s *Server) unregister(w http.ResponseWriter, r *http.Request) {
@@ -554,18 +563,43 @@ func (s *Server) unregister(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	s.registered(w, s.pusher.Unregister(req.Phone))
-}
-
-// registered answers a phone's registration or its end, which failed with err
-// if that is set.
-func (s *Server) registered(w http.ResponseWriter, err error) {
-	if err != nil {
-		s.log.Warn("could not save the registered phones", "error", err)
-		fail(w, http.StatusInternalServerError, err)
+	if err := s.pusher.Unregister(req.Phone); err != nil {
+		s.failedSave(w, err)
 		return
 	}
-	answer(w, http.StatusOK, inbox.ActResult{ProtocolVersion: inbox.ProtocolVersion, Result: inbox.ResultOK})
+	answer(w, http.StatusOK, ok())
+}
+
+// roster keeps a registered phone's roster.
+func (s *Server) roster(w http.ResponseWriter, r *http.Request) {
+	var req inbox.RosterRequest
+	err := readBody(w, r, &req)
+	if err == nil {
+		err = push.CheckRoster(req)
+	}
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	switch err := s.pusher.Roster(req, s.now()); {
+	case errors.Is(err, push.ErrUnknownPhone):
+		fail(w, http.StatusBadRequest, err)
+	case err != nil:
+		s.failedSave(w, err)
+	default:
+		answer(w, http.StatusOK, ok())
+	}
+}
+
+// failedSave answers a request whose change to the phones file could not be
+// saved.
+func (s *Server) failedSave(w http.ResponseWriter, err error) {
+	s.log.Warn("could not save the registered phones", "error", err)
+	fail(w, http.StatusInternalServerError, err)
+}
+
+func ok() inbox.ActResult {
+	return inbox.ActResult{ProtocolVersion: inbox.ProtocolVersion, Result: inbox.ResultOK}
 }
 
 // readBody reads r's body, one JSON value, into v.
