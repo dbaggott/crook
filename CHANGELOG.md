@@ -2,6 +2,12 @@
 
 <!-- releases below -->
 
+## 3.5.0 — 2026-12-21
+
+- OpenCode agents get real cards: `crook setup` installs a plugin that runs in
+  each OpenCode window and says what the session it shows needs from you. If
+  you said yes to crook's hooks before, the next `crook setup` adds it.
+
 ## 3.4.1 — 2026-12-21
 
 - The Herdr mod keeps cards in place: a new card goes to the end of the list,
