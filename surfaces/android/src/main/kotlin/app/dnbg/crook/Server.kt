@@ -52,7 +52,7 @@ interface Server {
     suspend fun unregister(request: UnregisterRequest)
 }
 
-/** The port `crook setup --phone` publishes the server at. */
+/** The port `crook setup --serve` publishes the server at. */
 const val SERVER_PORT = 8738
 
 class HttpServer(private val base: HttpUrl, client: OkHttpClient = OkHttpClient()) : Server {

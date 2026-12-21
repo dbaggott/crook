@@ -63,9 +63,9 @@ func serviceManagerFor(goos string) serviceManager {
 }
 
 // setUpServer sets the server up, or takes it down, as the operator answered:
-// now, or in an earlier run. It only restarts one that is installed, unless
-// this run was told to set it up, so that it runs the crook on the login PATH
-// as it is now.
+// now, or in an earlier run. It only restarts one that is installed and
+// published, unless this run was told to set it up, so that it runs the crook
+// on the login PATH as it is now.
 func (s *run) setUpServer(ctx context.Context) {
 	mgr := serviceManagerFor(s.OS)
 	installed := mgr != nil && mgr.installed(ctx, s)
@@ -83,7 +83,7 @@ func (s *run) setUpServer(ctx context.Context) {
 		s.todo("the server can't be set up on %s yet", s.OS)
 		return
 	}
-	whole := !installed || s.opts.Phone != nil
+	whole := !installed || s.opts.Phone != nil || s.unpublished(ctx)
 	if whole {
 		// So that rerun names it.
 		s.opts.Phone = &want
@@ -129,6 +129,19 @@ func (s *run) setUpServer(ctx context.Context) {
 	}
 }
 
+// unpublished reports whether Tailscale says that the server's entry is not
+// there. A Tailscale that can't say does not keep an upgrade from restarting
+// the server.
+func (s *run) unpublished(ctx context.Context) bool {
+	c, err := config.Read(config.Path(s.Getenv, s.Home))
+	ts, ok := s.tailscale()
+	if err != nil || !ok {
+		return false
+	}
+	held, err := s.portHolder(ctx, ts, c.Server.Host)
+	return err == nil && held != heldByUs
+}
+
 // wantServer is whether the operator wants the server here, and whether that
 // is known: from this run's flag, an earlier answer, a server already
 // installed, or else the answer they give now. A no is recorded here, and a
@@ -136,12 +149,13 @@ func (s *run) setUpServer(ctx context.Context) {
 // about again.
 func (s *run) wantServer(available, installed bool) (want, known bool) {
 	path := config.Path(s.Getenv, s.Home)
+	c, err := config.Read(path)
+	unreadable := err != nil && !errors.Is(err, fs.ErrNotExist)
 	if s.opts.Phone != nil {
 		want = *s.opts.Phone
 	} else {
-		c, err := config.Read(path)
 		switch {
-		case err != nil && !errors.Is(err, fs.ErrNotExist):
+		case unreadable:
 			// Setting the server up would replace the file.
 			return installed, installed
 		case c.Phone != nil:
@@ -157,9 +171,12 @@ func (s *run) wantServer(available, installed bool) (want, known bool) {
 		}
 	}
 	if !want {
-		if err := config.SetPhone(path, false); err != nil {
+		// Recording it would replace an unreadable file.
+		if !unreadable {
+			err = config.SetPhone(path, false)
+		}
+		if err != nil {
 			s.todo("could not record in %s that you don't want the server for a phone: %v", path, err)
-			return false, false
 		}
 	}
 	return want, true
@@ -181,15 +198,30 @@ func (s *run) takeDownServer(ctx context.Context, mgr serviceManager, installed 
 	if !ok {
 		return
 	}
-	held, err := s.portHolder(ctx, ts, "")
+	self, _ := s.tailnetSelf(ctx, ts)
+	held, err := s.portHolder(ctx, ts, self.host)
 	if err != nil {
 		s.todo("could not read this machine's tailscale serve entries: %v; run %s", err, s.rerun())
 		return
 	}
-	if held != heldByUs && held != heldUnderOtherName {
+	port := "--https=" + strconv.Itoa(HTTPSPort)
+	var res Result
+	switch held {
+	case free, heldByOther:
 		return
+	case heldUnderOtherName:
+		// Tailscale turns off only an entry under the machine's present name,
+		// and closes the port with it, so the entry is first published there.
+		// Without certificates that would wait, as in publish.
+		if !self.certificates {
+			s.todo("the server's tailscale serve entry is under another name of this machine; remove it with tailscale serve reset, which removes your other entries too")
+			return
+		}
+		res, err = s.Runner.Run(ctx, ts, "serve", "--bg", port, serverTarget)
 	}
-	res, err := s.Runner.Run(ctx, ts, "serve", "--https="+strconv.Itoa(HTTPSPort), "off")
+	if err == nil && res.Code == 0 {
+		res, err = s.Runner.Run(ctx, ts, "serve", port, "off")
+	}
 	if err == nil && s.refusedNonOperator(res) {
 		s.todo("Tailscale lets only root and its operator publish; run sudo tailscale set --operator=$USER, then %s", s.rerun())
 		return
@@ -498,20 +530,27 @@ func poll(ctx context.Context, timeout time.Duration, done func() bool) bool {
 	return true
 }
 
-// serverAnswers says whether the server on localhost answers. It refuses a
-// request without a login, and in refusing shows it is up.
+// serverAnswers says whether the server on localhost answers.
 func serverAnswers(ctx context.Context, client *http.Client) bool {
+	_, ok := runningServer(ctx, client)
+	return ok
+}
+
+// runningServer is the Server header of the server on localhost, empty from
+// one that sends none, and whether it answers. It refuses a request without a
+// login, and in refusing shows it is up.
+func runningServer(ctx context.Context, client *http.Client) (name string, ok bool) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:"+strconv.Itoa(serve.Port)+"/v2/cards", nil)
 	if err != nil {
-		return false
+		return "", false
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return false
+		return "", false
 	}
 	defer resp.Body.Close()
 	var body struct{ Result string }
-	return json.NewDecoder(resp.Body).Decode(&body) == nil && body.Result == "error"
+	return resp.Header.Get("Server"), json.NewDecoder(resp.Body).Decode(&body) == nil && body.Result == "error"
 }

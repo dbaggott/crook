@@ -851,3 +851,13 @@ func TestRefusedLabelIsLoggedOnce(t *testing.T) {
 		t.Errorf("logged %d times, want 3:\n%s", got, out.String())
 	}
 }
+
+// Setup asks without a login, so the refusal names the version too.
+func TestARefusalNamesTheServersVersion(t *testing.T) {
+	r := request(http.MethodGet, "/v2/cards", "")
+	r.Header.Del(LoginHeader)
+	w := do(newServer(t, newHC()), r)
+	if got := w.Header().Get("Server"); w.Code != http.StatusForbidden || got != "crook/"+testVersion {
+		t.Errorf("answered %d from %q", w.Code, got)
+	}
+}

@@ -228,6 +228,29 @@ func walk(v any, f func(map[string]any) any) any {
 	return v
 }
 
+// docked reports whether a layout of the operator's shows the mod.
+func (s *run) docked() bool {
+	files, _ := filepath.Glob(filepath.Join(s.appHome(), "layouts", "*.json"))
+	found := false
+	for _, file := range files {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			continue
+		}
+		layout, err := decodeJSON(b)
+		if err != nil {
+			continue
+		}
+		walk(layout, func(m map[string]any) any {
+			if c, ok := m["content"].(map[string]any); ok && c["mod"] == "crook" {
+				found = true
+			}
+			return m
+		})
+	}
+	return found
+}
+
 // countID counts the objects in v whose id is id.
 func countID(v any, id string) int {
 	n := 0

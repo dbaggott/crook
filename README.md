@@ -287,21 +287,7 @@ which setup names rather than runs:
 A Linux server does not report whether you are at the machine, so using it
 does not keep the phone quiet ([Notifications](#notifications)).
 
-To remove it on macOS:
-
-```bash
-tailscale serve --https=8738 off
-launchctl bootout "gui/$(id -u)/app.dnbg.crook-server"
-rm ~/Library/LaunchAgents/app.dnbg.crook-server.plist
-```
-
-On Linux:
-
-```bash
-tailscale serve --https=8738 off
-systemctl --user disable --now crook-server
-rm ~/.config/systemd/user/crook-server.service
-```
+To remove it, run `crook setup --no-phone`.
 
 ### The phone
 

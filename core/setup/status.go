@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/dbaggott/crook/core/config"
+	"github.com/dbaggott/crook/core/serve"
 )
 
 // Status prints how crook is set up on this machine, as found there, changing
@@ -59,6 +60,10 @@ func (r *report) herdrMod() {
 		r.line(name, "Herdr's app is not installed here, so there is no mod to add to it")
 		return
 	}
+	if !onPath {
+		r.problem(name, "herdr-app is not on your login shell's PATH; put it there and run crook setup")
+		return
+	}
 	target, err := os.Readlink(r.modLink())
 	if err != nil {
 		r.problem(name, "crook's mod is not installed; run crook setup")
@@ -66,6 +71,10 @@ func (r *report) herdrMod() {
 	}
 	if _, err := os.Stat(filepath.Join(target, "mod.json")); err != nil {
 		r.problem(name, "crook's mod is missing from %s; run crook setup", target)
+		return
+	}
+	if !r.docked() {
+		r.problem(name, "crook's mod is in none of your Herdr layouts; run crook setup with a Herdr window open")
 		return
 	}
 	if target != r.modCopy() {
@@ -126,6 +135,12 @@ func (r *report) server(ctx context.Context) {
 			r.problem(name, "the server is not installed; run crook setup --phone")
 			return
 		}
+		if ts, ok := r.tailscale(); ok {
+			if held, err := r.portHolder(ctx, ts, ""); err == nil && held == heldUnderOtherName {
+				r.problem(name, "off, but still published on your tailnet; run crook setup --no-phone")
+				return
+			}
+		}
 		r.line(name, "off; crook setup --phone sets it up")
 		return
 	}
@@ -133,9 +148,12 @@ func (r *report) server(ctx context.Context) {
 		r.problem(name, "crook's config could not be read: %v", err)
 		return
 	}
-	if serverAnswers(ctx, r.HTTP) {
+	switch running, ok := runningServer(ctx, r.HTTP); {
+	case ok && running == serve.ServerName(r.Version):
 		r.line(name, "the server is running")
-	} else {
+	case ok:
+		r.problem(name, "the server is running another version of crook; run crook setup to restart it")
+	default:
 		r.problem(name, "the server is not answering; see %s, then run crook setup to restart it", mgr.log(&r.run))
 	}
 	r.line("", "it starts %s", mgr.starts(ctx, &r.run))
@@ -144,7 +162,16 @@ func (r *report) server(ctx context.Context) {
 		r.problem("", "Tailscale, which publishes it, is not installed")
 		return
 	}
-	held, err := r.portHolder(ctx, ts, c.Server.Host)
+	self, ok := r.tailnetSelf(ctx, ts)
+	if !ok {
+		r.problem("", "Tailscale gave no login and machine name; sign in to it")
+		return
+	}
+	if self.host != c.Server.Host || self.login != c.Server.Login {
+		r.problem("", "this machine's Tailscale name or login has changed; run crook setup --phone")
+		return
+	}
+	held, err := r.portHolder(ctx, ts, self.host)
 	switch {
 	case err != nil:
 		r.problem("", "could not read this machine's tailscale serve entries: %v", err)

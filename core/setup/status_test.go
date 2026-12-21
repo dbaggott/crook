@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -77,6 +78,16 @@ func TestStatusNamesWhatIsWrong(t *testing.T) {
 		}, "missing or out of date in OpenCode"},
 		{"server down", func(f *fixture, _ map[string]string) { f.loaded = false }, "Phone   the server is not answering"},
 		{"server gone", func(f *fixture, _ map[string]string) { os.Remove(f.plist()) }, "Phone   the server is not installed; run crook setup --phone"},
+		{"server of an older crook", func(f *fixture, _ map[string]string) { f.serverName = "" }, "Phone   the server is running another version of crook"},
+		{"machine renamed", func(f *fixture, _ map[string]string) {
+			f.tailnet = strings.ReplaceAll(f.tailnet, "mac.example", "mac2.example")
+		}, "name or login has changed; run crook setup --phone"},
+		{"off but published", func(f *fixture, _ map[string]string) {
+			os.Remove(f.plist())
+			f.write(f.config(), `{"hooks": true, "phone": false}`)
+		}, "Phone   off, but still published on your tailnet; run crook setup --no-phone"},
+		{"not docked", func(f *fixture, _ map[string]string) { os.RemoveAll(filepath.Join(f.appHome, "layouts")) }, "Herdr   crook's mod is in none of your Herdr layouts"},
+		{"no herdr-app", func(f *fixture, _ map[string]string) { os.Remove(filepath.Join(f.bin, "herdr-app")) }, "Herdr   herdr-app is not on your login shell's PATH"},
 		{"not published", func(f *fixture, _ map[string]string) { f.served = "{}" }, "not published on your tailnet; run crook setup --phone"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

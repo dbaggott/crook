@@ -34,6 +34,8 @@ type fixture struct {
 	// Whether launchd has the server loaded, and whether it refuses to load
 	// it; a loaded server answers on localhost.
 	loaded, noBootstrap bool
+	// The Server header of a loaded server.
+	serverName string
 	// Whether systemctl --user reaches no user session, and whether the
 	// user's services linger.
 	noUserSession, linger bool
@@ -77,6 +79,7 @@ func newFixture(t *testing.T) *fixture {
 	f.tailnet = `{"Self": {"UserID": 12, "DNSName": "mac.example.ts.net."}, "CertDomains": ["mac.example.ts.net"],
  "User": {"12": {"LoginName": "me@example.com"}}}`
 	f.served = `{}`
+	f.serverName = "crook/1.2.0"
 	for _, cmd := range []string{"crook", "hc", "gh", "herdr-app", "brew", "tailscale"} {
 		f.tool(cmd)
 	}
@@ -204,6 +207,7 @@ func (f *fixture) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	return &http.Response{
 		StatusCode: http.StatusForbidden,
+		Header:     http.Header{"Server": {f.serverName}},
 		Body:       io.NopCloser(strings.NewReader(`{"version":1,"result":"error","message":"refused"}`)),
 		Request:    r,
 	}, nil
@@ -486,7 +490,7 @@ func TestWithoutHerdrsAppNoModIsInstalled(t *testing.T) {
 		t.Fatalf("exit %d", code)
 	}
 	f.wantStdout(t, "Herdr's app is not installed here")
-	if f.link() != "" || len(f.calls) != 0 {
+	if f.link() != "" || len(f.changes()) != 0 || len(f.callsTo("herdr-app")) != 0 {
 		t.Errorf("installed more: link %q, calls %q", f.link(), f.calls)
 	}
 }

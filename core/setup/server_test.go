@@ -101,7 +101,7 @@ func TestWithoutServeNoServerIsSetUp(t *testing.T) {
 				t.Errorf("%s was written", path)
 			}
 		}
-		if c := slices.Concat(f.callsTo("launchctl"), f.systemctlChanges(), f.callsTo("loginctl"), f.callsTo("tailscale")); len(c) != 0 {
+		if c := slices.Concat(f.callsTo("launchctl"), f.systemctlChanges(), f.callsTo("loginctl"), f.changes()); len(c) != 0 {
 			t.Errorf("calls %q", c)
 		}
 	})
@@ -524,7 +524,7 @@ func TestNoSystemdUserSessionIsATODOAndNoServerIsSetUp(t *testing.T) {
 					t.Errorf("%s was written", path)
 				}
 			}
-			if c := f.callsTo("tailscale"); len(c) != 0 {
+			if c := f.changes(); len(c) != 0 {
 				t.Errorf("tailscale %q", c)
 			}
 		})
@@ -611,8 +611,8 @@ func TestNoToThePhoneIsRemembered(t *testing.T) {
 			}
 			f.wantStdout(t, "off; crook setup --phone sets it up")
 		}
-		if *asked != 1 || f.loaded || len(f.callsTo("tailscale")) != 0 {
-			t.Errorf("asked %d times, loaded %v, tailscale %q", *asked, f.loaded, f.callsTo("tailscale"))
+		if *asked != 1 || f.loaded || len(f.changes()) != 0 {
+			t.Errorf("asked %d times, loaded %v, tailscale %q", *asked, f.loaded, f.changes())
 		}
 		if code := f.serve(); code != 0 || !f.loaded {
 			t.Errorf("--phone after a no: exit %d, loaded %v", code, f.loaded)
@@ -662,11 +662,13 @@ func TestAConfigThatCannotBeReadIsNotReplacedByAnAnswer(t *testing.T) {
 }
 
 func TestNoPhoneRemovesTheServerAndItsEntry(t *testing.T) {
-	for host, off := range map[string]bool{"mac": true, "old": true, "": false} {
+	const publish, off = "serve --bg --https=8738 http://127.0.0.1:8737", "serve --https=8738 off"
+	// Tailscale turns off only an entry under the machine's present name.
+	for host, want := range map[string][]string{"mac": {off}, "old": {publish, off}, "": nil} {
 		eachOS(t, func(t *testing.T, f *fixture) {
 			f.serve()
 			if host != "" {
-				f.served = `{"TCP": {"8738": {"HTTPS": true}}, "Web": {"` + host + `.example.ts.net:8738": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:8737"}}}}}`
+				f.served = strings.Replace(published, "mac.", host+".", 1)
 			}
 			f.phone(false)
 			if code := f.run(); code != 0 {
@@ -675,16 +677,58 @@ func TestNoPhoneRemovesTheServerAndItsEntry(t *testing.T) {
 			if f.loaded || exists(f.service()) {
 				t.Errorf("loaded %v, service there %v", f.loaded, exists(f.service()))
 			}
-			if got := slices.Contains(f.changes(), "serve --https=8738 off"); got != off {
-				t.Errorf("host %q: tailscale %q", host, f.changes())
+			if got := f.changes(); !slices.Equal(got, want) {
+				t.Errorf("host %q: tailscale %q, want %q", host, got, want)
+			}
+			f.served = "{}"
+			f.opts.Phone = nil
+			if code := f.run(); code != 0 || f.loaded {
+				t.Errorf("a later run: exit %d, loaded %v", code, f.loaded)
 			}
 			f.wantStdout(t, "off; crook setup --phone sets it up")
-			f.opts.Phone = nil
-			if f.run(); f.loaded {
-				t.Error("a later run set the server up again")
-			}
 		})
 	}
+}
+
+func TestAnEntryUnderAnotherNameWithoutCertificatesIsATODO(t *testing.T) {
+	f := newFixture(t)
+	f.serve()
+	f.served = strings.Replace(published, "mac.", "old.", 1)
+	f.tailnet = strings.Replace(f.tailnet, `"CertDomains": ["mac.example.ts.net"]`, `"CertDomains": null`, 1)
+	f.phone(false)
+	if code := f.run(); code != 1 || len(f.changes()) != 0 {
+		t.Errorf("exit %d, tailscale %q", code, f.changes())
+	}
+	f.wantStderr(t, "tailscale serve reset")
+}
+
+func TestNoPhoneKeepsAConfigItCannotRead(t *testing.T) {
+	f := newFixture(t)
+	f.serve()
+	f.write(f.config(), "{,")
+	f.phone(false)
+	if code := f.run(); code != 1 || f.read(f.config()) != "{," || f.loaded {
+		t.Errorf("exit %d, config %s, loaded %v", code, f.read(f.config()), f.loaded)
+	}
+}
+
+func TestALaterRunPublishesAServerThatIsNotPublished(t *testing.T) {
+	eachOS(t, func(t *testing.T, f *fixture) {
+		certified := f.tailnet
+		f.tailnet = strings.Replace(f.tailnet, `"CertDomains": ["mac.example.ts.net"]`, `"CertDomains": null`, 1)
+		if code := f.serve(); code != 1 {
+			t.Fatalf("without certificates: exit %d", code)
+		}
+		f.opts.Phone = nil
+		f.tailnet = certified
+		if code := f.run(); code != 0 || len(f.changes()) != 1 {
+			t.Errorf("exit %d, tailscale %q", code, f.changes())
+		}
+		f.served = published
+		if code := f.run(); code != 0 || len(f.changes()) != 0 {
+			t.Errorf("once published: exit %d, tailscale %q", code, f.changes())
+		}
+	})
 }
 
 func TestNoPhoneKeepsAnotherEntryOnThePort(t *testing.T) {

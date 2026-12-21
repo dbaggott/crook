@@ -279,7 +279,7 @@ func setUp(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&opts.Dev, "dev", "", "")
 	hooks, noHooks := fs.Bool("hooks", false, ""), fs.Bool("no-hooks", false, "")
 	phone, noPhone := fs.Bool("phone", false, ""), fs.Bool("no-phone", false, "")
-	// Android apps up to 3.6 tell the operator to run --serve.
+	// The Android app names --serve, which crooks from before --phone take too.
 	fs.BoolVar(phone, "serve", false, "")
 	err := fs.Parse(args)
 	if errors.Is(err, flag.ErrHelp) {
