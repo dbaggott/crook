@@ -740,3 +740,57 @@ func TestNoPhoneKeepsAnotherEntryOnThePort(t *testing.T) {
 		t.Errorf("exit %d, tailscale %q", code, f.changes())
 	}
 }
+
+func TestALaterRunRestartsButDoesNotPublishForAnotherLogin(t *testing.T) {
+	eachOS(t, func(t *testing.T, f *fixture) {
+		f.serve()
+		recorded := f.read(f.config())
+		f.opts.Phone = nil
+		f.loaded = false
+		f.tailnet = strings.NewReplacer("me@example.com", "me@work.com", "mac.example", "mac.work").Replace(f.tailnet)
+		if code := f.run(); code != 1 || !f.loaded || len(f.changes()) != 0 {
+			t.Errorf("exit %d, loaded %v, tailscale %q", code, f.loaded, f.changes())
+		}
+		f.wantStderr(t, "name or login has changed; to use the present ones, run crook setup --phone")
+		if got := f.read(f.config()); got != recorded {
+			t.Errorf("config %s, want %s", got, recorded)
+		}
+	})
+}
+
+func TestALaterRunRestartsTheServerWhileTailscaleIsSignedOut(t *testing.T) {
+	for name, served := range map[string]string{
+		"not published":             "{}",
+		"another entry on the port": `{"TCP": {"8738": {"TCPForward": "127.0.0.1:5432"}}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			eachOS(t, func(t *testing.T, f *fixture) {
+				f.serve()
+				f.opts.Phone = nil
+				f.loaded = false
+				f.served = served
+				f.tailnet = `{"Self": {"UserID": 0}}`
+				if code := f.run(); code != 1 || !f.loaded || len(f.changes()) != 0 {
+					t.Errorf("exit %d, loaded %v, tailscale %q", code, f.loaded, f.changes())
+				}
+				f.wantStderr(t, "TODO: Tailscale gave no login and machine name; sign in to it and run crook setup\n")
+			})
+		})
+	}
+}
+
+func TestNoPhoneWhileTailscaleIsSignedOutAsksToSignIn(t *testing.T) {
+	eachOS(t, func(t *testing.T, f *fixture) {
+		f.serve()
+		f.served = published
+		f.tailnet = `{"Self": {"UserID": 0}}`
+		f.phone(false)
+		if code := f.run(); code != 1 || f.loaded || len(f.changes()) != 0 {
+			t.Errorf("exit %d, loaded %v, tailscale %q", code, f.loaded, f.changes())
+		}
+		f.wantStderr(t, "sign in to it and run crook setup --no-phone")
+		if strings.Contains(f.err.String(), "reset") {
+			t.Error("advised a reset of every entry")
+		}
+	})
+}

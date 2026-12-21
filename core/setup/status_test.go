@@ -116,3 +116,16 @@ func TestStatusSaysWhenALinuxServerStarts(t *testing.T) {
 	f.status()
 	f.wantStdout(t, "it starts when you log in, and stops when you log out")
 }
+
+func TestStatusOfHooksItCannotReadDoesNotSayThereIsNoAgent(t *testing.T) {
+	f := newFixture(t)
+	f.tool("codex")
+	f.write(filepath.Join(f.env.Home, ".codex", "hooks.json"), "{")
+	if code := f.status(); code != 1 {
+		t.Errorf("exit %d", code)
+	}
+	f.wantStdout(t, "could not read Codex's")
+	if strings.Contains(f.out.String(), "no coding agent found") {
+		t.Error("said no coding agent was found")
+	}
+}

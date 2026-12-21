@@ -63,9 +63,9 @@ func serviceManagerFor(goos string) serviceManager {
 }
 
 // setUpServer sets the server up, or takes it down, as the operator answered:
-// now, or in an earlier run. It only restarts one that is installed and
-// published, unless this run was told to set it up, so that it runs the crook
-// on the login PATH as it is now.
+// now, or in an earlier run. Unless this run was told to set it up, one that is
+// installed keeps its recorded access: it is restarted, so that it runs the
+// crook on the login PATH as it is now, and published if it is not.
 func (s *run) setUpServer(ctx context.Context) {
 	mgr := serviceManagerFor(s.OS)
 	installed := mgr != nil && mgr.installed(ctx, s)
@@ -83,8 +83,8 @@ func (s *run) setUpServer(ctx context.Context) {
 		s.todo("the server can't be set up on %s yet", s.OS)
 		return
 	}
-	whole := !installed || s.opts.Phone != nil || s.unpublished(ctx)
-	if whole {
+	record := !installed || s.opts.Phone != nil
+	if record {
 		// So that rerun names it.
 		s.opts.Phone = &want
 	}
@@ -100,13 +100,13 @@ func (s *run) setUpServer(ctx context.Context) {
 	}
 	var ts string
 	var self tailnetSelf
-	if whole {
+	if record {
 		if ts, ok = s.tailscale(); !ok {
 			s.todo("the server needs Tailscale; install it and run %s", s.rerun())
 			return
 		}
 		if self, ok = s.tailnetSelf(ctx, ts); !ok {
-			s.todo("Tailscale gave no login and machine name; sign in to it and run %s", s.rerun())
+			s.todoSignIn()
 			return
 		}
 		path := config.Path(s.Getenv, s.Home)
@@ -124,22 +124,38 @@ func (s *run) setUpServer(ctx context.Context) {
 		return
 	}
 	s.say("the server runs %s", crook)
-	if whole {
+	if record {
 		s.publish(ctx, ts, self)
+	} else {
+		s.republish(ctx)
 	}
 }
 
-// unpublished reports whether Tailscale says that the server's entry is not
-// there. A Tailscale that can't say does not keep an upgrade from restarting
-// the server.
-func (s *run) unpublished(ctx context.Context) bool {
+// republish publishes an installed server that Tailscale says is not
+// published, if this machine still has the login and name recorded for it.
+func (s *run) republish(ctx context.Context) {
 	c, err := config.Read(config.Path(s.Getenv, s.Home))
 	ts, ok := s.tailscale()
 	if err != nil || !ok {
-		return false
+		return
 	}
-	held, err := s.portHolder(ctx, ts, c.Server.Host)
-	return err == nil && held != heldByUs
+	if held, err := s.portHolder(ctx, ts, c.Server.Host); err != nil || held == heldByUs {
+		return
+	}
+	self, ok := s.tailnetSelf(ctx, ts)
+	if !ok {
+		s.todoSignIn()
+		return
+	}
+	if self.login != c.Server.Login || self.host != c.Server.Host {
+		s.todo("the server was not published, as this machine's Tailscale name or login has changed; to use the present ones, run crook setup --phone")
+		return
+	}
+	s.publish(ctx, ts, self)
+}
+
+func (s *run) todoSignIn() {
+	s.todo("Tailscale gave no login and machine name; sign in to it and run %s", s.rerun())
 }
 
 // wantServer is whether the operator wants the server here, and whether that
@@ -198,7 +214,7 @@ func (s *run) takeDownServer(ctx context.Context, mgr serviceManager, installed 
 	if !ok {
 		return
 	}
-	self, _ := s.tailnetSelf(ctx, ts)
+	self, signedIn := s.tailnetSelf(ctx, ts)
 	held, err := s.portHolder(ctx, ts, self.host)
 	if err != nil {
 		s.todo("could not read this machine's tailscale serve entries: %v; run %s", err, s.rerun())
@@ -210,6 +226,11 @@ func (s *run) takeDownServer(ctx context.Context, mgr serviceManager, installed 
 	case free, heldByOther:
 		return
 	case heldUnderOtherName:
+		// Without this machine's name, an entry under it reads as another's.
+		if !signedIn {
+			s.todoSignIn()
+			return
+		}
 		// Tailscale turns off only an entry under the machine's present name,
 		// and closes the port with it, so the entry is first published there.
 		// Without certificates that would wait, as in publish.

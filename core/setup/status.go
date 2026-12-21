@@ -97,10 +97,12 @@ func (r *report) hooks() {
 		return
 	}
 	var in, missing []string
+	unread := false
 	for _, h := range r.hookHosts() {
 		there, current, err := hooksIn(h)
 		switch {
 		case err != nil:
+			unread = true
 			r.problem(name, "could not read %s's: %v", h.title, err)
 		case there && current:
 			in = append(in, h.title)
@@ -117,7 +119,7 @@ func (r *report) hooks() {
 	case len(in) > 0:
 	case len(missing) > 0:
 		r.line(name, "off; crook setup --hooks installs them in %s", strings.Join(missing, ", "))
-	default:
+	case !unread:
 		r.line(name, "no coding agent found here to install them in")
 	}
 }
