@@ -85,8 +85,12 @@ func (s *run) setUpHooks() {
 			s.say("crook's hooks, which tell it what your agents need from you, are not installed; run crook setup --hooks to install them")
 			return
 		}
-		answer := s.Ask(fmt.Sprintf("Install hooks in %s, so that your agents tell crook what they need from you?", strings.Join(titles, ", ")))
-		want = &answer
+		yes, answered := s.Ask(fmt.Sprintf("Install hooks in %s, so that your agents tell crook what they need from you?", strings.Join(titles, ", ")))
+		if !answered {
+			s.say("crook's hooks are not installed, as nothing answered; run crook setup --hooks to install them")
+			return
+		}
+		want = &yes
 	}
 	if c.Hooks == nil || *c.Hooks != *want {
 		if err := config.SetHooks(path, *want); err != nil {
@@ -134,8 +138,7 @@ func (s *run) changeHooks(h hookHost, install bool) {
 	}
 	if err == nil && changed {
 		if err = os.MkdirAll(filepath.Dir(h.file), 0o755); err == nil {
-			// Written in place, which follows a symlink and keeps the mode.
-			err = os.WriteFile(h.file, data, 0o644)
+			err = replaceFile(h.file, data)
 		}
 	}
 	switch {
@@ -155,16 +158,16 @@ func (s *run) changeHooks(h hookHost, install bool) {
 const hookTimeout = 10
 
 // command is what h's hooks run. It names no folder, so it survives an
-// upgrade and a settings file shared between machines. The shell a harness runs
-// it in can have a process group of its own, so crook takes its place: crook
-// knows the agent's terminal by the group of the process that ran it
-// (writer.HarnessGroup), which is then the harness.
-func (h hookHost) command() string { return "exec crook hook " + h.Name }
+// upgrade and a settings file shared between machines. $PPID is the harness,
+// whose shell this runs in and by whose process group crook knows the agent's
+// terminal. A crook from before `crook hook` exits 2 on it, which a harness
+// takes as a refusal of the prompt or of the turn's end.
+func (h hookHost) command() string { return "crook hook " + h.Name + ` "$PPID" || true` }
 
 // owns reports whether command is one crook installed for h, by whatever path
 // it names crook.
 func (h hookHost) owns(command string) bool {
-	words := strings.Fields(strings.TrimPrefix(command, "exec "))
+	words := strings.Fields(command)
 	return len(words) >= 3 && filepath.Base(words[0]) == "crook" && words[1] == "hook" && words[2] == h.Name
 }
 

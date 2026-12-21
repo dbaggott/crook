@@ -174,7 +174,7 @@ func TestUsage(t *testing.T) {
 // A harness takes a hook's exit 2 as a refusal of the prompt or of the turn's
 // end.
 func TestHookExitsZeroWhateverItIsGiven(t *testing.T) {
-	for _, args := range [][]string{{"hook"}, {"hook", "nope"}, {"hook", "claude"}, {"hook", "claude", "x"}, {"hook", "--bogus"}} {
+	for _, args := range [][]string{{"hook"}, {"hook", "nope"}, {"hook", "claude"}, {"hook", "claude", "x"}, {"hook", "claude", "1", "x"}, {"hook", "--bogus"}} {
 		if code, out, _ := runCmd(t, &stubHC{}, args...); code != 0 || out != "" {
 			t.Errorf("%q: exit %d, printed %q", args, code, out)
 		}

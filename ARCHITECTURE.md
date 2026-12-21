@@ -146,7 +146,7 @@ that writes the contract gets the same cards.
   the turn asks of the operator, an empty list included, and for a merge, which
   commit the operator should merge. Each write carries the pid it was written
   for. It may also write a prompt's questions in the label, before its harness
-  shows them. The reference writer is `crook hook <harness>` (`core/writer/`),
+  shows them. The reference writer is `crook hook` (`core/writer/`),
   which a harness runs at its hooks. It ships in the `crook` binary, as the
   server does, and is not the core: it uses the label's types and Herdr's
   client, and nothing in the card decision, the buttons or the effects imports

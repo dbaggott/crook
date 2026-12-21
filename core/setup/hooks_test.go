@@ -2,7 +2,11 @@ package setup
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -30,9 +34,9 @@ func newHooksFixture(t *testing.T) (f *fixture, files map[string]string) {
 // answers has setup ask, and records the questions.
 func (f *fixture) answers(yes bool) *[]string {
 	asked := &[]string{}
-	f.env.Ask = func(q string) bool {
+	f.env.Ask = func(q string) (bool, bool) {
 		*asked = append(*asked, q)
-		return yes
+		return yes, true
 	}
 	return asked
 }
@@ -67,11 +71,11 @@ func wantJSON(t *testing.T, got, want string) {
 }
 
 const claudeHooks = `{"hooks": {
-  "SessionStart": [{"hooks": [{"type": "command", "command": "exec crook hook claude", "timeout": 10}]}],
-  "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "exec crook hook claude", "timeout": 10}]}],
-  "Stop": [{"hooks": [{"type": "command", "command": "exec crook hook claude", "timeout": 10}]}],
-  "StopFailure": [{"hooks": [{"type": "command", "command": "exec crook hook claude", "timeout": 10}]}],
-  "PreToolUse": [{"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "exec crook hook claude", "timeout": 10}]}]
+  "SessionStart": [{"hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 10}]}],
+  "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 10}]}],
+  "Stop": [{"hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 10}]}],
+  "StopFailure": [{"hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 10}]}],
+  "PreToolUse": [{"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 10}]}]
 }}`
 
 func TestYesInstallsEachHarnessesHooksAndIsNotAskedAgain(t *testing.T) {
@@ -85,14 +89,14 @@ func TestYesInstallsEachHarnessesHooksAndIsNotAskedAgain(t *testing.T) {
 	}
 	wantJSON(t, f.read(files["claude"]), claudeHooks)
 	wantJSON(t, f.read(files["codex"]), `{"hooks": {
-	  "SessionStart": [{"hooks": [{"type": "command", "command": "exec crook hook codex", "timeout": 10}]}],
-	  "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "exec crook hook codex", "timeout": 10}]}],
-	  "Stop": [{"hooks": [{"type": "command", "command": "exec crook hook codex", "timeout": 10}]}]
+	  "SessionStart": [{"hooks": [{"type": "command", "command": "crook hook codex \"$PPID\" || true", "timeout": 10}]}],
+	  "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "crook hook codex \"$PPID\" || true", "timeout": 10}]}],
+	  "Stop": [{"hooks": [{"type": "command", "command": "crook hook codex \"$PPID\" || true", "timeout": 10}]}]
 	}}`)
 	wantJSON(t, f.read(files["agy"]), `{"crook": {
-	  "SessionStart": [{"type": "command", "command": "exec crook hook agy", "timeout": 10}],
-	  "PreInvocation": [{"type": "command", "command": "exec crook hook agy", "timeout": 10}],
-	  "Stop": [{"type": "command", "command": "exec crook hook agy", "timeout": 10}]
+	  "SessionStart": [{"type": "command", "command": "crook hook agy \"$PPID\" || true", "timeout": 10}],
+	  "PreInvocation": [{"type": "command", "command": "crook hook agy \"$PPID\" || true", "timeout": 10}],
+	  "Stop": [{"type": "command", "command": "crook hook agy \"$PPID\" || true", "timeout": 10}]
 	}}`)
 	f.wantStdout(t, "/hooks")
 
@@ -153,6 +157,57 @@ func TestWhereSetupCannotAskItInstallsNothing(t *testing.T) {
 	}
 	if exists(f.config()) {
 		t.Errorf("recorded an answer: %s", f.read(f.config()))
+	}
+}
+
+// The end of its input is not a no, which would keep setup from asking again.
+func TestNoAnswerIsNotRecorded(t *testing.T) {
+	f, files := newHooksFixture(t)
+	f.env.Ask = TerminalAsk(strings.NewReader(""), io.Discard)
+	if code := f.run(); code != 0 {
+		t.Fatalf("exit %d: %s", code, f.err.String())
+	}
+	f.wantStdout(t, "crook setup --hooks")
+	if exists(f.config()) || exists(files["claude"]) {
+		t.Error("took no answer for an answer")
+	}
+}
+
+// The command gives crook the harness's pid, and no exit but 0 whatever crook
+// is there, since a harness takes 2 as a refusal.
+func TestTheInstalledCommand(t *testing.T) {
+	bin := t.TempDir()
+	crook := "#!/bin/sh\necho \"$*\"\nexit 2\n"
+	if err := os.WriteFile(filepath.Join(bin, "crook"), []byte(crook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range writer.Harnesses {
+		cmd := exec.Command("sh", "-c", hookHost{Harness: h}.command())
+		cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"))
+		out, err := cmd.Output()
+		if want := fmt.Sprintf("hook %s %d\n", h.Name, os.Getpid()); err != nil || string(out) != want {
+			t.Errorf("printed %q, %v, want %q", out, err, want)
+		}
+	}
+}
+
+func TestAChangedFileKeepsItsLinkAndItsMode(t *testing.T) {
+	f, files := newHooksFixture(t)
+	real := filepath.Join(t.TempDir(), "dotfiles.json")
+	f.write(real, `{"model": "m"}`)
+	if err := errors.Join(os.Chmod(real, 0o600), os.MkdirAll(filepath.Dir(files["claude"]), 0o755), os.Symlink(real, files["claude"])); err != nil {
+		t.Fatal(err)
+	}
+	f.runWith(true)
+	if !strings.Contains(f.read(real), "crook hook claude") {
+		t.Errorf("the link's file has %s", f.read(real))
+	}
+	link, err := os.Lstat(files["claude"])
+	if err != nil || link.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the link is gone: %v, %v", link, err)
+	}
+	if fi, err := os.Stat(real); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v, %v, want 0600", fi.Mode(), err)
 	}
 }
 
@@ -274,7 +329,7 @@ func TestAnOlderEntryIsUpdatedInItsPlace(t *testing.T) {
 	  "SessionEnd": [{"hooks": [{"type": "command", "command": "crook hook codex"}]}]
 	}}`)
 	f.runWith(true)
-	const own = `{"hooks": [{"type": "command", "command": "exec crook hook codex", "timeout": 10}]}`
+	const own = `{"hooks": [{"type": "command", "command": "crook hook codex \"$PPID\" || true", "timeout": 10}]}`
 	wantJSON(t, f.read(files["codex"]), `{"hooks": {
 	  "Stop": [`+own+`, {"hooks": [{"type": "command", "command": "mine"}]}],
 	  "SessionStart": [`+own+`], "UserPromptSubmit": [`+own+`]

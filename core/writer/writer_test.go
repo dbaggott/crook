@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -100,8 +99,8 @@ func (f *fakeHC) runIn(t *testing.T, group int, harness, input string) string {
 	var out bytes.Buffer
 	Main(context.Background(), Env{
 		In: strings.NewReader(input), Out: &out, Err: io.Discard,
-		Herdr: herdr.Client{Runner: f}, Group: group, Settle: f.settle, Now: func() time.Time { return time.UnixMilli(written) },
-	}, []string{harness})
+		Herdr: herdr.Client{Runner: f}, Group: func(int) int { return group }, Settle: f.settle, Now: func() time.Time { return time.UnixMilli(written) },
+	}, []string{harness, "1"})
 	return out.String()
 }
 
@@ -431,7 +430,7 @@ func TestInputThatCannotBeReadDoesNothing(t *testing.T) {
 // A panic would exit 2, with which a harness refuses the prompt or keeps the
 // turn going.
 func TestAPanicDoesNotLeaveTheHook(t *testing.T) {
-	Main(context.Background(), Env{In: strings.NewReader(`{"hook_event_name":"UserPromptSubmit"}`), Out: io.Discard, Err: io.Discard, Group: group}, []string{"claude"})
+	Main(context.Background(), Env{In: strings.NewReader(`{"hook_event_name":"UserPromptSubmit"}`), Out: io.Discard, Err: io.Discard}, []string{"claude", "1"})
 }
 
 func TestAFailingHerdrWritesNothing(t *testing.T) {
@@ -516,22 +515,22 @@ func TestOnlyAHarnessInHerdrWaits(t *testing.T) {
 	}
 }
 
-// The hook's group is that of the process that ran it, whether or not that
-// process leads it.
-func TestHarnessGroup(t *testing.T) {
-	if os.Getenv("CROOK_PRINT_GROUP") != "" {
-		fmt.Println(HarnessGroup())
-		os.Exit(0)
-	}
-	cmd := exec.Command("sh", "-c", `sh -c '"$0" -test.run=TestHarnessGroup; exit $?' "$0"; exit $?`, os.Args[0])
-	cmd.Env = append(os.Environ(), "CROOK_PRINT_GROUP=1")
+func TestProcessGroup(t *testing.T) {
+	cmd := exec.Command("sleep", "60")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	out, err := cmd.Output()
-	if err != nil {
+	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.TrimSpace(string(out)); got != strconv.Itoa(cmd.Process.Pid) {
-		t.Errorf("group %s, want %d", got, cmd.Process.Pid)
+	pid := cmd.Process.Pid
+	if got := ProcessGroup(pid); got != pid {
+		t.Errorf("group %d, want %d", got, pid)
+	}
+	cmd.Process.Kill()
+	cmd.Wait()
+	for _, pid := range []int{pid, 0, -1} {
+		if got := ProcessGroup(pid); got != 0 {
+			t.Errorf("%d's group is %d, want none", pid, got)
+		}
 	}
 }
 

@@ -11,8 +11,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"slices"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -34,8 +34,8 @@ type Env struct {
 	In       io.Reader
 	Out, Err io.Writer
 	Herdr    herdr.Client
-	// Group is the process group of the harness that ran the hook.
-	Group int
+	// Group is a process's group, or 0 when it has none.
+	Group func(pid int) int
 	// Settle is how long a session's start waits for Herdr to know that the
 	// harness runs in one of its terminals.
 	Settle time.Duration
@@ -51,19 +51,19 @@ func Settle(getenv func(string) string) time.Duration {
 	return time.Second
 }
 
-// HarnessGroup is the process group of the process that ran this one, or 0
-// when it cannot be told. That process is the harness only where the hook's
-// command replaces the shell it runs in, as the one `crook setup` installs
-// does.
-func HarnessGroup() int {
-	group, err := syscall.Getpgid(os.Getppid())
+// ProcessGroup is Env's Group on a real run.
+func ProcessGroup(pid int) int {
+	if pid <= 0 {
+		return 0
+	}
+	group, err := syscall.Getpgid(pid)
 	if err != nil {
 		return 0
 	}
 	return group
 }
 
-// Main runs one hook of the harness args names. It has no exit code to
+// Main runs one hook of the harness args names, by its name and its pid. It has no exit code to
 // return, and no panic leaves it: to a harness, a hook's failure can mean that
 // the turn may not end, or the prompt not be taken.
 func Main(ctx context.Context, env Env, args []string) {
@@ -78,8 +78,8 @@ func Main(ctx context.Context, env Env, args []string) {
 }
 
 func hook(ctx context.Context, env Env, args []string) error {
-	if len(args) != 1 {
-		return errors.New("want the name of one harness")
+	if len(args) != 2 {
+		return errors.New("want a harness's name and its pid")
 	}
 	i := slices.IndexFunc(Harnesses, func(h Harness) bool { return h.Name == args[0] })
 	if i < 0 {
@@ -102,7 +102,11 @@ func hook(ctx context.Context, env Env, args []string) error {
 	if e.moment == noMoment {
 		return nil
 	}
-	return write(ctx, env, e)
+	pid, err := strconv.Atoi(args[1])
+	if err != nil {
+		return err
+	}
+	return write(ctx, env, env.Group(pid), e)
 }
 
 // settlePoll is how often a session's start looks for its terminal.
@@ -110,20 +114,20 @@ const settlePoll = 50 * time.Millisecond
 
 // write writes e's label on the agent's terminal, or nothing where the agent
 // runs in none.
-func write(ctx context.Context, env Env, e event) error {
-	t, ok, err := terminalOf(ctx, env.Herdr, env.Group)
+func write(ctx context.Context, env Env, group int, e event) error {
+	t, ok, err := terminalOf(ctx, env.Herdr, group)
 	if e.moment == sessionStarted {
 		// Herdr learns which process a terminal runs a moment after it
 		// starts (0.2 s, observed), and a harness's first hook can be sooner.
 		for deadline := time.Now().Add(env.Settle); !ok && time.Now().Before(deadline); {
 			time.Sleep(settlePoll)
-			t, ok, err = terminalOf(ctx, env.Herdr, env.Group)
+			t, ok, err = terminalOf(ctx, env.Herdr, group)
 		}
 	}
 	if err != nil || !ok {
 		return err
 	}
-	value, err := encode(next(current(t.Labels[inbox.LabelKey]), e, env.Group, env.Now()))
+	value, err := encode(next(current(t.Labels[inbox.LabelKey]), e, group, env.Now()))
 	if err != nil {
 		return err
 	}

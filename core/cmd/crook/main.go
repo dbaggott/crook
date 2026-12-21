@@ -5,7 +5,7 @@
 //	crook act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]...
 //	crook serve
 //	crook setup [--layout <name>] [--dev <dir>] [--serve] [--hooks | --no-hooks]
-//	crook hook <harness>
+//	crook hook <harness> <pid>
 //	crook notify post --group <group> --title <title> --message <message> [--execute <command>]
 //	crook notify remove <group>
 //	crook notify list
@@ -51,7 +51,7 @@ const usage = `usage:
   crook act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]...
   crook serve
   crook setup [--layout <name>] [--dev <dir>] [--serve] [--hooks | --no-hooks]
-  crook hook <harness>
+  crook hook <harness> <pid>
   crook notify post --group <group> --title <title> --message <message> [--execute <command>]
   crook notify remove <group>
   crook notify list
@@ -92,7 +92,7 @@ func run(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.
 	case "hook":
 		writer.Main(ctx, writer.Env{
 			In: os.Stdin, Out: stdout, Err: stderr,
-			Herdr: herdr.Client{Runner: herdr.ExecRunner{}}, Group: writer.HarnessGroup(),
+			Herdr: herdr.Client{Runner: herdr.ExecRunner{}}, Group: writer.ProcessGroup,
 			Settle: writer.Settle(os.Getenv), Now: time.Now,
 		}, args[1:])
 		return 0
