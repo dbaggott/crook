@@ -8,20 +8,22 @@ const loadTimeout = 10_000
 
 const spoken = (m) => m.type === "user" || m.type === "assistant"
 
-// stateOf is the state of session id, null for a new one, whose transcript is
-// messages, or undefined when that could not be loaded. The operator has undone
-// the messages from the one with the id undone.
+// stateOf is the state of session id, null for a new one, whose transcript ends
+// on messages, or is not known when they are undefined. whole is whether they
+// are all of it, and the operator has undone those from the one with the id
+// undone. It is undefined when messages do not go back far enough to tell.
 //
 // It is the last turn's: input is what to tell `crook hook`, and end the id of
 // the idle message that OpenCode ends a turn with, absent while the turn goes
 // on. What runs without a user's or an agent's message, such as a compaction,
 // is no turn.
-export function stateOf(id, messages, undone) {
+export function stateOf(id, messages, { undone, whole = false } = {}) {
   if (!messages) return { id, input: { moment: "turn-start" } }
-  const cut = messages.findIndex((m) => m.id === undone)
+  const cut = undone === undefined ? -1 : messages.findIndex((m) => m.id === undone)
+  if (undone !== undefined && cut < 0 && !whole) return undefined
   const seen = cut < 0 ? messages : messages.slice(0, cut)
   const last = seen.findLastIndex(spoken)
-  if (last < 0) return { id, input: { moment: "session-start" } }
+  if (last < 0) return whole ? { id, input: { moment: "session-start" } } : undefined
   const idle = seen.slice(last).find((m) => m.type === "idle")
   if (!idle) return { id, input: { moment: "turn-start" } }
 
@@ -87,4 +89,19 @@ export function loading(transcript, told, timeout = loadTimeout) {
     () => done(true),
     () => done(false),
   )
+}
+
+// readBack reads a transcript from its end, a page at a time, until enough
+// says that the messages read are. page resolves to the page at a cursor,
+// newest message first, and the first page has none. whole is whether it read
+// the transcript to its start.
+export async function readBack(page, enough) {
+  let messages = []
+  let cursor
+  do {
+    const { data, cursor: at } = await page(cursor)
+    messages = [...data.toReversed(), ...messages]
+    cursor = at.next ?? undefined
+  } while (cursor && !enough(messages))
+  return { messages, whole: !cursor }
 }

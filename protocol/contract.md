@@ -47,9 +47,8 @@ turn.
   previous session's asks. A resumed or compacted session writes nothing then,
   since its turn may still be running.
 - **When the terminal moves to another session whose state the writer knows**,
-  write that state under the next turn number: a turn started when one is
-  running or ended with nothing declared, the last turn's end with its asks, or
-  a new session's start.
+  write that state: a turn started when one is running or ended with nothing
+  declared, the last turn's end with its asks, or a new session's start.
 - **Just before the harness shows a prompt of questions**, write the label as
   it stands with that prompt as its `prompt`, so that the label always holds
   the turn's last prompt. When the label is not valid or has another `pid`, no

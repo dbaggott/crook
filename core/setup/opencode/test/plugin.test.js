@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { EventEmitter } from "node:events"
 import { test } from "node:test"
-import { loading, reporter, stateOf } from "../follow.js"
+import { loading, readBack, reporter, stateOf } from "../follow.js"
 import { hookRunner } from "../hook.js"
 import { instruct } from "../server.js"
 
@@ -20,7 +20,7 @@ const fresh = { moment: "session-start" }
 const ended = (message) => ({ moment: "turn-end", message })
 
 const compaction = () => ({ id: `c${++ids}`, type: "compaction" })
-const inputOf = (messages, undone) => stateOf("s1", messages, undone).input
+const inputOf = (messages, undone) => stateOf("s1", messages, { undone, whole: true })?.input
 
 test("a session's state is its last turn's", () => {
   const first = [user(), said("One."), idle()]
@@ -52,6 +52,35 @@ test("what the operator undid is not in the state", () => {
   assert.deepEqual(inputOf(messages, messages[0].id), fresh)
 })
 
+// OpenCode's page of the newest 20, of a transcript that the state needs more of.
+test("a state that the loaded messages do not hold is not told from them", () => {
+  const asked = [user(), said("**Your move:** which?"), idle()]
+  const undone = user()
+  const long = [...asked, undone, ...Array.from({ length: 24 }, () => said("Step.")), said("**Your move:** undone?"), idle()]
+  const shells = [...asked, ...Array.from({ length: 20 }, () => ({ id: `s${++ids}`, type: "shell" }))]
+  for (const [name, messages, options] of [
+    ["an undone turn longer than the page", long, { undone: undone.id }],
+    ["a page with no turn in it", shells, {}],
+    ["an undo at the page's start", [...asked, undone, ...long.slice(-19)], { undone: undone.id }],
+  ]) {
+    assert.equal(stateOf("s1", messages.slice(-20), options), undefined, name)
+    assert.deepEqual(stateOf("s1", messages, options).input, ended("**Your move:** which?"), name)
+  }
+})
+
+test("older messages are read a page at a time, only as far back as needed", async () => {
+  const all = [1, 2, 3, 4, 5]
+  const cursors = []
+  const page = async (cursor) => {
+    cursors.push(cursor)
+    const end = cursor ?? all.length
+    return { data: all.slice(Math.max(0, end - 2), end).reverse(), cursor: { next: end > 2 ? end - 2 : null } }
+  }
+  assert.deepEqual(await readBack(page, (m) => m.includes(3)), { messages: [2, 3, 4, 5], whole: false })
+  assert.deepEqual(cursors.splice(0), [undefined, 3])
+  assert.deepEqual(await readBack(page, () => false), { messages: all, whole: true })
+})
+
 // The inputs that a reporter sends for states, each reported before the next.
 async function sentFor(...states) {
   const sent = []
@@ -67,7 +96,7 @@ test("each turn is reported once at its start and once at its end", async () => 
   const one = [user(), said("Done."), idle()]
   const two = [...one, user(), said("Done."), idle()]
   const sent = await sentFor(
-    stateOf(null, []),
+    stateOf(null, [], { whole: true }),
     ...[one.slice(0, 1), one.slice(0, 2), one, one, two.slice(0, 4), two, two].map((m) => stateOf("s1", m)),
   )
   assert.deepEqual(sent, [fresh, started, ended("Done."), started, ended("Done.")])
@@ -92,7 +121,7 @@ test("loading a session's older messages, or compacting it, reports nothing", as
 
 test("another session, or none, is reported, and so is going back", async () => {
   const asked = stateOf("s1", [user(), said("**Your move:** which?"), idle()])
-  const sent = await sentFor(asked, stateOf(null, []), asked, stateOf("s2", [user()]), stateOf("s3", [user()]))
+  const sent = await sentFor(asked, stateOf(null, [], { whole: true }), asked, stateOf("s2", [user()]), stateOf("s3", [user()]))
   assert.deepEqual(sent, [asked.input, fresh, asked.input, started, started])
 })
 
@@ -113,7 +142,7 @@ test("a stopped reporter reports nothing more", async () => {
   const sent = []
   const reports = reporter(async (input) => void sent.push(input))
   reports.stop()
-  reports.report(stateOf(null, []))
+  reports.report(stateOf(null, [], { whole: true }))
   await settled()
   assert.deepEqual(sent, [])
 })
