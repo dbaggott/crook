@@ -49,8 +49,7 @@ func (s *run) hookHosts() []hookHost {
 		// Antigravity's file is keyed by a name for each set of hooks.
 		"agy": {title: "Antigravity CLI", home: filepath.Join(gemini, "antigravity-cli"),
 			file: filepath.Join(gemini, "config", "hooks.json"), key: "crook", flat: true},
-		"opencode": {title: "OpenCode", home: openCode, plugin: filepath.Join(openCode, "plugins", "crook"),
-			note: "OpenCode windows already open may need starting again to load it"},
+		"opencode": {title: "OpenCode", home: openCode, plugin: filepath.Join(openCode, "plugins", "crook")},
 	}
 	var hosts []hookHost
 	for _, h := range writer.Harnesses {

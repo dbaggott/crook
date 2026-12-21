@@ -27,7 +27,6 @@ func (s *run) changePlugin(h hookHost, install bool) {
 		s.say("took crook's plugin for %s out of %s", h.title, h.plugin)
 	case changed:
 		s.say("installed crook's plugin for %s in %s", h.title, h.plugin)
-		s.say("%s", h.note)
 	}
 }
 
