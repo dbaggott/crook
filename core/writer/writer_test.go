@@ -209,7 +209,7 @@ type driver struct {
 	start   string
 	session func(source string) string
 	end     func(t *testing.T, message string) string
-	// dispatched is input as a subagent's hook has it.
+	// dispatched is input as a subagent's hook has it, or nil where none runs.
 	dispatched func(t *testing.T, input string) string
 	// silentEnd is whether a turn's end with no final message writes nothing.
 	silentEnd bool
@@ -258,6 +258,20 @@ func drivers(t *testing.T) []driver {
 			},
 			silentEnd: true,
 			told:      asJSON(t, map[string]any{"injectSteps": []any{map[string]any{"systemMessage": map[string]any{"systemMessage": instruction}}}}),
+		},
+		{
+			name:  "opencode",
+			start: `{"moment":"turn-start"}`,
+			session: func(source string) string {
+				if source == "startup" || source == "clear" {
+					return `{"moment":"session-start","instruct":true}`
+				}
+				return `{"instruct":true}`
+			},
+			end: func(t *testing.T, message string) string {
+				return asJSON(t, map[string]any{"moment": "turn-end", "message": message})
+			},
+			silentEnd: true, told: instruction, sources: true,
 		},
 	}
 }
@@ -429,6 +443,9 @@ func TestTheInstructionsDoneLineIsADoneAsk(t *testing.T) {
 
 func TestASubagentsHooksDoNothing(t *testing.T) {
 	eachHarness(t, func(t *testing.T, d driver) {
+		if d.dispatched == nil {
+			t.Skip("crook's own plugin runs no hook for a subagent")
+		}
 		for _, input := range []string{d.start, d.session("startup"), d.end(t, "**Your move:** merge.")} {
 			f := newHC(at(5, false))
 			if out := f.run(t, d.name, d.dispatched(t, input)); out != "" {
@@ -530,6 +547,27 @@ func TestASessionsStartWaitsForHerdrToKnowItsTerminal(t *testing.T) {
 	f.wantNothing(t)
 	if f.lists != 1 {
 		t.Errorf("a turn's start looked %d times", f.lists)
+	}
+}
+
+// OpenCode's plugin reports a session its window opens on, or moves to, which
+// may have had turns.
+func TestOpenCodesFirstReportCanBeOfAnyMoment(t *testing.T) {
+	for _, input := range []string{`{"moment":"turn-start"}`, `{"moment":"turn-end","message":"Ran it."}`} {
+		f := newHC("")
+		f.late, f.settle = 2, 10*time.Second
+		f.run(t, "opencode", input)
+		if l := f.written(t); l.Turn != 1 {
+			t.Errorf("%s wrote %+v", input, l)
+		}
+	}
+}
+
+func TestAnOpenCodeTurnThatNamesNoActionTakesAnotherSessionsAsksAway(t *testing.T) {
+	f := newHC(at(5, true))
+	f.run(t, "opencode", `{"moment":"turn-end","message":"**Your move:**"}`)
+	if l := f.written(t); l.Turn != 6 || l.Ended || len(l.Asks) != 0 {
+		t.Errorf("wrote %+v, want turn 6 started", l)
 	}
 }
 

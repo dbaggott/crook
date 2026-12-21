@@ -24,6 +24,9 @@ type hookHost struct {
 	title string
 	// home is the harness's own folder, there once it has run.
 	home string
+	// plugin is the folder crook's own plugin goes in, in a harness that takes
+	// one in place of hooks in a file; the fields below are then empty.
+	plugin string
 	// file holds the hooks, in the object at its key key.
 	file, key string
 	// flat is whether an event lists its handlers themselves, rather than
@@ -38,6 +41,7 @@ func (s *run) hookHosts() []hookHost {
 	claude := s.getenv("CLAUDE_CONFIG_DIR", filepath.Join(s.Home, ".claude"))
 	codex := s.getenv("CODEX_HOME", filepath.Join(s.Home, ".codex"))
 	gemini := filepath.Join(s.Home, ".gemini")
+	openCode := s.getenv("OPENCODE_CONFIG_DIR", filepath.Join(s.getenv("XDG_CONFIG_HOME", filepath.Join(s.Home, ".config")), "opencode"))
 	places := map[string]hookHost{
 		"claude": {title: "Claude Code", home: claude, file: filepath.Join(claude, "settings.json"), key: "hooks"},
 		"codex": {title: "Codex", home: codex, file: filepath.Join(codex, "hooks.json"), key: "hooks",
@@ -45,6 +49,7 @@ func (s *run) hookHosts() []hookHost {
 		// Antigravity's file is keyed by a name for each set of hooks.
 		"agy": {title: "Antigravity CLI", home: filepath.Join(gemini, "antigravity-cli"),
 			file: filepath.Join(gemini, "config", "hooks.json"), key: "crook", flat: true},
+		"opencode": {title: "OpenCode", home: openCode, plugin: filepath.Join(openCode, "plugins", "crook")},
 	}
 	var hosts []hookHost
 	for _, h := range writer.Harnesses {
@@ -123,8 +128,12 @@ func (s *run) harnessHere(h hookHost) bool {
 	return err == nil && fi.IsDir()
 }
 
-// changeHooks makes h's file have crook's hooks, or none of them.
+// changeHooks makes h have crook's hooks, or none of them.
 func (s *run) changeHooks(h hookHost, install bool) {
+	if h.plugin != "" {
+		s.changePlugin(h, install)
+		return
+	}
 	data, err := os.ReadFile(h.file)
 	if errors.Is(err, fs.ErrNotExist) {
 		if !install {

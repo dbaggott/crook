@@ -84,7 +84,7 @@ func TestYesInstallsEachHarnessesHooksAndIsNotAskedAgain(t *testing.T) {
 	if code := f.run(); code != 0 {
 		t.Fatalf("exit %d: %s", code, f.err.String())
 	}
-	if len(*asked) != 1 || !strings.Contains((*asked)[0], "Claude Code, Codex, Antigravity CLI") {
+	if len(*asked) != 1 || !strings.Contains((*asked)[0], "Claude Code, Codex, Antigravity CLI, OpenCode") {
 		t.Errorf("asked %q", *asked)
 	}
 	wantJSON(t, f.read(files["claude"]), claudeHooks)
@@ -391,7 +391,7 @@ func TestOnlyTheHarnessesHereGetHooks(t *testing.T) {
 func TestEveryHarnessHasAPlaceForItsHooks(t *testing.T) {
 	f := newFixture(t)
 	for _, h := range (&run{Env: f.env}).hookHosts() {
-		if h.title == "" || h.file == "" || h.key == "" || h.home == "" {
+		if h.title == "" || h.home == "" || (h.plugin == "") != (h.file != "" && h.key != "" && len(h.Hooks) > 0) {
 			t.Errorf("%s has %+v", h.Name, h)
 		}
 		if h.flat && slices.ContainsFunc(h.Hooks, func(k writer.Hook) bool { return k.Tool != "" }) {

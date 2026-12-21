@@ -115,7 +115,7 @@ how it is doing, and the operator can uncover the cards at once.
 | Android app | Its machines, their last lists, its snoozes, each with its card, what the operator did not get through, each machine's last presence, the time of each machine's newest card event newer than its list, and the machines removed that have yet to drop the phone, in its saved file; its settings (theme, how each category of card notifies and with which sound, each machine's own of those, what a swipe each way does, how long a swiped or notification snooze lasts, and whether to keep quiet while someone is at a Mac, and after how long without input they count as away), in a file of their own; its key pair and id; each notification keeps its own card, the time of its event, and whether it was posted quietly |
 
 **What the agents are given**, by crook's own writer, in each harness whose
-hooks `crook setup` installed: at a session's start, the instruction to end
+hooks, or plugin, `crook setup` installed: at a session's start, the instruction to end
 each turn on a closing line, which says what the turn asks of the operator
 ([`protocol/closing-line.md`](protocol/closing-line.md)), outside Herdr too
 unless crook's config says otherwise; at each turn's start
@@ -560,10 +560,18 @@ the definition by the app that the agent's status names.
   code holds the turn numbers, the closing line's grammar, the terminal lookup
   and the write. Where the harness takes its hooks from is setup's
   (`core/setup/hooks.go`).
+- **OpenCode runs its hooks in no process of the agent's terminal**, so crook
+  has a plugin in each of its windows (`core/setup/opencode/`) that runs `crook
+  hook` for the root session the window shows. One function reads the session's
+  state from its transcript, whatever changed it: a turn, an undo, or the
+  operator's move to another session. It decides nothing about asks or the
+  label. The plugin's
+  part in OpenCode's shared server only gives the agents the instruction, which
+  needs no terminal and must be in a session's first request.
 - **Adding a harness** to the core takes a definition, whose picker reader is
   tested against screens recorded from it, and its entry in the function that
   chooses one. Adding it to the writer takes a definition there, tested on hook
-  input recorded from it, and its hooks file in setup. The surfaces know no
+  input recorded from it, and its hooks file, or plugin, in setup. The surfaces know no
   harness.
 
 ## Principles

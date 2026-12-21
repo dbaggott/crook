@@ -16,7 +16,8 @@ import (
 type Harness struct {
 	// Name is the harness's command, which `crook hook` takes.
 	Name string
-	// Hooks are the hooks that run `crook hook <Name>`.
+	// Hooks are the hooks that run `crook hook <Name>`: none in a harness where
+	// a plugin of crook's own runs it.
 	Hooks []Hook
 	// read is what the hook event input asks for.
 	read func(input []byte) (event, error)
@@ -34,7 +35,7 @@ type Hook struct {
 }
 
 // Harnesses are the harnesses crook writes the label for.
-var Harnesses = []Harness{claudeCode, codex, antigravity}
+var Harnesses = []Harness{claudeCode, codex, antigravity, openCode}
 
 // moment is what a hook event says of the agent's turn.
 type moment int
@@ -58,6 +59,8 @@ type event struct {
 	asks []inbox.LabelAsk
 	// prompt is the one about to be shown.
 	prompt *inbox.Prompt
+	// settle is whether Herdr may not know the agent's terminal yet.
+	settle bool
 	// instruct is whether the agent is to be told how to end a turn.
 	instruct bool
 }
@@ -262,4 +265,46 @@ func lastResponse(path string) (string, error) {
 		return "", nil
 	}
 	return step.Content, nil
+}
+
+// openCodeInput is what crook's own plugin for OpenCode sends
+// (core/setup/opencode), which reports only the root session a window shows.
+type openCodeInput struct {
+	// Moment is turn-start, turn-end or session-start, or empty.
+	Moment string `json:"moment"`
+	// Message is the final message of a turn that ended.
+	Message string `json:"message"`
+	// Instruct asks for the instruction, which the plugin's part in OpenCode's
+	// server gives each root session.
+	Instruct bool `json:"instruct"`
+}
+
+var openCode = Harness{
+	Name:     "opencode",
+	instruct: plainText,
+	read: func(input []byte) (event, error) {
+		var in openCodeInput
+		if err := json.Unmarshal(input, &in); err != nil {
+			return event{}, err
+		}
+		e := event{}
+		switch in.Moment {
+		case "turn-start":
+			e.moment = turnStarted
+		case "turn-end":
+			if in.Message == "" {
+				break
+			}
+			e = endedOn(in.Message)
+			if e.moment == noMoment {
+				// The label may be another session's, so it can't be left as it is.
+				e.moment = turnStarted
+			}
+		case "session-start":
+			e.moment = sessionStarted
+		}
+		// A window can open on a session with turns.
+		e.settle, e.instruct = true, in.Instruct
+		return e, nil
+	},
 }
