@@ -499,6 +499,48 @@ class NotificationsTest {
         Event(PROTOCOL_VERSION, host, ++time, Event.PRESENCE, present = present, presentUntilMs = if (present) clock + 30 * MINUTE else null, lastInputAtMs = input, locked = locked),
     )
 
+    /** A card event of [card] carrying a report of its machine: present for 30 minutes, or away. */
+    private fun carrying(card: Item, present: Boolean, locked: Boolean? = null): Event {
+        val report = PresenceEntry(present, if (present) clock + 30 * MINUTE else null, clock, locked, observedAtMs = ++time)
+        return Event(PROTOCOL_VERSION, HOST, ++time, Event.CARD, card, presence = listOf(report))
+    }
+
+    @Test
+    fun `a card that says someone is at its machine posts quietly, though the machine was last known away`() {
+        presenceOn(HOST) { inbox ->
+            presence(inbox, false, clock - 20 * MINUTE)
+            take(inbox, carrying(card("w1"), present = true))
+            assertTrue(shown().quiet)
+            assertFalse(sounds(showing().getValue("t1")))
+        }
+    }
+
+    @Test
+    fun `a card that ends the quiet sounds once, itself, and the cards posted quietly earlier stay silent`() {
+        presenceOn(HOST) { inbox ->
+            presence(inbox, true, clock)
+            take(inbox, event(Event.CARD, card("w1")))
+            assertTrue(shown().quiet)
+            take(inbox, carrying(card("w1", agent = "t2"), present = false, locked = true))
+            assertTrue(sounds(showing().getValue("t2")))
+            assertFalse(sounds(showing().getValue("t1")))
+            assertFalse(shown().quiet)
+        }
+    }
+
+    @Test
+    fun `a card that ends the quiet without a sound of its own sounds the newest card owed one`() {
+        presenceOn(HOST) { inbox ->
+            presence(inbox, true, clock)
+            take(inbox, event(Event.CARD, card("w1")))
+            val done = card("w1", agent = "t2", asks = listOf(Ask("d", "done", "Done.", actions = emptyList())))
+            take(inbox, carrying(done, present = false, locked = true))
+            assertFalse(sounds(showing().getValue("t2")))
+            assertTrue(sounds(showing().getValue("t1")))
+            assertFalse(shown().quiet)
+        }
+    }
+
     @Test
     fun `an away keeps the phone quiet until Away after has passed since the last input, and then the catch-up sounds`() {
         settings = Settings(awayAfter = 10 * MINUTE)

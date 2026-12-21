@@ -49,6 +49,8 @@ type Pusher struct {
 	// latest counts the events of each stream, so that a send can tell that a
 	// newer one replaced it.
 	latest map[string]int
+	// own is the machine's latest presence report, nil before the first.
+	own *inbox.PresenceEntry
 }
 
 // delivery is one event for one phone, the latest of its stream when it was
@@ -129,14 +131,19 @@ func (p *Pusher) Listed(items []inbox.Item, unread []string, time int64) {
 	p.queueLocked(events)
 }
 
-// present publishes r.
+// present publishes r, and keeps it for the card events sent from now on.
 func (p *Pusher) present(r presence.Report) {
-	e := inbox.Event{ProtocolVersion: inbox.ProtocolVersion, Machine: p.machine, ObservedAtMs: r.At.UnixMilli(), Kind: inbox.EventPresence, Present: &r.Present, LastInputAtMs: r.Input.UnixMilli(), Locked: r.Locked}
+	own := inbox.PresenceEntry{Present: r.Present, LastInputAtMs: r.Input.UnixMilli(), Locked: r.Locked, ObservedAtMs: r.At.UnixMilli()}
 	if r.Present {
-		e.PresentUntilMs = r.Until.UnixMilli()
+		own.PresentUntilMs = r.Until.UnixMilli()
+	}
+	e := inbox.Event{
+		ProtocolVersion: inbox.ProtocolVersion, Machine: p.machine, ObservedAtMs: own.ObservedAtMs, Kind: inbox.EventPresence,
+		Present: &own.Present, PresentUntilMs: own.PresentUntilMs, LastInputAtMs: own.LastInputAtMs, Locked: own.Locked,
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.own = &own
 	p.queueLocked([]inbox.Event{e})
 }
 
@@ -227,20 +234,17 @@ func (p *Pusher) deliver(ctx context.Context, d delivery) {
 		return
 	}
 	e := d.event
-	if e.Card != nil {
-		e = s.withCard(e, *e.Card)
-	}
-	data, err := s.data(e)
-	if err != nil {
-		p.log.Warn("could not send an event", "error", err)
-		return
-	}
 	pause := p.firstPause
 	for tries := 0; ; tries++ {
 		if !p.isLatest(d) {
 			return
 		}
-		err := p.sender.Send(ctx, Message{Token: d.phone.Token, Data: data, High: e.Kind == inbox.EventCard})
+		data, err := p.sealed(s, e)
+		if err != nil {
+			p.log.Warn("could not send an event", "error", err)
+			return
+		}
+		err = p.sender.Send(ctx, Message{Token: d.phone.Token, Data: data, High: e.Kind == inbox.EventCard})
 		switch {
 		case err == nil:
 			return
@@ -263,6 +267,22 @@ func (p *Pusher) deliver(ctx context.Context, d delivery) {
 		}
 		pause = min(2*pause, p.maxPause)
 	}
+}
+
+// sealed returns e sealed by s as it is sent now: a card with the machine's
+// latest presence report, read at each try so that a send that is retried
+// never carries a report older than one sent since, cut to fit.
+func (p *Pusher) sealed(s sealer, e inbox.Event) (string, error) {
+	if e.Card != nil {
+		p.mu.Lock()
+		own := p.own
+		p.mu.Unlock()
+		if own != nil {
+			e.Presence = []inbox.PresenceEntry{*own}
+		}
+		e = s.withCard(e, *e.Card)
+	}
+	return s.data(e)
 }
 
 // isLatest reports whether d is still to be sent: the latest of its stream,

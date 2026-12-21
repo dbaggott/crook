@@ -322,6 +322,23 @@ type Event struct {
 	PresentUntilMs int64 `json:"presentUntilMs,omitempty"`
 	LastInputAtMs  int64 `json:"lastInputAtMs,omitempty"`
 	Locked         bool  `json:"locked,omitempty"`
+	// Presence is, for EventCard, the latest presence report the server
+	// holds, which the phone applies before it decides whether the card
+	// sounds.
+	Presence []PresenceEntry `json:"presence,omitempty"`
+}
+
+// PresenceEntry is a presence report that rides on a card event: the fields
+// of an EventPresence, as of ObservedAtMs.
+type PresenceEntry struct {
+	Present        bool  `json:"present"`
+	PresentUntilMs int64 `json:"presentUntilMs,omitempty"`
+	LastInputAtMs  int64 `json:"lastInputAtMs"`
+	Locked         bool  `json:"locked,omitempty"`
+	ObservedAtMs   int64 `json:"observedAtMs"`
+	// Machine is the crook id of the peer the report is of, and empty for
+	// the event's own machine.
+	Machine string `json:"machine,omitempty"`
 }
 
 // WriteJSON writes v as one line of JSON, as `ls --json` and `act` print it.

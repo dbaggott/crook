@@ -142,6 +142,8 @@ data class Event(
     val presentUntilMs: Long? = null,
     val lastInputAtMs: Long? = null,
     val locked: Boolean? = null,
+    /** For a [CARD]: the latest presence reports its server holds. */
+    val presence: List<PresenceEntry> = emptyList(),
 ) {
     /** The agent it is about, or null for a [CURRENT] or a [PRESENCE]. */
     val about: String? get() = card?.agent?.address ?: agent
@@ -154,6 +156,17 @@ data class Event(
         const val PRESENCE = "presence"
     }
 }
+
+/** A presence report that rides on a card: what a [Event.PRESENCE] says, as of [observedAtMs], of the peer [machine], or of the card's own server when that is null. */
+@Serializable
+data class PresenceEntry(
+    val present: Boolean,
+    val presentUntilMs: Long? = null,
+    val lastInputAtMs: Long,
+    val locked: Boolean? = null,
+    val observedAtMs: Long,
+    val machine: String? = null,
+)
 
 @Serializable
 data class RegisterRequest(

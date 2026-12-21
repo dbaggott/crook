@@ -21,7 +21,10 @@ shows the cards of every machine its Herdr has added. The phone runs the
 Android app, which shows the cards of every machine whose server it was given.
 Neither surface needs the other, and the mod does not need the server, so a
 laptop needs a server for its own agents to show on the phone, and to tell the
-phone whether someone is at it, which keeps the phone quiet while they are.
+phone whether someone is at it, which keeps the phone quiet while they are. That
+report also rides on each of its card events, so the phone decides a card's
+sound from the report the card carries, even when it has held the standalone
+reports back.
 
 ```mermaid
 sequenceDiagram
@@ -103,7 +106,7 @@ how it is doing, and the operator can uncover the cards at once.
 | Core → Herdr | `hc` reads of terminals, labels and screens; keys, text and labels written; a terminal closed | `ls` and a recompute fail; `act` fails and sends nothing more |
 | Core → GitHub | `gh` reads of a pull request's facts, its merge state and its repo's merge settings; the merge | A fact says what could not be read; Merge's result says why nothing merged |
 | Server → app | The item list and a press's result, over Tailscale | The app keeps the last list, less the cards an event says are gone, its buttons off, marks its cards as from a machine it can't reach, and on the Machines tab says where the read most likely broke, and why; on coming to the front, it covers the inbox while the machines in play are unsettled |
-| Server → Google → app | Sealed events, and the phone's registration with each server | No key on the machine: no events. Google keeps an event until the phone can take it, and if it discards some, the app says that cards may have been missed, keeps the cards a lost event would have taken away until the next read, and does not wait for a lost card's machine on coming to the front |
+| Server → Google → app | Sealed events, each card event carrying the server's latest report of whether someone is at it, and the phone's registration with each server | No key on the machine: no events. An idle phone holds back `presence` events, which go at normal priority, but not card events, which go at high, so a card's sound is decided from the report it carries. Google keeps an event until the phone can take it, and if it discards some, the app says that cards may have been missed, keeps the cards a lost event would have taken away until the next read, and does not wait for a lost card's machine on coming to the front |
 | Mod → core | `ls` and `act` run on each machine | The mod says which machine failed, above its cards |
 
 | Part | What it stores |
