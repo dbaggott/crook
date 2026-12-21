@@ -341,7 +341,7 @@ func (in *Inbox) item(t herdr.Terminal, turn string, c card) Item {
 			// Only a composed command is shown.
 			a.Command = ""
 			if a.head != "" && in.Merger != nil {
-				a.Actions = append(a.Actions, Action{ID: ActMerge, Label: "Merge", Kind: ActionEffect})
+				a.Actions = append(a.Actions, mergeAction(ActMerge))
 			}
 		}
 	}
@@ -378,6 +378,31 @@ const (
 
 // optionPrefix starts the id of every picker option's action.
 const optionPrefix = "option-"
+
+// mergePrefix starts the id of Merge on an ask that names no commit, which
+// goes on with the commit it merges, so that a press merges what its card
+// showed. On an ask that names its commit, the id is ActMerge.
+const mergePrefix = ActMerge + "-"
+
+func mergeAction(id string) Action { return Action{ID: id, Label: "Merge", Kind: ActionEffect} }
+
+// mergeHead is the commit that action id merges for ask a, or "" when a has no
+// such action.
+func (a *Ask) mergeHead(id string) string {
+	if !a.isMerge() {
+		return ""
+	}
+	if a.head != "" {
+		if id == ActMerge {
+			return a.head
+		}
+		return ""
+	}
+	if head, ok := strings.CutPrefix(id, mergePrefix); ok && headSHA.MatchString(head) {
+		return head
+	}
+	return ""
+}
 
 // cardActions builds a card's own buttons, per ARCHITECTURE.md's card
 // decision.

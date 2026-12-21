@@ -42,6 +42,9 @@ class QueueTest {
     @Test
     fun `an ask's buttons have Merge first`() {
         assertEquals(listOf("merge", "open"), orderActions(cards.ask("90aecfa2").actions).map { it.id })
+        val unnamed = Examples.list("item-list.merge.json").ask("5d0c71fe").actions
+        assertEquals(listOf("Merge", "Open"), orderActions(unnamed).map { it.label })
+        assertEquals(Weight.PRIMARY, actionWeight(orderActions(unnamed).first()))
     }
 
     @Test

@@ -42,6 +42,11 @@ func (p Press) StartsTurn() bool {
 	return p.ActionID == ActReply || p.drivesPicker()
 }
 
+// Merges reports whether the press merges a pull request.
+func (p Press) Merges() bool {
+	return p.ActionID == ActMerge || strings.HasPrefix(p.ActionID, mergePrefix)
+}
+
 // drivesPicker reports whether the press works a picker on the agent's screen.
 func (p Press) drivesPicker() bool {
 	return p.ActionID == ActAnswer || strings.HasPrefix(p.ActionID, optionPrefix)
@@ -55,7 +60,8 @@ func Failed(err error) ActResult {
 // Act recomputes the pressed item and, if it and the action still exist,
 // carries out the action's effect. Every command it runs is built from typed
 // fields. Text an agent wrote reaches a command only as Merge's PR URL and
-// head, which the Merger checks against their patterns, and as the asks that a
+// head, which the Merger checks against their patterns, as it does a head from
+// the press, and as the asks that a
 // Reply to several quotes back to the agent that wrote them. Other text typed
 // into a terminal is the operator's own, and a picker option's key is the
 // number its harness's reader read.
@@ -79,7 +85,14 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 	if !ok || item.ID != p.ItemID || hidden(t, item) {
 		return stale()
 	}
-	ask, action := item.button(p.Ask, p.ActionID)
+	if ask := item.ask(p.Ask); ask != nil && in.Merger != nil {
+		// Act reads no facts, so the recomputed ask lacks the Merge that
+		// WithReadings adds.
+		if head := ask.mergeHead(p.ActionID); head != "" {
+			return in.Merger.Merge(ctx, ask.Subject.URL, head)
+		}
+	}
+	action := item.button(p.Ask, p.ActionID)
 	if action == nil {
 		return stale()
 	}
@@ -107,8 +120,6 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 		}
 	case ActDismiss:
 		err = in.Herdr.Label(ctx, address, HiddenKey, item.ID)
-	case ActMerge:
-		return in.Merger.Merge(ctx, ask.Subject.URL, ask.head)
 	case ActClose:
 		err = in.closeTerminal(ctx, address)
 	default:
@@ -135,23 +146,22 @@ func (it *Item) ask(key string) *Ask {
 }
 
 // button returns the item's action id: the card's own when askKey is empty,
-// and otherwise the one of that ask, with the ask. The action is nil when there
-// is none.
-func (it *Item) button(askKey, id string) (*Ask, *Action) {
-	var ask *Ask
+// and otherwise the one of that ask. It is nil when there is none.
+func (it *Item) button(askKey, id string) *Action {
 	actions := it.Actions
 	if askKey != "" {
-		if ask = it.ask(askKey); ask == nil {
-			return nil, nil
+		ask := it.ask(askKey)
+		if ask == nil {
+			return nil
 		}
 		actions = ask.Actions
 	}
 	for i := range actions {
 		if actions[i].ID == id {
-			return ask, &actions[i]
+			return &actions[i]
 		}
 	}
-	return nil, nil
+	return nil
 }
 
 // option returns the option of the item's picker whose action is id.

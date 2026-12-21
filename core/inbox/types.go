@@ -118,7 +118,7 @@ type Ask struct {
 	Subject *Subject `json:"subject,omitempty"`
 	// Actions are the buttons of this ask alone.
 	Actions []Action `json:"actions"`
-	// head is the label's head: the only commit Merge merges.
+	// head is the label's head, the only commit Merge merges when it is set.
 	head string
 }
 

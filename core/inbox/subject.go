@@ -29,7 +29,7 @@ const FactsTimeout = 10 * time.Second
 // merge". head is the commit the ask names, empty when it names none.
 type Merger interface {
 	// Compose returns the merge command for a pull request as GitHub's state
-	// stands, pinned to head.
+	// stands, pinned to head, or to the pull request's own when head is empty.
 	Compose(ctx context.Context, prURL, head string) (MergeCommand, error)
 	// Merge merges head of a pull request when the operator presses Merge,
 	// if the merge works now.
@@ -37,9 +37,10 @@ type Merger interface {
 }
 
 // MergeCommand is what the Merger composes for a pull request: its form, the
-// reason for a FormNone, and otherwise the command.
+// reason for a FormNone, and otherwise the command. Head is the commit it is
+// pinned to.
 type MergeCommand struct {
-	Form, Reason, Command string
+	Form, Reason, Command, Head string
 }
 
 // FormNone is the form of a pull request with nothing to merge.
@@ -47,6 +48,10 @@ const FormNone = "none"
 
 // FactMerge is the fact a merge ask gets when it has no command: why.
 const FactMerge = "merge"
+
+// FactCommit is the fact a merge ask gets with its Merge when it names no
+// commit: which one Merge merges, and that crook chose it.
+const FactCommit = "commit"
 
 // claim gives an ask's subject to the first provider that recognises its URL,
 // and returns the actions that provider adds.
@@ -70,8 +75,9 @@ func (in *Inbox) provider(url string) (kind string, p SubjectProvider, actions [
 }
 
 // isMerge reports whether an ask is for the merge of a GitHub PR. Every such
-// ask shows a composed command or why it has none, and offers Merge when it
-// names a head.
+// ask shows a composed command or why it has none, and offers Merge once the
+// commit to merge is known: the head it names, or else the pull request's own
+// when its command was composed.
 func (a *Ask) isMerge() bool {
 	return a.Kind == KindMerge && a.Subject != nil && a.Subject.Kind == SubjectGitHubPR
 }
@@ -176,7 +182,8 @@ func (in *Inbox) compose(ctx context.Context, prURL, head string) (MergeCommand,
 
 // WithReadings returns a copy of items in which every subject that readings
 // has shows its facts, and every merge ask its composed command, or a fact
-// saying why it has none. It leaves items as they are.
+// saying why it has none. One that names no commit gets Merge at the commit
+// its command was composed for. It leaves items as they are.
 func WithReadings(items []Item, readings map[SubjectRef]Reading) []Item {
 	out := slices.Clone(items)
 	for i := range out {
@@ -205,6 +212,10 @@ func WithReadings(items []Item, readings map[SubjectRef]Reading) []Item {
 				s.Facts = append(s.Facts, Fact{Name: FactMerge, Value: "nothing to merge: " + r.merge.Reason})
 			default:
 				a.Command = r.merge.Command
+			}
+			if a.head == "" && r.merge.Head != "" {
+				s.Facts = append(s.Facts, Fact{Name: FactCommit, Value: r.merge.Head[:min(7, len(r.merge.Head))] + ", the latest when read: the agent named none"})
+				a.Actions = append(slices.Clone(a.Actions), mergeAction(mergePrefix+r.merge.Head))
 			}
 		}
 	}

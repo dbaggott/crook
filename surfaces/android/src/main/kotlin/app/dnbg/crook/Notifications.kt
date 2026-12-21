@@ -62,7 +62,7 @@ data class Button(val label: String, val action: Action, val ask: String? = null
  */
 fun notificationButtons(card: Item, snooze: Long): List<Button> {
     val answers = mutableListOf<Button>()
-    val merges = card.asks.flatMap { ask -> ask.actions.filter { it.id == "merge" }.map { Button(it.label, it, ask.key) } }
+    val merges = card.asks.flatMap { ask -> ask.actions.filter(::isMerge).map { Button(it.label, it, ask.key) } }
     if (card.asks.size == 1) {
         val ask = card.asks.single()
         val answer = card.actions.find { it.id == "answer" }
