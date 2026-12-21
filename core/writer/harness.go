@@ -59,6 +59,8 @@ type event struct {
 	asks []inbox.LabelAsk
 	// prompt is the one about to be shown.
 	prompt *inbox.Prompt
+	// settle is whether Herdr may not know the agent's terminal yet.
+	settle bool
 	// instruct is whether the agent is to be told how to end a turn.
 	instruct bool
 }
@@ -290,13 +292,19 @@ var openCode = Harness{
 		case "turn-start":
 			e.moment = turnStarted
 		case "turn-end":
-			if in.Message != "" {
-				e = endedOn(in.Message)
+			if in.Message == "" {
+				break
+			}
+			e = endedOn(in.Message)
+			if e.moment == noMoment {
+				// The label may be another session's, so it can't be left as it is.
+				e.moment = turnStarted
 			}
 		case "session-start":
 			e.moment = sessionStarted
 		}
-		e.instruct = in.Instruct
+		// A window can open on a session with turns.
+		e.settle, e.instruct = true, in.Instruct
 		return e, nil
 	},
 }

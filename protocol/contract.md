@@ -17,9 +17,9 @@ at their hooks. It reads a turn's asks from the line the agent ends the turn on
 
 ## The version
 
-`version` is the contract's version. A change to any part of the contract
-changes it, but one to when a writer writes that no reader can tell, and crook
-reads only the version it knows. A document crook cannot
+`version` is the contract's version, and crook reads only the version it knows.
+A change to any part of the contract changes it, except one to when a writer
+writes that leaves every document as readable as before. A document crook cannot
 read, one of another version included, shows the operator neither its asks nor
 its prompt. For one of another version, crook says which side to update: the
 writer, when its version is older, and crook, when it is newer. It reads

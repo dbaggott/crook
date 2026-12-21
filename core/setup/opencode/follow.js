@@ -1,90 +1,90 @@
-// Follows the root session an OpenCode window shows, and reports its state to
-// `crook hook`, whose input is core/writer/harness.go's openCodeInput.
+// Reads the state of the session an OpenCode window shows from its transcript,
+// and reports it to `crook hook`, whose input is core/writer/harness.go's
+// openCodeInput.
 
-// loadTimeout is how many milliseconds a session's transcript may take to
-// load before the session is reported as it is known.
+// loadTimeout is how many milliseconds a transcript may take to load before
+// its session's state is reported as not known.
 const loadTimeout = 10_000
 
-// reportOf is what to tell `crook hook` of a session, and the turn it is
-// about, named by the idle message before it. OpenCode ends each turn with an
-// idle message, but one that a shutdown cut off, which goes on later.
-export function reportOf(status, messages) {
-  const ends = messages.flatMap((m, i) => (m.type === "idle" ? [i] : []))
-  const last = ends.at(-1) ?? -1
-  const unfinished = messages.slice(last + 1).some((m) => m.type === "user" || m.type === "assistant")
-  if (status === "running" || unfinished) return { input: { moment: "turn-start" }, turn: messages[last]?.id }
-  if (last < 0) return { input: { moment: "session-start" } }
+const spoken = (m) => m.type === "user" || m.type === "assistant"
 
-  const before = ends.at(-2) ?? -1
-  const turn = messages[before]?.id
-  const message = messages
-    .slice(before + 1, last)
+// stateOf is the state of session id, null for a new one, whose transcript is
+// messages, or undefined when that could not be loaded. The operator has undone
+// the messages from the one with the id undone.
+//
+// It is the last turn's: input is what to tell `crook hook`, and end the id of
+// the idle message that OpenCode ends a turn with, absent while the turn goes
+// on. What runs without a user's or an agent's message, such as a compaction,
+// is no turn.
+export function stateOf(id, messages, undone) {
+  if (!messages) return { id, input: { moment: "turn-start" } }
+  const cut = messages.findIndex((m) => m.id === undone)
+  const seen = cut < 0 ? messages : messages.slice(0, cut)
+  const last = seen.findLastIndex(spoken)
+  if (last < 0) return { id, input: { moment: "session-start" } }
+  const idle = seen.slice(last).find((m) => m.type === "idle")
+  if (!idle) return { id, input: { moment: "turn-start" } }
+
+  const turn = seen.slice(seen.findLastIndex((m, i) => i < last && m.type === "idle") + 1, last + 1)
+  const message = turn
     .findLast((m) => m.type === "assistant")
     ?.content.filter((part) => part.type === "text")
     .map((part) => part.text)
-    .join("")
+    .join("\n")
   // A turn that ended any other way declared nothing, which does not say that
   // nothing is owed: its label stays that of a started turn.
-  if (messages[last].outcome !== "succeeded" || !message) return { input: { moment: "turn-start" }, turn }
-  return { input: { moment: "turn-end", message }, turn }
+  if (idle.outcome !== "succeeded" || !message) return { id, end: idle.id, input: { moment: "turn-start" } }
+  return { id, end: idle.id, input: { moment: "turn-end", message } }
 }
 
-// follow reports the session that shown names, or that the window shows none,
-// each time look is called and it has changed. It takes:
-//   hook(input)      runs `crook hook`, and resolves once it is done
-//   shown()          the id of the root session shown, or undefined
-//   status(id)       "running" or "idle"
-//   messages(id)     the session's transcript, as far as it is loaded
-//   load(id)         loads the transcript
-export function follow({ hook, shown, status, messages, load }, timeout = loadTimeout) {
+// isReported is whether the label that state last left says next already: the
+// same state, or the end of its turn when that declared nothing.
+function isReported(last, next) {
+  return (
+    last?.id === next.id && last.input.moment === next.input.moment && (last.end === next.end || last.end === undefined)
+  )
+}
+
+// reporter reports each new state it is given through hook, which resolves
+// once its run is done. One report runs at a time, as the contract asks of a
+// writer. Of the states given meanwhile, the last is reported.
+export function reporter(hook) {
+  let next
+  let last
+  let running = false
   let stopped = false
-  let looking = false
-  let again = false
-  let loaded
-  let reported
 
-  async function report() {
-    const id = shown()
-    if (id !== undefined && id !== loaded) {
-      await within(timeout, load(id))
-      if (shown() !== id) {
-        again = true
-        return
-      }
+  async function run() {
+    running = true
+    while (next && !stopped) {
+      const state = next
+      next = undefined
+      const reported = isReported(last, state)
+      last = state
+      if (!reported) await hook(state.input)
     }
-    loaded = id
-    const { input, turn } = id === undefined ? { input: { moment: "session-start" } } : reportOf(status(id), messages(id))
-    const key = JSON.stringify([id, input.moment, turn])
-    if (key === reported) return
-    reported = key
-    await hook(input)
+    running = false
   }
 
-  // One report runs at a time, as the contract asks of a writer. What changes
-  // meanwhile is one more look at the end.
-  async function look() {
-    if (stopped) return
-    again = true
-    if (looking) return
-    looking = true
-    try {
-      while (again && !stopped) {
-        again = false
-        await report()
-      }
-    } catch {
-      // A state that cannot be read is not reported; the next look tries again.
-    } finally {
-      looking = false
-    }
+  return {
+    report(state) {
+      next = state
+      if (!running) void run()
+    },
+    stop: () => void (stopped = true),
   }
-
-  return { look: () => void look(), stop: () => void (stopped = true) }
 }
 
-// within waits for promise, however it ends, for at most ms.
-function within(ms, promise) {
-  let timer
-  const late = new Promise((resolve) => (timer = setTimeout(resolve, ms)))
-  return Promise.race([Promise.resolve(promise).catch(() => {}), late]).finally(() => clearTimeout(timer))
+// loading calls told with whether transcript, a promise, has loaded: with false
+// when it fails or takes longer than timeout, and with true once it has.
+export function loading(transcript, told, timeout = loadTimeout) {
+  const timer = setTimeout(() => told(false), timeout)
+  const done = (loaded) => {
+    clearTimeout(timer)
+    told(loaded)
+  }
+  transcript.then(
+    () => done(true),
+    () => done(false),
+  )
 }

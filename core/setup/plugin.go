@@ -42,13 +42,14 @@ func editPlugin(dir string, install bool) (bool, error) {
 	if err != nil || !there && !install {
 		return false, err
 	}
-	entries, err := fs.ReadDir(files, ".")
+	names, err := fs.Glob(files, "*.js")
 	if err != nil {
 		return false, err
 	}
 	if !install {
-		for _, entry := range entries {
-			if err := os.Remove(filepath.Join(dir, entry.Name())); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		// The manifest goes last, so that a removal cut short can be done again.
+		for _, name := range append(names, manifest) {
+			if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return false, err
 			}
 		}
@@ -60,12 +61,12 @@ func editPlugin(dir string, install bool) (bool, error) {
 		return false, err
 	}
 	changed := false
-	for _, entry := range entries {
-		data, err := fs.ReadFile(files, entry.Name())
+	for _, name := range append([]string{manifest}, names...) {
+		data, err := fs.ReadFile(files, name)
 		if err != nil {
 			return false, err
 		}
-		file := filepath.Join(dir, entry.Name())
+		file := filepath.Join(dir, name)
 		if old, err := os.ReadFile(file); err == nil && bytes.Equal(old, data) {
 			continue
 		}
@@ -77,28 +78,38 @@ func editPlugin(dir string, install bool) (bool, error) {
 	return changed, nil
 }
 
-// ownsPlugin reports whether dir holds crook's plugin, by the name in its
-// package.json. A folder with anything else in it is an error.
+// manifest is the file whose name field says whose plugin a folder holds.
+const manifest = "package.json"
+
+// ownsPlugin reports whether dir holds crook's plugin. Another plugin there is
+// an error.
 func ownsPlugin(files fs.FS, dir string) (bool, error) {
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, fs.ErrNotExist) || err == nil && len(entries) == 0 {
+	got, err := pluginName(os.DirFS(dir))
+	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	name := func(files fs.FS) string {
-		var manifest struct {
-			Name string `json:"name"`
-		}
-		data, err := fs.ReadFile(files, "package.json")
-		if err != nil || json.Unmarshal(data, &manifest) != nil {
-			return ""
-		}
-		return manifest.Name
+	want, err := pluginName(files)
+	if err != nil {
+		return false, err
 	}
-	if got, want := name(os.DirFS(dir)), name(files); got != want {
-		return false, errors.New("it holds something other than crook's plugin; move it away and run crook setup again")
+	if got != want {
+		return false, errors.New("it holds another plugin; move it away and run crook setup again")
 	}
 	return true, nil
+}
+
+// pluginName is the name in the manifest among files.
+func pluginName(files fs.FS) (string, error) {
+	data, err := fs.ReadFile(files, manifest)
+	if err != nil {
+		return "", err
+	}
+	var m struct {
+		Name string `json:"name"`
+	}
+	err = json.Unmarshal(data, &m)
+	return m.Name, err
 }

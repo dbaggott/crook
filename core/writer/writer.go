@@ -37,8 +37,8 @@ type Env struct {
 	Herdr    herdr.Client
 	// Group is a process's group, or 0 when it has none.
 	Group func(pid int) int
-	// Settle is how long a session's start waits for Herdr to know that the
-	// harness runs in one of its terminals.
+	// Settle is how long the first write of an agent waits for Herdr to know
+	// that the harness runs in one of its terminals.
 	Settle time.Duration
 	// Instruct is whether a session's start gives the instruction.
 	Instruct bool
@@ -127,7 +127,7 @@ const settlePoll = 50 * time.Millisecond
 // runs in none.
 func write(ctx context.Context, env Env, group int, e event) error {
 	t, ok, err := terminalOf(ctx, env.Herdr, group)
-	if e.moment == sessionStarted {
+	if e.moment == sessionStarted || e.settle {
 		// Herdr learns which process a terminal runs a moment after it
 		// starts (0.2 s, observed), and a harness's first hook can be sooner.
 		for deadline := time.Now().Add(env.Settle); !ok && time.Now().Before(deadline); {

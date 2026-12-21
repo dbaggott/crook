@@ -550,6 +550,27 @@ func TestASessionsStartWaitsForHerdrToKnowItsTerminal(t *testing.T) {
 	}
 }
 
+// OpenCode's plugin reports a session its window opens on, or moves to, which
+// may have had turns.
+func TestOpenCodesFirstReportCanBeOfAnyMoment(t *testing.T) {
+	for _, input := range []string{`{"moment":"turn-start"}`, `{"moment":"turn-end","message":"Ran it."}`} {
+		f := newHC("")
+		f.late, f.settle = 2, 10*time.Second
+		f.run(t, "opencode", input)
+		if l := f.written(t); l.Turn != 1 {
+			t.Errorf("%s wrote %+v", input, l)
+		}
+	}
+}
+
+func TestAnOpenCodeTurnThatNamesNoActionTakesAnotherSessionsAsksAway(t *testing.T) {
+	f := newHC(at(5, true))
+	f.run(t, "opencode", `{"moment":"turn-end","message":"**Your move:**"}`)
+	if l := f.written(t); l.Turn != 6 || l.Ended || len(l.Asks) != 0 {
+		t.Errorf("wrote %+v, want turn 6 started", l)
+	}
+}
+
 func TestOnlyAHarnessInHerdrWaits(t *testing.T) {
 	env := func(id string) func(string) string {
 		return func(k string) string { return map[string]string{"HC_TERMINAL_ID": id}[k] }

@@ -545,9 +545,10 @@ the definition by the app that the agent's status names.
   (`core/setup/hooks.go`).
 - **OpenCode runs its hooks in no process of the agent's terminal**, so crook
   has a plugin in each of its windows (`core/setup/opencode/`) that runs `crook
-  hook` for the root session the window shows. One function makes the report
-  from that session's state, whether a turn or the operator's move to another
-  session changed it. The plugin decides nothing about asks or the label. Its
+  hook` for the root session the window shows. One function reads the session's
+  state from its transcript, whatever changed it: a turn, an undo, or the
+  operator's move to another session. It decides nothing about asks or the
+  label. The plugin's
   part in OpenCode's shared server only gives the agents the instruction, which
   needs no terminal and must be in a session's first request.
 - **Adding a harness** to the core takes a definition, whose picker reader is

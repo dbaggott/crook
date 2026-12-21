@@ -1,45 +1,51 @@
-// crook's plugin for OpenCode's windows, loaded in each one's own process. It runs `crook hook` for the session the window
-// shows, as other harnesses run it at their hooks.
+// crook's plugin for OpenCode's windows, loaded in each one's own process. It
+// runs `crook hook` for the session the window shows, as other harnesses run
+// it at their hooks.
 import { spawn } from "node:child_process"
-import { createEffect, createRoot, untrack } from "solid-js"
-import { follow } from "./follow.js"
+import { createEffect, createMemo, createRoot, createSignal, on, onCleanup } from "solid-js"
+import { loading, reporter, stateOf } from "./follow.js"
 import { hookRunner } from "./hook.js"
-
-const events = [
-  "session.created",
-  "session.execution.started",
-  "session.execution.succeeded",
-  "session.execution.failed",
-  "session.execution.interrupted",
-]
 
 export default {
   id: "crook",
   setup(context) {
     const session = context.data.session
-    const shown = () => {
-      const route = context.ui.router.current()
-      return route.type === "session" ? session.root(route.sessionID) : undefined
-    }
-    const window = follow({
-      hook: hookRunner(spawn, process.pid),
-      shown,
-      status: (id) => session.status(id),
-      messages: (id) => session.message.list(id) ?? [],
-      load: (id) => session.message.sync(id),
-    })
-    const stops = events.map((type) => context.data.on(type, window.look))
-    stops.push(
-      createRoot((dispose) => {
-        createEffect(() => {
-          // An effect runs again for what it read: the route's fields.
-          shown()
-          untrack(window.look)
+    return createRoot((dispose) => {
+      const reports = reporter(hookRunner(spawn, process.pid))
+      onCleanup(reports.stop)
+
+      // The root session shown: null at the home screen, and still the last one
+      // while a plugin's page covers it.
+      const shown = createMemo((last) => {
+        const route = context.ui.router.current()
+        if (route.type === "session") return session.root(route.sessionID)
+        return route.type === "home" ? null : last
+      })
+
+      // What became of loading a session's transcript, and that session.
+      const [transcript, setTranscript] = createSignal({})
+      const load = (id) =>
+        loading(session.message.sync(id), (loaded) => {
+          if (shown() === id) setTranscript({ id, loaded })
         })
-        return dispose
-      }),
-      window.stop,
-    )
-    return () => stops.forEach((stop) => stop())
+      createEffect(on(shown, (id) => id && load(id)))
+      onCleanup(
+        context.data.on("server.connected", () => {
+          if (shown() && !transcript().loaded) load(shown())
+        }),
+      )
+
+      // Runs again whenever anything it read has changed: OpenCode's session
+      // data is reactive.
+      createEffect(() => {
+        const id = shown()
+        if (id === undefined) return
+        if (id === null) return reports.report(stateOf(null, []))
+        const { id: known, loaded } = transcript()
+        if (known !== id) return
+        reports.report(stateOf(id, loaded ? session.message.list(id) : undefined, session.get(id)?.revert?.messageID))
+      })
+      return dispose
+    })
   },
 }

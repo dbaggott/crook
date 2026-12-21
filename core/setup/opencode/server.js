@@ -4,16 +4,26 @@
 import { spawn } from "node:child_process"
 import { hookRunner } from "./hook.js"
 
-// instruct adds the text that instruction resolves to, unless it is empty, to
-// each request of a root session's agent. A child session is a subagent's,
-// whose final message goes to its parent.
-export function instruct(context, instruction) {
+// instructTimeout is how many milliseconds a request may wait for crook.
+const instructTimeout = 2_000
+
+// instruct adds the instruction that hook gives, unless it is empty, to each
+// request of a root session's agent. A child session is a subagent's, whose
+// final message goes to its parent. A run of hook that did not succeed is made
+// again at a later request.
+export function instruct(context, hook) {
+  let instruction
+  const ask = () =>
+    (instruction ??= hook({ instruct: true }).then((text) => {
+      if (text === undefined) instruction = undefined
+      return text
+    }))
+  void ask()
   return context.session.hook("context", async (event) => {
     try {
-      const text = await instruction
-      if (!text) return
       const { parentID } = await context.session.get({ sessionID: event.sessionID })
-      if (!parentID) event.system.push({ type: "text", text })
+      const text = !parentID && (await ask())
+      if (text) event.system.push({ type: "text", text })
     } catch {
       // The request goes out without it.
     }
@@ -23,6 +33,6 @@ export function instruct(context, instruction) {
 export default {
   id: "crook",
   async setup(context) {
-    await instruct(context, hookRunner(spawn, process.pid)({ instruct: true }))
+    await instruct(context, hookRunner(spawn, process.pid, instructTimeout))
   },
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { EventEmitter } from "node:events"
 import { test } from "node:test"
-import { follow, reportOf } from "../follow.js"
+import { loading, reporter, stateOf } from "../follow.js"
 import { hookRunner } from "../hook.js"
 import { instruct } from "../server.js"
 
@@ -19,183 +19,154 @@ const started = { moment: "turn-start" }
 const fresh = { moment: "session-start" }
 const ended = (message) => ({ moment: "turn-end", message })
 
-// A window over sessions the test changes. Every hook run is recorded, and
-// waits for release when held.
-function makeWindow({ held = false } = {}) {
-  const w = {
-    sessions: {}, at: undefined, sent: [], loads: [], running: 0, most: 0, waiting: [],
-    load: async () => {},
-  }
-  const session = (id) => w.sessions[id] ?? { status: "idle", messages: [] }
-  w.follower = follow(
-    {
-      async hook(input) {
-        w.sent.push(input)
-        w.most = Math.max(w.most, ++w.running)
-        if (held) await new Promise((resolve) => w.waiting.push(resolve))
-        w.running--
-      },
-      shown: () => w.at,
-      status: (id) => session(id).status,
-      messages: (id) => session(id).messages,
-      load: (id) => (w.loads.push(id), w.load(id)),
-    },
-    20,
-  )
-  w.look = async () => (w.follower.look(), await settled())
-  w.show = async (id) => ((w.at = id), await w.look())
-  w.start = async (id) => {
-    const s = (w.sessions[id] ??= { status: "idle", messages: [] })
-    s.status = "running"
-    s.messages = [...s.messages, user()]
-    await w.look()
-  }
-  w.end = async (id, message, outcome) => {
-    const s = w.sessions[id]
-    s.status = "idle"
-    s.messages = [...s.messages, said(message), idle(outcome)]
-    await w.look()
-  }
-  return w
-}
+const compaction = () => ({ id: `c${++ids}`, type: "compaction" })
+const inputOf = (messages, undone) => stateOf("s1", messages, undone).input
 
-test("a session's state is what is reported", () => {
+test("a session's state is its last turn's", () => {
   const first = [user(), said("One."), idle()]
-  for (const [name, status, messages, want] of [
-    ["no turn yet", "idle", [], fresh],
-    ["running", "running", [user()], started],
-    ["running again", "running", [...first, user()], started],
-    ["ended", "idle", first, ended("One.")],
-    ["ended on the last message's text, in all its parts", "idle", [user(), said("Working."), said("Two", " parts.")].concat(idle()), ended("Two parts.")],
-    ["ended with no text", "idle", [user(), said(), idle()], started],
-    ["a later turn said nothing: not the earlier turn's message", "idle", [...first, user(), idle()], started],
-    ["failed", "idle", [user(), said("Half"), idle("failed")], started],
-    ["interrupted", "idle", [user(), said("Half"), idle("interrupted")], started],
-    ["shut down in its turn: no idle message", "idle", [...first, user(), said("Half")], started],
+  for (const [name, messages, want] of [
+    ["no turn yet", [], fresh],
+    ["a transcript that could not be loaded", undefined, started],
+    ["running", [user()], started],
+    ["running again", [...first, user()], started],
+    ["ended", first, ended("One.")],
+    ["ended on the last message's text, each part on its own line", [user(), said("Working."), said("Two.", "**Done:** all."), idle()], ended("Two.\n**Done:** all.")],
+    ["ended with no text", [user(), said(), idle()], started],
+    ["a later turn said nothing: not the earlier turn's message", [...first, user(), idle()], started],
+    ["failed", [user(), said("Half"), idle("failed")], started],
+    ["interrupted", [user(), said("Half"), idle("interrupted")], started],
+    ["shut down in its turn: no idle message", [...first, user(), said("Half")], started],
+    ["compacting", [...first, compaction()], ended("One.")],
+    ["compacted", [...first, compaction(), idle()], ended("One.")],
+    ["compacted in a turn", [...first, user(), compaction()], started],
+    ["compacted before any turn", [compaction(), idle()], fresh],
   ]) {
-    assert.deepEqual(reportOf(status, messages).input, want, name)
+    assert.deepEqual(inputOf(messages), want, name)
   }
 })
 
-test("a new session's turns, each reported once", async () => {
-  const w = makeWindow()
-  await w.show(undefined)
-  w.at = "s1"
-  await w.start("s1")
-  await w.look()
-  await w.end("s1", "Done.")
-  await w.look()
-  await w.start("s1")
-  await w.end("s1", "Done.")
-  assert.deepEqual(w.sent, [fresh, started, ended("Done."), started, ended("Done.")])
+test("what the operator undid is not in the state", () => {
+  const second = user()
+  const messages = [user(), said("One."), idle(), second, said("Two."), idle()]
+  assert.deepEqual(inputOf(messages, second.id), ended("One."))
+  assert.deepEqual(inputOf(messages, messages[0].id), fresh)
 })
 
-test("a turn that fails or is interrupted leaves its label started", async () => {
-  for (const outcome of ["failed", "interrupted"]) {
-    const w = makeWindow()
-    w.at = "s1"
-    await w.start("s1")
-    await w.end("s1", "Half", outcome)
-    assert.deepEqual(w.sent, [started], outcome)
-    await w.start("s1")
-    assert.deepEqual(w.sent, [started, started], outcome)
+// The inputs that a reporter sends for states, each reported before the next.
+async function sentFor(...states) {
+  const sent = []
+  const reports = reporter(async (input) => void sent.push(input))
+  for (const state of states) {
+    reports.report(state)
+    await settled()
   }
-})
-
-test("/new clears the last session's asks, and going back restores them", async () => {
-  const w = makeWindow()
-  w.at = "s1"
-  await w.start("s1")
-  await w.end("s1", "**Your move:** which?")
-  await w.show(undefined)
-  await w.show("s1")
-  assert.deepEqual(w.sent, [started, ended("**Your move:** which?"), fresh, ended("**Your move:** which?")])
-})
-
-test("a turn that ends out of sight is reported on return, and one still running as started", async () => {
-  const w = makeWindow()
-  w.at = "s1"
-  await w.start("s1")
-  await w.show("s2")
-  await w.end("s1", "**Your move:** which?")
-  assert.deepEqual(w.sent, [started, fresh])
-  await w.show("s1")
-  assert.deepEqual(w.sent.at(-1), ended("**Your move:** which?"))
-  await w.start("s2")
-  await w.show("s2")
-  assert.deepEqual(w.sent.at(-1), started)
-})
-
-test("another window's session reports nothing", async () => {
-  const w = makeWindow()
-  await w.show("s1")
-  await w.start("s2")
-  await w.end("s2", "**Your move:** which?")
-  assert.deepEqual(w.sent, [fresh])
-})
-
-test("reports never overlap, and what is missed meanwhile is the state at the end", async () => {
-  const w = makeWindow({ held: true })
-  w.at = "s1"
-  await w.start("s1")
-  await w.end("s1", "One.")
-  await w.start("s1")
-  await w.end("s1", "Two.")
-  assert.deepEqual(w.sent, [started])
-  w.waiting.shift()()
-  await settled()
-  assert.deepEqual(w.sent, [started, ended("Two.")])
-  assert.equal(w.most, 1)
-})
-
-test("a session left while it loads is not reported", async () => {
-  const w = makeWindow()
-  w.sessions.s1 = { status: "idle", messages: [user(), said("**Your move:** old?"), idle()] }
-  let finish
-  w.load = (id) => (id === "s1" ? new Promise((resolve) => (finish = resolve)) : undefined)
-  await w.show("s1")
-  await w.show("s2")
-  finish()
-  await settled()
-  assert.deepEqual(w.sent, [fresh])
-  assert.deepEqual(w.loads, ["s1", "s2"])
-})
-
-test("a transcript that fails to load, or hangs, does not stop the reports", async () => {
-  for (const load of [() => Promise.reject(new Error("gone")), () => new Promise(() => {})]) {
-    const w = makeWindow()
-    w.load = load
-    w.sessions.s1 = { status: "idle", messages: [user(), said("Hi."), idle()] }
-    await w.show("s1")
-    await new Promise((resolve) => setTimeout(resolve, 40))
-    assert.deepEqual(w.sent, [ended("Hi.")])
-  }
-})
-
-// The system text of a request of session id, with instruction from crook.
-async function systemOf(id, instruction, get = async ({ sessionID }) => (sessionID === "child" ? { parentID: "root" } : {})) {
-  let hook
-  await instruct({ session: { get, hook: async (name, f) => (assert.equal(name, "context"), (hook = f)) } }, instruction)
-  const event = { sessionID: id, system: [] }
-  await hook(event)
-  return event.system
+  return sent
 }
 
-test("a root session's agent is told, and a subagent is not", async () => {
-  assert.deepEqual(await systemOf("root", Promise.resolve("End on a line.")), [{ type: "text", text: "End on a line." }])
-  assert.deepEqual(await systemOf("child", Promise.resolve("End on a line.")), [])
+test("each turn is reported once at its start and once at its end", async () => {
+  const one = [user(), said("Done."), idle()]
+  const two = [...one, user(), said("Done."), idle()]
+  const sent = await sentFor(
+    stateOf(null, []),
+    ...[one.slice(0, 1), one.slice(0, 2), one, one, two.slice(0, 4), two, two].map((m) => stateOf("s1", m)),
+  )
+  assert.deepEqual(sent, [fresh, started, ended("Done."), started, ended("Done.")])
 })
 
-test("with no instruction, or a session that cannot be read, the request goes on", async () => {
-  assert.deepEqual(await systemOf("root", Promise.resolve("")), [])
-  assert.deepEqual(await systemOf("root", Promise.resolve("End on a line."), async () => { throw new Error("gone") }), [])
+test("a turn that declares nothing leaves its label started, and the next one starts", async () => {
+  for (const outcome of ["failed", "interrupted"]) {
+    const turn = [user(), said("Half"), idle(outcome)]
+    const sent = await sentFor(...[turn.slice(0, 2), turn, turn, [...turn, user()]].map((m) => stateOf("s1", m)))
+    assert.deepEqual(sent, [started, started], outcome)
+  }
 })
 
-test("a stopped window reports nothing more", async () => {
-  const w = makeWindow()
-  w.follower.stop()
-  await w.show("s1")
-  assert.deepEqual(w.sent, [])
+test("loading a session's older messages, or compacting it, reports nothing", async () => {
+  const older = [user(), said("One."), idle()]
+  const last = [user(), said("Two."), idle()]
+  const sent = await sentFor(
+    ...[last, [...older, ...last], [...older, ...last, compaction()], [...older, ...last, compaction(), idle()]].map((m) => stateOf("s1", m)),
+  )
+  assert.deepEqual(sent, [ended("Two.")])
+})
+
+test("another session, or none, is reported, and so is going back", async () => {
+  const asked = stateOf("s1", [user(), said("**Your move:** which?"), idle()])
+  const sent = await sentFor(asked, stateOf(null, []), asked, stateOf("s2", [user()]), stateOf("s3", [user()]))
+  assert.deepEqual(sent, [asked.input, fresh, asked.input, started, started])
+})
+
+test("reports never overlap, and what changes meanwhile is the state at the end", async () => {
+  const sent = []
+  let release
+  const reports = reporter((input) => (sent.push(input), new Promise((resolve) => (release = resolve))))
+  const messages = [user(), said("One."), idle(), user(), said("Two."), idle()]
+  for (const n of [1, 3, 4, 6]) reports.report(stateOf("s1", messages.slice(0, n)))
+  await settled()
+  assert.deepEqual(sent, [started])
+  release()
+  await settled()
+  assert.deepEqual(sent, [started, ended("Two.")])
+})
+
+test("a stopped reporter reports nothing more", async () => {
+  const sent = []
+  const reports = reporter(async (input) => void sent.push(input))
+  reports.stop()
+  reports.report(stateOf(null, []))
+  await settled()
+  assert.deepEqual(sent, [])
+})
+
+test("a transcript that fails or is late is told as not loaded, and as loaded once it is", async () => {
+  const told = []
+  const tell = (loaded) => told.push(loaded)
+  loading(Promise.resolve(), tell, 20)
+  await settled()
+  assert.deepEqual(told.splice(0), [true])
+  loading(Promise.reject(new Error("gone")), tell, 20)
+  await settled()
+  assert.deepEqual(told.splice(0), [false])
+  loading(new Promise((resolve) => setTimeout(resolve, 60)), tell, 10)
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  assert.deepEqual(told, [false, true])
+})
+
+// The system text of a request of each session in ids, with crook's hook.
+async function systemOf(hook, ...ids) {
+  let request
+  await instruct({
+    session: {
+      async get({ sessionID }) {
+        if (sessionID === "gone") throw new Error("gone")
+        return sessionID === "child" ? { parentID: "root" } : {}
+      },
+      hook: async (name, f) => (assert.equal(name, "context"), (request = f)),
+    },
+  }, hook)
+  const texts = []
+  for (const sessionID of ids) {
+    const event = { sessionID, system: [] }
+    await request(event)
+    texts.push(event.system.map((part) => part.text).join())
+  }
+  return texts
+}
+
+test("a root session's agent is told at every request, and a subagent is not", async () => {
+  const asked = []
+  const hook = async (input) => (asked.push(input), "End on a line.")
+  assert.deepEqual(await systemOf(hook, "root", "child", "root", "gone"), ["End on a line.", "", "End on a line.", ""])
+  assert.deepEqual(asked, [{ instruct: true }])
+})
+
+test("crook is asked again after a run that failed, and not after one that gave no instruction", async () => {
+  for (const [answers, want] of [
+    [[undefined, undefined, "End on a line."], ["", "End on a line."]],
+    [["", "End on a line."], ["", ""]],
+  ]) {
+    assert.deepEqual(await systemOf(async () => answers.shift(), "root", "root"), want)
+  }
 })
 
 // A child process of the test's making.
@@ -221,11 +192,11 @@ test("the hook is crook's, for the window's process, with the report as its inpu
 
 test("a crook that is missing, fails or hangs raises nothing", async () => {
   const missing = makeSpawn((child) => (child.stdin.emit("error", new Error("EPIPE")), child.emit("error", new Error("ENOENT"))))
-  assert.equal(await hookRunner(missing.spawn, 42)(started), "")
+  assert.equal(await hookRunner(missing.spawn, 42)(started), undefined)
   const older = makeSpawn((child) => (child.stdout.emit("data", "usage"), child.emit("close", 2)))
-  assert.equal(await hookRunner(older.spawn, 42)(started), "")
+  assert.equal(await hookRunner(older.spawn, 42)(started), undefined)
   const hung = makeSpawn()
-  assert.equal(await hookRunner(hung.spawn, 42, 10)(started), "")
+  assert.equal(await hookRunner(hung.spawn, 42, 10)(started), undefined)
   assert.ok(hung.calls.child.killed)
-  assert.equal(await hookRunner(() => { throw new Error("no") }, 42)(started), "")
+  assert.equal(await hookRunner(() => { throw new Error("no") }, 42)(started), undefined)
 })

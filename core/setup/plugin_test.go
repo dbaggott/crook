@@ -121,6 +121,13 @@ func TestTheOperatorsFileInThePluginsFolderStays(t *testing.T) {
 	f.write(note, "mine")
 	f.runWith(false)
 	wantTree(t, config, map[string]string{note: "mine"})
+
+	// What is left is no plugin, so neither run has anything against it.
+	f.runWith(false)
+	f.runWith(true)
+	if !exists(filepath.Join(config, "plugins", "crook", "package.json")) || f.read(note) != "mine" {
+		t.Error("the plugin was not installed beside the note")
+	}
 }
 
 func TestThePluginGoesWhereOpenCodeLooks(t *testing.T) {

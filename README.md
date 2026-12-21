@@ -61,19 +61,18 @@ a process group of its own. A subagent's hooks do nothing:
   shows a question, `PreToolUse` on its question tool with the questions and
   their options, and one before a permission prompt, `PermissionRequest` with
   the tool and its input.
-- **OpenCode**: writes the contract at turn start, turn end and a new
-  session's start, from a plugin of crook's own that OpenCode 2.5.1 loads in
-  each of its windows. OpenCode's own hooks run in a server that every window
-  shares by default, which cannot tell which terminal a session is in. A
-  window's label is that of the session it shows: `/new` and a switch to
-  another session take the last one's card away, and going back brings it back,
-  dismissed or not. A turn that fails or is interrupted keeps its started
-  label, but one interrupted before the agent says anything is taken back by
-  OpenCode, and the label is again that of the turn before it. The plugin's part in the server tells each session's agent, but not a
-  subagent, how to end a turn. OpenCode has no hook of
-  its own for a picker or a permission prompt. A server plugin sees both as the
-  `form.created` and `permission.asked` events, and sees each permission check
-  through its `evaluate` hook, whose `effect` is `ask` when a prompt is shown.
+- **OpenCode**: writes the contract from a plugin of crook's own, which
+  OpenCode 2.5.1 loads in each of its windows. OpenCode's own hooks run in a
+  server that every window shares by default, which cannot tell which terminal
+  a session is in. A window's label is that of the last turn of the session it
+  shows: `/new` and a switch to another session take the last one's card away,
+  and going back brings it back, dismissed or not. Undoing a turn makes the one
+  before it the last. A turn that fails or is interrupted keeps its started
+  label. The plugin's part in the server tells each session's agent, but not a
+  subagent, how to end a turn. OpenCode has no hook of its own for a picker or
+  a permission prompt. A server plugin sees both as the `form.created` and
+  `permission.asked` events, and sees each permission check through its
+  `evaluate` hook, whose `effect` is `ask` when a prompt is shown.
 - **Antigravity CLI**: writes the contract at turn start and turn end. Its
   turn-end hook carries no message, so the contract is written from the
   transcript's final reply; a turn that ended without one keeps its started
@@ -168,10 +167,10 @@ and one that is not the `crook` on the login shell's `PATH`.
 
 `crook setup` asks once whether to install crook's hooks, in each of Claude
 Code, Codex, Antigravity CLI and OpenCode it finds: one whose command,
-`claude`, `codex`, `agy` or `opencode`, is on the login shell's `PATH`, or that has run here. Run it on every
-machine that runs agents. It keeps the answer as `hooks` in
-`~/.config/crook/config.json`, and later runs bring the hooks up to date, add
-them to a harness installed since, or leave them out, without asking.
+`claude`, `codex`, `agy` or `opencode`, is on the login shell's `PATH`, or that
+has run here. Run it on every machine that runs agents. It keeps the answer as
+`hooks` in `~/.config/crook/config.json`, and later runs bring the hooks up to
+date, add them to a harness installed since, or leave them out, without asking.
 
 ```bash
 crook setup --hooks      # install them, whatever you answered
