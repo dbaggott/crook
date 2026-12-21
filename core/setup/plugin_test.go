@@ -68,7 +68,7 @@ func TestOpenCodeGetsAPluginAndKeepsEverythingElse(t *testing.T) {
 	for path, text := range before {
 		want[path] = text
 	}
-	for _, name := range []string{"package.json", "tui.js", "follow.js", "hook.js"} {
+	for _, name := range []string{"package.json", "tui.js", "server.js", "follow.js", "hook.js"} {
 		want[filepath.Join(plugin, name)] = f.read(filepath.Join("opencode", name))
 	}
 	wantTree(t, config, want)

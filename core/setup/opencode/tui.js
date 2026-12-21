@@ -1,5 +1,4 @@
-// crook's plugin for OpenCode, which `crook setup` installs and OpenCode loads
-// in each of its windows. It runs `crook hook` for the session the window
+// crook's plugin for OpenCode's windows, loaded in each one's own process. It runs `crook hook` for the session the window
 // shows, as other harnesses run it at their hooks.
 import { spawn } from "node:child_process"
 import { createEffect, createRoot, untrack } from "solid-js"
@@ -27,8 +26,6 @@ export default {
       status: (id) => session.status(id),
       messages: (id) => session.message.list(id) ?? [],
       load: (id) => session.message.sync(id),
-      tell: (id, value) =>
-        context.client.experimental.session.instructions.entry.put({ sessionID: id, key: "crook", value }),
     })
     const stops = events.map((type) => context.data.on(type, window.look))
     stops.push(

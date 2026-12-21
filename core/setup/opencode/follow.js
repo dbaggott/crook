@@ -31,35 +31,17 @@ export function reportOf(status, messages) {
 
 // follow reports the session that shown names, or that the window shows none,
 // each time look is called and it has changed. It takes:
-//   hook(input)      runs `crook hook`, and resolves to what it printed
+//   hook(input)      runs `crook hook`, and resolves once it is done
 //   shown()          the id of the root session shown, or undefined
 //   status(id)       "running" or "idle"
 //   messages(id)     the session's transcript, as far as it is loaded
 //   load(id)         loads the transcript
-//   tell(id, text)   gives the session's agent an instruction
-export function follow({ hook, shown, status, messages, load, tell }, timeout = loadTimeout) {
+export function follow({ hook, shown, status, messages, load }, timeout = loadTimeout) {
   let stopped = false
   let looking = false
   let again = false
   let loaded
   let reported
-  const told = new Set()
-  const instruction = hook({ instruct: true })
-
-  // Not in the order of the reports: a new session's first request leaves
-  // within milliseconds.
-  async function instruct() {
-    const id = shown()
-    if (id === undefined || told.has(id)) return
-    told.add(id)
-    try {
-      const text = await instruction
-      if (text && !stopped) await tell(id, text)
-    } catch {
-      // The session may not be created yet; its creation calls look again.
-      told.delete(id)
-    }
-  }
 
   async function report() {
     const id = shown()
@@ -82,7 +64,6 @@ export function follow({ hook, shown, status, messages, load, tell }, timeout = 
   // meanwhile is one more look at the end.
   async function look() {
     if (stopped) return
-    void instruct()
     again = true
     if (looking) return
     looking = true

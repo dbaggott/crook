@@ -272,7 +272,8 @@ type openCodeInput struct {
 	Moment string `json:"moment"`
 	// Message is the final message of a turn that ended.
 	Message string `json:"message"`
-	// Instruct asks for the instruction, which the plugin gives each session.
+	// Instruct asks for the instruction, which the plugin's part in OpenCode's
+	// server gives each root session.
 	Instruct bool `json:"instruct"`
 }
 

@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events"
 import { test } from "node:test"
 import { follow, reportOf } from "../follow.js"
 import { hookRunner } from "../hook.js"
+import { instruct } from "../server.js"
 
 let ids = 0
 const user = () => ({ id: `u${++ids}`, type: "user" })
@@ -20,27 +21,24 @@ const ended = (message) => ({ moment: "turn-end", message })
 
 // A window over sessions the test changes. Every hook run is recorded, and
 // waits for release when held.
-function makeWindow({ instruction = "", held = false } = {}) {
+function makeWindow({ held = false } = {}) {
   const w = {
-    sessions: {}, at: undefined, sent: [], told: [], loads: [], running: 0, most: 0, waiting: [],
-    load: async () => {}, tell: async () => {},
+    sessions: {}, at: undefined, sent: [], loads: [], running: 0, most: 0, waiting: [],
+    load: async () => {},
   }
   const session = (id) => w.sessions[id] ?? { status: "idle", messages: [] }
   w.follower = follow(
     {
       async hook(input) {
-        if (input.instruct) return instruction
         w.sent.push(input)
         w.most = Math.max(w.most, ++w.running)
         if (held) await new Promise((resolve) => w.waiting.push(resolve))
         w.running--
-        return ""
       },
       shown: () => w.at,
       status: (id) => session(id).status,
       messages: (id) => session(id).messages,
       load: (id) => (w.loads.push(id), w.load(id)),
-      tell: (id, text) => (w.told.push([id, text]), w.tell(id)),
     },
     20,
   )
@@ -174,25 +172,23 @@ test("a transcript that fails to load, or hangs, does not stop the reports", asy
   }
 })
 
-test("each session shown is told once, and again only where that failed", async () => {
-  const w = makeWindow({ instruction: "End on a line." })
-  let failures = 1
-  w.tell = async () => {
-    if (failures-- > 0) throw new Error("no such session yet")
-  }
-  await w.show(undefined)
-  await w.show("s1")
-  await w.look()
-  await w.look()
-  await w.show("s2")
-  await w.show("s1")
-  assert.deepEqual(w.told, [["s1", "End on a line."], ["s1", "End on a line."], ["s2", "End on a line."]])
+// The system text of a request of session id, with instruction from crook.
+async function systemOf(id, instruction, get = async ({ sessionID }) => (sessionID === "child" ? { parentID: "root" } : {})) {
+  let hook
+  await instruct({ session: { get, hook: async (name, f) => (assert.equal(name, "context"), (hook = f)) } }, instruction)
+  const event = { sessionID: id, system: [] }
+  await hook(event)
+  return event.system
+}
+
+test("a root session's agent is told, and a subagent is not", async () => {
+  assert.deepEqual(await systemOf("root", Promise.resolve("End on a line.")), [{ type: "text", text: "End on a line." }])
+  assert.deepEqual(await systemOf("child", Promise.resolve("End on a line.")), [])
 })
 
-test("with no instruction no session is told", async () => {
-  const w = makeWindow()
-  await w.show("s1")
-  assert.deepEqual(w.told, [])
+test("with no instruction, or a session that cannot be read, the request goes on", async () => {
+  assert.deepEqual(await systemOf("root", Promise.resolve("")), [])
+  assert.deepEqual(await systemOf("root", Promise.resolve("End on a line."), async () => { throw new Error("gone") }), [])
 })
 
 test("a stopped window reports nothing more", async () => {

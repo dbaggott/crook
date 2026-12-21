@@ -68,9 +68,8 @@ a process group of its own. A subagent's hooks do nothing:
   window's label is that of the session it shows: `/new` and a switch to
   another session take the last one's card away, and going back brings it back,
   dismissed or not. A turn that fails or is interrupted keeps its started
-  label. The plugin tells each session it shows how to end a turn through an
-  OpenCode API marked experimental, and a session told so stays told once the
-  hooks are taken out. OpenCode has no hook of
+  label. The plugin's part in the server tells each session's agent, but not a
+  subagent, how to end a turn. OpenCode has no hook of
   its own for a picker or a permission prompt. A server plugin sees both as the
   `form.created` and `permission.asked` events, and sees each permission check
   through its `evaluate` hook, whose `effect` is `ask` when a prompt is shown.
@@ -197,7 +196,8 @@ hooks out where a workflow of your agents writes the contract itself.
 The hooks ask every session to end its turns on a closing line, outside Herdr
 too, so the output of a script that runs `claude -p` can end on one. To ask
 only the sessions in Herdr's terminals, set `"closingLine": "herdr"` in
-`~/.config/crook/config.json`.
+`~/.config/crook/config.json`. OpenCode's shared server asks all of its
+sessions or none, by whether it was started from one of Herdr's terminals.
 
 #### Versions
 

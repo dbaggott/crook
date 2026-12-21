@@ -2,5 +2,5 @@
   "name": "crook-opencode",
   "private": true,
   "type": "module",
-  "exports": { "./tui": "./tui.js" }
+  "exports": { "./server": "./server.js", "./tui": "./tui.js" }
 }

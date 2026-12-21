@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 )
 
-// openCodePlugin is crook's plugin for OpenCode, which runs `crook hook` in
-// each of its windows.
+// openCodePlugin is crook's plugin for OpenCode: a part for each window, which
+// runs `crook hook`, and one for the server, which instructs the agents.
 //
 //go:embed opencode/package.json opencode/*.js
 var openCodePlugin embed.FS
