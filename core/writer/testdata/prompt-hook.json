@@ -1,0 +1,58 @@
+{
+  "session_id": "s1",
+  "prompt_id": "p1",
+  "cwd": "/tmp",
+  "permission_mode": "bypassPermissions",
+  "hook_event_name": "PreToolUse",
+  "tool_name": "AskUserQuestion",
+  "tool_input": {
+    "questions": [
+      {
+        "question": "Which colour?",
+        "header": "Colour",
+        "options": [
+          {
+            "label": "Red",
+            "description": "Warm"
+          },
+          {
+            "label": "Green",
+            "description": "Calm"
+          }
+        ],
+        "multiSelect": false
+      },
+      {
+        "question": "Which layout?",
+        "header": "Layout",
+        "options": [
+          {
+            "label": "Rows",
+            "description": "One below the other: +--+ / +--+"
+          },
+          {
+            "label": "Columns",
+            "description": "Side by side: +-+-+"
+          }
+        ],
+        "multiSelect": false
+      },
+      {
+        "question": "Which extras?",
+        "header": "Extras",
+        "options": [
+          {
+            "label": "Search",
+            "description": "Find"
+          },
+          {
+            "label": "Filters",
+            "description": "Narrow"
+          }
+        ],
+        "multiSelect": true
+      }
+    ]
+  },
+  "tool_use_id": "toolu_01Ji5ffsJxUe6PiJp8jKwGQg"
+}

@@ -1,8 +1,9 @@
 // Package setup installs crook on this machine: it checks that the core is on
 // the login shell's PATH, writes out the mod this build carries, links it into
-// Herdr's mods folder, docks it and sets up banners, and sets up the server
-// for a phone, or restarts the one set up before. Every step is safe to
-// repeat, so it is run again after each upgrade.
+// Herdr's mods folder, docks it and sets up banners, sets up the server for a
+// phone, or restarts the one set up before, and installs crook's hooks in the
+// agent harnesses here. Every step is safe to repeat, so it is run again after
+// each upgrade.
 package setup
 
 import (
@@ -31,6 +32,9 @@ type Options struct {
 	// Tailscale login as the operator's, runs `crook serve` as a service and
 	// publishes it on the tailnet.
 	Serve bool
+	// Hooks, when set, is whether to have crook's hooks in the agent harnesses
+	// here, whatever was answered before.
+	Hooks *bool
 }
 
 // Env is the machine setup works on, passed in so a test can give it a
@@ -54,7 +58,7 @@ type Env struct {
 	HTTP *http.Client
 	// Ask asks the operator a yes-or-no question, or is nil when setup is
 	// not run where they can answer.
-	Ask func(question string) bool
+	Ask func(question string) (yes, answered bool)
 	Out io.Writer
 	Err io.Writer
 }
@@ -88,13 +92,13 @@ func (ExecRunner) Run(ctx context.Context, path string, args ...string) (Result,
 }
 
 // TerminalAsk asks on out and reads the answer from in, a line that starts
-// with y or Y being a yes, and an empty line or the end of in a no.
-func TerminalAsk(in io.Reader, out io.Writer) func(string) bool {
+// with y or Y being a yes and any other a no. The end of in is no answer.
+func TerminalAsk(in io.Reader, out io.Writer) func(string) (yes, answered bool) {
 	lines := bufio.NewReader(in)
-	return func(question string) bool {
+	return func(question string) (yes, answered bool) {
 		fmt.Fprintf(out, "crook setup: %s [y/N] ", question)
 		line, _ := lines.ReadString('\n')
-		return strings.HasPrefix(strings.TrimSpace(strings.ToLower(line)), "y")
+		return strings.HasPrefix(strings.TrimSpace(strings.ToLower(line)), "y"), line != ""
 	}
 }
 
@@ -182,6 +186,7 @@ func (s *run) setUp(ctx context.Context) {
 	s.checkCore()
 	s.setUpHerdr(ctx)
 	s.setUpServer(ctx)
+	s.setUpHooks()
 }
 
 // setUpHerdr installs the mod, docks it and sets up its banners, where
@@ -221,8 +226,11 @@ func (s *run) herdrInstalled(app string, onPath bool) bool {
 	if s.OS == "darwin" {
 		return false
 	}
-	return onPath || s.Ask != nil &&
-		s.Ask(fmt.Sprintf("Herdr's app is not in %s, and herdr-app is not on your login shell's PATH. Is Herdr's app installed on this computer?", app))
+	if onPath || s.Ask == nil {
+		return onPath
+	}
+	yes, _ := s.Ask(fmt.Sprintf("Herdr's app is not in %s, and herdr-app is not on your login shell's PATH. Is Herdr's app installed on this computer?", app))
+	return yes
 }
 
 // herdrAppDefault is the folder Herdr's app is installed in: its bundle on
@@ -250,6 +258,9 @@ func (s *run) rerun() string {
 	}
 	if s.opts.Serve {
 		cmd += " --serve"
+	}
+	if s.opts.Hooks != nil {
+		cmd += map[bool]string{true: " --hooks", false: " --no-hooks"}[*s.opts.Hooks]
 	}
 	return cmd
 }

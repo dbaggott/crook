@@ -1,0 +1,14 @@
+{
+  "version": 4,
+  "writer": "crook",
+  "time": 1766246400000,
+  "pid": 4242,
+  "turn": 1,
+  "ended": true,
+  "asks": [
+    {
+      "kind": "question",
+      "text": "answer 210-D1: widen https://github.com/dbaggott/dnbg-plugins/issues/210 with neutral wording, widen it through a harness entry, or keep it narrow."
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "version": 4,
+  "writer": "crook",
+  "time": 1766246400000,
+  "pid": 4242,
+  "turn": 1,
+  "ended": true,
+  "asks": [
+    {
+      "kind": "merge",
+      "text": "merge https://github.com/dbaggott/dnbg-plugins/pull/213, with the command below or from the browser. I'm watching for the merge.",
+      "subject": "https://github.com/dbaggott/dnbg-plugins/pull/213",
+      "command": "gh pr merge 213 --repo dbaggott/dnbg-plugins --squash --auto"
+    }
+  ]
+}

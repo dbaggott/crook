@@ -17,6 +17,3 @@ surfaces/android/gradlew -p surfaces/android \
 
 A pull request that changes what users get adds a changelog fragment
 ([`changelog.d/README.md`](changelog.d/README.md)).
-
-`TestDnbgTurnEndLabels` and `TestDnbgPromptLabel` skip here. To run them, set
-`DNBG_WRITER_FIXTURES` to `tests/fixtures` of a dnbg-plugins checkout.

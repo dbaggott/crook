@@ -1,0 +1,15 @@
+{
+  "version": 4,
+  "writer": "crook",
+  "time": 1766246400000,
+  "pid": 4242,
+  "turn": 1,
+  "ended": true,
+  "asks": [
+    {
+      "kind": "check",
+      "text": "if no reviewer is already on this PR, start one in a **new** session: `review https://github.com/dbaggott/macelium/pull/37`. Leave this session open: it is watching for the first review.",
+      "subject": "https://github.com/dbaggott/macelium/pull/37"
+    }
+  ]
+}

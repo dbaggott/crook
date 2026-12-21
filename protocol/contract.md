@@ -10,8 +10,10 @@ hc label <terminal> crook=<json>
 The value is one JSON document, which [`label.schema.json`](label.schema.json)
 describes: the agent's turn, what the turn asks of the operator, and the
 prompt of questions its harness showed in the turn, if any. This file says when
-to write it and what to put in it. Any agent can be a writer. dnbg-workflow's
-Claude Code hooks are the reference writer.
+to write it and what to put in it. Any agent can be a writer. The reference
+writer is crook's own, `crook hook` (`core/writer/`), which agent harnesses run
+at their hooks. It reads a turn's asks from the line the agent ends the turn on
+([`closing-line.md`](closing-line.md)).
 
 ## The version
 
@@ -109,5 +111,5 @@ screen shows one of its pages.
   its `header`, its options' labels, whether it takes several answers, and
   whether any of its options has a preview.
 
-dnbg-workflow writes it from Claude Code's `PreToolUse` hook on
+crook's writer writes it from Claude Code's `PreToolUse` hook on
 `AskUserQuestion`.

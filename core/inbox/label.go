@@ -14,9 +14,9 @@ import (
 // LabelKey is the terminal label an agent's workflow writes the contract to.
 const LabelKey = "crook"
 
-// maxTurn is the schema's maximum for turn, the largest integer a JSON reader
+// MaxTurn is the schema's maximum for turn, the largest integer a JSON reader
 // that holds numbers as doubles keeps exactly.
-const maxTurn = 1<<53 - 1
+const MaxTurn = 1<<53 - 1
 
 // maxPid is the schema's maximum for pid, the largest process id Herdr
 // reports (a 32-bit signed integer).
@@ -75,8 +75,8 @@ func ParseLabel(value string) (Label, error) {
 	if err != nil {
 		return l, err
 	}
-	if !turn.IsInt() || turn.Sign() < 0 || turn.Cmp(big.NewRat(maxTurn, 1)) > 0 {
-		return l, fmt.Errorf("turn %s is not an integer from 0 to %d", wire.Turn, maxTurn)
+	if !turn.IsInt() || turn.Sign() < 0 || turn.Cmp(big.NewRat(MaxTurn, 1)) > 0 {
+		return l, fmt.Errorf("turn %s is not an integer from 0 to %d", wire.Turn, MaxTurn)
 	}
 	if wire.Ended == nil {
 		return l, errors.New("ended is missing")

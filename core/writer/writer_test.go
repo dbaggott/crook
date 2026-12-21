@@ -1,0 +1,744 @@
+package writer
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+
+	"github.com/dbaggott/crook/core/herdr"
+	"github.com/dbaggott/crook/core/inbox"
+)
+
+const (
+	examples = "../../protocol/examples/closing-line"
+	// group is the process group of the harness in these tests, and pid of
+	// the fixtures' labels.
+	group = 4242
+	// written is when, as the fixtures' labels say.
+	written = 1766246400000
+	sha     = "0123456789abcdef0123456789abcdef01234567"
+)
+
+// fakeHC is a Herdr with two terminals of its own, t2 and t3, and another
+// machine's m/t3. The agent runs in t3, and m/t3 has the same pid there.
+type fakeHC struct {
+	// label is t3's crook label, and foreground its foreground as JSON.
+	label, foreground string
+	// addresses are the terminals ls lists.
+	addresses []string
+	// late is how many times ls runs before foreground is known, and lists
+	// how many times it has run.
+	late, lists int
+	settle      time.Duration
+	// untold is Env's Instruct, the other way.
+	untold bool
+	// fail is the hc command that fails.
+	fail string
+	// wrote holds each label call's terminal and label.
+	wrote []string
+}
+
+func newHC(label string) *fakeHC {
+	return &fakeHC{label: label, foreground: `{"pid":4242}`, addresses: []string{"t2", "t3", "m/t3"}}
+}
+
+func (f *fakeHC) Run(_ context.Context, args ...string) ([]byte, error) {
+	if args[0] == f.fail {
+		return nil, errors.New("hc failed")
+	}
+	switch args[0] {
+	case "ls":
+		f.lists++
+		var terminals []map[string]string
+		for _, a := range f.addresses {
+			terminals = append(terminals, map[string]string{"address": a})
+		}
+		return json.Marshal(map[string]any{"machines": []map[string]string{{"name": "m"}}, "terminals": terminals})
+	case "get":
+		t := map[string]any{"address": args[3], "turn": 6, "foreground": json.RawMessage(`{"pid":1}`)}
+		switch args[3] {
+		case "t3":
+			t["foreground"] = json.RawMessage(f.foreground)
+			if f.lists <= f.late {
+				t["foreground"] = nil
+			}
+			if f.label != "" {
+				t["labels"] = map[string]string{"crook": f.label}
+			}
+		case "m/t3":
+			t["foreground"] = json.RawMessage(`{"pid":4242}`)
+		}
+		return json.Marshal(t)
+	case "label":
+		f.wrote = append(f.wrote, args[3]+" "+args[4])
+		return nil, nil
+	}
+	return nil, fmt.Errorf("unexpected hc %v", args)
+}
+
+// run runs one hook of harness and returns what it printed for the harness.
+func (f *fakeHC) run(t *testing.T, harness, input string) string {
+	t.Helper()
+	return f.runIn(t, group, harness, input)
+}
+
+func (f *fakeHC) runIn(t *testing.T, group int, harness, input string) string {
+	t.Helper()
+	var out bytes.Buffer
+	Main(context.Background(), Env{
+		In: strings.NewReader(input), Out: &out, Err: io.Discard,
+		Herdr: herdr.Client{Runner: f}, Group: func(int) int { return group }, Settle: f.settle, Instruct: !f.untold, Now: func() time.Time { return time.UnixMilli(written) },
+	}, []string{harness, "1"})
+	return out.String()
+}
+
+// written is the one label written, on t3, held to the schema.
+func (f *fakeHC) written(t *testing.T) inbox.Label {
+	t.Helper()
+	if len(f.wrote) != 1 {
+		t.Fatalf("wrote %q, want one label", f.wrote)
+	}
+	value, ok := strings.CutPrefix(f.wrote[0], "t3 crook=")
+	if !ok {
+		t.Fatalf("wrote %q, want t3's crook label", f.wrote[0])
+	}
+	v, err := jsonschema.UnmarshalJSON(strings.NewReader(value))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := labelSchema(t).Validate(v); err != nil {
+		t.Errorf("schema: %v\n%s", err, value)
+	}
+	l, err := inbox.ParseLabel(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l
+}
+
+func (f *fakeHC) wantNothing(t *testing.T) {
+	t.Helper()
+	if len(f.wrote) != 0 {
+		t.Errorf("wrote %q, want nothing", f.wrote)
+	}
+}
+
+func labelSchema(t *testing.T) *jsonschema.Schema {
+	t.Helper()
+	s, err := jsonschema.NewCompiler().Compile("../../protocol/label.schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func read(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func label(t *testing.T, path string) inbox.Label {
+	t.Helper()
+	l, err := inbox.ParseLabel(read(t, path))
+	if err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	return l
+}
+
+func wantLabel(t *testing.T, got, want inbox.Label) {
+	t.Helper()
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("wrote\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+func asJSON(t *testing.T, v any) string {
+	t.Helper()
+	data, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// with is input, a JSON object, with fields set, or taken out where nil.
+func with(t *testing.T, input string, fields map[string]any) string {
+	t.Helper()
+	var o map[string]any
+	if err := json.Unmarshal([]byte(input), &o); err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range fields {
+		if v == nil {
+			delete(o, k)
+		} else {
+			o[k] = v
+		}
+	}
+	return asJSON(t, o)
+}
+
+func at(turn int, ended bool) string {
+	return fmt.Sprintf(`{"version":4,"writer":"w","time":1766246400000,"pid":4242,"turn":%d,"ended":%t,"asks":[]}`, turn, ended)
+}
+
+// driver sends one harness's events as the harness does.
+type driver struct {
+	name string
+	// start and session are a turn's start and a session's, and end a turn's
+	// end on a final message.
+	start   string
+	session func(source string) string
+	end     func(t *testing.T, message string) string
+	// dispatched is input as a subagent's hook has it.
+	dispatched func(t *testing.T, input string) string
+	// silentEnd is whether a turn's end with no final message writes nothing.
+	silentEnd bool
+	// told is what a session start prints, unless it has no sources.
+	told    string
+	sources bool
+}
+
+func drivers(t *testing.T) []driver {
+	subagent := func(t *testing.T, input string) string {
+		return with(t, input, map[string]any{"agent_id": "a1", "agent_type": "general-purpose"})
+	}
+	codexSession := read(t, "testdata/codex-session-start.json")
+	return []driver{
+		{
+			name:  "claude",
+			start: `{"hook_event_name":"UserPromptSubmit","session_id":"s1","prompt":"<task-notification>done</task-notification>"}`,
+			session: func(source string) string {
+				return `{"hook_event_name":"SessionStart","session_id":"s1","source":"` + source + `"}`
+			},
+			end: func(t *testing.T, message string) string {
+				return with(t, `{"hook_event_name":"Stop","session_id":"s1","stop_hook_active":false}`, map[string]any{"last_assistant_message": message})
+			},
+			dispatched: subagent, told: instruction, sources: true,
+		},
+		{
+			name:  "codex",
+			start: read(t, "testdata/codex-prompt.json"),
+			session: func(source string) string {
+				return with(t, codexSession, map[string]any{"source": source})
+			},
+			end: func(t *testing.T, message string) string {
+				return with(t, read(t, "testdata/codex-stop.json"), map[string]any{"last_assistant_message": message})
+			},
+			dispatched: subagent, silentEnd: true, told: instruction, sources: true,
+		},
+		{
+			name:  "agy",
+			start: invocation(0),
+			session: func(string) string {
+				return `{"hookEventName":"SessionStart","conversationId":"c1","rootConversationId":"c1"}`
+			},
+			end: func(t *testing.T, message string) string { return agyStop(t, agyResponse(t, message)) },
+			dispatched: func(t *testing.T, input string) string {
+				return with(t, input, map[string]any{"conversationId": "c2"})
+			},
+			silentEnd: true,
+			told:      asJSON(t, map[string]any{"injectSteps": []any{map[string]any{"systemMessage": map[string]any{"systemMessage": instruction}}}}),
+		},
+	}
+}
+
+// invocation is Antigravity's input before model call n of a turn.
+func invocation(n int) string {
+	return fmt.Sprintf(`{"hookEventName":"PreInvocation","conversationId":"c1","rootConversationId":"c1","invocationNum":%d,"initialNumSteps":4}`, n)
+}
+
+// agyStop is Antigravity's input at the end of a turn whose transcript ends on
+// the step last.
+func agyStop(t *testing.T, last string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "transcript.jsonl")
+	if err := os.WriteFile(path, []byte(read(t, "testdata/agy-transcript.jsonl")+last+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return asJSON(t, map[string]any{
+		"hookEventName": "Stop", "conversationId": "c1", "rootConversationId": "c1", "transcriptPath": path,
+		"terminationReason": "NO_TOOL_CALL", "executionNum": 0, "fullyIdle": true,
+	})
+}
+
+func agyResponse(t *testing.T, content string) string {
+	return asJSON(t, map[string]any{"step_index": 6, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE", "content": content})
+}
+
+func eachHarness(t *testing.T, test func(t *testing.T, d driver)) {
+	for _, d := range drivers(t) {
+		t.Run(d.name, func(t *testing.T) { test(t, d) })
+	}
+}
+
+func TestEveryHarnessHasADriver(t *testing.T) {
+	var names, driven []string
+	for _, h := range Harnesses {
+		names = append(names, h.Name)
+	}
+	for _, d := range drivers(t) {
+		driven = append(driven, d.name)
+	}
+	if !slices.Equal(names, driven) {
+		t.Errorf("harnesses %v, tested %v", names, driven)
+	}
+}
+
+func TestATurnsStartIsTheNextTurnWithNoAsks(t *testing.T) {
+	merge := label(t, filepath.Join(examples, "merge.json"))
+	merge.Turn = 5
+	eachHarness(t, func(t *testing.T, d driver) {
+		for last, turn := range map[string]uint64{
+			asJSON(t, merge): 6,
+			// A turn started and never ended is passed over.
+			at(6, false): 7,
+			"":           1,
+		} {
+			f := newHC(last)
+			if out := f.run(t, d.name, d.start); out != "" {
+				t.Errorf("printed %q", out)
+			}
+			wantLabel(t, f.written(t), inbox.Label{Version: 4, Writer: "crook", Time: written, Pid: group, Turn: turn, Asks: []inbox.LabelAsk{}})
+		}
+	})
+}
+
+func TestATurnsEndHasItsMessagesAsks(t *testing.T) {
+	eachHarness(t, func(t *testing.T, d driver) {
+		f := newHC(at(5, false))
+		if out := f.run(t, d.name, d.end(t, "Ran it.\n**Your move:** answer whether to continue?")); out != "" {
+			t.Errorf("printed %q", out)
+		}
+		wantLabel(t, f.written(t), inbox.Label{Version: 4, Writer: "crook", Time: written, Pid: group, Turn: 5, Ended: true,
+			Asks: []inbox.LabelAsk{{Kind: "question", Text: "answer whether to continue?"}}})
+	})
+}
+
+func TestATurnsEndWithNoFinalMessage(t *testing.T) {
+	eachHarness(t, func(t *testing.T, d driver) {
+		for _, message := range []any{"", nil} {
+			f := newHC(at(5, false))
+			input := d.end(t, "")
+			if message == nil && d.name != "agy" {
+				input = with(t, input, map[string]any{"last_assistant_message": nil})
+			}
+			f.run(t, d.name, input)
+			if d.silentEnd {
+				f.wantNothing(t)
+				continue
+			}
+			if l := f.written(t); l.Turn != 5 || !l.Ended || len(l.Asks) != 0 {
+				t.Errorf("wrote %+v, want turn 5 ended with no asks", l)
+			}
+		}
+	})
+	f := newHC("")
+	f.run(t, "codex", `{"hook_event_name":"Stop","last_assistant_message":null}`)
+	f.wantNothing(t)
+}
+
+func TestASessionsStart(t *testing.T) {
+	eachHarness(t, func(t *testing.T, d driver) {
+		for _, source := range []string{"startup", "clear", "resume", "compact", "fork"} {
+			f := newHC(at(5, false))
+			out := f.run(t, d.name, d.session(source))
+			if d.name == "agy" {
+				var got, want any
+				if json.Unmarshal([]byte(out), &got) != nil || json.Unmarshal([]byte(d.told), &want) != nil || !reflect.DeepEqual(got, want) {
+					t.Errorf("%s printed %q, want %q", source, out, d.told)
+				}
+			} else if out != d.told {
+				t.Errorf("%s printed %q, want the instruction", source, out)
+			}
+			if !d.sources || source != "startup" && source != "clear" {
+				f.wantNothing(t)
+				continue
+			}
+			wantLabel(t, f.written(t), inbox.Label{Version: 4, Writer: "crook", Time: written, Pid: group, Turn: 6, Ended: true, Asks: []inbox.LabelAsk{}})
+		}
+	})
+}
+
+// The instruction does not wait on Herdr: a session outside it gets it too.
+func TestTheInstructionIsGivenWhereNoLabelIsWritten(t *testing.T) {
+	eachHarness(t, func(t *testing.T, d driver) {
+		f := newHC("")
+		f.fail = "ls"
+		if out := f.run(t, d.name, d.session("startup")); out == "" {
+			t.Error("printed nothing")
+		}
+	})
+}
+
+func TestAnUntoldSessionStillHasItsLabel(t *testing.T) {
+	eachHarness(t, func(t *testing.T, d driver) {
+		f := newHC("")
+		f.untold = true
+		if out := f.run(t, d.name, d.session("startup")); out != "" {
+			t.Errorf("printed %q", out)
+		}
+		if d.sources {
+			f.written(t)
+		}
+	})
+}
+
+func TestWhichSessionsAreInstructed(t *testing.T) {
+	for _, c := range []struct {
+		terminal, closingLine string
+		want                  bool
+	}{{"", "", true}, {"t1", "", true}, {"", "herdr", false}, {"t1", "herdr", true}, {"", "other", true}} {
+		getenv := func(k string) string { return map[string]string{"HC_TERMINAL_ID": c.terminal}[k] }
+		if got := Instruct(getenv, c.closingLine); got != c.want {
+			t.Errorf("%+v: %t", c, got)
+		}
+	}
+}
+
+// The instruction's own examples are closing lines the parser reads as it
+// says.
+func TestTheInstructionsDoneLineIsADoneAsk(t *testing.T) {
+	const done = "**Done:** nothing is running; this session can be closed."
+	if !strings.Contains(instruction, done) {
+		t.Fatalf("the instruction does not give %q", done)
+	}
+	if asks, ok := closingAsks(done); !ok || len(asks) != 1 || asks[0].Kind != inbox.KindDone {
+		t.Errorf("%q gives %+v", done, asks)
+	}
+}
+
+func TestASubagentsHooksDoNothing(t *testing.T) {
+	eachHarness(t, func(t *testing.T, d driver) {
+		for _, input := range []string{d.start, d.session("startup"), d.end(t, "**Your move:** merge.")} {
+			f := newHC(at(5, false))
+			if out := f.run(t, d.name, d.dispatched(t, input)); out != "" {
+				t.Errorf("printed %q", out)
+			}
+			f.wantNothing(t)
+		}
+	})
+}
+
+func TestInputThatCannotBeReadDoesNothing(t *testing.T) {
+	eachHarness(t, func(t *testing.T, d driver) {
+		for _, input := range []string{"", "{", "[]", "null", "5", `{"hook_event_name":5,"hookEventName":5}`, "{}", `{"hook_event_name":"Other","hookEventName":"Other"}`} {
+			f := newHC("")
+			if out := f.run(t, d.name, input); out != "" {
+				t.Errorf("%s: printed %q", input, out)
+			}
+			f.wantNothing(t)
+		}
+	})
+	f := newHC("")
+	f.run(t, "nope", `{"hook_event_name":"Stop"}`)
+	f.wantNothing(t)
+}
+
+// A panic would exit 2, with which a harness refuses the prompt or keeps the
+// turn going.
+func TestAPanicDoesNotLeaveTheHook(t *testing.T) {
+	Main(context.Background(), Env{In: strings.NewReader(`{"hook_event_name":"UserPromptSubmit"}`), Out: io.Discard, Err: io.Discard}, []string{"claude", "1"})
+}
+
+func TestAFailingHerdrWritesNothing(t *testing.T) {
+	eachHarness(t, func(t *testing.T, d driver) {
+		for _, fail := range []string{"ls", "get", "label"} {
+			for _, input := range []string{d.start, d.end(t, "**Your move:** merge.")} {
+				f := newHC("")
+				f.fail = fail
+				if out := f.run(t, d.name, input); out != "" {
+					t.Errorf("printed %q", out)
+				}
+				f.wantNothing(t)
+			}
+		}
+	})
+}
+
+func TestTheLabelGoesOnlyOnTheTerminalOfTheHooksGroup(t *testing.T) {
+	eachHarness(t, func(t *testing.T, d driver) {
+		inputs := []string{d.start, d.end(t, "**Your move:** merge.")}
+		if d.sources {
+			inputs = append(inputs, d.session("startup"))
+		}
+		for _, input := range inputs {
+			f := newHC("")
+			f.run(t, d.name, input)
+			if l := f.written(t); l.Pid != group {
+				t.Errorf("pid %d, want %d", l.Pid, group)
+			}
+			for _, foreground := range []string{`{"pid":31337}`, `null`, `{"pid":0}`, `{"pid":1.5}`, `{"pid":"7"}`, `{"pid":2147483648}`} {
+				f := newHC("")
+				f.foreground = foreground
+				f.run(t, d.name, input)
+				f.wantNothing(t)
+			}
+			// Outside Herdr.
+			f = newHC("")
+			f.addresses = nil
+			f.run(t, d.name, input)
+			f.wantNothing(t)
+			// A group that is no pid matches no terminal, even one that
+			// reports it.
+			for _, group := range []int{0, -7} {
+				f = newHC("")
+				f.foreground = fmt.Sprintf(`{"pid":%d}`, group)
+				f.runIn(t, group, d.name, input)
+				f.wantNothing(t)
+			}
+		}
+	})
+}
+
+// Herdr can learn what a terminal runs after the harness's first hook.
+func TestASessionsStartWaitsForHerdrToKnowItsTerminal(t *testing.T) {
+	d := drivers(t)[0]
+	f := newHC("")
+	f.late, f.settle = 2, 10*time.Second
+	f.run(t, "claude", d.session("startup"))
+	if l := f.written(t); l.Turn != 1 || !l.Ended {
+		t.Errorf("wrote %+v", l)
+	}
+	// It gives up, and no other hook waits.
+	f = newHC("")
+	f.late, f.settle = 1<<30, 60*time.Millisecond
+	f.run(t, "claude", d.session("startup"))
+	f.wantNothing(t)
+	f = newHC("")
+	f.late, f.settle = 1<<30, time.Hour
+	f.run(t, "claude", d.start)
+	f.wantNothing(t)
+	if f.lists != 1 {
+		t.Errorf("a turn's start looked %d times", f.lists)
+	}
+}
+
+func TestOnlyAHarnessInHerdrWaits(t *testing.T) {
+	env := func(id string) func(string) string {
+		return func(k string) string { return map[string]string{"HC_TERMINAL_ID": id}[k] }
+	}
+	if Settle(env("")) != 0 || Settle(env("t1")) <= 0 {
+		t.Error("want a wait only with HC_TERMINAL_ID")
+	}
+}
+
+func TestProcessGroup(t *testing.T) {
+	cmd := exec.Command("sleep", "60")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pid := cmd.Process.Pid
+	if got := ProcessGroup(pid); got != pid {
+		t.Errorf("group %d, want %d", got, pid)
+	}
+	cmd.Process.Kill()
+	cmd.Wait()
+	for _, pid := range []int{pid, 0, -1} {
+		if got := ProcessGroup(pid); got != 0 {
+			t.Errorf("%d's group is %d, want none", pid, got)
+		}
+	}
+}
+
+func TestATurnsEndIsTheTurnItsLabelStartedOrElseTheNext(t *testing.T) {
+	end := drivers(t)[0].end(t, "**Your move:** merge.")
+	for _, c := range []struct {
+		last string
+		turn uint64
+	}{
+		{at(4, false), 4},
+		{at(5, true), 6},
+		{"", 1},
+		// Another agent's turn is not this one's to end.
+		{strings.Replace(at(4, false), "4242", "99", 1), 5},
+		// A label that is not valid starts the count again.
+		{`{"version":4,"writer":"w","time":1766246400000,"turn":7,"asks":[]}`, 1},
+		{`{`, 1}, {`5`, 1}, {`[]`, 1}, {`"x"`, 1},
+		{strings.Replace(at(2, true), `"turn":2`, `"turn":2.5`, 1), 1},
+		{`{"version":1,"writer":"w","turn":4,"ended":true,"asks":[]}`, 1},
+		{`{"version":3,"writer":"w","pid":4242,"turn":4,"ended":true,"asks":[]}`, 1},
+		{strings.Replace(at(4, true), `"w"`, `""`, 1), 1},
+		{strings.Replace(at(4, true), `,"asks":[]`, ``, 1), 1},
+		{at(inbox.MaxTurn, true), 1},
+		// The schema reads these as the integer 3.
+		{strings.Replace(at(3, true), `"turn":3`, `"turn":3.0`, 1), 4},
+		{strings.Replace(at(3, true), `"turn":3`, `"turn":3e0`, 1), 4},
+	} {
+		f := newHC(c.last)
+		f.run(t, "claude", end)
+		if l := f.written(t); l.Turn != c.turn || !l.Ended || len(l.Asks) != 1 || l.Pid != group {
+			t.Errorf("after %s wrote %+v, want turn %d ended with one ask", c.last, l, c.turn)
+		}
+	}
+}
+
+func TestTheUsageLimitEndsTheTurnWithALimitedAsk(t *testing.T) {
+	failure := func(kind, message string) string {
+		return asJSON(t, map[string]string{"hook_event_name": "StopFailure", "session_id": "s1", "error": kind, "last_assistant_message": message})
+	}
+	limit := failure("rate_limit", "You've hit your limit · resets 3pm (America/Los_Angeles)\n")
+	want := label(t, "testdata/limited.json")
+	for last, turn := range map[string]uint64{"": 1, at(4, false): 4, at(4, true): 5} {
+		f := newHC(last)
+		f.run(t, "claude", limit)
+		want.Turn = turn
+		wantLabel(t, f.written(t), want)
+	}
+	f := newHC("")
+	f.run(t, "claude", failure("rate_limit", " "))
+	if l := f.written(t); l.Asks[0].Text != "The account reached its usage limit." {
+		t.Errorf("wrote %+v", l)
+	}
+	f = newHC("")
+	f.run(t, "claude", failure("server_error", "API Error: 500"))
+	f.wantNothing(t)
+}
+
+func TestOnlyATurnsFirstModelCallStartsItOnAntigravity(t *testing.T) {
+	for _, input := range []string{invocation(1), with(t, invocation(0), map[string]any{"invocationNum": nil})} {
+		f := newHC("")
+		f.run(t, "agy", input)
+		f.wantNothing(t)
+	}
+}
+
+func TestAnAntigravityTurnThatEndsOnNoFinalResponseWritesNothing(t *testing.T) {
+	for _, last := range []string{
+		`{"step_index":4,"source":"SYSTEM","type":"CHECKPOINT","content":"# Resuming from a compaction"}`,
+		with(t, agyResponse(t, "Let me run the tests."), map[string]any{"tool_calls": []any{map[string]any{"name": "run_command"}}}),
+		with(t, agyResponse(t, "Half a rep"), map[string]any{"status": "RUNNING"}),
+		`{"step_index":6,"source":"MODEL","type":"PLANNER_RES`,
+	} {
+		f := newHC(at(4, false))
+		f.run(t, "agy", agyStop(t, last))
+		f.wantNothing(t)
+	}
+	f := newHC("")
+	f.run(t, "agy", `{"hookEventName":"Stop","conversationId":"c","transcriptPath":"/nonexistent"}`)
+	f.wantNothing(t)
+}
+
+// ask runs the hook before an AskUserQuestion call, change having edited its
+// input, on a terminal whose label is last.
+func ask(t *testing.T, last string, change func(input map[string]any)) *fakeHC {
+	t.Helper()
+	var input map[string]any
+	if err := json.Unmarshal([]byte(read(t, "testdata/prompt-hook.json")), &input); err != nil {
+		t.Fatal(err)
+	}
+	if change != nil {
+		change(input)
+	}
+	f := newHC(last)
+	if out := f.run(t, "claude", asJSON(t, input)); out != "" {
+		t.Errorf("printed %q", out)
+	}
+	return f
+}
+
+func questions(input map[string]any) []any {
+	return input["tool_input"].(map[string]any)["questions"].([]any)
+}
+
+func TestThePromptIsWrittenBeforeItIsShown(t *testing.T) {
+	want := label(t, "testdata/prompt-label.json")
+	wantLabel(t, ask(t, "", nil).written(t), want)
+
+	one := ask(t, "", func(in map[string]any) {
+		in["tool_input"].(map[string]any)["questions"] = questions(in)[:1]
+		in["tool_use_id"] = "toolu_02"
+	}).written(t)
+	if one.Prompt.ID != "toolu_02" || len(one.Prompt.Questions) != 1 || one.Prompt.Questions[0].Text != "Which colour?" {
+		t.Errorf("wrote %+v", one.Prompt)
+	}
+
+	previews := ask(t, "", func(in map[string]any) {
+		questions(in)[1].(map[string]any)["options"].([]any)[1].(map[string]any)["preview"] = "+-+-+"
+	}).written(t).Prompt.Questions
+	if previews[0].Preview || !previews[1].Preview || previews[2].Preview {
+		t.Errorf("previews %+v, want the second's alone", previews)
+	}
+}
+
+func TestThePromptLeavesTheRestOfTheAgentsOwnLabel(t *testing.T) {
+	want := label(t, "testdata/prompt-label.json")
+	old := want
+	old.Turn, old.Prompt = 4, &inbox.Prompt{ID: "toolu_00", Questions: want.Prompt.Questions[:1]}
+	ended := label(t, filepath.Join(examples, "merge.json"))
+	ended.Turn = 7
+	for _, last := range []inbox.Label{old, ended} {
+		wrote := ask(t, asJSON(t, last), nil).written(t)
+		last.Writer, last.Prompt = "crook", want.Prompt
+		wantLabel(t, wrote, last)
+	}
+}
+
+func TestThePromptOnAnotherLabelStartsATurn(t *testing.T) {
+	another := `{"version":4,"writer":"w","time":1766246400000,"pid":99,"turn":4,"ended":false,"asks":[{"kind":"check","text":"t"}]}`
+	want := label(t, "testdata/prompt-label.json")
+	for last, turn := range map[string]uint64{another: 5, `{`: 1, `{"version":1,"writer":"w","pid":4242,"turn":4,"ended":false,"asks":[]}`: 1} {
+		want.Turn = turn
+		wantLabel(t, ask(t, last, nil).written(t), want)
+	}
+}
+
+func TestAPromptEndsWithItsTurn(t *testing.T) {
+	prompted := read(t, "testdata/prompt-label.json")
+	d := drivers(t)[0]
+	for input, turn := range map[string]uint64{d.end(t, "**Your move:** merge."): 1, d.start: 2} {
+		f := newHC(prompted)
+		f.run(t, "claude", input)
+		if l := f.written(t); l.Turn != turn || l.Prompt != nil {
+			t.Errorf("wrote %+v, want turn %d and no prompt", l, turn)
+		}
+	}
+}
+
+func TestAPromptThatCannotBeWrittenIsPassedOver(t *testing.T) {
+	for name, change := range map[string]func(map[string]any){
+		"no input":           func(in map[string]any) { delete(in, "tool_input") },
+		"questions a string": func(in map[string]any) { in["tool_input"].(map[string]any)["questions"] = "x" },
+		"no options":         func(in map[string]any) { questions(in)[0].(map[string]any)["options"] = nil },
+		"no call id":         func(in map[string]any) { delete(in, "tool_use_id") },
+		"a bad call id":      func(in map[string]any) { in["tool_use_id"] = "a:b" },
+		"a subagent":         func(in map[string]any) { in["agent_id"] = "a1" },
+		"another tool":       func(in map[string]any) { in["tool_name"] = "Bash" },
+	} {
+		t.Run(name, func(t *testing.T) { ask(t, "", change).wantNothing(t) })
+	}
+}
+
+func TestOnlyClaudeCodesHooksWriteThePrompt(t *testing.T) {
+	for _, h := range Harnesses {
+		tools := slices.ContainsFunc(h.Hooks, func(k Hook) bool { return k.Tool != "" })
+		if tools != (h.Name == "claude") {
+			t.Errorf("%s has a tool's hook: %t", h.Name, tools)
+		}
+		f := newHC("")
+		f.run(t, h.Name, read(t, "testdata/prompt-hook.json"))
+		if wrote := len(f.wrote) > 0; wrote != (h.Name == "claude") {
+			t.Errorf("%s writes the prompt: %t", h.Name, wrote)
+		}
+	}
+}

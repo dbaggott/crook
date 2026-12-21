@@ -355,58 +355,6 @@ func TestLabelEndedAndID(t *testing.T) {
 	}
 }
 
-// writerFixtures is the folder of labels dnbg-workflow's hooks are tested to
-// write, in dnbg-plugins' tests/fixtures/, named by DNBG_WRITER_FIXTURES. The
-// fixtures are dnbg-plugins', so its CI runs the tests that read them, against
-// the commit of this repo it pins; here they skip.
-func writerFixtures(t *testing.T) string {
-	t.Helper()
-	dir := os.Getenv("DNBG_WRITER_FIXTURES")
-	if dir == "" {
-		t.Skip("DNBG_WRITER_FIXTURES is unset: the writer's fixtures are dnbg-plugins', whose CI runs this test against a pinned commit of this repo")
-	}
-	return dir
-}
-
-// The labels dnbg-workflow's turn-end hook is tested to write, one per closing
-// line, in dnbg-plugins' tests/hooks.bats: each validates and parses.
-func TestDnbgTurnEndLabels(t *testing.T) {
-	files, err := filepath.Glob(filepath.Join(writerFixtures(t), "crook-label", "*.json"))
-	if err != nil || len(files) == 0 {
-		t.Fatalf("no labels: %v", err)
-	}
-	s := schema(t, "label")
-	for _, file := range files {
-		t.Run(filepath.Base(file), func(t *testing.T) {
-			data, err := os.ReadFile(file)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := validate(t, s, data); err != nil {
-				t.Errorf("schema: %v", err)
-			}
-			if _, err := ParseLabel(string(data)); err != nil {
-				t.Errorf("ParseLabel: %v", err)
-			}
-		})
-	}
-}
-
-// The label dnbg-workflow's question hook is tested to write, in
-// dnbg-plugins' tests/hooks.bats: it validates, and parses with its prompt.
-func TestDnbgPromptLabel(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join(writerFixtures(t), "crook-prompt", "label.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := validate(t, schema(t, "label"), data); err != nil {
-		t.Errorf("schema: %v", err)
-	}
-	if l, err := ParseLabel(string(data)); err != nil || l.Prompt == nil {
-		t.Errorf("ParseLabel: %+v, %v, want a label with a prompt", l, err)
-	}
-}
-
 // An ask's head is read when it is a commit SHA, and a label with any other
 // head is refused.
 func TestLabelHead(t *testing.T) {

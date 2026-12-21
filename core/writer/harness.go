@@ -1,0 +1,265 @@
+package writer
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+
+	"github.com/dbaggott/crook/core/inbox"
+)
+
+// Harness is the definition of one agent harness: which of its hooks run
+// `crook hook`, and how to read what it sends them.
+type Harness struct {
+	// Name is the harness's command, which `crook hook` takes.
+	Name string
+	// Hooks are the hooks that run `crook hook <Name>`.
+	Hooks []Hook
+	// read is what the hook event input asks for.
+	read func(input []byte) (event, error)
+	// instruct prints the instruction as the harness's session-start hook
+	// hands text to the agent.
+	instruct func(w io.Writer, text string) error
+}
+
+// Hook is one hook of a harness.
+type Hook struct {
+	// Event is the harness's name for when it runs.
+	Event string
+	// Tool, on a hook that runs before a tool, is the tool's name.
+	Tool string
+}
+
+// Harnesses are the harnesses crook writes the label for.
+var Harnesses = []Harness{claudeCode, codex, antigravity}
+
+// moment is what a hook event says of the agent's turn.
+type moment int
+
+const (
+	// noMoment is one that writes no label.
+	noMoment moment = iota
+	turnStarted
+	turnEnded
+	// sessionStarted is a new or cleared session, whose agent owes nothing
+	// yet.
+	sessionStarted
+	// promptShown is a prompt of questions about to be shown.
+	promptShown
+)
+
+// event is a harness's hook event, as every harness's is read.
+type event struct {
+	moment moment
+	// asks are those of a turn that ended.
+	asks []inbox.LabelAsk
+	// prompt is the one about to be shown.
+	prompt *inbox.Prompt
+	// instruct is whether the agent is to be told how to end a turn.
+	instruct bool
+}
+
+// endedOn is the end of a turn whose final message is message.
+func endedOn(message string) event {
+	asks, ok := closingAsks(message)
+	if !ok {
+		return event{}
+	}
+	return event{moment: turnEnded, asks: asks}
+}
+
+// sessionFrom is the start of a session from source: startup, clear, resume,
+// compact or fork. A turn of a session that goes on may still be running.
+func sessionFrom(source string) event {
+	e := event{instruct: true}
+	if source == "startup" || source == "clear" {
+		e.moment = sessionStarted
+	}
+	return e
+}
+
+// plainText is the output of a harness that gives the agent what its
+// session-start hook prints.
+func plainText(w io.Writer, text string) error {
+	_, err := io.WriteString(w, text)
+	return err
+}
+
+// claudeInput is the hook input of Claude Code, and of Codex, which took its
+// shape.
+type claudeInput struct {
+	Event string `json:"hook_event_name"`
+	// AgentID is a subagent's, and empty in the main session.
+	AgentID string `json:"agent_id"`
+	Source  string `json:"source"`
+	// Message is the turn's final message, or at StopFailure the error as
+	// shown, whose kind Error is.
+	Message   string          `json:"last_assistant_message"`
+	Error     string          `json:"error"`
+	Tool      string          `json:"tool_name"`
+	ToolUseID string          `json:"tool_use_id"`
+	ToolInput json.RawMessage `json:"tool_input"`
+}
+
+const askTool = "AskUserQuestion"
+
+var claudeCode = Harness{
+	Name: "claude",
+	Hooks: []Hook{
+		{Event: "SessionStart"}, {Event: "UserPromptSubmit"}, {Event: "Stop"}, {Event: "StopFailure"},
+		{Event: "PreToolUse", Tool: askTool},
+	},
+	instruct: plainText,
+	read: func(input []byte) (event, error) {
+		var in claudeInput
+		if err := json.Unmarshal(input, &in); err != nil || in.AgentID != "" {
+			return event{}, err
+		}
+		switch in.Event {
+		case "SessionStart":
+			return sessionFrom(in.Source), nil
+		case "UserPromptSubmit":
+			return event{moment: turnStarted}, nil
+		case "Stop":
+			return endedOn(in.Message), nil
+		case "StopFailure":
+			if in.Error == "rate_limit" {
+				return event{moment: turnEnded, asks: []inbox.LabelAsk{limitedAsk(in.Message)}}, nil
+			}
+		case "PreToolUse":
+			if in.Tool == askTool {
+				return claudePrompt(in)
+			}
+		}
+		return event{}, nil
+	},
+}
+
+// claudePrompt is the prompt an AskUserQuestion call shows.
+func claudePrompt(in claudeInput) (event, error) {
+	var call struct {
+		Questions []struct {
+			Question string `json:"question"`
+			Header   string `json:"header"`
+			Options  []struct {
+				Label   string `json:"label"`
+				Preview string `json:"preview"`
+			} `json:"options"`
+			MultiSelect bool `json:"multiSelect"`
+		} `json:"questions"`
+	}
+	if err := json.Unmarshal(in.ToolInput, &call); err != nil {
+		return event{}, fmt.Errorf("%s's input: %w", askTool, err)
+	}
+	p := &inbox.Prompt{ID: in.ToolUseID}
+	for i, q := range call.Questions {
+		if q.Options == nil {
+			return event{}, fmt.Errorf("%s's question %d has no options", askTool, i+1)
+		}
+		out := inbox.PromptQuestion{Text: q.Question, Header: q.Header, Options: []string{}, MultiSelect: q.MultiSelect}
+		for _, o := range q.Options {
+			out.Options = append(out.Options, o.Label)
+			out.Preview = out.Preview || o.Preview != ""
+		}
+		p.Questions = append(p.Questions, out)
+	}
+	return event{moment: promptShown, prompt: p}, nil
+}
+
+var codex = Harness{
+	Name:     "codex",
+	Hooks:    []Hook{{Event: "SessionStart"}, {Event: "UserPromptSubmit"}, {Event: "Stop"}},
+	instruct: plainText,
+	read: func(input []byte) (event, error) {
+		var in claudeInput
+		if err := json.Unmarshal(input, &in); err != nil || in.AgentID != "" {
+			return event{}, err
+		}
+		switch in.Event {
+		case "SessionStart":
+			return sessionFrom(in.Source), nil
+		case "UserPromptSubmit":
+			return event{moment: turnStarted}, nil
+		case "Stop":
+			// A turn that ends on Codex's question tool has no final message:
+			// it declared nothing, which does not say that nothing is owed.
+			if in.Message != "" {
+				return endedOn(in.Message), nil
+			}
+		}
+		return event{}, nil
+	},
+}
+
+var antigravity = Harness{
+	Name:  "agy",
+	Hooks: []Hook{{Event: "SessionStart"}, {Event: "PreInvocation"}, {Event: "Stop"}},
+	instruct: func(w io.Writer, text string) error {
+		type message struct {
+			Text string `json:"systemMessage"`
+		}
+		type step struct {
+			Message message `json:"systemMessage"`
+		}
+		return inbox.WriteJSON(w, struct {
+			Steps []step `json:"injectSteps"`
+		}{[]step{{message{text}}}})
+	},
+	read: func(input []byte) (event, error) {
+		var in struct {
+			Event        string `json:"hookEventName"`
+			Conversation string `json:"conversationId"`
+			// Root is another conversation's in a dispatched agent.
+			Root string `json:"rootConversationId"`
+			// Invocation counts the turn's model calls.
+			Invocation *int   `json:"invocationNum"`
+			Transcript string `json:"transcriptPath"`
+		}
+		if err := json.Unmarshal(input, &in); err != nil || in.Root != "" && in.Root != in.Conversation {
+			return event{}, err
+		}
+		switch in.Event {
+		case "SessionStart":
+			return event{instruct: true}, nil
+		case "PreInvocation":
+			if in.Invocation != nil && *in.Invocation == 0 {
+				return event{moment: turnStarted}, nil
+			}
+		case "Stop":
+			message, err := lastResponse(in.Transcript)
+			if err != nil || message == "" {
+				return event{}, err
+			}
+			return endedOn(message), nil
+		}
+		return event{}, nil
+	},
+}
+
+// lastResponse is the final response that Antigravity's transcript at path
+// ends on, one that calls no tool, or "" when it ends on anything else, as
+// after a compaction or a turn cancelled in a tool call.
+func lastResponse(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	data = bytes.TrimSuffix(data, []byte("\n"))
+	var step struct {
+		Source  string            `json:"source"`
+		Type    string            `json:"type"`
+		Status  string            `json:"status"`
+		Calls   []json.RawMessage `json:"tool_calls"`
+		Content string            `json:"content"`
+	}
+	if err := json.Unmarshal(data[bytes.LastIndexByte(data, '\n')+1:], &step); err != nil {
+		return "", errors.New("the transcript's last step cannot be read")
+	}
+	if step.Source != "MODEL" || step.Type != "PLANNER_RESPONSE" || step.Status != "DONE" || len(step.Calls) != 0 {
+		return "", nil
+	}
+	return step.Content, nil
+}

@@ -664,7 +664,7 @@ func onLinuxWithoutHerdr(t *testing.T, answer *bool) (*fixture, *[]string) {
 	os.Remove(filepath.Join(f.bin, "herdr-app"))
 	var asked []string
 	if answer != nil {
-		f.env.Ask = func(q string) bool { asked = append(asked, q); return *answer }
+		f.env.Ask = func(q string) (bool, bool) { asked = append(asked, q); return *answer, true }
 	}
 	return f, &asked
 }
@@ -696,7 +696,7 @@ func TestOnLinuxWithoutHerdrSetupAsksWhetherItIsInstalled(t *testing.T) {
 func TestAMacIsNotAsked(t *testing.T) {
 	f := newFixture(t)
 	f.vars["CROOK_HERDR_APP"] = filepath.Join(t.TempDir(), "none")
-	f.env.Ask = func(q string) bool { t.Errorf("asked %q", q); return true }
+	f.env.Ask = func(q string) (bool, bool) { t.Errorf("asked %q", q); return true, true }
 	if code := f.run(); code != 0 {
 		t.Fatalf("exit %d", code)
 	}
@@ -705,8 +705,8 @@ func TestAMacIsNotAsked(t *testing.T) {
 func TestTerminalAskTakesALineStartingWithYAsYes(t *testing.T) {
 	for in, want := range map[string]bool{"y\n": true, " Yes\n": true, "n\n": false, "\n": false, "": false} {
 		var out bytes.Buffer
-		if got := TerminalAsk(strings.NewReader(in), &out)("Installed?"); got != want {
-			t.Errorf("%q: %v, want %v", in, got, want)
+		if got, answered := TerminalAsk(strings.NewReader(in), &out)("Installed?"); got != want || answered != (in != "") {
+			t.Errorf("%q: %v, answered %v, want %v", in, got, answered, want)
 		}
 		if out.String() != "crook setup: Installed? [y/N] " {
 			t.Errorf("asked %q", out.String())

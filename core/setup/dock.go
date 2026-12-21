@@ -105,7 +105,7 @@ func canonical(v any) string {
 	return string(b)
 }
 
-// writeJSON replaces file through a copy beside it, keeping the file's mode.
+// writeJSON replaces file with v as JSON.
 func writeJSON(file string, v any) error {
 	var buf bytes.Buffer
 	e := json.NewEncoder(&buf)
@@ -114,8 +114,21 @@ func writeJSON(file string, v any) error {
 	if err := e.Encode(v); err != nil {
 		return err
 	}
-	fi, err := os.Stat(file)
-	if err != nil {
+	return replaceFile(file, buf.Bytes())
+}
+
+// replaceFile gives file the content data through a copy beside it, so that a
+// failed write leaves file whole. It keeps file's mode, and a symlink to it.
+func replaceFile(file string, data []byte) error {
+	mode := fs.FileMode(0o644)
+	if real, err := filepath.EvalSymlinks(file); err == nil {
+		file = real
+		fi, err := os.Stat(file)
+		if err != nil {
+			return err
+		}
+		mode = fi.Mode().Perm()
+	} else if _, lerr := os.Lstat(file); lerr == nil || !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(file), filepath.Base(file)+".*")
@@ -123,12 +136,9 @@ func writeJSON(file string, v any) error {
 		return err
 	}
 	defer os.Remove(tmp.Name())
-	_, err = tmp.Write(buf.Bytes())
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Chmod(tmp.Name(), fi.Mode().Perm())
+	_, err = tmp.Write(data)
+	if err = errors.Join(err, tmp.Close()); err == nil {
+		err = os.Chmod(tmp.Name(), mode)
 	}
 	if err != nil {
 		return err

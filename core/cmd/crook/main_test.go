@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
@@ -164,10 +165,52 @@ func TestActStalePrintsStale(t *testing.T) {
 }
 
 func TestUsage(t *testing.T) {
-	for _, args := range [][]string{{}, {"nope"}, {"act", "t1:4242:w4:m"}, {"act", "t1:4242:w4:m", "reply", "extra"}, {"ls", "x"}, {"act", "a", "b", "--for", "1h"}, {"act", "a", "b", "--answer", "no key"}, {"act", "a", "b", "--choose", "no key"}, {"serve", "x"}, {"version", "x"}, {"setup", "x"}, {"setup", "--bogus"}} {
+	for _, args := range [][]string{{}, {"nope"}, {"act", "t1:4242:w4:m"}, {"act", "t1:4242:w4:m", "reply", "extra"}, {"ls", "x"}, {"act", "a", "b", "--for", "1h"}, {"act", "a", "b", "--answer", "no key"}, {"act", "a", "b", "--choose", "no key"}, {"serve", "x"}, {"version", "x"}, {"setup", "x"}, {"setup", "--bogus"}, {"setup", "--hooks", "--no-hooks"}} {
 		if code, _, _ := runCmd(t, &stubHC{}, args...); code != 2 {
 			t.Errorf("%q: exit %d, want 2", args, code)
 		}
+	}
+}
+
+// A harness takes a hook's exit 2 as a refusal of the prompt or of the turn's
+// end.
+func TestHookExitsZeroWhateverItIsGiven(t *testing.T) {
+	for _, args := range [][]string{{"hook"}, {"hook", "nope"}, {"hook", "claude"}, {"hook", "claude", "x"}, {"hook", "claude", "1", "x"}, {"hook", "--bogus"}} {
+		if code, out, _ := runCmd(t, &stubHC{}, args...); code != 0 || out != "" {
+			t.Errorf("%q: exit %d, printed %q", args, code, out)
+		}
+	}
+}
+
+func TestTheConfigSaysWhichSessionsAreInstructed(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("HC_TERMINAL_ID", "")
+	stdin := os.Stdin
+	t.Cleanup(func() { os.Stdin = stdin })
+	told := func() bool {
+		in := filepath.Join(dir, "in")
+		if err := os.WriteFile(in, []byte(`{"hook_event_name":"SessionStart","source":"resume"}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Open(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		os.Stdin = f
+		_, out, _ := runCmd(t, &stubHC{}, "hook", "claude", "1")
+		return out != ""
+	}
+	if !told() {
+		t.Error("with no config, printed nothing")
+	}
+	path := filepath.Join(dir, "crook", "config.json")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(`{"closingLine": "herdr"}`), 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	if told() {
+		t.Error("told a session outside Herdr")
 	}
 }
 

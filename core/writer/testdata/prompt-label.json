@@ -1,0 +1,44 @@
+{
+  "version": 4,
+  "writer": "crook",
+  "time": 1766246400000,
+  "pid": 4242,
+  "turn": 1,
+  "ended": false,
+  "asks": [],
+  "prompt": {
+    "id": "toolu_01Ji5ffsJxUe6PiJp8jKwGQg",
+    "questions": [
+      {
+        "text": "Which colour?",
+        "header": "Colour",
+        "options": [
+          "Red",
+          "Green"
+        ],
+        "multiSelect": false,
+        "preview": false
+      },
+      {
+        "text": "Which layout?",
+        "header": "Layout",
+        "options": [
+          "Rows",
+          "Columns"
+        ],
+        "multiSelect": false,
+        "preview": false
+      },
+      {
+        "text": "Which extras?",
+        "header": "Extras",
+        "options": [
+          "Search",
+          "Filters"
+        ],
+        "multiSelect": true,
+        "preview": false
+      }
+    ]
+  }
+}

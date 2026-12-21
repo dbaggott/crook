@@ -1,0 +1,29 @@
+{
+  "version": 4,
+  "writer": "crook",
+  "time": 1766246400000,
+  "pid": 4242,
+  "turn": 1,
+  "ended": true,
+  "asks": [
+    {
+      "kind": "merge",
+      "text": "Merge PR 213 (the shepherd is watching for the merge):",
+      "subject": "https://github.com/dbaggott/dnbg-plugins/pull/213",
+      "command": "gh pr merge 213 --repo dbaggott/dnbg-plugins --squash --auto"
+    },
+    {
+      "kind": "question",
+      "text": "Tell me what you'd like to clarify about the opencode question check for PR 215, or report how it went."
+    },
+    {
+      "kind": "check",
+      "text": "Run the Codex Q1 trial for https://github.com/dbaggott/dnbg-plugins/issues/201."
+    },
+    {
+      "kind": "check",
+      "text": "Free up disk space, and stop the opencode service if it isn't yours:",
+      "command": "opencode service stop"
+    }
+  ]
+}
