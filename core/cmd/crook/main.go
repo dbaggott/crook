@@ -92,7 +92,8 @@ func run(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.
 	case "hook":
 		writer.Main(ctx, writer.Env{
 			In: os.Stdin, Out: stdout, Err: stderr,
-			Herdr: herdr.Client{Runner: herdr.ExecRunner{}}, Group: writer.HarnessGroup(), Now: time.Now,
+			Herdr: herdr.Client{Runner: herdr.ExecRunner{}}, Group: writer.HarnessGroup(),
+			Settle: writer.Settle(os.Getenv), Now: time.Now,
 		}, args[1:])
 		return 0
 	case "notify":

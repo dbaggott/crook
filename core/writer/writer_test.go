@@ -41,6 +41,10 @@ type fakeHC struct {
 	label, foreground string
 	// addresses are the terminals ls lists.
 	addresses []string
+	// late is how many times ls runs before foreground is known, and lists
+	// how many times it has run.
+	late, lists int
+	settle      time.Duration
 	// fail is the hc command that fails.
 	fail string
 	// wrote holds each label call's terminal and label.
@@ -57,6 +61,7 @@ func (f *fakeHC) Run(_ context.Context, args ...string) ([]byte, error) {
 	}
 	switch args[0] {
 	case "ls":
+		f.lists++
 		var terminals []map[string]string
 		for _, a := range f.addresses {
 			terminals = append(terminals, map[string]string{"address": a})
@@ -67,6 +72,9 @@ func (f *fakeHC) Run(_ context.Context, args ...string) ([]byte, error) {
 		switch args[3] {
 		case "t3":
 			t["foreground"] = json.RawMessage(f.foreground)
+			if f.lists <= f.late {
+				t["foreground"] = nil
+			}
 			if f.label != "" {
 				t["labels"] = map[string]string{"crook": f.label}
 			}
@@ -92,7 +100,7 @@ func (f *fakeHC) runIn(t *testing.T, group int, harness, input string) string {
 	var out bytes.Buffer
 	Main(context.Background(), Env{
 		In: strings.NewReader(input), Out: &out, Err: io.Discard,
-		Herdr: herdr.Client{Runner: f}, Group: group, Now: func() time.Time { return time.UnixMilli(written) },
+		Herdr: herdr.Client{Runner: f}, Group: group, Settle: f.settle, Now: func() time.Time { return time.UnixMilli(written) },
 	}, []string{harness})
 	return out.String()
 }
@@ -474,6 +482,38 @@ func TestTheLabelGoesOnlyOnTheTerminalOfTheHooksGroup(t *testing.T) {
 			}
 		}
 	})
+}
+
+// Herdr can learn what a terminal runs after the harness's first hook.
+func TestASessionsStartWaitsForHerdrToKnowItsTerminal(t *testing.T) {
+	d := drivers(t)[0]
+	f := newHC("")
+	f.late, f.settle = 2, 10*time.Second
+	f.run(t, "claude", d.session("startup"))
+	if l := f.written(t); l.Turn != 1 || !l.Ended {
+		t.Errorf("wrote %+v", l)
+	}
+	// It gives up, and no other hook waits.
+	f = newHC("")
+	f.late, f.settle = 1<<30, 60*time.Millisecond
+	f.run(t, "claude", d.session("startup"))
+	f.wantNothing(t)
+	f = newHC("")
+	f.late, f.settle = 1<<30, time.Hour
+	f.run(t, "claude", d.start)
+	f.wantNothing(t)
+	if f.lists != 1 {
+		t.Errorf("a turn's start looked %d times", f.lists)
+	}
+}
+
+func TestOnlyAHarnessInHerdrWaits(t *testing.T) {
+	env := func(id string) func(string) string {
+		return func(k string) string { return map[string]string{"HC_TERMINAL_ID": id}[k] }
+	}
+	if Settle(env("")) != 0 || Settle(env("t1")) <= 0 {
+		t.Error("want a wait only with HC_TERMINAL_ID")
+	}
 }
 
 // The hook's group is that of the process that ran it, whether or not that

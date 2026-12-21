@@ -36,7 +36,19 @@ type Env struct {
 	Herdr    herdr.Client
 	// Group is the process group of the harness that ran the hook.
 	Group int
-	Now   func() time.Time
+	// Settle is how long a session's start waits for Herdr to know that the
+	// harness runs in one of its terminals.
+	Settle time.Duration
+	Now    func() time.Time
+}
+
+// Settle is Env's Settle on a real run: none outside Herdr's terminals, whose
+// programs have HC_TERMINAL_ID.
+func Settle(getenv func(string) string) time.Duration {
+	if getenv("HC_TERMINAL_ID") == "" {
+		return 0
+	}
+	return time.Second
 }
 
 // HarnessGroup is the process group of the process that ran this one, or 0
@@ -93,10 +105,21 @@ func hook(ctx context.Context, env Env, args []string) error {
 	return write(ctx, env, e)
 }
 
+// settlePoll is how often a session's start looks for its terminal.
+const settlePoll = 50 * time.Millisecond
+
 // write writes e's label on the agent's terminal, or nothing where the agent
 // runs in none.
 func write(ctx context.Context, env Env, e event) error {
 	t, ok, err := terminalOf(ctx, env.Herdr, env.Group)
+	if e.moment == sessionStarted {
+		// Herdr learns which process a terminal runs a moment after it
+		// starts (0.2 s, observed), and a harness's first hook can be sooner.
+		for deadline := time.Now().Add(env.Settle); !ok && time.Now().Before(deadline); {
+			time.Sleep(settlePoll)
+			t, ok, err = terminalOf(ctx, env.Herdr, env.Group)
+		}
+	}
 	if err != nil || !ok {
 		return err
 	}
