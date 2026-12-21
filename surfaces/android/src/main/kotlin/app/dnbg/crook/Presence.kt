@@ -22,9 +22,15 @@ data class Presence(val present: Boolean, val until: Long, val time: Long, val i
     }?.takeIf { it > now }
 
     companion object {
-        /** The presence [event] says, or null when it says none. */
-        fun of(event: Event): Presence? =
-            if (event.kind == Event.PRESENCE) Presence(event.present == true, event.presentUntilMs ?: 0, event.observedAtMs, event.lastInputAtMs ?: 0, event.locked == true) else null
+        /**
+         * The presence [event] says of its own machine, or null when it says
+         * none: a presence event's, or the entry of a card's that names no
+         * peer.
+         */
+        fun of(event: Event): Presence? = when {
+            event.kind == Event.PRESENCE -> Presence(event.present == true, event.presentUntilMs ?: 0, event.observedAtMs, event.lastInputAtMs ?: 0, event.locked == true)
+            else -> event.presence.find { it.machine == null }?.let { Presence(it.present, it.presentUntilMs ?: 0, it.observedAtMs, it.lastInputAtMs, it.locked == true) }
+        }
     }
 }
 

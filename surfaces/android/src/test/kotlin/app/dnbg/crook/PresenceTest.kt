@@ -39,4 +39,17 @@ class PresenceTest {
         assertEquals(Presence(false, 0, 6, input = 5, locked = true), m.heard(event(6, false, locked = true)).presence)
         assertEquals(m.presence, m.heard(Event(PROTOCOL_VERSION, "a", 9, Event.GONE, agent = "t1")).presence)
     }
+
+    @Test
+    fun `a card's report of its own machine applies by the same rule, and a peer's report or none changes nothing`() {
+        fun card(vararg entries: PresenceEntry) = Event(PROTOCOL_VERSION, "a", 9, Event.CARD, presence = entries.toList())
+        fun entry(time: Long, present: Boolean, machine: String? = null) =
+            PresenceEntry(present, if (present) 100 else null, lastInputAtMs = time - 1, observedAtMs = time, machine = machine)
+        val m = Machine("a").heard(card(entry(5, true)))
+        assertEquals(Presence(true, 100, 5, input = 4), m.presence)
+        assertEquals(Presence(false, 0, 6, input = 5), m.heard(card(entry(6, false))).presence)
+        assertEquals(m.presence, m.heard(card(entry(3, false))).presence)
+        assertEquals(m.presence, m.heard(card()).presence)
+        assertEquals(m.presence, m.heard(card(entry(7, false, machine = "peer"))).presence)
+    }
 }
