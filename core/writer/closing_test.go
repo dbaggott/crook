@@ -72,7 +72,7 @@ func TestClosingAsks(t *testing.T) {
 		{"a head in capitals", "**Your move:** merge\n\n```\ngh pr merge 5 --repo o/r --match-head-commit " + strings.ToUpper(sha) + "\n```",
 			asks{{Kind: merge, Text: "merge", Subject: "https://github.com/o/r/pull/5", Command: "gh pr merge 5 --repo o/r --match-head-commit " + strings.ToUpper(sha), Head: sha}}},
 		{"a head too long", "**Your move:** merge\n\n```\ngh pr merge 5 --repo o/r --match-head-commit " + sha + "0\n```",
-			asks{{Kind: merge, Text: "merge", Subject: "https://github.com/o/r/pull/5", Command: "gh pr merge 5 --repo o/r --match-head-commit " + sha + "0"}}},
+			asks{{Kind: check, Text: "merge", Command: "gh pr merge 5 --repo o/r --match-head-commit " + sha + "0"}}},
 		{"a head on another ask", "**Your move:** check it\n\n```\ngit log --match-head-commit " + sha + "\n```",
 			asks{{Kind: check, Text: "check it", Command: "git log --match-head-commit " + sha}}},
 
@@ -102,18 +102,28 @@ func TestMergeInWords(t *testing.T) {
 	const pr4, pr5 = "https://github.com/o/r/pull/4", "https://github.com/o/r/pull/5"
 	for text, want := range map[string]string{
 		"merge " + pr5: pr5,
-		"Merge [PR 5](" + pr5 + ") when you like.":             pr5,
-		"**merge** " + pr5:                                     pr5,
-		"squash-merge " + pr5:                                  pr5,
-		"review and merge " + pr5:                              pr5,
-		"please merge " + pr5:                                  pr5,
-		pr5 + " is approved; merge it":                         pr5,
-		pr5 + " is ready to merge.":                            pr5,
-		"PR " + pr5 + " is ready for you to merge.":            pr5,
-		"merge " + pr5 + ", or do you want changes?":           pr5,
-		pr4 + " merged; now merge " + pr5:                      pr5,
-		pr4 + " has landed, and " + pr5 + " is ready to merge": pr5,
+		"Merge [PR 5](" + pr5 + ") when you like.":   pr5,
+		"**merge** " + pr5:                           pr5,
+		"squash-merge " + pr5:                        pr5,
+		"review and merge " + pr5:                    pr5,
+		"please merge " + pr5:                        pr5,
+		pr5 + " is approved; merge it":               pr5,
+		pr5 + " is ready to merge.":                  pr5,
+		"PR " + pr5 + " is ready for you to merge.":  pr5,
+		"merge " + pr5 + ", or do you want changes?": pr5,
+		pr4 + " merged; now merge " + pr5:            pr5,
 
+		pr4 + " is ready to merge. " + pr4 + " has the notes.": pr4,
+		"when CI is green, merge " + pr5:                       pr5,
+		"don't wait for CI, merge " + pr5:                      pr5,
+
+		// Which pull request is left open.
+		pr4 + " is ready to merge. " + pr5 + " is in review":   "",
+		pr4 + " has landed, and " + pr5 + " is ready to merge": "",
+		"don't squash and merge " + pr5 + " yet":               "",
+		"check whether " + pr5 + " is ready to merge":          "",
+		"tell me when " + pr5 + " is ready to merge":           "",
+		"look at " + pr5 + ": merge conflicts need your call":  "",
 		"look at " + pr5:                             "",
 		"merge it":                                   "",
 		"check " + pr5 + " before you merge it":      "",
@@ -131,6 +141,30 @@ func TestMergeInWords(t *testing.T) {
 		}
 		if merge := got[0].Kind == inbox.KindMerge; merge != (want != "") || merge && got[0].Subject != want {
 			t.Errorf("%q: got %+v, want the merge of %q", text, got[0], want)
+		}
+	}
+}
+
+// The pull request and commit come from the agent's command however it is
+// written, and a command that leaves one open gets no Merge on a guess.
+func TestMergeCommandForms(t *testing.T) {
+	const pr4, pr5 = "https://github.com/o/r/pull/4", "https://github.com/o/r/pull/5"
+	for _, c := range []struct{ text, command, kind, subject, head string }{
+		{"merge it", "gh pr merge " + pr5 + " --squash", inbox.KindMerge, pr5, ""},
+		{"after " + pr4 + " lands, run:", "gh pr merge " + pr5 + " --squash", inbox.KindMerge, pr5, ""},
+		{"merge it", "gh pr merge --squash -R o/r 5", inbox.KindMerge, pr5, ""},
+		{"merge it", "gh pr merge 5 --squash --repo=o/r --match-head-commit=" + sha, inbox.KindMerge, pr5, sha},
+		{"merge it", `gh pr merge 5 --repo o/r --match-head-commit "` + sha + `"`, inbox.KindMerge, pr5, sha},
+		{"after " + pr4 + ", merge " + pr5, "gh pr merge 5 --squash", inbox.KindMerge, pr5, ""},
+		{"after " + pr4 + ", run:", "gh pr merge 5 --squash", inbox.KindMerge, "", ""},
+		{"after " + pr4 + " and " + pr5 + ", run:", "gh pr merge --squash", inbox.KindMerge, "", ""},
+		{"merge " + pr5, "gh pr merge 5 --repo o/r --match-head-commit abc1234", inbox.KindCheck, pr5, ""},
+		{"merge " + pr5, "gh pr merge 5 --match-head-commit $(git rev-parse HEAD)", inbox.KindCheck, pr5, ""},
+	} {
+		got, _ := closingAsks("**Your move:** " + c.text + "\n\n```\n" + c.command + "\n```")
+		want := inbox.LabelAsk{Kind: c.kind, Text: c.text, Command: c.command, Subject: c.subject, Head: c.head}
+		if len(got) != 1 || !reflect.DeepEqual(got[0], want) {
+			t.Errorf("%s\n%s: got %+v, want %+v", c.text, c.command, got, want)
 		}
 	}
 }

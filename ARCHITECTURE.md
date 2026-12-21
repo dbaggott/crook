@@ -500,7 +500,6 @@ ask's `head`. The core decides how.
   its card showed and no later one, and a press that names another commit than
   its ask is stale. Until the PR is read, an ask with no head has no Merge, so
   a phone's notification, sent before the read, has none either.
-
 - **The form** comes from one read of the repo's merge settings and one of the
   PR, in this order: `none` with the PR's state, `merged` or `closed`, as the
   reason when it is no longer open, since that is final whatever its head;
@@ -618,7 +617,9 @@ retired one leaves a gap.
   offers what it can, and the operator decides.** An agent follows no format
   every time, and the operator's own plugins and workflows have a say in it. So
   a missing detail, such as a merge's commit, is crook's to find or to show as
-  missing, never a reason to offer less, and a detail that is given is kept to.
+  missing, never a reason to offer less. A detail that is given is kept to, and
+  crook acts on no guess: an ask that could mean either of two pull requests
+  gets no Merge.
 
 ## Departures
 

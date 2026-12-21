@@ -58,25 +58,35 @@ the same three. The other delimiter inside it is text.
 - **`text`** is the action without its list marker and its fenced blocks, or
   the command when nothing else is left. An action with neither is no ask.
 - **`kind`** is the first of these that holds:
+  - `check`, when a `gh pr merge` names a commit that is not a full SHA, since
+    crook could only merge another one. The card shows the agent's command;
   - `merge`, when `gh pr merge` is in the command, or starts a code span in the
-    text, or when the text names a pull request by its URL and asks for a merge
-    in words: "merge" or "squash-merge", in any case, that opens the action or
-    a line, or comes after punctuation and a space, or after "and", "then",
-    "now", "please" or "is ready to";
+    text, or when the text asks for a merge in words;
   - `question`, when the text has a `?` that ends it or comes before a space,
     `)`, `*`, `_`, a backtick or `"`, or when it starts, after any `*` and `_`,
     with one of these, in any case: answer, approve, confirm, choose, decide,
     pick, reply, say, sign off, tell me;
   - `check`.
-- **`subject`** is, on a `merge` ask, the pull request that `gh pr merge
-  <number> --repo <owner>/<repo>` names, written in that order, in the command
-  or else in a code span or the prose of the text. Failing that, when the text
-  asks in words, it is the first pull request URL after the word, or else the
-  last before it. Otherwise it is the first pull request URL in the text. Such
+- **`subject`** is, on a `merge` ask, the pull request that the `gh pr merge`
+  in the command, or else in the text, names by its URL, or by its number and
+  `--repo` or `-R`. A number alone means the pull request URL in the text that
+  ends in it. Without either, it is the one the text asks in words to merge,
+  or else the only one the text names. An ask that leaves open which one has no
+  subject. On any other ask, it is the first pull request URL in the text. Such
   a URL is `https://<host>/<owner>/<repo>/pull/<number>`.
 - **`head`** is, on a `merge` ask, the commit that `--match-head-commit <sha>`
-  names in the command, or else in the text, as 40 hex digits. An ask needs
-  none: [`contract.md`](contract.md) says what Merge does without one.
+  names there, as 40 hex digits. An ask needs none:
+  [`contract.md`](contract.md) says what Merge does without one.
+
+**A text asks for a merge in words** when all of these hold:
+
+- "merge" or "squash-merge", in any case, opens a line, or comes after
+  punctuation and a space, or after "and", "then", "now", "please" or "is ready
+  to", and is no noun, as in "merge conflicts";
+- its clause, up to the word, has no "not", "don't" or the like, "never",
+  "whether", "if", "when", "once", "until", "unless" or "before";
+- a pull request URL or link comes right after it, or the text names only one
+  pull request.
 
 A turn the harness ended at the account's usage limit has no closing line: its
 `limited` ask is the harness's own message.

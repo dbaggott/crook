@@ -92,7 +92,7 @@
               { "name": "mergeable", "value": "mergeable (clean)" },
               { "name": "diff", "value": "+4 -31" },
               { "name": "closes", "value": "none" },
-              { "name": "commit", "value": "7b1e4d0, the latest when read: the agent gave no full commit" }
+              { "name": "commit", "value": "7b1e4d0, the latest when read: the agent named none" }
             ]
           },
           "actions": [

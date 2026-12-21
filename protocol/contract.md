@@ -88,7 +88,8 @@ its next.
   request: the 40-character lowercase hex SHA of the PR head the writer judged
   ready to merge. With one, Merge merges that commit and no other. Without
   one, it merges the commit that was the PR's head when crook read the PR for
-  the card, and the card says so.
+  the card, and the card says so. A writer that was given a commit it cannot
+  write here in full does not write a `merge` ask without it.
 - **A turn's asks are one card**, which shows them in the label's order and
   sends the operator's answers to them back as one message.
 - **`id`** is optional: the writer's own key for the ask, which names it on its

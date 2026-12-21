@@ -2,6 +2,7 @@ package writer
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -29,11 +30,24 @@ var (
 
 	mergeCommand = regexp.MustCompile(`(^|` + space + `)gh pr merge(` + space + `|$)`)
 	mergeSpan    = regexp.MustCompile(tick + `gh pr merge(` + space + `|` + tick + `)`)
-	mergedPR     = regexp.MustCompile(`(?:^|` + space + `|` + tick + `)gh pr merge ([1-9][0-9]*) --repo ([A-Za-z0-9_-]+/[A-Za-z0-9._-]+)(?:` + space + `|` + tick + `|$)`)
-	mergedHead   = regexp.MustCompile(`(?:^|` + space + `)--match-head-commit(?:=|` + space + `+)([0-9a-fA-F]{40})(?:` + space + `|` + tick + `|$)`)
-	// mergeWord finds "merge" where it tells the operator to: opening a
-	// clause, or after "is ready to".
-	mergeWord    = regexp.MustCompile(`(?im)(?:^|[\p{P}\p{S}]` + space + `+|(?:^|` + space + `)(?:and|then|now|please|(?:is|are)(?: now)? ready(?: for you)? to)` + space + `+)[*_]*(?:squash[ -])?merge(?:[^\p{L}\p{M}\p{Nd}\p{Pc}-]|$)`)
+	// mergeArgs are the arguments of a `gh pr merge` in a command or a text.
+	mergeArgs = regexp.MustCompile(`(?:^|` + space + `|` + tick + `)gh pr merge([^\n` + tick + `;&|]*)`)
+	repoName  = regexp.MustCompile(`^[A-Za-z0-9_-]+/[A-Za-z0-9._-]+$`)
+	number    = regexp.MustCompile(`^[1-9][0-9]*$`)
+	fullSHA   = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
+
+	// mergeWord finds "merge", its group, where it tells the operator to:
+	// opening a clause, or after "is ready to".
+	mergeWord = regexp.MustCompile(`(?im)(?:^|[\p{P}\p{S}]` + space + `+|(?:^|` + space + `)(?:and|then|now|please|(?:is|are)(?: now)? ready(?: for you)? to)` + space + `+)[*_]*((?:squash[ -])?merge)(?:[^\p{L}\p{M}\p{Nd}\p{Pc}-]|$)`)
+	// mergeNoun is what follows "merge" where it is no verb.
+	mergeNoun = regexp.MustCompile(`(?i)^` + space + `*(?:conflicts?|commits?|queues?|base|is|was|failed)` + wordEnd)
+	// clauseEnd ends the clause before it, and unasked is in a clause that
+	// asks for no merge now: "don't", "check whether", "tell me when".
+	clauseEnd = regexp.MustCompile(`[.;:,!?–—]` + space + `|\n`)
+	unasked   = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:not|[a-z]+n['’]t|never|whether|if|when|once|until|unless|before)` + wordEnd)
+	// mergeObject is the pull request right after "merge", as a URL or a link.
+	mergeObject = regexp.MustCompile(`(?i)^(?:` + space + `|[][()<>*_:#]|the|this|pr|pull request|[0-9]+)*(` + prURL + `)`)
+
 	questionMark = regexp.MustCompile(`\?($|` + space + `|[)*_` + tick + `"])`)
 	questionVerb = regexp.MustCompile(`(?i)^[*_]*(answer|approve|confirm|choose|decide|pick|reply|say|sign off|tell me)` + wordEnd)
 	pullRequest  = regexp.MustCompile(prURL)
@@ -204,53 +218,123 @@ func actionAsk(lines []line) inbox.LabelAsk {
 	if a.Text == "" {
 		a.Text = a.Command
 	}
+	merge, commanded := readMerge(a.Command)
+	if !commanded {
+		merge, _ = readMerge(a.Text)
+	}
 	pr, asked := askedMerge(a.Text)
+	a.Subject = pullRequest.FindString(a.Text)
 	switch {
+	case merge.unreadHead:
+		// Merge would be of another commit than the one the agent named.
+		a.Kind = inbox.KindCheck
 	case asked || mergeCommand.MatchString(a.Command) || mergeSpan.MatchString(a.Text):
-		a.Kind = inbox.KindMerge
+		a.Kind, a.Head = inbox.KindMerge, merge.head
+		if a.Subject = merge.subject(a.Text); a.Subject == "" && merge.number == "" {
+			a.Subject = pr
+		}
 	case questionMark.MatchString(a.Text) || questionVerb.MatchString(a.Text):
 		a.Kind = inbox.KindQuestion
 	default:
 		a.Kind = inbox.KindCheck
 	}
-	a.Subject = pullRequest.FindString(a.Text)
-	if asked {
-		a.Subject = pr
-	}
-	if a.Kind != inbox.KindMerge {
-		return a
-	}
-	for _, s := range []string{a.Command, a.Text} {
-		if m := mergedPR.FindStringSubmatch(s); m != nil {
-			a.Subject = "https://github.com/" + m[2] + "/pull/" + m[1]
-			break
-		}
-	}
-	for _, s := range []string{a.Command, a.Text} {
-		if m := mergedHead.FindStringSubmatch(s); m != nil {
-			a.Head = strings.ToLower(m[1])
-			break
-		}
-	}
 	return a
 }
 
-// askedMerge is the pull request that text asks in words to merge: the first
-// it names after the word, or else the last before it. It is false when text
-// asks for no merge, or names no pull request.
+// mergeCall is what a `gh pr merge` names.
+type mergeCall struct {
+	// url is the pull request's, when the call gives it or its repo, and
+	// number its number, when the call gives that.
+	url, number string
+	// head is the commit of --match-head-commit, and unreadHead whether the
+	// call has one that is not a full SHA.
+	head       string
+	unreadHead bool
+}
+
+// readMerge reads the first `gh pr merge` in s, and whether there is one.
+func readMerge(s string) (mergeCall, bool) {
+	m := mergeArgs.FindStringSubmatch(s)
+	if m == nil {
+		return mergeCall{}, false
+	}
+	var c mergeCall
+	repo := ""
+	args := strings.Fields(strings.ReplaceAll(m[1], "=", " "))
+	for i, arg := range args {
+		args[i] = strings.TrimRight(strings.Trim(arg, `"'`), `.,:)"'`)
+	}
+	for i, arg := range args {
+		value := ""
+		if i+1 < len(args) {
+			value = args[i+1]
+		}
+		switch {
+		case arg == "--match-head-commit":
+			if c.unreadHead = !fullSHA.MatchString(value); !c.unreadHead {
+				c.head = strings.ToLower(value)
+			}
+		case arg == "--repo" || arg == "-R":
+			repo = value
+		case c.number == "" && number.MatchString(arg):
+			c.number = arg
+		case c.url == "":
+			c.url = pullRequest.FindString(arg)
+		}
+	}
+	if c.url == "" && c.number != "" && repoName.MatchString(repo) {
+		c.url = "https://github.com/" + repo + "/pull/" + c.number
+	}
+	return c, true
+}
+
+// subject is the pull request the call merges, or "" when neither it nor text,
+// which it came with, says which: the one it names, or the one text names with
+// its number, or, when it names none, the only one text does.
+func (c mergeCall) subject(text string) string {
+	if c.url != "" {
+		return c.url
+	}
+	if c.number == "" {
+		return onlyPR(text)
+	}
+	for _, pr := range pullRequest.FindAllString(text, -1) {
+		if strings.HasSuffix(pr, "/pull/"+c.number) {
+			return pr
+		}
+	}
+	return ""
+}
+
+// onlyPR is the pull request text names, or "" when it names none or several.
+func onlyPR(text string) string {
+	prs := pullRequest.FindAllString(text, -1)
+	slices.Sort(prs)
+	if prs = slices.Compact(prs); len(prs) != 1 {
+		return ""
+	}
+	return prs[0]
+}
+
+// askedMerge is the pull request that text asks in words to merge: the one
+// right after the word, or else the only one text names. It is false when text
+// asks for no merge, or leaves open of which pull request.
 func askedMerge(text string) (string, bool) {
-	at := mergeWord.FindStringIndex(text)
-	if at == nil {
-		return "", false
+	for _, at := range mergeWord.FindAllStringSubmatchIndex(text, -1) {
+		clause, after := text[:at[2]], text[at[3]:]
+		if ends := clauseEnd.FindAllStringIndex(clause, -1); ends != nil {
+			clause = clause[ends[len(ends)-1][1]:]
+		}
+		if mergeNoun.MatchString(after) || unasked.MatchString(clause) {
+			continue
+		}
+		if m := mergeObject.FindStringSubmatch(after); m != nil {
+			return m[1], true
+		}
+		pr := onlyPR(text)
+		return pr, pr != ""
 	}
-	if pr := pullRequest.FindString(text[at[1]:]); pr != "" {
-		return pr, true
-	}
-	before := pullRequest.FindAllString(text[:at[0]], -1)
-	if len(before) == 0 {
-		return "", false
-	}
-	return before[len(before)-1], true
+	return "", false
 }
 
 // limitedAsk is the ask of a turn that stopped at the account's usage limit,

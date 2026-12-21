@@ -49,7 +49,7 @@ const FormNone = "none"
 // FactMerge is the fact a merge ask gets when it has no command: why.
 const FactMerge = "merge"
 
-// FactCommit is the fact a merge ask with a command gets when it names no
+// FactCommit is the fact a merge ask gets with its Merge when it names no
 // commit: which one Merge merges, and that crook chose it.
 const FactCommit = "commit"
 
@@ -212,11 +212,9 @@ func WithReadings(items []Item, readings map[SubjectRef]Reading) []Item {
 				s.Facts = append(s.Facts, Fact{Name: FactMerge, Value: "nothing to merge: " + r.merge.Reason})
 			default:
 				a.Command = r.merge.Command
-				if a.head == "" {
-					s.Facts = append(s.Facts, Fact{Name: FactCommit, Value: r.merge.Head[:min(7, len(r.merge.Head))] + ", the latest when read: the agent gave no full commit"})
-				}
 			}
 			if a.head == "" && r.merge.Head != "" {
+				s.Facts = append(s.Facts, Fact{Name: FactCommit, Value: r.merge.Head[:min(7, len(r.merge.Head))] + ", the latest when read: the agent named none"})
 				a.Actions = append(slices.Clone(a.Actions), mergeAction(mergePrefix+r.merge.Head))
 			}
 		}

@@ -150,19 +150,24 @@ func TestMergeWithoutHead(t *testing.T) {
 // pull request could not be read has no commit to offer it at.
 func TestMergeWithoutHeadNotReady(t *testing.T) {
 	for _, c := range []struct {
-		m    *fakeMerger
-		want []string
+		m     *fakeMerger
+		want  []string
+		facts []string
 	}{
-		{&fakeMerger{compose: MergeCommand{Form: FormNone, Reason: "dirty", Head: head1}}, []string{"merge-" + head1}},
-		{&fakeMerger{err: errors.New("boom")}, []string{}},
+		{&fakeMerger{compose: MergeCommand{Form: FormNone, Reason: "dirty", Head: head1}}, []string{"merge-" + head1}, []string{FactMerge, FactCommit}},
+		{&fakeMerger{err: errors.New("boom")}, []string{}, []string{FactMerge}},
 	} {
 		f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: mergeLabel(t, writer, KindMerge, mergePR, "")}))
 		a := withFacts(t, mergeInbox(f, c.m))[0].Asks[0]
 		if got := actionIDs(a.Actions); !slices.Equal(got, c.want) {
 			t.Errorf("actions = %q, want %q", got, c.want)
 		}
-		if f := a.Subject.Facts; len(f) != 1 || f[0].Name != FactMerge {
-			t.Errorf("facts = %+v, want why there is nothing to merge", f)
+		var facts []string
+		for _, f := range a.Subject.Facts {
+			facts = append(facts, f.Name)
+		}
+		if !slices.Equal(facts, c.facts) {
+			t.Errorf("facts = %+v, want %q", a.Subject.Facts, c.facts)
 		}
 	}
 }
