@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 3.3.0 — 2026-12-21
+
+- **Full cards without dnbg-workflow**: `crook setup` offers to install crook's own hooks in Claude Code, Codex and Antigravity CLI. They tell your agents how to end a turn, and turn that ending into the card's asks. `crook setup --hooks` installs them whatever you answered, and `--no-hooks` takes them out. Leave them out while an installed dnbg-workflow still writes the label itself.
+
 ## 3.2.0 — 2026-12-21
 
 - The card of an agent that stopped without reporting its next steps takes a Reply, in the Android app, in its notification and in the Herdr mod, which goes to the agent as its next prompt. For an agent without crook hooks, the card now says "The agent is waiting for a prompt. It hasn't reported any next steps."
