@@ -44,6 +44,8 @@ type fakeHC struct {
 	// how many times it has run.
 	late, lists int
 	settle      time.Duration
+	// untold is Env's Instruct, the other way.
+	untold bool
 	// fail is the hc command that fails.
 	fail string
 	// wrote holds each label call's terminal and label.
@@ -99,7 +101,7 @@ func (f *fakeHC) runIn(t *testing.T, group int, harness, input string) string {
 	var out bytes.Buffer
 	Main(context.Background(), Env{
 		In: strings.NewReader(input), Out: &out, Err: io.Discard,
-		Herdr: herdr.Client{Runner: f}, Group: func(int) int { return group }, Settle: f.settle, Now: func() time.Time { return time.UnixMilli(written) },
+		Herdr: herdr.Client{Runner: f}, Group: func(int) int { return group }, Settle: f.settle, Instruct: !f.untold, Now: func() time.Time { return time.UnixMilli(written) },
 	}, []string{harness, "1"})
 	return out.String()
 }
@@ -386,6 +388,31 @@ func TestTheInstructionIsGivenWhereNoLabelIsWritten(t *testing.T) {
 			t.Error("printed nothing")
 		}
 	})
+}
+
+func TestAnUntoldSessionStillHasItsLabel(t *testing.T) {
+	eachHarness(t, func(t *testing.T, d driver) {
+		f := newHC("")
+		f.untold = true
+		if out := f.run(t, d.name, d.session("startup")); out != "" {
+			t.Errorf("printed %q", out)
+		}
+		if d.sources {
+			f.written(t)
+		}
+	})
+}
+
+func TestWhichSessionsAreInstructed(t *testing.T) {
+	for _, c := range []struct {
+		terminal, closingLine string
+		want                  bool
+	}{{"", "", true}, {"t1", "", true}, {"", "herdr", false}, {"t1", "herdr", true}, {"", "other", true}} {
+		getenv := func(k string) string { return map[string]string{"HC_TERMINAL_ID": c.terminal}[k] }
+		if got := Instruct(getenv, c.closingLine); got != c.want {
+			t.Errorf("%+v: %t", c, got)
+		}
+	}
 }
 
 // The instruction's own examples are closing lines the parser reads as it

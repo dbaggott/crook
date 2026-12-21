@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
@@ -178,6 +179,38 @@ func TestHookExitsZeroWhateverItIsGiven(t *testing.T) {
 		if code, out, _ := runCmd(t, &stubHC{}, args...); code != 0 || out != "" {
 			t.Errorf("%q: exit %d, printed %q", args, code, out)
 		}
+	}
+}
+
+func TestTheConfigSaysWhichSessionsAreInstructed(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("HC_TERMINAL_ID", "")
+	stdin := os.Stdin
+	t.Cleanup(func() { os.Stdin = stdin })
+	told := func() bool {
+		in := filepath.Join(dir, "in")
+		if err := os.WriteFile(in, []byte(`{"hook_event_name":"SessionStart","source":"resume"}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Open(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		os.Stdin = f
+		_, out, _ := runCmd(t, &stubHC{}, "hook", "claude", "1")
+		return out != ""
+	}
+	if !told() {
+		t.Error("with no config, printed nothing")
+	}
+	path := filepath.Join(dir, "crook", "config.json")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(`{"closingLine": "herdr"}`), 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	if told() {
+		t.Error("told a session outside Herdr")
 	}
 }
 

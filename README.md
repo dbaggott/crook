@@ -187,6 +187,11 @@ Codex runs new or changed hooks only once you trust them: its next session
 asks, or run `/hooks` in it. One agent must have one writer, so leave crook's
 hooks out where a workflow of your agents writes the contract itself.
 
+The hooks ask every session to end its turns on a closing line, outside Herdr
+too, so the output of a script that runs `claude -p` can end on one. To ask
+only the sessions in Herdr's terminals, set `"closingLine": "herdr"` in
+`~/.config/crook/config.json`.
+
 #### Versions
 
 crook has one version, `X.Y.Z`, shared by the core, the mod it carries and the

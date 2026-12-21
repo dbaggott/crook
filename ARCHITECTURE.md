@@ -117,7 +117,8 @@ how it is doing, and the operator can uncover the cards at once.
 **What the agents are given**, by crook's own writer, in each harness whose
 hooks `crook setup` installed: at a session's start, the instruction to end
 each turn on a closing line, which says what the turn asks of the operator
-([`protocol/closing-line.md`](protocol/closing-line.md)); at each turn's start
+([`protocol/closing-line.md`](protocol/closing-line.md)), outside Herdr too
+unless crook's config says otherwise; at each turn's start
 and end, the `crook` label written from it; before Claude Code shows a question
 prompt, the label's `prompt`; and when Claude Code stops at the account's usage
 limit, an end of the turn with a `limited` ask. A workflow may tell its agents

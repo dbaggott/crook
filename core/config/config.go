@@ -32,7 +32,14 @@ type Config struct {
 	// Hooks is whether the operator wants crook's hooks in their agent
 	// harnesses, or nil when they have not said.
 	Hooks *bool `json:"hooks,omitempty"`
+	// ClosingLine is which sessions crook's hooks tell to end turns on a
+	// closing line: InHerdr, or, when empty, every one.
+	ClosingLine string `json:"closingLine,omitempty"`
 }
+
+// InHerdr is the ClosingLine of an operator whose scripts run agents outside
+// Herdr, where crook reads no closing line.
+const InHerdr = "herdr"
 
 // Server is what the inbox server checks each request against.
 type Server struct {

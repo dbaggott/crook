@@ -90,10 +90,13 @@ func run(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.
 	case "setup":
 		return setUp(ctx, args[1:], stdout, stderr)
 	case "hook":
+		// A hook goes on without a config it cannot read.
+		home, _ := os.UserHomeDir()
+		c, _ := config.Read(config.Path(os.Getenv, home))
 		writer.Main(ctx, writer.Env{
 			In: os.Stdin, Out: stdout, Err: stderr,
 			Herdr: herdr.Client{Runner: herdr.ExecRunner{}}, Group: writer.ProcessGroup,
-			Settle: writer.Settle(os.Getenv), Now: time.Now,
+			Settle: writer.Settle(os.Getenv), Instruct: writer.Instruct(os.Getenv, c.ClosingLine), Now: time.Now,
 		}, args[1:])
 		return 0
 	case "notify":

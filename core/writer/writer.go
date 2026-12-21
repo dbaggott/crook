@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dbaggott/crook/core/config"
 	"github.com/dbaggott/crook/core/herdr"
 	"github.com/dbaggott/crook/core/inbox"
 )
@@ -39,13 +40,23 @@ type Env struct {
 	// Settle is how long a session's start waits for Herdr to know that the
 	// harness runs in one of its terminals.
 	Settle time.Duration
-	Now    func() time.Time
+	// Instruct is whether a session's start gives the instruction.
+	Instruct bool
+	Now      func() time.Time
 }
 
-// Settle is Env's Settle on a real run: none outside Herdr's terminals, whose
-// programs have HC_TERMINAL_ID.
+// inHerdr reports whether getenv is that of a program in one of Herdr's
+// terminals.
+func inHerdr(getenv func(string) string) bool { return getenv("HC_TERMINAL_ID") != "" }
+
+// Instruct is Env's Instruct on a real run, closingLine being the config's.
+func Instruct(getenv func(string) string, closingLine string) bool {
+	return closingLine != config.InHerdr || inHerdr(getenv)
+}
+
+// Settle is Env's Settle on a real run: none outside Herdr's terminals.
 func Settle(getenv func(string) string) time.Duration {
-	if getenv("HC_TERMINAL_ID") == "" {
+	if !inHerdr(getenv) {
 		return 0
 	}
 	return time.Second
@@ -94,7 +105,7 @@ func hook(ctx context.Context, env Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	if e.instruct {
+	if e.instruct && env.Instruct {
 		if err := h.instruct(env.Out, instruction); err != nil {
 			return err
 		}
