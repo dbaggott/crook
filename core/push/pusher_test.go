@@ -276,6 +276,42 @@ func TestACardCarriesTheLatestPresence(t *testing.T) {
 	})
 }
 
+func TestARetriedCardCarriesTheReportOfItsTry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		read, set := readings(presence.Reading{Idle: time.Second})
+		h := startReading(t, newPhone(t, "p"), read)
+		synctest.Wait()
+		h.fcm.take()
+		h.fcm.setRefuse(func(m Message) error {
+			if m.High {
+				return errors.New("Firebase is down")
+			}
+			return nil
+		})
+		*h.time += 1000
+		h.Listed([]inbox.Item{card("t1", "w1")}, nil, *h.time)
+		synctest.Wait()
+		set(presence.Reading{Idle: time.Second, Locked: true})
+		time.Sleep(presence.ReadEvery)
+		synctest.Wait()
+		h.fcm.setRefuse(nil)
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		var lock, sent inbox.Event
+		for _, m := range h.fcm.take() {
+			switch e := h.ph.event(t, m.Data); e.Kind {
+			case inbox.EventPresence:
+				lock = e
+			case inbox.EventCard:
+				sent = e
+			}
+		}
+		if len(sent.Presence) != 1 || !sent.Presence[0].Locked || sent.Presence[0].ObservedAtMs != lock.ObservedAtMs {
+			t.Errorf("the card carries %+v, after the lock %+v", sent.Presence, lock)
+		}
+	})
+}
+
 func TestACardBeforeAnyReportCarriesNoPresence(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := start(t, newPhone(t, "p"))
