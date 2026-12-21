@@ -49,6 +49,8 @@ type Pusher struct {
 	// latest counts the events of each stream, so that a send can tell that a
 	// newer one replaced it.
 	latest map[string]int
+	// own is the machine's latest presence report, nil before the first.
+	own *inbox.PresenceEntry
 }
 
 // delivery is one event for one phone, the latest of its stream when it was
@@ -107,6 +109,9 @@ func (p *Pusher) Listed(items []inbox.Item, unread []string, time int64) {
 		case !had || was.ID != it.ID:
 			e := event(inbox.EventCard)
 			e.Card = &it
+			if p.own != nil {
+				e.Presence = []inbox.PresenceEntry{*p.own}
+			}
 			events = append(events, e)
 		case !sameFacts(was, it):
 			e := event(inbox.EventFacts)
@@ -129,14 +134,19 @@ func (p *Pusher) Listed(items []inbox.Item, unread []string, time int64) {
 	p.queueLocked(events)
 }
 
-// present publishes r.
+// present publishes r, and keeps it for the card events that follow.
 func (p *Pusher) present(r presence.Report) {
-	e := inbox.Event{ProtocolVersion: inbox.ProtocolVersion, Machine: p.machine, ObservedAtMs: r.At.UnixMilli(), Kind: inbox.EventPresence, Present: &r.Present, LastInputAtMs: r.Input.UnixMilli(), Locked: r.Locked}
+	own := inbox.PresenceEntry{Present: r.Present, LastInputAtMs: r.Input.UnixMilli(), Locked: r.Locked, ObservedAtMs: r.At.UnixMilli()}
 	if r.Present {
-		e.PresentUntilMs = r.Until.UnixMilli()
+		own.PresentUntilMs = r.Until.UnixMilli()
+	}
+	e := inbox.Event{
+		ProtocolVersion: inbox.ProtocolVersion, Machine: p.machine, ObservedAtMs: own.ObservedAtMs, Kind: inbox.EventPresence,
+		Present: &own.Present, PresentUntilMs: own.PresentUntilMs, LastInputAtMs: own.LastInputAtMs, Locked: own.Locked,
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.own = &own
 	p.queueLocked([]inbox.Event{e})
 }
 
