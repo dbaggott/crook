@@ -10,16 +10,15 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, cardLayout, cardsLeft, categoryColor, categoryOf, confirms, debugInfo, dismissUnsent, filledIn, HOLD_MS, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, movedBlocks, navigation, nextAsk, notifierFor, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, pressEnded, pressStarted, pruneMarks, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, settles, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectLine, subjectRef, takesChoices, textMarkdown, toCards, unavailableText, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, confirms, debugInfo, dismissUnsent, filledIn, HOLD_MS, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, movedBlocks, navigation, nextAsk, notifierFor, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, pressEnded, pressStarted, pruneMarks, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, settles, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectLine, subjectRef, takesChoices, textMarkdown, toCards, unavailableText, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
 // Herdr may stop rendering a window the operator is not looking at, which is
 // when a banner matters, so the agents' change is also checked on a timer.
 const AGENTS_CHECK_MS = 2000;
-// Between the blocks of a card, and between cards and status lines.
+// Between the blocks of a card.
 const BLOCK_GAP = 14;
-const CARD_GAP = 12;
 // Above a card's first block and beneath its last.
 const CARD_PAD = 10;
 // What a card's box adds to the height of its blocks: its padding and borders.

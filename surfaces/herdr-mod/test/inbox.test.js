@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, cardLayout, cardsLeft, CATEGORIES, debugInfo, categoryColor, categoryOf, confirms, dismissUnsent, filledIn, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
+  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, debugInfo, categoryColor, categoryOf, confirms, dismissUnsent, filledIn, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
   notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, pressEnded, pressStarted, pruneMarks, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, settles, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, takesChoices, textMarkdown, toCards, TURN_DELAY_MS, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
 } from "../inbox.js";
 
@@ -654,11 +654,15 @@ test("a block's place a rounding away has not moved", () => {
 
 test("an empty slot takes its card's place without moving the next, first in the list or not", () => {
   // A card's header gap holds the 22 of its box, which an empty slot's height holds instead.
-  const next = { key: "b", gap: 34, least: 0 }, sizes = new Map([["line", 15], ["a", 78], ["gone", 100], ["b", 50]]);
-  for (const above of [[], [{ key: "line", gap: 12 }]]) {
-    const before = listPlaces([...above, { key: "a", gap: 34, least: 0 }, next], sizes);
-    const after = listPlaces([...above, { key: "gone", gap: 12, least: 0 }, next], sizes);
-    assert.deepEqual(movedBlocks(before, after, top), ["gone"]);
+  const next = { key: "b", gap: CARD_GAP + 22, least: 0 }, sizes = new Map([["line", 15], ["a", 78], ["gone", 100], ["b", 50]]);
+  for (const above of [[], [{ key: "line", gap: CARD_GAP }]]) {
+    const card = listPlaces([...above, { key: "a", gap: CARD_GAP + 22, least: 0 }, next], sizes);
+    const empty = listPlaces([...above, { key: "gone", gap: CARD_GAP, least: 0 }, next], sizes);
+    assert.equal(card.height, empty.height);
+    for (const view of [top, { offset: card.height - 50, height: 50 }]) {
+      assert.deepEqual(movedBlocks(card, empty, view), ["gone"]);
+      assert.deepEqual(movedBlocks(empty, card, view), ["a"]);
+    }
   }
 });
 
@@ -670,7 +674,7 @@ test("a card in a slot taller than it leaves the next where the slot ends", () =
   const next = (places) => places.places.get("b").top - places.places.get("a").top;
   assert.equal(next(at(60, 100)), 134);
   assert.equal(next(at(120, 100)), 154);
-  assert.equal(listPlaces([{ key: "a", gap: 34, least: 100 }], new Map([["a", 60]])).height, 100);
+  assert.equal(listPlaces([{ key: "a", gap: CARD_GAP, least: 100 }], new Map([["a", 60]])).height, 100);
 });
 
 test("a list that gets shorter at its end is pulled down with every block", () => {

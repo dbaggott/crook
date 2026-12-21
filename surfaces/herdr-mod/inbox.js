@@ -733,13 +733,17 @@ export function buttonBlock(key, gap, actions) {
 // pane or pressed in it, so that one left resting there does not hold them for good.
 export const HOLD_MS = 10000;
 
+// Between cards, status lines and empty slots.
+export const CARD_GAP = 12;
+
 // Where each block of the list sits in it, what places its buttons inside it,
 // and how tall the list is, from the gap above each block and the measured
 // heights. A block with a `least` starts a card, whose blocks together take up
-// at least that height. Null until every height is known.
+// at least that height. The list starts a CARD_GAP above its first block, so
+// that a card's box counts there as anywhere else. Null until every height is known.
 export function listPlaces(blocks, heights) {
   const places = new Map();
-  let y = 0, cardEnd = 0;
+  let y = -CARD_GAP, cardEnd = y;
   for (const { key, gap, buttons, least } of blocks) {
     if (!heights.has(key) || (buttons !== undefined && !heights.has(aboveKey(key)))) return null;
     if (least !== undefined) y = Math.max(y, cardEnd);
@@ -748,7 +752,7 @@ export function listPlaces(blocks, heights) {
     places.set(key, { top: y, above: heights.get(aboveKey(key)), buttons });
     y += heights.get(key);
   }
-  return { places, height: Math.max(y, cardEnd) - (blocks[0]?.gap ?? 0) };
+  return { places, height: Math.max(y, cardEnd) };
 }
 
 // The keys of the blocks with a button that a change from one listPlaces to
