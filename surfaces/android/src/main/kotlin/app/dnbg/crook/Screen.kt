@@ -624,6 +624,9 @@ private fun JumpButton(host: String, item: Item, jump: Action, modifier: Modifie
     CloseIconButton({ navigate(context, host, item.agent, jump.target!!) }, modifier, enabled) { HerdrIcon(jump.label, enabled) }
 }
 
+/** The id of the button that copies [ask]'s command, among its card's buttons. */
+private fun copyId(ask: Ask) = "${ask.key}/copy"
+
 /** How long a copy button says it copied. */
 private const val COPIED_SHOWN = 2000L
 
@@ -1067,7 +1070,10 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
         item.actions.forEach { add(it.id) }
         add("snooze")
         add("info")
-        item.asks.forEach { ask -> ask.actions.forEach { add(buttonId(ask, it)) } }
+        item.asks.forEach { ask ->
+            ask.actions.forEach { add(buttonId(ask, it)) }
+            if (ask.command != null) add(copyId(ask))
+        }
     }
     val buttons = rememberButtonMoves(moves, itemKey(card), ids)
     val filling = remember(card.key) {
@@ -1266,7 +1272,7 @@ private fun AskBlock(card: Card, ask: Ask, layout: AskLayout, buttons: ButtonMov
                 Inset {
                     Row {
                         SelectionContainer(Modifier.weight(1f)) { Muted(command, fontFamily = FontFamily.Monospace) }
-                        CopyButton(command, buttons.button("${ask.key}/copy"))
+                        CopyButton(command, buttons.button(copyId(ask)))
                     }
                 }
             }

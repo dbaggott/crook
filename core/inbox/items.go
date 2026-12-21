@@ -210,7 +210,8 @@ const askCardKey = "turn"
 // label's order. Asks identical in what they ask are one ask, whatever their
 // ids. An ask's key is its id, or a digest of what it asks. An id an earlier
 // ask took gives way to the digest, so a writer that repeats an id loses no
-// ask.
+// ask. Its command is without control characters, since the operator copies it
+// into a terminal.
 func askCard(l Label) card {
 	c := card{source: SourceLabel, key: askCardKey}
 	sameAsk := map[string]bool{}
@@ -226,7 +227,7 @@ func askCard(l Label) card {
 			key = content
 		}
 		taken[key] = true
-		ask := Ask{Key: key, Kind: a.Kind, Text: a.Text, Options: a.Options, Command: a.Command, head: a.Head}
+		ask := Ask{Key: key, Kind: a.Kind, Text: a.Text, Options: a.Options, Command: quotable(a.Command), head: a.Head}
 		if a.Subject != "" {
 			ask.Subject = &Subject{URL: a.Subject}
 		}

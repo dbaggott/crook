@@ -174,6 +174,23 @@ class ScreenTest {
     }
 
     @Test
+    fun `an ask that gains a command ignores a press on its copy button at first`() {
+        val item = show("item-list.merge.json", "w12:turn")
+        val clipboard = screen.activity.getSystemService(ClipboardManager::class.java)
+        list(item.copy(asks = item.asks.map { it.copy(command = null) }))
+        settle()
+        screen.mainClock.autoAdvance = false
+        list(item)
+        screen.mainClock.advanceTimeBy(50)
+        icon("Copy the command")
+        assertNull(clipboard.primaryClip)
+        screen.mainClock.autoAdvance = true
+        settle()
+        icon("Copy the command")
+        assertEquals(item.asks.single().command, clipboard.primaryClip!!.getItemAt(0).text.toString())
+    }
+
+    @Test
     fun `an agent's card has every ask, numbered, each with its own buttons and answer box, and one Send`() {
         val item = show("item-list.json", "turn")
         for (text in listOf("1", "2", "Merge the PR", "Keep the old flag?", "Keep it", "Drop it", "Merge")) screen.onNodeWithText(text).assertIsDisplayed()
