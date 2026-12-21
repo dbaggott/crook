@@ -24,7 +24,7 @@ import (
 	"github.com/dbaggott/crook/core/push"
 )
 
-// Port is the localhost port the server listens on. `crook setup --serve`
+// Port is the localhost port the server listens on. `crook setup --phone`
 // publishes it.
 const Port = 8737
 
@@ -107,7 +107,7 @@ type press struct {
 // missing. Run runs pusher too.
 func New(in *inbox.Inbox, events herdr.Streamer, access config.Server, pusher *push.Pusher, version string, now func() time.Time, log *slog.Logger) (*Server, error) {
 	if access.Login == "" || access.Host == "" {
-		return nil, errors.New("no operator's Tailscale login and machine name are recorded; run crook setup --serve")
+		return nil, errors.New("no operator's Tailscale login and machine name are recorded; run crook setup --phone")
 	}
 	return &Server{
 		inbox: in, events: events, access: access, pusher: pusher, version: version, now: now, log: log,
@@ -118,6 +118,10 @@ func New(in *inbox.Inbox, events herdr.Streamer, access config.Server, pusher *p
 		presses:  map[*press]bool{},
 	}, nil
 }
+
+// ServerName is the Server header of a server of crook version, by which
+// `crook status` tells one left running from before an upgrade.
+func ServerName(version string) string { return "crook/" + version }
 
 // Listen opens port on the loopback address, which only this machine, and so
 // Tailscale Serve, can reach.
@@ -401,6 +405,7 @@ func (s *Server) publish(time int64) {
 // ServeHTTP answers a request from the operator's own app, and refuses any
 // other.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Server", ServerName(s.version))
 	if err := s.allowed(r); err != nil {
 		s.log.Info("refused a request", "method", r.Method, "path", r.URL.Path, "error", err)
 		fail(w, http.StatusForbidden, err)

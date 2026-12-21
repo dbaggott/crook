@@ -677,7 +677,7 @@ func TestBadRequestsFailInTheActResultForm(t *testing.T) {
 
 func TestNeedsALoginAndAHost(t *testing.T) {
 	for _, access := range []config.Server{{}, {Login: login}, {Host: host}} {
-		if _, err := New(nil, nil, access, nil, testVersion, time.Now, nil); err == nil || !strings.Contains(err.Error(), "crook setup --serve") {
+		if _, err := New(nil, nil, access, nil, testVersion, time.Now, nil); err == nil || !strings.Contains(err.Error(), "crook setup --phone") {
 			t.Errorf("%+v: err = %v, want one naming the installer", access, err)
 		}
 	}
@@ -849,5 +849,15 @@ func TestRefusedLabelIsLoggedOnce(t *testing.T) {
 	}
 	if got := strings.Count(out.String(), "refused an agent's crook label"); got != 3 {
 		t.Errorf("logged %d times, want 3:\n%s", got, out.String())
+	}
+}
+
+// Setup asks without a login, so the refusal names the version too.
+func TestARefusalNamesTheServersVersion(t *testing.T) {
+	r := request(http.MethodGet, "/v2/cards", "")
+	r.Header.Del(LoginHeader)
+	w := do(newServer(t, newHC()), r)
+	if got := w.Header().Get("Server"); w.Code != http.StatusForbidden || got != "crook/"+testVersion {
+		t.Errorf("answered %d from %q", w.Code, got)
 	}
 }

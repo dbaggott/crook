@@ -51,6 +51,13 @@ brews:
     # Setup writes into the home folder, which a formula leaves alone, so
     # the user runs it.
     caveats: |
-      Run crook setup to install the Herdr mod, where Herdr's app is, and
-      again after each upgrade, so that the mod and the server match the new
-      crook. crook setup --serve also sets up the server the phone app reaches.
+      To finish installing, run:
+
+        crook setup
+
+      It adds crook to Herdr's app, if that is installed here, and asks
+      whether to install hooks in your coding agents and whether to set up
+      access from your phone. crook status shows what is set up.
+
+      Run crook setup again after each brew upgrade. Or upgrade with
+      crook self-upgrade, which runs it for you.

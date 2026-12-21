@@ -82,9 +82,12 @@ func (f *fixture) systemctlChanges() []string {
 }
 
 func (f *fixture) serve() int {
-	f.opts.Serve = true
+	f.phone(true)
 	return f.run()
 }
+
+// phone has the next runs given --phone, or --no-phone.
+func (f *fixture) phone(want bool) { f.opts.Phone = &want }
 
 var domain = "gui/" + strconv.Itoa(os.Getuid())
 
@@ -98,7 +101,7 @@ func TestWithoutServeNoServerIsSetUp(t *testing.T) {
 				t.Errorf("%s was written", path)
 			}
 		}
-		if c := slices.Concat(f.callsTo("launchctl"), f.systemctlChanges(), f.callsTo("loginctl"), f.callsTo("tailscale")); len(c) != 0 {
+		if c := slices.Concat(f.callsTo("launchctl"), f.systemctlChanges(), f.callsTo("loginctl"), f.changes()); len(c) != 0 {
 			t.Errorf("calls %q", c)
 		}
 	})
@@ -114,7 +117,7 @@ func TestServeRecordsTheLoginStartsTheServerAndPublishesIt(t *testing.T) {
 		if err := json.Unmarshal([]byte(f.read(f.config())), &config); err != nil {
 			t.Fatal(err)
 		}
-		want := map[string]any{"other": "/p", "server": map[string]any{"login": "me@example.com", "host": "mac.example.ts.net"}}
+		want := map[string]any{"other": "/p", "phone": true, "server": map[string]any{"login": "me@example.com", "host": "mac.example.ts.net"}}
 		if !jsonEqual(config, want) {
 			t.Errorf("config %v, want %v", config, want)
 		}
@@ -213,7 +216,9 @@ func TestALaterRunRestartsAnInstalledServerWithSIGTERM(t *testing.T) {
 	for _, serve := range []bool{false, true} {
 		f := newFixture(t)
 		f.serve()
-		f.opts.Serve = serve
+		if !serve {
+			f.opts.Phone = nil
+		}
 		if code := f.run(); code != 0 {
 			t.Fatalf("serve %v: exit %d", serve, code)
 		}
@@ -281,7 +286,7 @@ func TestAnotherEntryOnTheServersPortIsATODOAndIsKept(t *testing.T) {
 			if code := f.serve(); code != 1 {
 				t.Fatalf("%s: exit %d", held, code)
 			}
-			f.wantStderr(t, "TODO: another tailscale serve entry has port 8738; remove it and run crook setup --serve")
+			f.wantStderr(t, "TODO: another tailscale serve entry has port 8738; remove it and run crook setup --phone")
 			if got := f.changes(); len(got) != 0 {
 				t.Errorf("%s: tailscale %q", held, got)
 			}
@@ -296,7 +301,7 @@ func TestNoCertificatesIsATODOAndNothingIsPublished(t *testing.T) {
 			t.Fatalf("exit %d", code)
 		}
 		f.wantStderr(t, "TODO: HTTPS certificates are not enabled")
-		f.wantStderr(t, "run crook setup --serve")
+		f.wantStderr(t, "run crook setup --phone")
 		if got := f.changes(); len(got) != 0 {
 			t.Errorf("tailscale %q", got)
 		}
@@ -311,9 +316,9 @@ func TestNoTailscaleOrNoLoginIsATODOAndNoServerIsSetUp(t *testing.T) {
 	}{
 		{"tagged", func(f *fixture) {
 			f.tailnet = strings.Replace(f.tailnet, `"UserID": 12`, `"UserID": 12, "Tags": ["tag:server"]`, 1)
-		}, "Tailscale gave no login and machine name; sign in to it and run crook setup --serve"},
+		}, "Tailscale gave no login and machine name; sign in to it and run crook setup --phone"},
 		{"signed out", func(f *fixture) { f.tailnet = `{"Self": {"UserID": 0}}` }, "Tailscale gave no login"},
-		{"no tailscale", func(f *fixture) { os.Remove(filepath.Join(f.bin, "tailscale")) }, "the server needs Tailscale; install it and run crook setup --serve"},
+		{"no tailscale", func(f *fixture) { os.Remove(filepath.Join(f.bin, "tailscale")) }, "the server needs Tailscale; install it and run crook setup --phone"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			eachOS(t, func(t *testing.T, f *fixture) {
@@ -463,7 +468,9 @@ func TestALaterRunRestartsAnInstalledUnit(t *testing.T) {
 		f := newLinuxFixture(t)
 		f.serve()
 		f.loaded = false
-		f.opts.Serve = serve
+		if !serve {
+			f.opts.Phone = nil
+		}
 		if code := f.run(); code != 0 {
 			t.Fatalf("serve %v: exit %d", serve, code)
 		}
@@ -480,7 +487,7 @@ func TestWithoutLingerTheServerIsSetUpAndEnablingItIsATODO(t *testing.T) {
 		t.Fatalf("exit %d", code)
 	}
 	f.wantStderr(t, "TODO: the server runs only while you are logged in; to run it from boot, run sudo loginctl enable-linger $USER")
-	if got := f.callsTo("loginctl"); !slices.Equal(got, []string{"show-user " + strconv.Itoa(os.Getuid()) + " -p Linger"}) {
+	if got := slices.Compact(f.callsTo("loginctl")); !slices.Equal(got, []string{"show-user " + strconv.Itoa(os.Getuid()) + " -p Linger"}) {
 		t.Errorf("loginctl %q", got)
 	}
 	if !f.loaded || len(f.changes()) != 1 {
@@ -494,7 +501,7 @@ func TestTailscalesRefusalOfANonOperatorIsATODO(t *testing.T) {
 	if code := f.serve(); code != 1 {
 		t.Fatalf("exit %d", code)
 	}
-	f.wantStderr(t, "TODO: Tailscale lets only root and its operator publish; run sudo tailscale set --operator=$USER, then crook setup --serve")
+	f.wantStderr(t, "TODO: Tailscale lets only root and its operator publish; run sudo tailscale set --operator=$USER, then crook setup --phone")
 	if !f.loaded {
 		t.Error("the server was not started")
 	}
@@ -511,13 +518,13 @@ func TestNoSystemdUserSessionIsATODOAndNoServerIsSetUp(t *testing.T) {
 			if code := f.serve(); code != 1 {
 				t.Fatalf("exit %d", code)
 			}
-			f.wantStderr(t, "TODO: the server needs a systemd user session, which systemctl --user could not reach; from a login with one, run crook setup --serve")
+			f.wantStderr(t, "TODO: the server needs a systemd user session, which systemctl --user could not reach; from a login with one, run crook setup --phone")
 			for _, path := range []string{f.unit(), f.config()} {
 				if _, err := os.Stat(path); err == nil {
 					t.Errorf("%s was written", path)
 				}
 			}
-			if c := f.callsTo("tailscale"); len(c) != 0 {
+			if c := f.changes(); len(c) != 0 {
 				t.Errorf("tailscale %q", c)
 			}
 		})
@@ -558,11 +565,232 @@ func TestTheUnitGoesWhereTheUserManagerLooks(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(setups, "systemd")); err == nil {
 				t.Error("a unit was written under setup's XDG_CONFIG_HOME")
 			}
-			f.opts.Serve = false
+			f.opts.Phone = nil
 			f.loaded = false
 			if f.run(); !f.loaded {
 				t.Error("a later run did not find the unit to restart")
 			}
 		})
 	}
+}
+
+// askedAboutPhone has setup ask, answers the question about the phone, and
+// counts how often it was asked; no other question gets an answer.
+func (f *fixture) askedAboutPhone(yes, answered bool) *int {
+	asked := new(int)
+	f.env.Ask = func(q string) (bool, bool) {
+		if !strings.Contains(q, "phone") {
+			return false, false
+		}
+		*asked++
+		return yes, answered
+	}
+	return asked
+}
+
+func TestYesToThePhoneSetsTheServerUpAndIsNotAskedAgain(t *testing.T) {
+	eachOS(t, func(t *testing.T, f *fixture) {
+		asked := f.askedAboutPhone(true, true)
+		for range 2 {
+			if code := f.run(); code != 0 {
+				t.Fatalf("exit %d", code)
+			}
+		}
+		if *asked != 1 || !f.loaded || !strings.Contains(f.read(f.config()), "me@example.com") {
+			t.Errorf("asked %d times, loaded %v", *asked, f.loaded)
+		}
+	})
+}
+
+func TestNoToThePhoneIsRemembered(t *testing.T) {
+	eachOS(t, func(t *testing.T, f *fixture) {
+		asked := f.askedAboutPhone(false, true)
+		for range 2 {
+			if code := f.run(); code != 0 {
+				t.Fatalf("exit %d", code)
+			}
+			f.wantStdout(t, "off; crook setup --phone sets it up")
+		}
+		if *asked != 1 || f.loaded || len(f.changes()) != 0 {
+			t.Errorf("asked %d times, loaded %v, tailscale %q", *asked, f.loaded, f.changes())
+		}
+		if code := f.serve(); code != 0 || !f.loaded {
+			t.Errorf("--phone after a no: exit %d, loaded %v", code, f.loaded)
+		}
+	})
+}
+
+func TestAnUnansweredOrUnfinishedPhoneSetupIsAskedAboutAgain(t *testing.T) {
+	for name, answered := range map[string]bool{"unanswered": false, "no tailscale": true} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			os.Remove(filepath.Join(f.bin, "tailscale"))
+			asked := f.askedAboutPhone(answered, answered)
+			f.run()
+			f.run()
+			if *asked != 2 || exists(f.config()) {
+				t.Errorf("asked %d times, config written: %v", *asked, exists(f.config()))
+			}
+			if answered {
+				f.wantStderr(t, "install it and run crook setup --phone")
+			}
+		})
+	}
+}
+
+// A server set up before the answer was recorded.
+func TestAnInstalledServerIsAYes(t *testing.T) {
+	eachOS(t, func(t *testing.T, f *fixture) {
+		f.serve()
+		f.write(f.config(), `{"server": {"login": "me@example.com", "host": "mac.example.ts.net"}}`)
+		f.opts.Phone = nil
+		asked := f.askedAboutPhone(false, true)
+		if code := f.run(); code != 0 || *asked != 0 || !f.loaded {
+			t.Errorf("exit %d, asked %d times, loaded %v", code, *asked, f.loaded)
+		}
+	})
+}
+
+func TestAConfigThatCannotBeReadIsNotReplacedByAnAnswer(t *testing.T) {
+	f := newFixture(t)
+	f.write(f.config(), "{")
+	asked := f.askedAboutPhone(true, true)
+	f.run()
+	if *asked != 0 || f.read(f.config()) != "{" {
+		t.Errorf("asked %d times, config %s", *asked, f.read(f.config()))
+	}
+}
+
+func TestNoPhoneRemovesTheServerAndItsEntry(t *testing.T) {
+	const publish, off = "serve --bg --https=8738 http://127.0.0.1:8737", "serve --https=8738 off"
+	// Tailscale turns off only an entry under the machine's present name.
+	for host, want := range map[string][]string{"mac": {off}, "old": {publish, off}, "": nil} {
+		eachOS(t, func(t *testing.T, f *fixture) {
+			f.serve()
+			if host != "" {
+				f.served = strings.Replace(published, "mac.", host+".", 1)
+			}
+			f.phone(false)
+			if code := f.run(); code != 0 {
+				t.Fatalf("exit %d", code)
+			}
+			if f.loaded || exists(f.service()) {
+				t.Errorf("loaded %v, service there %v", f.loaded, exists(f.service()))
+			}
+			if got := f.changes(); !slices.Equal(got, want) {
+				t.Errorf("host %q: tailscale %q, want %q", host, got, want)
+			}
+			f.served = "{}"
+			f.opts.Phone = nil
+			if code := f.run(); code != 0 || f.loaded {
+				t.Errorf("a later run: exit %d, loaded %v", code, f.loaded)
+			}
+			f.wantStdout(t, "off; crook setup --phone sets it up")
+		})
+	}
+}
+
+func TestAnEntryUnderAnotherNameWithoutCertificatesIsATODO(t *testing.T) {
+	f := newFixture(t)
+	f.serve()
+	f.served = strings.Replace(published, "mac.", "old.", 1)
+	f.tailnet = strings.Replace(f.tailnet, `"CertDomains": ["mac.example.ts.net"]`, `"CertDomains": null`, 1)
+	f.phone(false)
+	if code := f.run(); code != 1 || len(f.changes()) != 0 {
+		t.Errorf("exit %d, tailscale %q", code, f.changes())
+	}
+	f.wantStderr(t, "tailscale serve reset")
+}
+
+func TestNoPhoneKeepsAConfigItCannotRead(t *testing.T) {
+	f := newFixture(t)
+	f.serve()
+	f.write(f.config(), "{,")
+	f.phone(false)
+	if code := f.run(); code != 1 || f.read(f.config()) != "{," || f.loaded {
+		t.Errorf("exit %d, config %s, loaded %v", code, f.read(f.config()), f.loaded)
+	}
+}
+
+func TestALaterRunPublishesAServerThatIsNotPublished(t *testing.T) {
+	eachOS(t, func(t *testing.T, f *fixture) {
+		certified := f.tailnet
+		f.tailnet = strings.Replace(f.tailnet, `"CertDomains": ["mac.example.ts.net"]`, `"CertDomains": null`, 1)
+		if code := f.serve(); code != 1 {
+			t.Fatalf("without certificates: exit %d", code)
+		}
+		f.opts.Phone = nil
+		f.tailnet = certified
+		if code := f.run(); code != 0 || len(f.changes()) != 1 {
+			t.Errorf("exit %d, tailscale %q", code, f.changes())
+		}
+		f.served = published
+		if code := f.run(); code != 0 || len(f.changes()) != 0 {
+			t.Errorf("once published: exit %d, tailscale %q", code, f.changes())
+		}
+	})
+}
+
+func TestNoPhoneKeepsAnotherEntryOnThePort(t *testing.T) {
+	f := newFixture(t)
+	f.serve()
+	f.served = `{"TCP": {"8738": {"TCPForward": "127.0.0.1:5432"}}}`
+	f.phone(false)
+	if code := f.run(); code != 0 || len(f.changes()) != 0 {
+		t.Errorf("exit %d, tailscale %q", code, f.changes())
+	}
+}
+
+func TestALaterRunRestartsButDoesNotPublishForAnotherLogin(t *testing.T) {
+	eachOS(t, func(t *testing.T, f *fixture) {
+		f.serve()
+		recorded := f.read(f.config())
+		f.opts.Phone = nil
+		f.loaded = false
+		f.tailnet = strings.NewReplacer("me@example.com", "me@work.com", "mac.example", "mac.work").Replace(f.tailnet)
+		if code := f.run(); code != 1 || !f.loaded || len(f.changes()) != 0 {
+			t.Errorf("exit %d, loaded %v, tailscale %q", code, f.loaded, f.changes())
+		}
+		f.wantStderr(t, "name or login has changed; to use the present ones, run crook setup --phone")
+		if got := f.read(f.config()); got != recorded {
+			t.Errorf("config %s, want %s", got, recorded)
+		}
+	})
+}
+
+func TestALaterRunRestartsTheServerWhileTailscaleIsSignedOut(t *testing.T) {
+	for name, served := range map[string]string{
+		"not published":             "{}",
+		"another entry on the port": `{"TCP": {"8738": {"TCPForward": "127.0.0.1:5432"}}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			eachOS(t, func(t *testing.T, f *fixture) {
+				f.serve()
+				f.opts.Phone = nil
+				f.loaded = false
+				f.served = served
+				f.tailnet = `{"Self": {"UserID": 0}}`
+				if code := f.run(); code != 1 || !f.loaded || len(f.changes()) != 0 {
+					t.Errorf("exit %d, loaded %v, tailscale %q", code, f.loaded, f.changes())
+				}
+				f.wantStderr(t, "TODO: Tailscale gave no login and machine name; sign in to it and run crook setup\n")
+			})
+		})
+	}
+}
+
+func TestNoPhoneWhileTailscaleIsSignedOutAsksToSignIn(t *testing.T) {
+	eachOS(t, func(t *testing.T, f *fixture) {
+		f.serve()
+		f.served = published
+		f.tailnet = `{"Self": {"UserID": 0}}`
+		f.phone(false)
+		if code := f.run(); code != 1 || f.loaded || len(f.changes()) != 0 {
+			t.Errorf("exit %d, loaded %v, tailscale %q", code, f.loaded, f.changes())
+		}
+		f.wantStderr(t, "sign in to it and run crook setup --no-phone")
+		if strings.Contains(f.err.String(), "reset") {
+			t.Error("advised a reset of every entry")
+		}
+	})
 }

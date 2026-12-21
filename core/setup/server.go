@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -40,6 +41,11 @@ type serviceManager interface {
 	// service, or restarts it with a running press let finish. It returns once
 	// the server answers.
 	start(ctx context.Context, s *run, crook string) error
+	// remove stops the server, letting a running press finish, and removes the
+	// service.
+	remove(ctx context.Context, s *run) error
+	// starts says when the service manager starts the server.
+	starts(ctx context.Context, s *run) string
 	// log is where the server logs.
 	log(s *run) string
 }
@@ -56,16 +62,31 @@ func serviceManagerFor(goos string) serviceManager {
 	return nil
 }
 
-// setUpServer sets the server up with --serve, and otherwise restarts an
-// installed one, so that it runs the crook on the login PATH as it is now.
+// setUpServer sets the server up, or takes it down, as the operator answered:
+// now, or in an earlier run. Unless this run was told to set it up, one that is
+// installed keeps its recorded access: it is restarted, so that it runs the
+// crook on the login PATH as it is now, and published if it is not.
 func (s *run) setUpServer(ctx context.Context) {
 	mgr := serviceManagerFor(s.OS)
-	if !s.opts.Serve && (mgr == nil || !mgr.installed(ctx, s)) {
+	installed := mgr != nil && mgr.installed(ctx, s)
+	want, known := s.wantServer(mgr != nil, installed)
+	if !known {
+		return
+	}
+	if !want {
+		if installed || s.opts.Phone != nil {
+			s.takeDownServer(ctx, mgr, installed)
+		}
 		return
 	}
 	if mgr == nil {
 		s.todo("the server can't be set up on %s yet", s.OS)
 		return
+	}
+	record := !installed || s.opts.Phone != nil
+	if record {
+		// So that rerun names it.
+		s.opts.Phone = &want
 	}
 	if !mgr.check(ctx, s) {
 		return
@@ -79,17 +100,21 @@ func (s *run) setUpServer(ctx context.Context) {
 	}
 	var ts string
 	var self tailnetSelf
-	if s.opts.Serve {
+	if record {
 		if ts, ok = s.tailscale(); !ok {
 			s.todo("the server needs Tailscale; install it and run %s", s.rerun())
 			return
 		}
 		if self, ok = s.tailnetSelf(ctx, ts); !ok {
-			s.todo("Tailscale gave no login and machine name; sign in to it and run %s", s.rerun())
+			s.todoSignIn()
 			return
 		}
 		path := config.Path(s.Getenv, s.Home)
-		if err := config.SetServer(path, config.Server{Login: self.login, Host: self.host}); err != nil {
+		err := config.SetServer(path, config.Server{Login: self.login, Host: self.host})
+		if err == nil {
+			err = config.SetPhone(path, true)
+		}
+		if err != nil {
 			s.todo("could not record the server's access in %s: %v", path, err)
 			return
 		}
@@ -99,9 +124,142 @@ func (s *run) setUpServer(ctx context.Context) {
 		return
 	}
 	s.say("the server runs %s", crook)
-	if s.opts.Serve {
+	if record {
 		s.publish(ctx, ts, self)
+	} else {
+		s.republish(ctx)
 	}
+}
+
+// republish publishes an installed server that Tailscale says is not
+// published, if this machine still has the login and name recorded for it.
+func (s *run) republish(ctx context.Context) {
+	c, err := config.Read(config.Path(s.Getenv, s.Home))
+	ts, ok := s.tailscale()
+	if err != nil || !ok {
+		return
+	}
+	if held, err := s.portHolder(ctx, ts, c.Server.Host); err != nil || held == heldByUs {
+		return
+	}
+	self, ok := s.tailnetSelf(ctx, ts)
+	if !ok {
+		s.todoSignIn()
+		return
+	}
+	if self.login != c.Server.Login || self.host != c.Server.Host {
+		s.todo("the server was not published, as this machine's Tailscale name or login has changed; to use the present ones, run crook setup --phone")
+		return
+	}
+	s.publish(ctx, ts, self)
+}
+
+func (s *run) todoSignIn() {
+	s.todo("Tailscale gave no login and machine name; sign in to it and run %s", s.rerun())
+}
+
+// wantServer is whether the operator wants the server here, and whether that
+// is known: from this run's flag, an earlier answer, a server already
+// installed, or else the answer they give now. A no is recorded here, and a
+// yes once the server is being set up, so that one that could not be is asked
+// about again.
+func (s *run) wantServer(available, installed bool) (want, known bool) {
+	path := config.Path(s.Getenv, s.Home)
+	c, err := config.Read(path)
+	unreadable := err != nil && !errors.Is(err, fs.ErrNotExist)
+	if s.opts.Phone != nil {
+		want = *s.opts.Phone
+	} else {
+		switch {
+		case unreadable:
+			// Setting the server up would replace the file.
+			return installed, installed
+		case c.Phone != nil:
+			return *c.Phone, true
+		case installed:
+			return true, true
+		case !available || s.Ask == nil:
+			return false, false
+		}
+		var answered bool
+		if want, answered = s.Ask("Set up access from your phone? This runs a server here and publishes it on your tailnet with tailscale serve."); !answered {
+			return false, false
+		}
+	}
+	if !want {
+		// Recording it would replace an unreadable file.
+		if !unreadable {
+			err = config.SetPhone(path, false)
+		}
+		if err != nil {
+			s.todo("could not record in %s that you don't want the server for a phone: %v", path, err)
+		}
+	}
+	return want, true
+}
+
+// takeDownServer stops the server, removes its service, and removes its entry
+// from this machine's `tailscale serve`.
+func (s *run) takeDownServer(ctx context.Context, mgr serviceManager, installed bool) {
+	no := false
+	s.opts.Phone = &no
+	if installed {
+		if err := mgr.remove(ctx, s); err != nil {
+			s.todo("could not remove the server: %v; run %s", err, s.rerun())
+			return
+		}
+		s.say("stopped the server for your phone and removed it")
+	}
+	ts, ok := s.tailscale()
+	if !ok {
+		return
+	}
+	self, signedIn := s.tailnetSelf(ctx, ts)
+	held, err := s.portHolder(ctx, ts, self.host)
+	if err != nil {
+		s.todo("could not read this machine's tailscale serve entries: %v; run %s", err, s.rerun())
+		return
+	}
+	port := "--https=" + strconv.Itoa(HTTPSPort)
+	var res Result
+	switch held {
+	case free, heldByOther:
+		return
+	case heldUnderOtherName:
+		// Without this machine's name, an entry under it reads as another's.
+		if !signedIn {
+			s.todoSignIn()
+			return
+		}
+		// Tailscale turns off only an entry under the machine's present name,
+		// and closes the port with it, so the entry is first published there.
+		// Without certificates that would wait, as in publish.
+		if !self.certificates {
+			s.todo("the server's tailscale serve entry is under another name of this machine; remove it with tailscale serve reset, which removes your other entries too")
+			return
+		}
+		res, err = s.Runner.Run(ctx, ts, "serve", "--bg", port, serverTarget)
+	}
+	if err == nil && res.Code == 0 {
+		res, err = s.Runner.Run(ctx, ts, "serve", port, "off")
+	}
+	if err == nil && s.refusedNonOperator(res) {
+		s.todo("Tailscale lets only root and its operator publish; run sudo tailscale set --operator=$USER, then %s", s.rerun())
+		return
+	}
+	if err = failure(res, err); err != nil {
+		s.todo("could not remove the server's tailscale serve entry: %v; run %s", err, s.rerun())
+		return
+	}
+	s.say("removed the server's tailscale serve entry")
+}
+
+// failure is err, or else the failure of a program that exited nonzero.
+func failure(res Result, err error) error {
+	if err == nil && res.Code != 0 {
+		return fmt.Errorf("exit %d: %s", res.Code, strings.TrimSpace(res.Stderr))
+	}
+	return err
 }
 
 // tailscale is the tailscale command on the login PATH, or the Tailscale
@@ -157,14 +315,7 @@ func (s *run) publish(ctx context.Context, ts string, self tailnetSelf) {
 		s.todo("HTTPS certificates are not enabled for your tailnet; enable them at https://login.tailscale.com/admin/dns and run %s", s.rerun())
 		return
 	}
-	target := "http://127.0.0.1:" + strconv.Itoa(serve.Port)
-	res, err := s.Runner.Run(ctx, ts, "serve", "status", "--json")
-	var held portHolder
-	if err == nil && res.Code == 0 {
-		held, err = portHeld(res.Stdout, self.host, target)
-	} else if err == nil {
-		err = fmt.Errorf("exit %d: %s", res.Code, strings.TrimSpace(res.Stderr))
-	}
+	held, err := s.portHolder(ctx, ts, self.host)
 	if err != nil {
 		s.todo("could not read this machine's tailscale serve entries: %v; run %s", err, s.rerun())
 		return
@@ -173,16 +324,13 @@ func (s *run) publish(ctx context.Context, ts string, self tailnetSelf) {
 	case heldByOther:
 		s.todo("another tailscale serve entry has port %d; remove it and run %s", HTTPSPort, s.rerun())
 		return
-	case free:
-		res, err := s.Runner.Run(ctx, ts, "serve", "--bg", "--https="+strconv.Itoa(HTTPSPort), target)
+	case free, heldUnderOtherName:
+		res, err := s.Runner.Run(ctx, ts, "serve", "--bg", "--https="+strconv.Itoa(HTTPSPort), serverTarget)
 		if err == nil && s.refusedNonOperator(res) {
 			s.todo("Tailscale lets only root and its operator publish; run sudo tailscale set --operator=$USER, then %s", s.rerun())
 			return
 		}
-		if err == nil && res.Code != 0 {
-			err = fmt.Errorf("exit %d: %s", res.Code, strings.TrimSpace(res.Stderr))
-		}
-		if err != nil {
+		if err = failure(res, err); err != nil {
 			s.todo("tailscale serve failed: %v; run %s", err, s.rerun())
 			return
 		}
@@ -197,17 +345,31 @@ func (s *run) refusedNonOperator(res Result) bool {
 	return s.OS == "linux" && res.Code != 0 && strings.Contains(res.Stderr, "Access denied:")
 }
 
+// serverTarget is what Tailscale proxies the server's entry to.
+var serverTarget = "http://127.0.0.1:" + strconv.Itoa(serve.Port)
+
 type portHolder int
 
 const (
 	free portHolder = iota
 	heldByUs
+	// heldUnderOtherName is the server's own entry, published under a name
+	// this machine does not have now.
+	heldUnderOtherName
 	heldByOther
 )
 
-// portHeld says who holds HTTPSPort in `tailscale serve status --json`. An
-// entry proxying to target under an earlier name of this machine is the
-// server's own, and is published again under host.
+// portHolder reads who holds HTTPSPort on this machine, whose tailnet name is
+// host.
+func (s *run) portHolder(ctx context.Context, ts, host string) (portHolder, error) {
+	res, err := s.Runner.Run(ctx, ts, "serve", "status", "--json")
+	if err = failure(res, err); err != nil {
+		return free, err
+	}
+	return portHeld(res.Stdout, host, serverTarget)
+}
+
+// portHeld says who holds HTTPSPort in `tailscale serve status --json`.
 func portHeld(statusJSON, host, target string) (portHolder, error) {
 	type tcp map[string]json.RawMessage
 	var status struct {
@@ -251,7 +413,7 @@ func portHeld(statusJSON, host, target string) (portHolder, error) {
 	case ours:
 		return heldByUs, nil
 	}
-	return free, nil
+	return heldUnderOtherName, nil
 }
 
 // launchd runs the server as the launchd agent serverLabel.
@@ -277,24 +439,41 @@ func (l launchd) installed(_ context.Context, s *run) bool {
 	return err == nil
 }
 
-// start writes the agent's plist and loads it again. bootout stops a running
-// server with SIGTERM, which lets a running press finish, where kickstart -k
-// would kill it.
+func (launchd) starts(context.Context, *run) string { return "when you log in" }
+
+func (l launchd) remove(ctx context.Context, s *run) error {
+	if err := l.stop(ctx, s); err != nil {
+		return err
+	}
+	return os.Remove(l.plist(s))
+}
+
+func (launchd) domain() string { return "gui/" + strconv.Itoa(os.Getuid()) }
+
+// stop unloads the agent. bootout stops a running server with SIGTERM, which
+// lets a running press finish, where kickstart -k would kill it.
+func (l launchd) stop(ctx context.Context, s *run) error {
+	service := l.domain() + "/" + serverLabel
+	_, _ = s.Runner.Run(ctx, launchctl, "bootout", service)
+	unloaded := func() bool {
+		res, err := s.Runner.Run(ctx, launchctl, "print", service)
+		return err != nil || res.Code != 0
+	}
+	if !poll(ctx, serverExitTimeout+10*time.Second, unloaded) {
+		return errors.New("the old server did not stop")
+	}
+	return nil
+}
+
+// start writes the agent's plist and loads it again.
 func (l launchd) start(ctx context.Context, s *run, crook string) error {
 	if err := l.writePlist(s, crook); err != nil {
 		return err
 	}
-	domain := "gui/" + strconv.Itoa(os.Getuid())
-	service := domain + "/" + serverLabel
-	_, _ = s.Runner.Run(ctx, launchctl, "bootout", service)
-	loaded := func() bool {
-		res, err := s.Runner.Run(ctx, launchctl, "print", service)
-		return err == nil && res.Code == 0
+	if err := l.stop(ctx, s); err != nil {
+		return err
 	}
-	if !poll(ctx, serverExitTimeout+10*time.Second, func() bool { return !loaded() }) {
-		return errors.New("the old server did not stop")
-	}
-	res, err := s.Runner.Run(ctx, launchctl, "bootstrap", domain, l.plist(s))
+	res, err := s.Runner.Run(ctx, launchctl, "bootstrap", l.domain(), l.plist(s))
 	if err == nil && res.Code != 0 {
 		err = fmt.Errorf("launchctl bootstrap failed (exit %d): %s", res.Code, strings.TrimSpace(res.Stderr))
 	}
@@ -372,20 +551,27 @@ func poll(ctx context.Context, timeout time.Duration, done func() bool) bool {
 	return true
 }
 
-// serverAnswers says whether the server on localhost answers. It refuses a
-// request without a login, and in refusing shows it is up.
+// serverAnswers says whether the server on localhost answers.
 func serverAnswers(ctx context.Context, client *http.Client) bool {
+	_, ok := runningServer(ctx, client)
+	return ok
+}
+
+// runningServer is the Server header of the server on localhost, empty from
+// one that sends none, and whether it answers. It refuses a request without a
+// login, and in refusing shows it is up.
+func runningServer(ctx context.Context, client *http.Client) (name string, ok bool) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:"+strconv.Itoa(serve.Port)+"/v2/cards", nil)
 	if err != nil {
-		return false
+		return "", false
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return false
+		return "", false
 	}
 	defer resp.Body.Close()
 	var body struct{ Result string }
-	return json.NewDecoder(resp.Body).Decode(&body) == nil && body.Result == "error"
+	return resp.Header.Get("Server"), json.NewDecoder(resp.Body).Decode(&body) == nil && body.Result == "error"
 }

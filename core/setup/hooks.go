@@ -87,12 +87,10 @@ func (s *run) setUpHooks() {
 			return
 		}
 		if s.Ask == nil {
-			s.say("crook's hooks, which tell it what your agents need from you, are not installed; run crook setup --hooks to install them")
 			return
 		}
 		yes, answered := s.Ask(fmt.Sprintf("Install hooks in %s, so that your agents tell crook what they need from you?", strings.Join(titles, ", ")))
 		if !answered {
-			s.say("crook's hooks are not installed, as nothing answered; run crook setup --hooks to install them")
 			return
 		}
 		want = &yes
@@ -107,11 +105,7 @@ func (s *run) setUpHooks() {
 		for _, h := range hosts {
 			s.changeHooks(h, false)
 		}
-		s.say("crook's hooks are off; crook setup --hooks installs them")
 		return
-	}
-	if len(here) == 0 {
-		s.say("found no agent harness to install crook's hooks in; run crook setup again once there is one")
 	}
 	for _, h := range here {
 		s.changeHooks(h, true)
@@ -161,6 +155,27 @@ func (s *run) changeHooks(h hookHost, install bool) {
 			s.say("%s", h.note)
 		}
 	}
+}
+
+// hooksIn reports whether h has any of crook's hooks, or its plugin, and
+// whether they are the ones this build installs.
+func hooksIn(h hookHost) (there, current bool, err error) {
+	if h.plugin != "" {
+		return pluginIn(h.plugin)
+	}
+	data, err := os.ReadFile(h.file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, err
+	}
+	_, there, err = editHooks(data, h, false)
+	if err != nil {
+		return false, false, err
+	}
+	_, stale, err := editHooks(data, h, true)
+	return there, !stale, err
 }
 
 // hookTimeout is how many seconds a harness lets one hook run.

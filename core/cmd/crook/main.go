@@ -1,16 +1,5 @@
 // Command crook lists what each agent under Herdr asks of the operator,
 // and carries out the operator's presses on those asks.
-//
-//	crook ls [--json]
-//	crook act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]...
-//	crook serve
-//	crook setup [--layout <name>] [--dev <dir>] [--serve] [--hooks | --no-hooks]
-//	crook hook <harness> <pid>
-//	crook notify post --group <group> --title <title> --message <message> [--execute <command>]
-//	crook notify remove <group>
-//	crook notify list
-//	crook self-upgrade
-//	crook version
 package main
 
 import (
@@ -46,17 +35,57 @@ import (
 // -ldflags "-X main.version=<version>".
 var version = "dev"
 
-const usage = `usage:
-  crook ls [--json]
-  crook act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]...
-  crook serve
-  crook setup [--layout <name>] [--dev <dir>] [--serve] [--hooks | --no-hooks]
-  crook hook <harness> <pid>
-  crook notify post --group <group> --title <title> --message <message> [--execute <command>]
-  crook notify remove <group>
-  crook notify list
-  crook self-upgrade
-  crook version
+const usage = `usage: crook <command>
+
+  setup         sets crook up on this machine: adds it to Herdr (if installed)
+                and your coding agents, and runs the service your phone
+                connects to. See also: crook setup --help
+  status        shows details of the current installation
+  self-upgrade  upgrades crook and runs crook setup
+  version       prints crook's version
+
+Low-level commands, used by crook itself and by scripts:
+
+  ls [--json]
+      prints the cards
+  act <item-id> <action-id> [--ask <key>] [--text <text>]
+      [--answer <key>=<text>]... [--choose <key>=<option>]...
+      presses a card's button, both named as in ls --json
+  serve
+      serves the cards to your phone; setup runs it as a service
+  hook <harness> <pid>
+      tells crook what an agent needs, from the agent's hooks
+  notify post --group <group> --title <title> --message <message>
+      [--execute <command>]
+      shows a desktop banner
+  notify remove <group>
+      removes a group's banner
+  notify list
+      lists the banners showing
+`
+
+const setupUsage = `usage: crook setup [flags]
+
+Sets crook up on this machine, then prints crook status:
+
+  Herdr   adds crook's mod to Herdr's app, if the app is installed here
+  Hooks   installs hooks in your coding agents, so that they tell crook what
+          they need from you
+  Phone   runs a server for crook's phone app and publishes it on your tailnet
+          with tailscale serve, where only your Tailscale login can use it.
+          Needs Tailscale, with HTTPS certificates enabled
+
+It asks about the hooks and the phone, and remembers your answers. Every run
+does all of it, bringing what is installed up to date, so run it again after
+an upgrade.
+
+  --hooks, --no-hooks   install the hooks, or remove them, without asking
+  --phone, --no-phone   set up the server, or stop and remove it, without
+                        asking. Give --phone again after this machine's
+                        Tailscale name or login changes
+  --layout <name>       the Herdr layout to show crook in (default "crook")
+  --dev <dir>           use the mod in the crook source tree <dir>, for
+                        working on crook
 `
 
 func main() {
@@ -89,6 +118,8 @@ func run(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.
 		return serveCards(ctx, in, args[1:], stderr)
 	case "setup":
 		return setUp(ctx, args[1:], stdout, stderr)
+	case "status":
+		return status(ctx, args[1:], stdout, stderr)
 	case "hook":
 		// A hook goes on without a config it cannot read.
 		home, _ := os.UserHomeDir()
@@ -240,56 +271,89 @@ func serveCards(ctx context.Context, in *inbox.Inbox, args []string, stderr io.W
 	return 0
 }
 
-// setUp installs the mod this build carries, or a source tree's with --dev,
-// and the rest of what Herdr needs on this machine, and with --serve the
-// server for a phone.
+// setUp sets this machine up as package setup says, asking on a terminal.
 func setUp(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("setup", flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	fs.Usage = func() {}
 	var opts setup.Options
-	fs.StringVar(&opts.Layout, "layout", setup.DefaultLayout, "the Herdr layout to dock the mod in")
-	fs.StringVar(&opts.Dev, "dev", "", "link the mod of the crook source tree `dir` in place of this build's, for development")
-	fs.BoolVar(&opts.Serve, "serve", false, "set up the server for a phone, published on the tailnet")
-	hooks := fs.Bool("hooks", false, "install crook's hooks in the agent harnesses here, whatever was answered before")
-	noHooks := fs.Bool("no-hooks", false, "take crook's hooks out of the agent harnesses here")
-	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
+	fs.StringVar(&opts.Layout, "layout", setup.DefaultLayout, "")
+	fs.StringVar(&opts.Dev, "dev", "", "")
+	hooks, noHooks := fs.Bool("hooks", false, ""), fs.Bool("no-hooks", false, "")
+	phone, noPhone := fs.Bool("phone", false, ""), fs.Bool("no-phone", false, "")
+	// The Android app names --serve, which crooks from before --phone take too.
+	fs.BoolVar(phone, "serve", false, "")
+	err := fs.Parse(args)
+	if errors.Is(err, flag.ErrHelp) {
+		fmt.Fprint(stdout, setupUsage)
+		return 0
+	}
+	if err != nil || fs.NArg() != 0 {
+		fmt.Fprint(stderr, setupUsage)
 		return 2
 	}
-	if *hooks && *noHooks {
-		fmt.Fprintln(stderr, "crook setup: give --hooks or --no-hooks, not both")
-		return 2
+	for _, choice := range []struct {
+		name    string
+		yes, no *bool
+		opt     **bool
+	}{
+		{"hooks", hooks, noHooks, &opts.Hooks},
+		{"phone", phone, noPhone, &opts.Phone},
+	} {
+		if *choice.yes && *choice.no {
+			fmt.Fprintf(stderr, "crook setup: give --%s or --no-%s, not both\n", choice.name, choice.name)
+			return 2
+		}
+		if *choice.yes || *choice.no {
+			*choice.opt = choice.yes
+		}
 	}
-	if *hooks || *noHooks {
-		opts.Hooks = hooks
-	}
-	failed := func(err error) int {
+	env, err := setupEnv(ctx, stdout, stderr)
+	if err != nil {
 		fmt.Fprintf(stderr, "crook setup: %v\n", err)
 		return 1
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return failed(err)
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		return failed(err)
-	}
-	runner := setup.ExecRunner{}
-	loginPath, err := loginPath(ctx, runner)
-	if err != nil {
-		return failed(err)
-	}
-	env := setup.Env{
-		OS: runtime.GOOS, Getenv: os.Getenv, Home: home, Version: version, Executable: exe,
-		LoginPath: loginPath, Mod: herdrmod.Files, Runner: runner,
-		// Proxy unset: the server is on localhost.
-		HTTP: &http.Client{Transport: &http.Transport{}},
-		Out:  stdout, Err: stderr,
 	}
 	if isTerminal(os.Stdin) && isTerminal(os.Stdout) {
 		env.Ask = setup.TerminalAsk(os.Stdin, stdout)
 	}
 	return setup.Run(ctx, env, opts)
+}
+
+func status(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) != 0 {
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	env, err := setupEnv(ctx, stdout, stderr)
+	if err != nil {
+		fmt.Fprintf(stderr, "crook status: %v\n", err)
+		return 1
+	}
+	return setup.Status(ctx, env)
+}
+
+// setupEnv is this machine, with nobody to ask.
+func setupEnv(ctx context.Context, stdout, stderr io.Writer) (setup.Env, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return setup.Env{}, err
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return setup.Env{}, err
+	}
+	runner := setup.ExecRunner{}
+	loginPath, err := loginPath(ctx, runner)
+	if err != nil {
+		return setup.Env{}, err
+	}
+	return setup.Env{
+		OS: runtime.GOOS, Getenv: os.Getenv, Home: home, Version: version, Executable: exe,
+		LoginPath: loginPath, Mod: herdrmod.Files, Runner: runner,
+		// Proxy unset: the server is on localhost.
+		HTTP: &http.Client{Transport: &http.Transport{}},
+		Out:  stdout, Err: stderr,
+	}, nil
 }
 
 // selfUpgrade upgrades crook the way it was installed and runs the new

@@ -34,6 +34,8 @@ type fixture struct {
 	// Whether launchd has the server loaded, and whether it refuses to load
 	// it; a loaded server answers on localhost.
 	loaded, noBootstrap bool
+	// The Server header of a loaded server.
+	serverName string
 	// Whether systemctl --user reaches no user session, and whether the
 	// user's services linger.
 	noUserSession, linger bool
@@ -77,6 +79,7 @@ func newFixture(t *testing.T) *fixture {
 	f.tailnet = `{"Self": {"UserID": 12, "DNSName": "mac.example.ts.net."}, "CertDomains": ["mac.example.ts.net"],
  "User": {"12": {"LoginName": "me@example.com"}}}`
 	f.served = `{}`
+	f.serverName = "crook/1.2.0"
 	for _, cmd := range []string{"crook", "hc", "gh", "herdr-app", "brew", "tailscale"} {
 		f.tool(cmd)
 	}
@@ -163,6 +166,8 @@ func (f *fixture) Run(_ context.Context, path string, args ...string) (Result, e
 		}
 	case "systemctl":
 		switch args[1] {
+		case "disable":
+			f.loaded = false
 		case "show-environment":
 			if f.noUserSession {
 				return Result{Code: 1, Stderr: "Failed to connect to bus: No medium found"}, nil
@@ -202,6 +207,7 @@ func (f *fixture) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	return &http.Response{
 		StatusCode: http.StatusForbidden,
+		Header:     http.Header{"Server": {f.serverName}},
 		Body:       io.NopCloser(strings.NewReader(`{"version":1,"result":"error","message":"refused"}`)),
 		Request:    r,
 	}, nil
@@ -477,14 +483,14 @@ func TestANonLinkAtTheLinkPathIsLeftAlone(t *testing.T) {
 	}
 }
 
-func TestWithoutHerdrTheCoreIsAll(t *testing.T) {
+func TestWithoutHerdrsAppNoModIsInstalled(t *testing.T) {
 	f := newFixture(t)
 	f.vars["CROOK_HERDR_APP"] = filepath.Join(t.TempDir(), "none")
 	if code := f.run(); code != 0 {
 		t.Fatalf("exit %d", code)
 	}
-	f.wantStdout(t, "the core is all this machine needs")
-	if f.link() != "" || len(f.calls) != 0 {
+	f.wantStdout(t, "Herdr's app is not installed here")
+	if f.link() != "" || len(f.changes()) != 0 || len(f.callsTo("herdr-app")) != 0 {
 		t.Errorf("installed more: link %q, calls %q", f.link(), f.calls)
 	}
 }
@@ -664,7 +670,13 @@ func onLinuxWithoutHerdr(t *testing.T, answer *bool) (*fixture, *[]string) {
 	os.Remove(filepath.Join(f.bin, "herdr-app"))
 	var asked []string
 	if answer != nil {
-		f.env.Ask = func(q string) (bool, bool) { asked = append(asked, q); return *answer, true }
+		f.env.Ask = func(q string) (bool, bool) {
+			if !strings.Contains(q, "Herdr's app") {
+				return false, false
+			}
+			asked = append(asked, q)
+			return *answer, true
+		}
 	}
 	return f, &asked
 }
@@ -675,7 +687,7 @@ func TestOnLinuxWithoutHerdrSetupAsksWhetherItIsInstalled(t *testing.T) {
 	if code := f.run(); code != 0 {
 		t.Fatalf("no: exit %d", code)
 	}
-	f.wantStdout(t, "the core is all this machine needs")
+	f.wantStdout(t, "Herdr's app is not installed here")
 	if len(*asked) != 1 || !strings.Contains((*asked)[0], "Is Herdr's app installed on this computer?") {
 		t.Errorf("asked %q", *asked)
 	}
@@ -690,13 +702,18 @@ func TestOnLinuxWithoutHerdrSetupAsksWhetherItIsInstalled(t *testing.T) {
 	if code := f.run(); code != 0 {
 		t.Fatalf("not asked: exit %d", code)
 	}
-	f.wantStdout(t, "the core is all this machine needs")
+	f.wantStdout(t, "Herdr's app is not installed here")
 }
 
 func TestAMacIsNotAsked(t *testing.T) {
 	f := newFixture(t)
 	f.vars["CROOK_HERDR_APP"] = filepath.Join(t.TempDir(), "none")
-	f.env.Ask = func(q string) (bool, bool) { t.Errorf("asked %q", q); return true, true }
+	f.env.Ask = func(q string) (bool, bool) {
+		if strings.Contains(q, "Herdr's app") {
+			t.Errorf("asked %q", q)
+		}
+		return false, false
+	}
 	if code := f.run(); code != 0 {
 		t.Fatalf("exit %d", code)
 	}
@@ -724,11 +741,11 @@ func TestNoMessageNamesAScriptOrACheckout(t *testing.T) {
 		},
 		func(f *fixture) { f.write(filepath.Join(f.appHome, "layouts", "crook.json"), `{}`) },
 		func(f *fixture) {
-			f.opts.Serve = true
+			f.phone(true)
 			f.noBootstrap = true
 		},
 		func(f *fixture) {
-			f.opts.Serve = true
+			f.phone(true)
 			os.Remove(filepath.Join(f.bin, "tailscale"))
 		},
 	} {

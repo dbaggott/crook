@@ -184,14 +184,14 @@ https://github.com/dbaggott/crook/releases/download/v1.2.3/checksums.txt" ]
   install_crook SHELL=/bin/zsh
   [ "$status" -eq 0 ]
   [[ "$output" == *"Add $T/prefix/bin to your PATH, in $HOME/.zprofile:"* ]]
-  [[ "$output" == *"Finish with crook setup"* ]]
+  [[ "$output" == *"To finish installing, run:"*"crook setup"* ]]
 }
 
 @test "a folder already on PATH is not named again" {
   run /usr/bin/env PATH="$T/prefix/bin:$STUB" PREFIX="$T/prefix" sh "$SRC/install.sh"
   [ "$status" -eq 0 ]
   [[ "$output" != *"to your PATH"* ]]
-  [[ "$output" == *"Finish with crook setup"* ]]
+  [[ "$output" == *"To finish installing, run:"*"crook setup"* ]]
 }
 
 @test "installing over a copy replaces it, and still says to run crook setup" {
@@ -200,5 +200,5 @@ https://github.com/dbaggott/crook/releases/download/v1.2.3/checksums.txt" ]
   install_crook
   [ "$status" -eq 0 ]
   [[ "$output" == *"Replaced crook 1.0.0/darwin/arm64 with 1.2.3/darwin/arm64 at $T/prefix/bin/crook"* ]]
-  [[ "$output" == *"Finish with crook setup"* ]]
+  [[ "$output" == *"To finish installing, run:"*"crook setup"* ]]
 }

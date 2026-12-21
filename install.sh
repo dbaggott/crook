@@ -181,8 +181,18 @@ main() {
 	esac
 	# Setup writes out the mod this binary carries and restarts the server,
 	# so an upgrade needs it as much as a first install.
-	echo "Finish with crook setup, which installs the Herdr mod where Herdr's app is,"
-	echo "or crook setup --serve to set up the server the phone app reaches too."
+	cat <<'EOF'
+To finish installing, run:
+
+  crook setup
+
+It adds crook to Herdr's app, if that is installed here, and asks whether to
+install hooks in your coding agents and whether to set up access from your
+phone. crook status shows what is set up.
+
+Run crook setup again after each upgrade. Or upgrade with crook self-upgrade,
+which runs it for you.
+EOF
 }
 
 main

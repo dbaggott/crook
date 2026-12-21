@@ -139,16 +139,28 @@ which `zsh -lc 'echo $PATH'` (or your shell's equivalent) prints: Herdr,
 started from the Dock or Finder, runs programs with that `PATH`, without what
 an interactive shell adds to it (a version manager's `activate`, for example).
 The `crook` it finds there must be the one you ran. Where Herdr's app is
-installed it writes the [Herdr mod](#the-herdr-mod) this `crook` carries to
+installed, it writes the [Herdr mod](#the-herdr-mod) this `crook` carries to
 `~/.local/share/crook/herdr-mod/` (under `$XDG_DATA_HOME` when that is set),
 stamped with its version, links it into Herdr's mods folder, docks it, and
-sets up [banners](#the-herdr-mod). Without Herdr's app it says the core is all
-the machine needs. It names each step it could not finish, and exits 1 while
-one is left. Run it again after upgrading crook. `crook version` prints the
-version, `dev` for a build that is not a release, such as one `go install`
-makes. Until you rerun it after an upgrade between releases, the mod says,
-above its cards, that it and the `crook` beside it are from different
-versions; from one `dev` build to another, it cannot tell.
+sets up [banners](#the-herdr-mod). Without Herdr's app it skips that part.
+It asks whether to install [the hooks](#the-hooks) in your coding agents, and
+whether to set up [the server](#the-server) your phone reaches, and remembers
+both answers. It names each step it could not finish, exits 1 while one is
+left, and ends by printing `crook status`. Run it again after upgrading crook.
+`crook version` prints the version, `dev` for a build that is not a release,
+such as one `go install` makes. Until you rerun it after an upgrade between
+releases, the mod says, above its cards, that it and the `crook` beside it are
+from different versions; from one `dev` build to another, it cannot tell.
+
+To see what is set up on a machine, and whether it works:
+
+```bash
+crook status
+```
+
+It reports crook's version, the Herdr mod, which agents have the hooks, and
+whether the phone's server is running, when it starts and where it is
+published. It changes nothing, and exits 1 when something needs you.
 
 To upgrade to the newest release in one step:
 
@@ -224,15 +236,17 @@ of the copy the build carries, so that your edits show when the mod reloads,
 and stamps no version on it. It installs from the repo's main checkout even
 when run from a worktree, so removing the worktree does not break the mod;
 `--here` installs from the checkout the script is in, to try a branch.
-`--layout <name>` and `--serve` are passed to `crook setup`. Run it again
+`--layout <name>` and `--phone` are passed to `crook setup`. Run it again
 after pulling.
 
 ### The server
 
-To reach this machine's cards from your phone over Tailscale, add `--serve`:
+To reach this machine's cards from your phone over Tailscale, say yes when
+`crook setup` asks, or run:
 
 ```bash
-crook setup --serve
+crook setup --phone      # set the server up, whatever you answered
+crook setup --no-phone   # stop it, and remove its service and tailnet entry
 ```
 
 Tailscale must be signed in, and HTTPS certificates enabled for the tailnet
@@ -248,8 +262,8 @@ starts it again if it fails: on macOS the launchd agent
 `systemctl --user show-environment` shows, where systemd looks for it). It publishes it at `https://<this machine's tailnet name>:8738`,
 leaving your other `tailscale serve` entries as they are. The first request can take half a minute,
 while Tailscale gets the certificate. Every later `crook setup`, with or
-without `--serve`, restarts an installed server with the new core, waiting for
-a running press to finish. Run it with `--serve` again after the machine's
+without `--phone`, restarts an installed server with the new core, waiting for
+a running press to finish. Run it with `--phone` again after the machine's
 tailnet name or login changes. The server logs to
 `~/Library/Logs/crook-server.log` on macOS, and to the journal on Linux
 (`journalctl --user -u crook-server`): each press and its result, a request
@@ -273,21 +287,7 @@ which setup names rather than runs:
 A Linux server does not report whether you are at the machine, so using it
 does not keep the phone quiet ([Notifications](#notifications)).
 
-To remove it on macOS:
-
-```bash
-tailscale serve --https=8738 off
-launchctl bootout "gui/$(id -u)/app.dnbg.crook-server"
-rm ~/Library/LaunchAgents/app.dnbg.crook-server.plist
-```
-
-On Linux:
-
-```bash
-tailscale serve --https=8738 off
-systemctl --user disable --now crook-server
-rm ~/.config/systemd/user/crook-server.service
-```
+To remove it, run `crook setup --no-phone`.
 
 ### The phone
 
