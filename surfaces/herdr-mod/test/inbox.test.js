@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, cardLayout, cardsLeft, CATEGORIES, debugInfo, categoryColor, categoryOf, confirms, dismissUnsent, filledIn, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
-  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, pressEnded, pressStarted, pruneMarks, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, settles, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, takesChoices, textMarkdown, toCards, TURN_DELAY_MS, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
+  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, debugInfo, categoryColor, categoryOf, confirms, dismissUnsent, filledIn, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
+  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, pressEnded, pressStarted, pruneMarks, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, settles, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, takesChoices, textMarkdown, toCards, TURN_DELAY_MS, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
 } from "../inbox.js";
 
 const examples = fileURLToPath(new URL("../../../protocol/examples/", import.meta.url));
@@ -93,6 +93,38 @@ const cardOf = (turn, { blocked = false, unread, agent = "t1" } = {}) => toCards
   id: `${agent}:7:${turn}`, agent: { address: agent }, asks: [{ key: "k", kind: blocked ? "blocked" : "question", text: "?" }], actions: [], ...(unread && { unread }),
 }] }])[0];
 const keys = (cards) => cards.map((c) => c.key);
+
+const slotsOf = (slots) => slots.map((s) => [s.agentKey, s.card?.key ?? null, s.least]);
+const agentCard = (agent, turn = "w1:turn") => cardOf(turn, { agent });
+const drawn = new Map([["t1", 90], ["t2", 100], ["t3", 110]]);
+
+test("a new agent's card goes at the end, and an agent's next card keeps its place", () => {
+  const before = placeCards([], [agentCard("t1"), agentCard("t3")], null);
+  const after = placeCards(before, [agentCard("t1", "w2:turn"), agentCard("t2"), agentCard("t3")], null);
+  assert.deepEqual(slotsOf(after), [["t1", "t1:7:w2:turn", 0], ["t3", "t3:7:w1:turn", 0], ["t2", "t2:7:w1:turn", 0]]);
+});
+
+test("while held, a card that leaves keeps its space for its own agent alone", () => {
+  const all = placeCards([], ["t1", "t2", "t3"].map((a) => agentCard(a)), null);
+  const left = placeCards(all, [agentCard("t1"), agentCard("t3")], drawn);
+  assert.deepEqual(slotsOf(left), [["t1", "t1:7:w1:turn", 0], ["t2", null, 100], ["t3", "t3:7:w1:turn", 0]]);
+  assert.deepEqual(placeCards(left, [agentCard("t1"), agentCard("t3")], drawn), left);
+  const other = placeCards(left, ["t1", "t3", "t4"].map((a) => agentCard(a)), drawn);
+  assert.deepEqual(slotsOf(other).map(([a, key]) => [a, key !== null]), [["t1", true], ["t2", false], ["t3", true], ["t4", true]]);
+  const back = placeCards(left, ["t1", "t2", "t3"].map((a) => agentCard(a, "w2:turn")), drawn);
+  assert.deepEqual(slotsOf(back)[1], ["t2", "t2:7:w2:turn", 100]);
+});
+
+test("once no longer held, empty slots close and none keeps a height", () => {
+  const all = placeCards([], ["t1", "t2", "t3"].map((a) => agentCard(a)), null);
+  const held = placeCards(all, [agentCard("t1", "w2:turn"), agentCard("t3")], drawn);
+  assert.deepEqual(slotsOf(held).map((s) => s[2]), [90, 100, 0]);
+  assert.deepEqual(slotsOf(placeCards(held, [agentCard("t1", "w2:turn"), agentCard("t3")], null)), [["t1", "t1:7:w2:turn", 0], ["t3", "t3:7:w1:turn", 0]]);
+});
+
+test("with no card left there are no slots, held or not", () => {
+  assert.deepEqual(placeCards(placeCards([], [agentCard("t1")], null), [], drawn), []);
+});
 
 test("a snoozed card is away until its time is up, and no other card is", () => {
   const card = cardOf("w1:turn"), other = cardOf("w1:turn", { agent: "t2" });
@@ -614,6 +646,35 @@ test("a list has no places until every height is known", () => {
   assert.equal(listPlaces([block], new Map([["a", 100]])), null);
   assert.notEqual(listPlaces([block], new Map([["a", 100], [aboveKey("a"), 60]])), null);
   assert.notEqual(listPlaces([{ key: "failure-mac", gap: 20 }], new Map([["failure-mac", 15]])), null);
+});
+
+test("a block's place a rounding away has not moved", () => {
+  assert.deepEqual(movedBlocks(list(A, ["c1", 8, 100.1 + 0.2], C2), list(A, ["c1", 8, 100.3], C2), top), []);
+});
+
+test("an empty slot takes its card's place without moving the next, first in the list or not", () => {
+  // A card's header gap holds the 22 of its box, which an empty slot's height holds instead.
+  const next = { key: "b", gap: CARD_GAP + 22, least: 0 }, sizes = new Map([["line", 15], ["a", 78], ["gone", 100], ["b", 50]]);
+  for (const above of [[], [{ key: "line", gap: CARD_GAP }]]) {
+    const card = listPlaces([...above, { key: "a", gap: CARD_GAP + 22, least: 0 }, next], sizes);
+    const empty = listPlaces([...above, { key: "gone", gap: CARD_GAP, least: 0 }, next], sizes);
+    assert.equal(card.height, empty.height);
+    for (const view of [top, { offset: card.height - 50, height: 50 }]) {
+      assert.deepEqual(movedBlocks(card, empty, view), ["gone"]);
+      assert.deepEqual(movedBlocks(empty, card, view), ["a"]);
+    }
+  }
+});
+
+test("a card in a slot taller than it leaves the next where the slot ends", () => {
+  const at = (height, least) => listPlaces(
+    [{ key: "a", gap: 34, least }, { key: "b", gap: 34, least: 0 }],
+    new Map([["a", height], ["b", 50]]),
+  );
+  const next = (places) => places.places.get("b").top - places.places.get("a").top;
+  assert.equal(next(at(60, 100)), 134);
+  assert.equal(next(at(120, 100)), 154);
+  assert.equal(listPlaces([{ key: "a", gap: CARD_GAP, least: 100 }], new Map([["a", 60]])).height, 100);
 });
 
 test("a list that gets shorter at its end is pulled down with every block", () => {
