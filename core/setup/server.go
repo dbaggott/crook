@@ -166,7 +166,7 @@ func (s *run) wantServer(available, installed bool) (want, known bool) {
 			return false, false
 		}
 		var answered bool
-		if want, answered = s.Ask("Set up a server here, so that crook's phone app can show this machine's cards over Tailscale?"); !answered {
+		if want, answered = s.Ask("Set up access from your phone? This runs a server here and publishes it on your tailnet with tailscale serve."); !answered {
 			return false, false
 		}
 	}

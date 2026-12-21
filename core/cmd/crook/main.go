@@ -71,7 +71,9 @@ Sets crook up on this machine, then prints crook status:
   Herdr   adds crook's mod to Herdr's app, if the app is installed here
   Hooks   installs hooks in your coding agents, so that they tell crook what
           they need from you
-  Phone   runs a server that crook's phone app reaches over Tailscale
+  Phone   runs a server for crook's phone app and publishes it on your tailnet
+          with tailscale serve, where only your Tailscale login can use it.
+          Needs Tailscale, with HTTPS certificates enabled
 
 It asks about the hooks and the phone, and remembers your answers. Every run
 does all of it, bringing what is installed up to date, so run it again after
