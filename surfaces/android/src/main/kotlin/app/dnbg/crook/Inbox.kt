@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
@@ -198,6 +200,8 @@ data class Machine(
     val presence: Presence? = null,
     /** The time of the newest card event newer than [list], whose card a read has yet to bring. */
     val heardCardAt: Long? = null,
+    /** What its last registration answered, or null when it has answered none with an identity. */
+    val identity: Identity? = null,
 ) {
     val items: List<Item> get() = list?.items.orEmpty()
 
@@ -410,15 +414,30 @@ class Inbox(
 
         /** How many follow the machine now. */
         val following = java.util.concurrent.atomic.AtomicInteger()
+
+        /** Whether the phone has registered with it while the app runs, so that it takes a roster. */
+        @Volatile var registered = false
+
+        /** The number of the last [follow] that registered the phone with it. */
+        val registeredIn = java.util.concurrent.atomic.AtomicInteger()
+
+        /** Sends one roster at a time, and guards [roster]. */
+        val rosterLock = Mutex()
+
+        /** The roster it last took while the app runs, or null before one. */
+        var roster: List<Peer>? = null
     }
 
     private val connections = java.util.concurrent.ConcurrentHashMap<String, Connection>()
     private val saved = store.load()
-    private val state = MutableStateFlow(saved.machines.map { Machine(it.host, it.list, it.readAt, unsent = it.unsent, snoozes = it.snoozes, presence = it.presence, heardCardAt = it.heardCardAt) })
+    private val state = MutableStateFlow(saved.machines.map { Machine(it.host, it.list, it.readAt, unsent = it.unsent, snoozes = it.snoozes, presence = it.presence, heardCardAt = it.heardCardAt, identity = it.identity) })
     private val removed = MutableStateFlow(saved.removed)
     private val front = MutableStateFlow(Front())
 
     private var pressed = 0L
+
+    /** How many times [follow] has begun, so that each registers the phone with each machine once. */
+    private val follows = java.util.concurrent.atomic.AtomicInteger()
 
     val machines: StateFlow<List<Machine>> = state.asStateFlow()
 
@@ -462,33 +481,43 @@ class Inbox(
     }
 
     private fun dropped(host: String) {
+        // Added again, it registers again.
+        connections[host]?.registeredIn?.set(0)
         if (pushes != null) removed.update { it + host }
         pushes?.removed(host)
     }
 
     /**
      * Keeps every machine's cards up to date while the app is in front, each on
-     * its own, until cancelled. It registers the phone with each, and has each
-     * removed one drop it. Each call is a new [Front].
+     * its own, until cancelled. It registers the phone with each, keeps each
+     * one's roster up to date, and has each removed one drop it. Each call is
+     * a new [Front].
      */
     suspend fun follow(): Unit = coroutineScope {
         front.value = Front(now(), connecting = true)
         settle()
+        val number = follows.incrementAndGet()
         launch { unregisterRemoved() }
+        launch { keepRosters() }
         state.map { all -> all.map { it.host } }.distinctUntilChanged().collectLatest { hosts ->
-            coroutineScope { hosts.forEach { launch { follow(it) } } }
+            coroutineScope { hosts.forEach { launch { follow(it, number) } } }
         }
     }
 
     /** Whether the app is in front, following [host]. */
     fun inFront(host: String): Boolean = (connections[host]?.following?.get() ?: 0) > 0
 
-    /** Reads [host]'s cards whenever something asks, the first time with their facts read again, since they may be old while the app was away. */
-    private suspend fun follow(host: String) {
+    /**
+     * Reads [host]'s cards whenever something asks, the first time with their
+     * facts read again, since they may be old while the app was away. It
+     * registers the phone with [host] unless follow number [number] already
+     * has: the list of machines changing follows each one again.
+     */
+    private suspend fun follow(host: String, number: Int) {
         val connection = connection(host)
         connection.following.incrementAndGet()
         connection.fresh = true
-        scope.launch { register(host) }
+        if (connection.registeredIn.getAndSet(number) != number) scope.launch { register(host) }
         try {
             var retry = firstRetry
             var failures = 0
@@ -582,11 +611,51 @@ class Inbox(
      */
     fun quietUntil(awayAfter: Long): Long? = quietUntil(state.value, now(), awayAfter)
 
-    /** Registers the phone with [host]. A failure waits for the next time the app is in front. */
+    /**
+     * Registers the phone with [host], keeps the identity it answers, and sends
+     * it its roster. A failure waits for the next time the app is in front.
+     */
     private suspend fun register(host: String) {
+        val connection = connection(host)
         try {
-            pushes?.registration()?.let { connection(host).server.register(it) }
+            val registration = pushes?.registration() ?: return
+            val identity = connection.server.register(registration)
+            change(host) { it.copy(identity = identity) }
         } catch (_: IOException) {
+            return
+        }
+        connection.registered = true
+        sendRoster(host, always = true)
+    }
+
+    /**
+     * Sends each machine the phone has registered with its roster whenever
+     * that changes, until cancelled: a machine added, removed or replaced, or
+     * one whose identity a registration answered.
+     */
+    private suspend fun keepRosters() = coroutineScope {
+        state.map { all -> all.map { it.host to it.identity } }.distinctUntilChanged().collect { all ->
+            for ((host, _) in all) launch { sendRoster(host, always = false) }
+        }
+    }
+
+    /**
+     * Sends [host] its roster, every other machine with a known identity, when
+     * [always] or when it differs from the one [host] last took. One that fails
+     * is sent again at the next change or registration.
+     */
+    private suspend fun sendRoster(host: String, always: Boolean) {
+        val phone = pushes?.phone ?: return
+        val connection = connection(host)
+        if (!connection.registered) return
+        connection.rosterLock.withLock {
+            val peers = rosterOf(host, state.value) ?: return
+            if (!always && peers == connection.roster) return
+            try {
+                connection.server.roster(RosterRequest(phone, peers))
+                connection.roster = peers
+            } catch (_: IOException) {
+            }
         }
     }
 
@@ -690,7 +759,7 @@ class Inbox(
     private fun machine(host: String) = state.value.find { it.host == host }
 
     private fun saved(machines: List<Machine>, removed: Set<String>) =
-        Saved(machines.map { SavedMachine(it.host, it.list, it.readAt, it.unsent, it.snoozes, it.presence, it.heardCardAt) }, removed)
+        Saved(machines.map { SavedMachine(it.host, it.list, it.readAt, it.unsent, it.snoozes, it.presence, it.heardCardAt, it.identity) }, removed)
 
     private fun connection(host: String) = connections.getOrPut(host) { Connection(server(host)) }
 
@@ -707,6 +776,12 @@ class Inbox(
     private fun settle() {
         front.update { if (it.connecting && state.value.none { m -> m.holdsFront }) it.copy(connecting = false) else it }
     }
+}
+
+/** The roster of [host] among [machines]: every other machine with a known identity, at its host. Null when [host] is not listed. */
+fun rosterOf(host: String, machines: List<Machine>): List<Peer>? {
+    if (machines.none { it.host == host }) return null
+    return machines.filter { it.host != host }.mapNotNull { m -> m.identity?.let { Peer(it.id, it.publicKey, m.host) } }
 }
 
 /** The host in what the operator typed or pasted, such as `https://mac.tail1234.ts.net:8738/`, or null when it has none. */

@@ -71,11 +71,16 @@ class ServerTest {
     @Test
     fun `a registration is refused or taken, and its end needs the server's ok or an older server's 404`() = runBlocking {
         val registration = wire.decodeFromString(RegisterRequest.serializer(), Examples.text("register-request.json"))
-        web.enqueue(answer(200, Examples.text("act-result.json")))
-        server.register(registration)
+        web.enqueue(answer(200, Examples.text("register-result.json")))
+        val result = wire.decodeFromString(RegisterResult.serializer(), Examples.text("register-result.json"))
+        assertEquals(Identity(result.id!!, result.publicKey!!), server.register(registration))
         val sent = web.takeRequest()
         assertEquals("POST /v2/register", "${sent.method} ${sent.url.encodedPath}")
         assertEquals(Json.parseToJsonElement(Examples.text("register-request.json")), Json.parseToJsonElement(sent.body!!.utf8()))
+        // An older server answers without its identity.
+        web.enqueue(answer(200, Examples.text("act-result.json")))
+        assertEquals(null, server.register(registration))
+        web.takeRequest()
         web.enqueue(answer(500, Examples.text("act-result.error.json")))
         assertThrows(IOException::class.java) { runBlocking { server.register(registration) } }
 
@@ -88,6 +93,22 @@ class ServerTest {
         assertThrows(IOException::class.java) { runBlocking { server.unregister(end) } }
         web.enqueue(answer(500, Examples.text("act-result.error.json")))
         assertThrows(IOException::class.java) { runBlocking { server.unregister(end) } }
+        Unit
+    }
+
+    @Test
+    fun `a roster is sent as the examples are, and needs the server's ok or an older server's 404`() = runBlocking {
+        val roster = wire.decodeFromString(RosterRequest.serializer(), Examples.text("roster-request.json"))
+        web.enqueue(answer(200, Examples.text("act-result.json")))
+        server.roster(roster)
+        val sent = web.takeRequest()
+        assertEquals("POST /v2/roster", "${sent.method} ${sent.url.encodedPath}")
+        assertEquals(Json.parseToJsonElement(Examples.text("roster-request.json")), Json.parseToJsonElement(sent.body!!.utf8()))
+        web.enqueue(answer(404, Examples.text("act-result.error.json")))
+        server.roster(roster)
+        web.takeRequest()
+        web.enqueue(answer(400, Examples.text("act-result.error.json")))
+        assertThrows(IOException::class.java) { runBlocking { server.roster(roster) } }
         Unit
     }
 
