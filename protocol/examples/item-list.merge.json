@@ -71,6 +71,42 @@
         { "id": "dismiss", "label": "Dismiss", "kind": "effect" }
       ],
       "source": "label"
+    },
+    {
+      "id": "t6:7502:w4:turn",
+      "agent": { "address": "t6", "where": "web / 1", "title": "web", "harness": "claude-code", "status": "done", "pid": 7502, "turn": 6 },
+      "asks": [
+        {
+          "key": "5d0c71fe",
+          "kind": "merge",
+          "text": "review and merge https://github.com/acme/web/pull/90.",
+          "command": "gh pr merge 90 --repo acme/web --squash --match-head-commit 7b1e4d0c2f9a8e6d5c3b1a0f9e8d7c6b5a493827 --delete-branch",
+          "subject": {
+            "url": "https://github.com/acme/web/pull/90",
+            "kind": "github-pr",
+            "facts": [
+              { "name": "title", "value": "Shorten the login page" },
+              { "name": "state", "value": "open" },
+              { "name": "review", "value": "none" },
+              { "name": "checks", "value": "3 passing, 0 failing, 0 pending" },
+              { "name": "mergeable", "value": "mergeable (clean)" },
+              { "name": "diff", "value": "+4 -31" },
+              { "name": "closes", "value": "none" },
+              { "name": "commit", "value": "7b1e4d0, the latest when read: the agent gave no full commit" }
+            ]
+          },
+          "actions": [
+            { "id": "open", "label": "Open", "kind": "navigate", "target": { "url": "https://github.com/acme/web/pull/90" } },
+            { "id": "merge-7b1e4d0c2f9a8e6d5c3b1a0f9e8d7c6b5a493827", "label": "Merge", "kind": "effect" }
+          ]
+        }
+      ],
+      "actions": [
+        { "id": "reply", "label": "Reply", "kind": "effect", "input": "answers" },
+        { "id": "jump", "label": "Jump", "kind": "navigate", "target": { "terminal": "t6" } },
+        { "id": "dismiss", "label": "Dismiss", "kind": "effect" }
+      ],
+      "source": "label"
     }
   ]
 }

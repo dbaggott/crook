@@ -59,7 +59,10 @@ the same three. The other delimiter inside it is text.
   the command when nothing else is left. An action with neither is no ask.
 - **`kind`** is the first of these that holds:
   - `merge`, when `gh pr merge` is in the command, or starts a code span in the
-    text;
+    text, or when the text names a pull request by its URL and asks for a merge
+    in words: "merge" or "squash-merge", in any case, that opens the action or
+    a line, or comes after punctuation and a space, or after "and", "then",
+    "now", "please" or "is ready to";
   - `question`, when the text has a `?` that ends it or comes before a space,
     `)`, `*`, `_`, a backtick or `"`, or when it starts, after any `*` and `_`,
     with one of these, in any case: answer, approve, confirm, choose, decide,
@@ -67,12 +70,13 @@ the same three. The other delimiter inside it is text.
   - `check`.
 - **`subject`** is, on a `merge` ask, the pull request that `gh pr merge
   <number> --repo <owner>/<repo>` names, written in that order, in the command
-  or else in a code span or the prose of the text. Failing that, and on any
-  other ask, it is the first pull request URL in the text,
-  `https://<host>/<owner>/<repo>/pull/<number>`.
+  or else in a code span or the prose of the text. Failing that, when the text
+  asks in words, it is the first pull request URL after the word, or else the
+  last before it. Otherwise it is the first pull request URL in the text. Such
+  a URL is `https://<host>/<owner>/<repo>/pull/<number>`.
 - **`head`** is, on a `merge` ask, the commit that `--match-head-commit <sha>`
-  names in the command, as 40 lowercase hex digits. One in the text alone does
-  not count.
+  names in the command, or else in the text, as 40 hex digits. An ask needs
+  none: [`contract.md`](contract.md) says what Merge does without one.
 
 A turn the harness ended at the account's usage limit has no closing line: its
 `limited` ask is the harness's own message.

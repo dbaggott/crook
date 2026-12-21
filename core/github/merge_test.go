@@ -139,8 +139,7 @@ func TestCompose(t *testing.T) {
 			s.State = "MERGED"
 			s.HeadRefOid = otherSHA
 		}), head, inbox.MergeCommand{Form: "none", Reason: "merged"}},
-		{"no head: unpinned", repoJSON, pr("CLEAN"), "",
-			inbox.MergeCommand{Form: "plain", Command: "gh pr merge 5 --repo o/r --squash --delete-branch"}},
+		{"no head: the PR's own", repoJSON, pr("CLEAN"), "", inbox.MergeCommand{Form: "plain", Command: plainCmd}},
 		{"repo deletes branches itself", strings.Replace(repoJSON, `"delete_branch_on_merge":false`, `"delete_branch_on_merge":true`, 1), pr("CLEAN"), head,
 			inbox.MergeCommand{Form: "plain", Command: "gh pr merge 5 --repo o/r --squash --match-head-commit " + head}},
 		{"first allowed method", strings.Replace(repoJSON, `"allow_squash_merge":true`, `"allow_squash_merge":false`, 1), pr("CLEAN"), head,
@@ -149,6 +148,7 @@ func TestCompose(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			g := &mergeGH{repo: c.repo, prs: []prState{c.pr}}
+			c.want.Head = head
 			got, err := Merger{Runner: g}.Compose(t.Context(), mergeURL, c.head)
 			if err != nil || got != c.want {
 				t.Errorf("Compose = %+v, %v, want %+v", got, err, c.want)
@@ -157,6 +157,15 @@ func TestCompose(t *testing.T) {
 				t.Errorf("calls = %q, want one repo read and one PR read", g.calls)
 			}
 		})
+	}
+}
+
+// With neither the ask nor GitHub naming a head, there is no commit to pin the
+// merge to.
+func TestComposeNoHeadAnywhere(t *testing.T) {
+	g := gh(pr("CLEAN").with(func(s *prState) { s.HeadRefOid = "" }))
+	if got, err := (Merger{Runner: g}).Compose(t.Context(), mergeURL, ""); err == nil {
+		t.Errorf("Compose = %+v, want an error", got)
 	}
 }
 

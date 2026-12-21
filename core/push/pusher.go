@@ -174,13 +174,14 @@ func streamOf(e inbox.Event) string {
 }
 
 // sameFacts reports whether a and b, two lists' cards with one id, show the
-// same commands, subjects and facts.
+// same commands, subjects, facts and buttons on their asks.
 func sameFacts(a, b inbox.Item) bool {
 	if len(a.Asks) != len(b.Asks) {
 		return false
 	}
 	for i := range a.Asks {
-		if a.Asks[i].Command != b.Asks[i].Command || !reflect.DeepEqual(a.Asks[i].Subject, b.Asks[i].Subject) {
+		if a.Asks[i].Command != b.Asks[i].Command || !reflect.DeepEqual(a.Asks[i].Subject, b.Asks[i].Subject) ||
+			!reflect.DeepEqual(a.Asks[i].Actions, b.Asks[i].Actions) {
 			return false
 		}
 	}

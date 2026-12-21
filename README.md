@@ -333,12 +333,13 @@ option's number into the agent's input.
 A `merge` ask about a GitHub pull request, from any agent, shows the merge
 command the core composes from GitHub's state when the inbox is listed, in
 place of the one the agent wrote, or, when there is nothing to merge, why.
-When the ask names the head commit the agent judged ready, the command is
-pinned to it and the ask offers Merge. Pressing Merge reads GitHub again and,
-under your own `gh` login, merges that commit only when the merge works now;
-otherwise it merges nothing, and the result says why. An ask without a head,
-such as one whose merge command has no `--match-head-commit`, shows its command and no Merge. The
-merge uses the first method the repository allows, of squash, merge and
+The agent need not write a command: "merge" and the pull request's URL are
+enough. The command and Merge are pinned to one commit: the one the agent
+judged ready, when it names one with `--match-head-commit`, and otherwise the
+pull request's latest when the card was read, which the card then says.
+Pressing Merge reads GitHub again and, under your own `gh` login, merges that
+commit only when it is still the latest and the merge works now; otherwise it
+merges nothing, and the result says why. The merge uses the first method the repository allows, of squash, merge and
 rebase, so a repository with a merge convention enforces it in GitHub's
 allowed merge methods. How the merge is chosen is in
 [`ARCHITECTURE.md`](ARCHITECTURE.md), "The merge".

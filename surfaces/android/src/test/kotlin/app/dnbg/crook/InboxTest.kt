@@ -362,6 +362,8 @@ class InboxTest {
         assertFalse(shownAfter(null, "reply", Outcome.Done(null)))
         assertFalse(shownAfter(null, "dismiss", Outcome.Done(null)))
         assertTrue(shownAfter(ask, "merge", Outcome.Done("Merged.")))
+        val unnamed = ask.copy(actions = listOf(Action("merge-3f1c2a9", "Merge", "effect")))
+        assertTrue(shownAfter(unnamed, "merge-3f1c2a9", Outcome.Done("Merged.")))
         assertTrue(shownAfter(null, "reply", Outcome.Stale))
         assertTrue(shownAfter(null, "reply", Outcome.Failed("x")))
         assertTrue(shownAfter(null, "reply", Outcome.Lost("timeout")))

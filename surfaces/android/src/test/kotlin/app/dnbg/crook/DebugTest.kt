@@ -13,7 +13,7 @@ class DebugTest {
     @Test
     fun `a card's info reads when the agent reported, the crook that listed it, its pid and turn, and shows the label laid out and the card without the report`() {
         val written = 1797768000000 // 2026-12-20 12:00:00 UTC
-        val label = """{"version":4,"writer":"dnbg","time":$written,"pid":7,"turn":9,"ended":true,"asks":[]}"""
+        val label = """{"version":4,"writer":"crook","time":$written,"pid":7,"turn":9,"ended":true,"asks":[]}"""
         val info = debugInfo(item(Report(label, state = "ended")), written + 30_000, "3.0.0", written + 5 * 60_000, ZoneOffset.UTC)!!
         assertEquals(
             listOf(

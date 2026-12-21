@@ -144,8 +144,8 @@ that writes the contract gets the same cards.
 
 - **The contract writer**: whatever writes the `crook` label on an agent's
   terminal. It owns when a turn starts and ends, the turn's number, and what
-  the turn asks of the operator, an empty list included, and for a merge, which
-  commit the operator should merge. Each write carries the pid it was written
+  the turn asks of the operator, an empty list included, and for a merge, if it
+  judged one commit ready, which. Each write carries the pid it was written
   for. It may also write a prompt's questions in the label, before its harness
   shows them. The reference writer is `crook hook` (`core/writer/`),
   which a harness runs at its hooks. It ships in the `crook` binary, as the
@@ -290,13 +290,15 @@ A card holds one ask or more. The cards, with the ask kind each carries:
   validation error otherwise. It shows no screen text.
 
 One function builds every card's buttons, from its source, its asks' kinds and
-subjects, and whether a merge ask names a head. A card has its own
+subjects, and whether a merge ask names a head. One button waits on GitHub:
+Merge on an ask that names none is added with what was read of its pull
+request ("The merge"). A card has its own
 buttons, and each ask the buttons of that ask alone:
 
 - a turn's card: Reply, which sends an answer to each ask given, Jump and
   Dismiss, and Close terminal when it holds a `done` ask. Each ask has Open
   for a subject a provider claims, and a `merge` ask whose subject is a GitHub
-  PR has Merge when it names a head;
+  PR has Merge, once the commit to merge is known;
 - the blocked card: Jump, and on its ask its picker's options. It has no
   Dismiss, since hiding it would leave the agent stuck unseen;
 - a prompt's card: Answer, which fills in the whole prompt, and Jump;
@@ -389,7 +391,7 @@ crook serve
   card.
 - **No command runs agent-written text.** Text an agent wrote reaches a command
   only as a merge ask's PR URL and head, each checked against its pattern
-  before any `gh` runs, and as the asks that a Reply to several
+  before any `gh` runs, as is a commit that a press carries, and as the asks that a Reply to several
   quotes back to the agent that wrote them, without the control characters but
   a new line and a tab. Other text typed into a terminal is the operator's own,
   and a picker option's key is its number.
@@ -487,13 +489,22 @@ request it refuses or fails included, and takes a press as
 
 The core composes and makes the merge of a pull request itself
 (`core/github/merge.go`), from GitHub's state, and runs no workflow's code. The
-writer decides that the operator should merge, and which commit: the ask's
-`head`. The core decides how.
+writer decides that the operator should merge, and may decide which commit: the
+ask's `head`. The core decides how.
+
+- **The commit** is the ask's head when it names one, and otherwise the PR's
+  own head when the card's command was composed, which a `commit` fact says.
+  The core keeps no state, so the button carries that commit: Merge's id is
+  `merge` when the ask names a head, and `merge-<sha>` when it does not, as a
+  picker option's id carries its picker's digest. A press so merges the commit
+  its card showed and no later one, and a press that names another commit than
+  its ask is stale. Until the PR is read, an ask with no head has no Merge, so
+  a phone's notification, sent before the read, has none either.
 
 - **The form** comes from one read of the repo's merge settings and one of the
   PR, in this order: `none` with the PR's state, `merged` or `closed`, as the
   reason when it is no longer open, since that is final whatever its head;
-  `none` with `head-moved` when the PR's head is not the ask's; `none` with `waits-on-base` when its base is not the default
+  `none` with `head-moved` when the PR's head is not the commit; `none` with `waits-on-base` when its base is not the default
   branch; `plain` when GitHub says it is clean, has hooks or is unstable;
   `auto`, or `after-checks` where the repo has no auto-merge, when it is
   blocked only on checks running or not yet reported; and otherwise `none`,
@@ -501,19 +512,20 @@ writer decides that the operator should merge, and which commit: the ask's
   a merge setting, as it is for a caller without push access, is a failed
   read.
 - **The command** is `gh pr merge` with the first method the repo allows, of
-  squash, merge and rebase, `--match-head-commit` and the ask's head, `--auto`
+  squash, merge and rebase, `--match-head-commit` and the commit, `--auto`
   for `auto`, and `--delete-branch` when the repo does not delete branches on
   merge itself. A merge ask shows it, composed when `ls` runs, in place of the
   ask's own `command`. A `none` form shows its reason as a `merge` fact, with
   no command, and so does a composition that fails or runs out of time, with
-  its error. An ask with no head gets the command unpinned, and no Merge.
+  its error.
 - **A Merge press** reads both again, waiting up to 30 seconds for a merge
   status GitHub is still computing, and runs the command under the operator's
   own `gh` login only at `plain` or `auto`. A PR already merged answers ok,
   since what the press asked for is done. Otherwise it merges nothing, and
   its result gives the form and reason. GitHub refuses the merge if the head
   moved after the read. Merge does not check the review: the ask is the
-  approval, and the head keeps it true.
+  approval, and the commit is the one the agent judged ready or the card
+  showed.
 
 ## Harnesses
 
@@ -589,9 +601,10 @@ retired one leaves a gap.
   lives on its surface.** The id carries its turn, so nothing piles up on the
   terminal (D8,
   [304-D22](https://github.com/dbaggott/dnbg-plugins/issues/304#issuecomment-7754786423)).
-- **P10. Merge runs no agent-written text: the core composes the merge itself,
-  taking from the ask only the PR URL and the head, each checked against its
-  pattern; the card shows the command composed when it is listed, and Merge is
+- **P10. Merge runs no agent-written text, and merges one commit: the core
+  composes the merge itself, taking from the ask only the PR URL and, when it
+  names one, the head, each checked against its pattern, and otherwise pins it
+  to the head the card was read at; the card shows the command composed when it is listed, and Merge is
   offered whatever the state of the pull request.** An agent's command can be
   hours stale or carry injected content, what the operator reads should be
   what runs, and the merge refuses a merge that does not work now (D9,
@@ -600,6 +613,12 @@ retired one leaves a gap.
   contract's rules live in `protocol/`; the decision table, card identity and
   hiding, the press model and the merge live here. A copy that
   drifts is a document agents are told to follow (D13).
+- **P12. crook asks agents only to say whether they need the operator. How they
+  put it, and how the operator works, is theirs: crook reads what it is given,
+  offers what it can, and the operator decides.** An agent follows no format
+  every time, and the operator's own plugins and workflows have a say in it. So
+  a missing detail, such as a merge's commit, is crook's to find or to show as
+  missing, never a reason to offer less, and a detail that is given is kept to.
 
 ## Departures
 

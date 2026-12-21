@@ -51,7 +51,8 @@ var (
 )
 
 // Compose returns the merge command for the PR at prURL as GitHub's state
-// stands now, pinned to head when head is set. It reads the state once.
+// stands now, pinned to head, or to the PR's own head when head is empty. It
+// reads the state once.
 func (m Merger) Compose(ctx context.Context, prURL, head string) (inbox.MergeCommand, error) {
 	mg, err := m.read(ctx, prURL, head, false)
 	if err != nil {
@@ -114,6 +115,11 @@ func (m Merger) read(ctx context.Context, pull, head string, press bool) (merge,
 	if err != nil {
 		return merge{}, err
 	}
+	if head == "" {
+		if head = pr.HeadRefOid; !headSHA.MatchString(head) {
+			return merge{}, fmt.Errorf("GitHub gave no head commit for %s", url)
+		}
+	}
 	mg := merge{repo: parts[1], number: parts[2], head: head, method: repo.method, deleteBranch: !repo.deletesBranch}
 	mg.form, mg.reason = choose(repo, pr, head)
 	for deadline := time.Now().Add(settle); press && mg.reason == statusIndeterminate && time.Now().Before(deadline); {
@@ -133,7 +139,7 @@ func (m Merger) read(ctx context.Context, pull, head string, press bool) (merge,
 // choose chooses the form of a PR's merge, and the reason for a FormNone:
 //
 //	the PR is not open                      none, its state: merged, closed
-//	head is set and is not the PR's head    none, head-moved
+//	head is not the PR's head               none, head-moved
 //	the base is not the default branch      none, waits-on-base
 //	clean, unstable                         plain
 //	blocked on checks running or expected   auto where the repo allows
@@ -144,7 +150,7 @@ func choose(repo repoSettings, pr prView, head string) (form, reason string) {
 	if pr.State != "OPEN" {
 		return inbox.FormNone, strings.ToLower(pr.State)
 	}
-	if head != "" && pr.HeadRefOid != head {
+	if pr.HeadRefOid != head {
 		return inbox.FormNone, reasonHeadMoved
 	}
 	if pr.BaseRefName != repo.defaultBranch {
@@ -201,10 +207,7 @@ func (pr prView) mergeStatus() (status, cause string) {
 
 // args is the argv of `gh pr merge` for a plain, auto or after-checks merge.
 func (mg merge) args() []string {
-	args := []string{"pr", "merge", mg.number, "--repo", mg.repo, "--" + mg.method}
-	if mg.head != "" {
-		args = append(args, "--match-head-commit", mg.head)
-	}
+	args := []string{"pr", "merge", mg.number, "--repo", mg.repo, "--" + mg.method, "--match-head-commit", mg.head}
 	if mg.form == formAuto {
 		args = append(args, "--auto")
 	}
@@ -217,9 +220,9 @@ func (mg merge) args() []string {
 // command is the merge as the card shows it.
 func (mg merge) command() inbox.MergeCommand {
 	if mg.form == inbox.FormNone {
-		return inbox.MergeCommand{Form: mg.form, Reason: mg.reason}
+		return inbox.MergeCommand{Form: mg.form, Reason: mg.reason, Head: mg.head}
 	}
-	return inbox.MergeCommand{Form: mg.form, Command: "gh " + strings.Join(mg.args(), " ")}
+	return inbox.MergeCommand{Form: mg.form, Command: "gh " + strings.Join(mg.args(), " "), Head: mg.head}
 }
 
 // repoSettings are a repo's settings the merge uses.

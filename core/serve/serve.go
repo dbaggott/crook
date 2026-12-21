@@ -492,7 +492,7 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request) {
 	res := s.inbox.Act(ctx, p)
 	// Without what the operator typed, which is theirs.
 	s.log.Info("press", "card", p.ItemID, "action", p.ActionID, "ask", p.Ask, "result", res.Result, "message", res.Message, "took", s.now().Sub(start))
-	if p.ActionID == inbox.ActMerge {
+	if p.Merges() {
 		s.readMergeAgain(p.ItemID)
 	}
 	status := http.StatusOK

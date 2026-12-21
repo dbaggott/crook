@@ -30,7 +30,10 @@ var (
 	mergeCommand = regexp.MustCompile(`(^|` + space + `)gh pr merge(` + space + `|$)`)
 	mergeSpan    = regexp.MustCompile(tick + `gh pr merge(` + space + `|` + tick + `)`)
 	mergedPR     = regexp.MustCompile(`(?:^|` + space + `|` + tick + `)gh pr merge ([1-9][0-9]*) --repo ([A-Za-z0-9_-]+/[A-Za-z0-9._-]+)(?:` + space + `|` + tick + `|$)`)
-	mergedHead   = regexp.MustCompile(`(?:^|` + space + `)--match-head-commit` + space + `+([0-9a-f]{40})(?:` + space + `|$)`)
+	mergedHead   = regexp.MustCompile(`(?:^|` + space + `)--match-head-commit(?:=|` + space + `+)([0-9a-fA-F]{40})(?:` + space + `|` + tick + `|$)`)
+	// mergeWord finds "merge" where it tells the operator to: opening a
+	// clause, or after "is ready to".
+	mergeWord    = regexp.MustCompile(`(?im)(?:^|[\p{P}\p{S}]` + space + `+|(?:^|` + space + `)(?:and|then|now|please|(?:is|are)(?: now)? ready(?: for you)? to)` + space + `+)[*_]*(?:squash[ -])?merge(?:[^\p{L}\p{M}\p{Nd}\p{Pc}-]|$)`)
 	questionMark = regexp.MustCompile(`\?($|` + space + `|[)*_` + tick + `"])`)
 	questionVerb = regexp.MustCompile(`(?i)^[*_]*(answer|approve|confirm|choose|decide|pick|reply|say|sign off|tell me)` + wordEnd)
 	pullRequest  = regexp.MustCompile(prURL)
@@ -201,8 +204,9 @@ func actionAsk(lines []line) inbox.LabelAsk {
 	if a.Text == "" {
 		a.Text = a.Command
 	}
+	pr, asked := askedMerge(a.Text)
 	switch {
-	case mergeCommand.MatchString(a.Command) || mergeSpan.MatchString(a.Text):
+	case asked || mergeCommand.MatchString(a.Command) || mergeSpan.MatchString(a.Text):
 		a.Kind = inbox.KindMerge
 	case questionMark.MatchString(a.Text) || questionVerb.MatchString(a.Text):
 		a.Kind = inbox.KindQuestion
@@ -210,6 +214,9 @@ func actionAsk(lines []line) inbox.LabelAsk {
 		a.Kind = inbox.KindCheck
 	}
 	a.Subject = pullRequest.FindString(a.Text)
+	if asked {
+		a.Subject = pr
+	}
 	if a.Kind != inbox.KindMerge {
 		return a
 	}
@@ -219,10 +226,31 @@ func actionAsk(lines []line) inbox.LabelAsk {
 			break
 		}
 	}
-	if m := mergedHead.FindStringSubmatch(a.Command); m != nil {
-		a.Head = m[1]
+	for _, s := range []string{a.Command, a.Text} {
+		if m := mergedHead.FindStringSubmatch(s); m != nil {
+			a.Head = strings.ToLower(m[1])
+			break
+		}
 	}
 	return a
+}
+
+// askedMerge is the pull request that text asks in words to merge: the first
+// it names after the word, or else the last before it. It is false when text
+// asks for no merge, or names no pull request.
+func askedMerge(text string) (string, bool) {
+	at := mergeWord.FindStringIndex(text)
+	if at == nil {
+		return "", false
+	}
+	if pr := pullRequest.FindString(text[at[1]:]); pr != "" {
+		return pr, true
+	}
+	before := pullRequest.FindAllString(text[:at[0]], -1)
+	if len(before) == 0 {
+		return "", false
+	}
+	return before[len(before)-1], true
 }
 
 // limitedAsk is the ask of a turn that stopped at the account's usage limit,

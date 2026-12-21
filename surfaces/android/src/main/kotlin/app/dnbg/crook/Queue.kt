@@ -84,8 +84,11 @@ fun filledIn(item: Item, chosen: Map<String, String>, texts: Map<String, String>
 
 enum class Weight { PRIMARY, PLAIN }
 
+/** Whether an action is Merge, whose id goes on with the commit when the agent named none. */
+fun isMerge(action: Action): Boolean = action.id == "merge" || action.id.startsWith("merge-")
+
 /** Merge, the one press that changes the world, is solid. */
-fun actionWeight(action: Action): Weight = if (action.id == "merge") Weight.PRIMARY else Weight.PLAIN
+fun actionWeight(action: Action): Weight = if (isMerge(action)) Weight.PRIMARY else Weight.PLAIN
 
 /** Merge first, then the others in the server's order. */
 fun orderActions(actions: List<Action>): List<Action> = actions.sortedBy { actionWeight(it) }
