@@ -159,19 +159,25 @@ func TestStatusCards(t *testing.T) {
 		}
 	})
 
-	t.Run("the fallback card says the label's validation error", func(t *testing.T) {
+	t.Run("the fallback card says what the label's state tells of the agent", func(t *testing.T) {
+		otherPid := twoAsks(3)
+		otherPid.Pid = agentPid + 1
 		got := items(t, newFakeHC(
 			agent("t1", StateDone, 3, nil),
-			agent("t2", StateDone, 3, map[string]string{LabelKey: `{"version":4,"writer":"w","time":1766246400000,"pid":100,"turn":3,"asks":[]}`}),
+			agent("t2", StateDone, 3, map[string]string{LabelKey: labelJSON(t, otherPid)}),
+			agent("t3", StateDone, 3, map[string]string{LabelKey: writerLabel(t, 3, false)}),
+			agent("t4", StateDone, 3, map[string]string{LabelKey: `{"version":4,"writer":"w","time":1766246400000,"pid":100,"turn":3,"asks":[]}`}),
 		))
-		if len(got) != 2 {
+		const waiting = "The agent is waiting for a prompt. It hasn't reported any next steps."
+		const stopped = "The agent stopped without declaring its next steps."
+		want := []string{waiting, waiting, stopped, stopped + " Its crook label is not valid: ended is missing"}
+		if len(got) != len(want) {
 			t.Fatalf("items = %+v", got)
 		}
-		if got[0].Asks[0].Text != "The agent stopped without declaring its next steps." {
-			t.Errorf("missing label: text = %q", got[0].Asks[0].Text)
-		}
-		if !strings.HasPrefix(got[1].Asks[0].Text, got[0].Asks[0].Text) || !strings.Contains(got[1].Asks[0].Text, "ended is missing") {
-			t.Errorf("invalid label: text = %q, want the fallback with the validation error", got[1].Asks[0].Text)
+		for i, name := range []string{"missing", "another agent's", "started", "invalid"} {
+			if got[i].Asks[0].Text != want[i] {
+				t.Errorf("%s label: text = %q, want %q", name, got[i].Asks[0].Text, want[i])
+			}
 		}
 	})
 
@@ -248,9 +254,11 @@ func TestButtons(t *testing.T) {
 		agent("t5", StateIdle, 3, map[string]string{LabelKey: doneLabel(t, 3)}),
 		agent("t6", StateWorking, 3, map[string]string{LabelKey: doneLabel(t, 3)}),
 		agent("t7", StateError, 3, map[string]string{LabelKey: labelJSON(t, Label{Version: LabelVersion, Writer: "test", Pid: agentPid, Turn: 3, Ended: true, Asks: []LabelAsk{{Kind: KindLimited, Text: "limit"}}})}),
+		agent("t8", StateDone, 3, map[string]string{LabelKey: writerLabel(t, 3, false)}),
+		agent("t9", StateIdle, 3, map[string]string{LabelKey: `{"version":2}`}),
 	)
 	its, _, err := mergeInbox(f, &fakeMerger{}).Items(t.Context())
-	if err != nil || len(its) != 7 {
+	if err != nil || len(its) != 9 {
 		t.Fatalf("ids = %v, %v", ids(its), err)
 	}
 	for i, want := range []struct {
@@ -259,10 +267,13 @@ func TestButtons(t *testing.T) {
 	}{
 		{[]string{ActJump}, [][]string{{}}},
 		{[]string{ActJump, ActDismiss}, [][]string{{}}},
-		{[]string{ActJump, ActDismiss, ActClose}, [][]string{{}}},
+		{[]string{ActReply, ActJump, ActDismiss, ActClose}, [][]string{{}}},
 		{[]string{ActReply, ActJump, ActDismiss}, [][]string{{ActMerge}, {}}},
 		{[]string{ActReply, ActJump, ActDismiss, ActClose}, [][]string{{}}},
 		// Working on background work it started: closing would end it.
+		{[]string{ActReply, ActJump, ActDismiss}, [][]string{{}}},
+		{[]string{ActReply, ActJump, ActDismiss}, [][]string{{}}},
+		// The fallback card of a started label, and of an invalid one.
 		{[]string{ActReply, ActJump, ActDismiss}, [][]string{{}}},
 		{[]string{ActReply, ActJump, ActDismiss}, [][]string{{}}},
 	} {

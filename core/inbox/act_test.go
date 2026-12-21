@@ -107,6 +107,37 @@ func TestReply(t *testing.T) {
 	}
 }
 
+// A Reply to a fallback card is the agent's next prompt: the text alone, to
+// the turn the card was made in.
+func TestReplyToTheFallbackCard(t *testing.T) {
+	const invalid = `{"version":2}`
+	cases := []struct {
+		name string
+		term herdr.Terminal
+		// next is the terminal stopped again, a turn later.
+		next herdr.Terminal
+	}{
+		{"missing", agent("t1", StateDone, 7, nil), agent("t1", StateDone, 8, nil)},
+		{"started", agent("t1", StateIdle, 7, map[string]string{LabelKey: writerLabel(t, 7, false)}), agent("t1", StateIdle, 7, map[string]string{LabelKey: writerLabel(t, 8, false)})},
+		{"invalid", agent("t1", StateIdle, 7, map[string]string{LabelKey: invalid}), agent("t1", StateIdle, 8, map[string]string{LabelKey: invalid})},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFakeHC(c.term)
+			it := items(t, f)[0]
+			p := Press{ItemID: it.ID, ActionID: ActReply, Answers: []Answer{{Ask: it.Asks[0].Key, Text: "continue"}}}
+			want := [][]string{{"send", "--json", "--", "t1", "continue"}}
+			if res := f.inbox().Act(t.Context(), p); res.Result != ResultOK || !reflect.DeepEqual(f.writes(), want) {
+				t.Errorf("reply = %+v, writes %q, want ok and %q", res, f.writes(), want)
+			}
+			f = newFakeHC(c.next)
+			if res := f.inbox().Act(t.Context(), p); res.Result != ResultStale || len(f.writes()) != 0 {
+				t.Errorf("a turn later: reply = %+v, writes %q, want stale and none", res, f.writes())
+			}
+		})
+	}
+}
+
 // A blocked agent's dialog would take a reply as its answer, so one pressed as
 // the agent blocks is stale, and Send, which only Reply uses, leaves hc to
 // refuse one that still reaches it.

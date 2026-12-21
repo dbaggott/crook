@@ -269,10 +269,13 @@ A card holds one ask or more. The cards, with the ask kind each carries:
   error" when there is none. It replaces any asks the label has, but those of
   a turn that ended with a `limited` ask: Claude Code reports a stop at the
   usage limit as an error, and the writer, not Herdr, knows it was the limit.
-- **The fallback card**, `stopped`, says the agent stopped without declaring next steps,
-  plus, when the label was invalid, which side to update when it is of
-  another version, older or newer than the core's, or its validation error
-  otherwise. It shows no screen text.
+- **The fallback card**, `stopped`, is that of an agent waiting for a prompt
+  with no ended label. When the label is missing, it says that the agent is
+  waiting and has reported no next steps, which holds also for one that has run
+  no turn yet. When the label was started or invalid, it says the agent stopped
+  without declaring its next steps, plus, for an invalid one, which side to
+  update when it is of another version, older or newer than the core's, or its
+  validation error otherwise. It shows no screen text.
 
 One function builds every card's buttons, from its source, its asks' kinds and
 subjects, and whether a merge ask names a head. A card has its own
@@ -285,10 +288,11 @@ buttons, and each ask the buttons of that ask alone:
 - the blocked card: Jump, and on its ask its picker's options. It has no
   Dismiss, since hiding it would leave the agent stuck unseen;
 - a prompt's card: Answer, which fills in the whole prompt, and Jump;
-- the error card: Jump and Dismiss, and the fallback card those, and Close
-  terminal when the agent has no label at all. A started or invalid label is
-  a turn cut off before its end, or a writer of another version, and its agent
-  may still owe work.
+- the fallback card: Reply, which sends the agent its next prompt, Jump and
+  Dismiss, and Close terminal when the label is missing. A started or invalid
+  label is a turn cut off before its end, or a writer of another version, and
+  its agent may still owe work;
+- the error card: Jump and Dismiss.
 
 Close terminal is offered only while the agent is `done` or `idle`, so that it
 ends no work: never to an agent at work on what its turn started, and never on

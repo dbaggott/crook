@@ -180,7 +180,7 @@ func (in *Inbox) TerminalItem(ctx context.Context, t herdr.Terminal) (Item, bool
 		// No turn has run, as in an agent just started.
 		return Item{}, false
 	}
-	c := fallbackCard(labelErr)
+	c := fallbackCard(state, labelErr)
 	// A started or invalid label is the contract's: a turn that was cut off,
 	// or a writer of another version, may still owe work.
 	c.finished = state.missing()
@@ -255,10 +255,16 @@ func errorCard(msg string) card {
 	return statusCard(KindError, msg, nil)
 }
 
-// fallbackCard is the card of an agent that stopped without declaring its
-// next steps, with why its label could not be read when it was invalid: which
-// side to update for a label of another version, or its validation error.
-func fallbackCard(labelErr error) card {
+// fallbackCard is the card of an agent that waits for a prompt with no ended
+// label. When the label counts as missing, the text claims neither a finished
+// turn nor that the agent can't report: it may have just started, or resumed,
+// in a terminal where another agent ran a turn. An invalid label's says why it
+// could not be read: which side to update for a label of another version, or
+// its validation error.
+func fallbackCard(state labelState, labelErr error) card {
+	if state.missing() {
+		return statusCard(KindStopped, "The agent is waiting for a prompt. It hasn't reported any next steps.", nil)
+	}
 	text := "The agent stopped without declaring its next steps."
 	var version *VersionError
 	switch {
@@ -382,7 +388,7 @@ func cardActions(t herdr.Terminal, c card) []Action {
 	switch {
 	case c.prompt != nil:
 		return []Action{{ID: ActAnswer, Label: "Answer", Kind: ActionEffect, Input: InputChoices}, jump}
-	case c.source == SourceLabel:
+	case c.source == SourceLabel || c.asks[0].Kind == KindStopped:
 		actions = []Action{{ID: ActReply, Label: "Reply", Kind: ActionEffect, Input: InputAnswers}, jump, dismiss}
 	case c.asks[0].Kind == KindBlocked:
 		// No Dismiss: hiding a blocked card leaves the agent stuck unseen.

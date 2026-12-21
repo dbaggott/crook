@@ -15,17 +15,17 @@
     }
   },
   {
-    "item": "cremini/t2:6120:46:stopped-90686715",
+    "item": "cremini/t2:6120:46:stopped-c1982a96",
     "layout": {
       "header": ["title", "where", "machine"],
       "corner": ["info", "jump", "snooze", "dismiss"],
       "asks": [
         {
-          "key": "stopped-90686715",
-          "parts": ["text"]
+          "key": "stopped-c1982a96",
+          "parts": ["text", "box"]
         }
       ],
-      "bottom": ["close"],
+      "bottom": ["close", "reply"],
       "footer": ["info", "message"]
     }
   },

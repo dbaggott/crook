@@ -138,7 +138,7 @@ test("a snoozed card loses its banner and gets one when the snooze ends", () => 
 test("an answer box stays through a change of the list for as long as its ask is there", () => {
   const items = parseItemList(read("item-list.json")).items;
   const of = (items) => toCards([{ machine: null, items }]);
-  const first = boxPlan(new Map(), of(items));
+  const first = boxPlan(new Map(), of([items[2]]));
   assert.deepEqual(first.make.map((b) => b.key), ["t12:48810:w9:turn/90aecfa2", "t12:48810:w9:turn/old-flag"]);
   const have = new Map(first.make.map((b) => [b.key, "typed"]));
   assert.deepEqual(boxPlan(have, of([items[2], { ...items[2], id: "t9:1:w1:turn" }])), {

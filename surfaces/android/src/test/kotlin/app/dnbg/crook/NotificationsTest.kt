@@ -360,6 +360,7 @@ class NotificationsTest {
         fun option(n: Int, typed: Boolean = false) = Action("option-$n-aa", "Option $n", "effect", "text".takeIf { typed })
         fun picker(vararg options: Action) = card("w1", asks = listOf(Ask("p", "blocked", "Pick", actions = options.toList())), actions = emptyList())
         assertEquals(listOf("Reply", "Dismiss", "Snooze 1 hour"), labelsOf(card("w1")))
+        assertEquals(listOf("Reply", "Dismiss", "Snooze 1 hour"), labelsOf(Examples.list("item-list.json").item("stopped-c1982a96")))
         assertEquals(listOf("Option 1", "Option 2", "Snooze 1 hour"), labelsOf(picker(option(1), option(2))))
         assertEquals(listOf("Option 1", "Option 2", "Something else"), labelsOf(picker(option(1), option(2), option(3, typed = true).copy(label = "Something else"))))
         assertEquals(listOf("Snooze 1 hour"), labelsOf(picker(option(1), option(2), option(3), option(4))))
