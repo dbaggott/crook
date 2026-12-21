@@ -319,6 +319,13 @@ func TestAskCard(t *testing.T) {
 	}
 }
 
+func TestAskCommandHasNoControlCharacters(t *testing.T) {
+	l := Label{Asks: []LabelAsk{{Kind: KindCheck, Text: "Try it", Command: "make a\x1b[201~\r\n\tmake b\u009b"}}}
+	if got, want := askCard(l).asks[0].Command, "make a[201~\n\tmake b"; got != want {
+		t.Errorf("command = %q, want %q", got, want)
+	}
+}
+
 // An ask's key comes from what it asks, never where it sits in the label.
 func TestAskKeys(t *testing.T) {
 	asksOf := func(t *testing.T, asks ...LabelAsk) []string {

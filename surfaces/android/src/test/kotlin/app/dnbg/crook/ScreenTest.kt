@@ -1,5 +1,6 @@
 package app.dnbg.crook
 
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
@@ -161,6 +162,32 @@ class ScreenTest {
             "gh pr merge 572 --repo acme/api --squash --match-head-commit 3f1c2a9e8b7d6c5f4e3d2c1b0a9f8e7d6c5b4a39 --auto --delete-branch", "approved", "+48 -12",
         )) screen.onNodeWithText(text).assertIsDisplayed()
         screen.onNodeWithText("merge https://github.com/acme/api/pull/572", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `an ask's command copies whole, and its button says so`() {
+        val item = show("item-list.merge.json", "w12:turn")
+        icon("Copy the command")
+        screen.onNodeWithContentDescription("Copied").assertIsDisplayed()
+        val clip = screen.activity.getSystemService(ClipboardManager::class.java).primaryClip!!
+        assertEquals(item.asks.single().command, clip.getItemAt(0).text.toString())
+    }
+
+    @Test
+    fun `an ask that gains a command ignores a press on its copy button at first`() {
+        val item = show("item-list.merge.json", "w12:turn")
+        val clipboard = screen.activity.getSystemService(ClipboardManager::class.java)
+        list(item.copy(asks = item.asks.map { it.copy(command = null) }))
+        settle()
+        screen.mainClock.autoAdvance = false
+        list(item)
+        screen.mainClock.advanceTimeBy(50)
+        icon("Copy the command")
+        assertNull(clipboard.primaryClip)
+        screen.mainClock.autoAdvance = true
+        settle()
+        icon("Copy the command")
+        assertEquals(item.asks.single().command, clipboard.primaryClip!!.getItemAt(0).text.toString())
     }
 
     @Test

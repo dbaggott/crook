@@ -399,8 +399,10 @@ crook serve
   only as a merge ask's PR URL and head, each checked against its pattern
   before any `gh` runs, as is a commit that a press carries, and as the asks that a Reply to several
   quotes back to the agent that wrote them, without the control characters but
-  a new line and a tab. Other text typed into a terminal is the operator's own,
-  and a picker option's key is its number.
+  a new line and a tab. An ask's own command is shown and copied, never run,
+  and the core takes the same characters out of it, since the operator
+  pastes it into a terminal. Other text typed into a terminal is the operator's
+  own, and a picker option's key is its number.
 - **A picker option's press goes by whether a text box is open on the screen**,
   since an open box takes a number as text. With none open, it presses the
   option's number. With one open, a plain option's press first leaves it, with

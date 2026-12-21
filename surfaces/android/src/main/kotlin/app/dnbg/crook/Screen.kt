@@ -1,5 +1,7 @@
 package app.dnbg.crook
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.text.format.DateFormat
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
@@ -97,6 +99,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -621,6 +624,32 @@ private fun JumpButton(host: String, item: Item, jump: Action, modifier: Modifie
     CloseIconButton({ navigate(context, host, item.agent, jump.target!!) }, modifier, enabled) { HerdrIcon(jump.label, enabled) }
 }
 
+/** The id of the button that copies [ask]'s command, among its card's buttons. */
+private fun copyId(ask: Ask) = "${ask.key}/copy"
+
+/** How long a copy button says it copied. */
+private const val COPIED_SHOWN = 2000L
+
+/** Copies an ask's [command], and shows a check in place of the icon for a moment. */
+@Composable
+private fun CopyButton(command: String, modifier: Modifier) {
+    val context = LocalContext.current
+    var copies by remember(command) { mutableIntStateOf(0) }
+    var copied by remember(command) { mutableStateOf(false) }
+    LaunchedEffect(command, copies) {
+        if (copies == 0) return@LaunchedEffect
+        copied = true
+        delay(COPIED_SHOWN)
+        copied = false
+    }
+    CloseIconButton({
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Command", command))
+        copies++
+    }, modifier) {
+        Icon(painterResource(if (copied) R.drawable.copied else R.drawable.copy), if (copied) "Copied" else "Copy the command", Modifier.size(18.dp))
+    }
+}
+
 /** How long a read shows at least, so that a quick one is seen. */
 private const val BUSY_SHOWN = 700L
 
@@ -1041,7 +1070,10 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
         item.actions.forEach { add(it.id) }
         add("snooze")
         add("info")
-        item.asks.forEach { ask -> ask.actions.forEach { add(buttonId(ask, it)) } }
+        item.asks.forEach { ask ->
+            ask.actions.forEach { add(buttonId(ask, it)) }
+            if (ask.command != null) add(copyId(ask))
+        }
     }
     val buttons = rememberButtonMoves(moves, itemKey(card), ids)
     val filling = remember(card.key) {
@@ -1236,7 +1268,14 @@ private fun AskBlock(card: Card, ask: Ask, layout: AskLayout, buttons: ButtonMov
                     }
                 }
             }
-            AskPart.COMMAND -> ask.command?.let { command -> Inset { SelectionContainer { Muted(command, fontFamily = FontFamily.Monospace) } } }
+            AskPart.COMMAND -> ask.command?.let { command ->
+                Inset {
+                    Row {
+                        SelectionContainer(Modifier.weight(1f)) { Muted(command, fontFamily = FontFamily.Monospace) }
+                        CopyButton(command, buttons.button(copyId(ask)))
+                    }
+                }
+            }
             AskPart.FACTS -> Inset {
                 shownFacts(ask.subject).forEach { fact ->
                     Row {

@@ -17,6 +17,8 @@ const SLOW_REFRESH_MS = 60000;
 // Herdr may stop rendering a window the operator is not looking at, which is
 // when a banner matters, so the agents' change is also checked on a timer.
 const AGENTS_CHECK_MS = 2000;
+// How long a copy button says it copied.
+const COPIED_MS = 2000;
 // Between the blocks of a card.
 const BLOCK_GAP = 14;
 // Above a card's first block and beneath its last.
@@ -95,6 +97,8 @@ export default class Inbox extends View {
       this.choices = new Map();
       // The keys of the cards whose info is open.
       this.info = new Set();
+      // The ask whose command was just copied, { key }, or null.
+      this.copied = null;
       // The button waiting on the operator: { card, ask?, action, input? }, a
       // picker's option that takes text, with its box, or the card's Snooze.
       this.pending = null;
@@ -577,12 +581,31 @@ export default class Inbox extends View {
         this.ifStill(key, (_e, cx) => { cx.stop_propagation(); this.press(cx, card, ask, a); }), this.busy(card), actionWeight(a))));
   }
 
+  // Copies an ask's command, and shows a check in place of the icon for a moment.
+  copyButton(key, command) {
+    const t = theme();
+    const copied = this.copied?.key === key;
+    const label = copied ? "Copied" : "Copy the command";
+    return div().id(`${key}-copy`).size(20).flex_none().flex().items_center().justify_center().rounded(5)
+      .accessibility_label(label).tooltip(label).text_color(copied ? t.done : t.foreground).cursor_pointer()
+      .hover((s) => s.bg(t.selected))
+      .on_click(this.ifStill(key, (_e, cx) => {
+        cx.stop_propagation();
+        cx.write_to_clipboard(command);
+        const copy = { key };
+        this.copied = copy;
+        cx.timer.after(COPIED_MS, (cx) => { if (this.copied === copy) { this.copied = null; cx.notify(); } });
+        cx.notify();
+      }))
+      .child(svg(`mods/crook/${copied ? "copied" : "copy"}.svg`).size(14));
+  }
+
   // The card's corner row, its layout's `entries`, each icon named by a
   // tooltip: its info, quieter than the rest, which shows what crook read of
   // the agent; Jump; a link, as a text button; Snooze; and Dismiss.
   corner(card, entries) {
     const t = theme();
-    const icon = (id, label, busy, onClick, glyph = id, color = t.muted) => div().id(`${card.key}-${id}`).size(20).flex().items_center().justify_center().rounded(5)
+    const icon = (id, label, busy, onClick, glyph = id, color = t.foreground) => div().id(`${card.key}-${id}`).size(20).flex().items_center().justify_center().rounded(5)
       .accessibility_label(label).tooltip(label).text_color(busy ? t.dim : color)
       .when(!busy, (el) => el.cursor_pointer().hover((s) => s.bg(t.selected).text_color(t.foreground))
         .on_click(this.ifStill(card.key, (_e, cx) => { cx.stop_propagation(); onClick(cx); })))
@@ -593,7 +616,7 @@ export default class Inbox extends View {
         return icon("info", open ? "Hide what crook read" : "What crook read", false, (cx) => {
           if (open) this.info.delete(card.key); else this.info.add(card.key);
           cx.notify();
-        }, "info", open ? t.foreground : t.dim);
+        }, "info", open ? t.foreground : t.muted);
       }
       if (id === "snooze") return icon("snooze", "Snooze", false, (cx) => { this.cancel(); this.pending = { card, action: SNOOZE }; cx.notify(); });
       const a = card.item.actions.find((b) => b.id === id);
@@ -697,8 +720,9 @@ export default class Inbox extends View {
         .children(ask.options.map((o, i) => h_flex().gap(6)
           .child(div().flex_none().text_color(t.dim).child(`${i + 1}.`)).child(div().min_w_0().child(o)))),
       choices: () => this.options(key, card, ask),
-      command: () => div().px(8).py(6).rounded(5).bg(t.canvas)
-        .font_family(settings().font_family ?? "JetBrains Mono").text_size(11.5).text_color(t.muted).child(ask.command),
+      command: () => h_flex().gap(6).items_start().pl(8).pr(4).py(4).rounded(5).bg(t.canvas)
+        .child(div().flex_1().min_w_0().py(2).font_family(settings().font_family ?? "JetBrains Mono").text_size(11.5).text_color(t.muted).child(ask.command))
+        .child(this.copyButton(key, ask.command)),
       facts: () => v_flex().gap(3).px(8).py(6).rounded(5).bg(t.canvas).text_size(11.5)
         .children(shownFacts(ask.subject).map((f) => h_flex().gap(8).items_start()
           .child(div().w(64).flex_none().text_color(t.dim).child(f.name))
@@ -762,7 +786,7 @@ export default class Inbox extends View {
       .child(this.measured(h_flex().id(aboveKey(card.key)), aboveKey(card.key)).gap(8).items_center()
         .child(v_flex().flex_1().min_w_0()
           .when(layout.header.includes("title"), (el) => el.child(div().truncate().text_size(13).font_semibold().text_color(t.foreground).child(agent.title || agent.address)))
-          .child(h_flex().min_w_0().gap(4).items_center().text_size(11).text_color(t.dim)
+          .child(h_flex().min_w_0().gap(4).items_center().text_size(11).text_color(t.muted)
             .children(layout.header.filter((p) => p !== "title").flatMap((p) => place[p]()))))
         .child(this.corner(card, layout.corner)))
       .when(pending !== null, (el) => el.child(pending));
