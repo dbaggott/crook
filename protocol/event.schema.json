@@ -55,13 +55,36 @@
     "locked": {
       "description": "For `presence` without `present`: true when it is sent because the screen is locked.",
       "const": true
+    },
+    "presence": {
+      "description": "For `card`: the latest presence reports the server holds, each as a `presence` event would say it. A surface applies each before it decides whether the card sounds, by the rule it applies to `presence` events, so that a card from a machine the operator is at is quiet even when the standalone `presence` events, which go at normal priority, are held by an idle phone. A card with no report for a machine changes nothing the surface holds for it.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/presenceEntry" }
+    }
+  },
+  "$defs": {
+    "presenceEntry": {
+      "type": "object",
+      "required": ["present", "lastInputAtMs", "observedAtMs"],
+      "additionalProperties": false,
+      "properties": {
+        "present": { "description": "As `present` of a `presence` event.", "type": "boolean" },
+        "presentUntilMs": { "description": "As `presentUntilMs` of a `presence` event.", "type": "integer", "minimum": 1 },
+        "lastInputAtMs": { "description": "As `lastInputAtMs` of a `presence` event.", "type": "integer", "minimum": 1 },
+        "locked": { "description": "As `locked` of a `presence` event.", "const": true },
+        "observedAtMs": { "description": "When the machine's input was read, in Unix milliseconds, which orders the machine's reports.", "type": "integer", "minimum": 1 },
+        "machine": { "description": "The crook id of the peer the report is of. Left out for the card's own server.", "type": "string", "minLength": 1 }
+      },
+      "if": { "properties": { "present": { "const": true } } },
+      "then": { "required": ["presentUntilMs"], "properties": { "locked": false } },
+      "else": { "properties": { "presentUntilMs": false } }
     }
   },
   "allOf": [
     { "if": { "properties": { "kind": { "const": "card" } } }, "then": { "required": ["card"], "properties": { "agent": false, "agents": false, "unread": false } } },
-    { "if": { "properties": { "kind": { "enum": ["gone", "facts"] } } }, "then": { "required": ["agent"], "properties": { "card": false, "agents": false, "unread": false } } },
-    { "if": { "properties": { "kind": { "const": "current" } } }, "then": { "properties": { "card": false, "agent": false } } },
-    { "if": { "properties": { "kind": { "const": "presence" } } }, "then": { "required": ["present", "lastInputAtMs"], "properties": { "card": false, "agent": false, "agents": false, "unread": false } }, "else": { "properties": { "present": false, "presentUntilMs": false, "lastInputAtMs": false, "locked": false } } },
+    { "if": { "properties": { "kind": { "enum": ["gone", "facts"] } } }, "then": { "required": ["agent"], "properties": { "card": false, "agents": false, "unread": false, "presence": false } } },
+    { "if": { "properties": { "kind": { "const": "current" } } }, "then": { "properties": { "card": false, "agent": false, "presence": false } } },
+    { "if": { "properties": { "kind": { "const": "presence" } } }, "then": { "required": ["present", "lastInputAtMs"], "properties": { "card": false, "agent": false, "agents": false, "unread": false, "presence": false } }, "else": { "properties": { "present": false, "presentUntilMs": false, "lastInputAtMs": false, "locked": false } } },
     { "if": { "required": ["present"], "properties": { "present": { "const": true } } }, "then": { "required": ["presentUntilMs"], "properties": { "locked": false } }, "else": { "properties": { "presentUntilMs": false } } }
   ]
 }

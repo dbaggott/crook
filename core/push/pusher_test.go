@@ -239,6 +239,57 @@ func TestTellsWhetherSomeoneIsAtTheMachine(t *testing.T) {
 	})
 }
 
+func TestACardCarriesTheLatestPresence(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		read, set := readings(presence.Reading{Idle: time.Second})
+		h := startReading(t, newPhone(t, "p"), read)
+		synctest.Wait()
+		reports := h.fcm.take()
+		set(presence.Reading{Idle: time.Second, Locked: true})
+		time.Sleep(presence.ReadEvery)
+		synctest.Wait()
+		reports = append(reports, h.fcm.take()...)
+		if len(reports) != 2 {
+			t.Fatalf("%d presence events", len(reports))
+		}
+		last := h.ph.event(t, reports[1].Data)
+		*h.time += 1000
+		h.Listed([]inbox.Item{card("t1", "w1")}, nil, *h.time)
+		synctest.Wait()
+		got := h.fcm.take()
+		if len(got) != 2 {
+			t.Fatalf("%d events for the first list", len(got))
+		}
+		for _, m := range got {
+			e := h.ph.event(t, m.Data)
+			if e.Kind != inbox.EventCard {
+				if e.Presence != nil {
+					t.Errorf("a %s event carries %+v", e.Kind, e.Presence)
+				}
+				continue
+			}
+			want := []inbox.PresenceEntry{{Present: *last.Present, PresentUntilMs: last.PresentUntilMs, LastInputAtMs: last.LastInputAtMs, Locked: last.Locked, ObservedAtMs: last.ObservedAtMs}}
+			if !slices.Equal(e.Presence, want) {
+				t.Errorf("the card carries %+v, want %+v", e.Presence, want)
+			}
+		}
+	})
+}
+
+func TestACardBeforeAnyReportCarriesNoPresence(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t, newPhone(t, "p"))
+		*h.time += 1000
+		h.Listed([]inbox.Item{card("t1", "w1")}, nil, *h.time)
+		synctest.Wait()
+		for _, m := range h.fcm.take() {
+			if e := h.ph.event(t, m.Data); e.Presence != nil {
+				t.Errorf("a %s event carries %+v", e.Kind, e.Presence)
+			}
+		}
+	})
+}
+
 func TestNoKeyReadsNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		read := func(context.Context) (presence.Reading, error) {
@@ -518,7 +569,8 @@ func TestAnEventFits(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				h := start(t, newPhone(t, "p"))
+				read, _ := readings(presence.Reading{Idle: time.Second})
+				h := startReading(t, newPhone(t, "p"), read)
 				h.list(t, nil)
 				*h.time += 1000
 				h.Listed([]inbox.Item{card("t1", "w1", c.change)}, nil, *h.time)
@@ -527,8 +579,12 @@ func TestAnEventFits(t *testing.T) {
 				if len(got) != 1 || size(got[0]) > maxPayload {
 					t.Fatalf("%d messages, the first of %d bytes", len(got), size(got[0]))
 				}
-				if e := h.ph.event(t, got[0].Data); !c.check(e.Card) {
+				e := h.ph.event(t, got[0].Data)
+				if !c.check(e.Card) {
 					t.Errorf("sent %+v", *e.Card)
+				}
+				if len(e.Presence) != 1 {
+					t.Errorf("sent the presence %+v", e.Presence)
 				}
 			})
 		})

@@ -21,5 +21,8 @@
       { "id": "dismiss", "label": "Dismiss", "kind": "effect" }
     ],
     "source": "status"
-  }
+  },
+  "presence": [
+    { "present": true, "presentUntilMs": 1800001800000, "lastInputAtMs": 1799999995000, "observedAtMs": 1799999998000 }
+  ]
 }
