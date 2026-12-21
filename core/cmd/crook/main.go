@@ -37,31 +37,31 @@ var version = "dev"
 
 const usage = `usage: crook <command>
 
-  setup         set crook up on this machine: in Herdr's app, if it is installed
-                here, in your coding agents, and for your phone. Run it again
-                after an upgrade. crook setup --help says more
-  status        show what is set up here, and whether it works
-  self-upgrade  upgrade crook, then run crook setup
-  ls            list the cards
-  version       print crook's version
+  setup         sets crook up on this machine: adds it to Herdr (if installed)
+                and your coding agents, and runs the service your phone
+                connects to. See also: crook setup --help
+  status        shows details of the current installation
+  self-upgrade  upgrades crook and runs crook setup
+  version       prints crook's version
 
-For scripts and other programs:
+Low-level commands, used by crook itself and by scripts:
 
-  ls --json
-                print the cards as JSON
+  ls [--json]
+      prints the cards
   act <item-id> <action-id> [--ask <key>] [--text <text>]
       [--answer <key>=<text>]... [--choose <key>=<option>]...
-                press a card's button, both named as in ls --json
-
-Run by crook itself:
-
-  serve         serve the cards to your phone, as a service setup installs
+      presses a card's button, both named as in ls --json
+  serve
+      serves the cards to your phone; setup runs it as a service
   hook <harness> <pid>
-                tell crook what an agent needs, from the agent's hooks
-  notify post --group <group> --title <title> --message <message> [--execute <command>]
+      tells crook what an agent needs, from the agent's hooks
+  notify post --group <group> --title <title> --message <message>
+      [--execute <command>]
+      shows a desktop banner
   notify remove <group>
+      removes a group's banner
   notify list
-                show and clear the desktop banners
+      lists the banners showing
 `
 
 const setupUsage = `usage: crook setup [flags]
