@@ -2,6 +2,12 @@
 
 <!-- releases below -->
 
+## 3.7.1 — 2026-12-21
+
+- A card from the Mac you are at posts quietly on the phone, even when the phone
+  has sat idle long enough to hold back the Mac's reports that you are there.
+  Each card now carries the latest of those reports.
+
 ## 3.7.0 — 2026-12-21
 
 - `crook setup` asks whether to set up the server for your phone, as it asks
