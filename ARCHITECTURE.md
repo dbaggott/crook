@@ -25,7 +25,7 @@ phone whether someone is at it, which keeps the phone quiet while they are.
 
 ```mermaid
 sequenceDiagram
-    participant A as Agent (Claude Code + dnbg hooks)
+    participant A as Agent (Claude Code + crook's hooks)
     participant H as Herdr (machine M)
     participant S as inbox-server on M
     participant G as Google's push service (Firebase)
@@ -114,19 +114,22 @@ how it is doing, and the operator can uncover the cards at once.
 | `crook notify`, on Linux | `$XDG_RUNTIME_DIR/crook/notify/`: a file for each banner posted and not yet closed, an expired one included, named for its group (escaped), holding the notification's id and the pid and bus name of the `crook` process that waits on it, the one process the notification service lets close it. Cleared at logout, with the notifications |
 | Android app | Its machines, their last lists, its snoozes, each with its card, what the operator did not get through, each machine's last presence, the time of each machine's newest card event newer than its list, and the machines removed that have yet to drop the phone, in its saved file; its settings (theme, how each category of card notifies and with which sound, each machine's own of those, what a swipe each way does, how long a swiped or notification snooze lasts, and whether to keep quiet while someone is at a Mac, and after how long without input they count as away), in a file of their own; its key pair and id; each notification keeps its own card, the time of its event, and whether it was posted quietly |
 
-**What the agents are given**, by dnbg-workflow: the closing line its skills
-end a turn on, which says what the turn asks of the operator; the turn hooks
-that write the `crook` label from it; the hook that writes the label's
-`prompt` before Claude Code shows a question prompt; the hook that ends the
-turn with a `limited` ask when Claude Code stops at the account's usage limit;
-and, on a merge ask, the head commit its review judged ready. Any other workflow that writes the contract gets the same
-cards.
+**What the agents are given**, by crook's own writer, in each harness whose
+hooks `crook setup` installed: at a session's start, the instruction to end
+each turn on a closing line, which says what the turn asks of the operator
+([`protocol/closing-line.md`](protocol/closing-line.md)); at each turn's start
+and end, the `crook` label written from it; before Claude Code shows a question
+prompt, the label's `prompt`; and when Claude Code stops at the account's usage
+limit, an end of the turn with a `limited` ask. A workflow may tell its agents
+more about when to end on which line, as dnbg-workflow's skills do, and have
+them pin a merge to the head commit its review judged ready. Any other workflow
+that writes the contract gets the same cards.
 
 ## Parts
 
 ```
  Agent + contract writer        Herdr                    crook core                             Surfaces
- (dnbg = reference writer)                                                                      (Herdr mod, Android app)
+ (crook hook = reference writer)                                                                (Herdr mod, Android app)
  ─────────────────────────      ─────                    ───────────────                        ──────────────────────
  turn start: ended=false  ──▶   stores labels,     ──▶   one decision:                    ──▶   draw cards, badge;
  turn end:   ended=true,        reports status,          status × label → cards or none         Jump / Open;
@@ -138,19 +141,26 @@ cards.
                                                          merge, composed from GitHub ◀──▶ GitHub
 ```
 
-- **The contract writer**: any agent's workflow that writes the `crook` label
-  on its terminal. dnbg-workflow's hooks are the reference writer. It owns
-  when a turn starts and ends, the turn's number, and what the turn asks of
-  the operator, an empty list included, and for a merge, which commit the
-  operator should merge. Each write carries the pid it was written for. It
-  may also write a prompt's questions in the label, before its harness shows
-  them.
+- **The contract writer**: whatever writes the `crook` label on an agent's
+  terminal. It owns when a turn starts and ends, the turn's number, and what
+  the turn asks of the operator, an empty list included, and for a merge, which
+  commit the operator should merge. Each write carries the pid it was written
+  for. It may also write a prompt's questions in the label, before its harness
+  shows them. The reference writer is `crook hook <harness>` (`core/writer/`),
+  which a harness runs at its hooks. It ships in the `crook` binary, as the
+  server does, and is not the core: it uses the label's types and Herdr's
+  client, and nothing in the card decision, the buttons or the effects imports
+  it or treats its labels differently (P4). It writes on the terminal whose
+  foreground process group ran the hook, and nothing where there is none, or
+  from a subagent's hook. Whatever goes wrong, it exits 0, since a harness can
+  take a failed hook as a refusal of the prompt or of the turn's end. `crook
+  setup` installs the hooks, once the operator has said yes.
 - **Herdr** runs the agents' terminals. It owns each agent's status
   (`working`, `blocked`, `done`, `idle`, `error`) and its message, its own turn
   count, the terminal's foreground pid, which is the agent's process, the
   terminal's labels, its screen, and the keys and text sent to it.
-- **The core**, `core/`, is the `crook` command on the machine the agents
-  run on. It owns whether an agent has a card and what it holds, each card's id
+- **The core** is the `crook` command on the machine the agents run on:
+  `core/` but the writer above. It owns whether an agent has a card and what it holds, each card's id
   and buttons, the facts about a card's subject, dismissal, the stale check,
   and every effect a press has, the merge of a pull request included ("The
   merge"). It keeps no state of its own, except that the
@@ -205,8 +215,9 @@ and an empty list means nothing is owed. In the same document a writer may put
 the questions of a prompt its harness is about to show, which the core reads to
 draw that prompt as one card. The contract is the only thing the core reads
 about an agent's intent, so any agent that writes it works with the inbox, and
-the core knows nothing of any writer. Its rules, and the schema the core
-validates the label against, are in [`protocol/`](protocol/).
+the core knows nothing of any writer, crook's own included. Its rules, the
+schema the core validates the label against, and the closing line that crook's
+writer reads a turn's asks from, are in [`protocol/`](protocol/).
 
 ## The card decision
 
@@ -505,27 +516,37 @@ writer decides that the operator should merge, and which commit: the ask's
 
 ## Harnesses
 
-A harness is an interface with a definition for each harness the core knows
+Two parts know harnesses, each by definitions of its own: the core, for what a
+harness draws and which keys it takes, and the writer, for what it sends its
+hooks. Neither reads the other's.
+
+In the core, a harness is an interface with a definition for each it knows
 (`core/inbox/harness.go`). Shared code is written once and asks the definition
 for what differs; a definition that gives no answer of its own gets the
 default, and no shared code compares a harness's name. One function chooses
 the definition by the app that the agent's status names.
 
-- **A definition holds** how the harness draws a picker, if the core reads it;
+- **The core's definition holds** how the harness draws a picker, if the core reads it;
   whether Send can fill in each question of a prompt; how it reads a page of a
   prompt with several questions; and the keys that fill one in. The default
   reads no picker and fills in no question. Claude Code's
   (`core/inbox/claude_code.go`) fills in a question with one answer and no
   `preview`: a question that takes several answers ticks its options one by
   one, and previews are drawn beside the options.
-- **Shared code holds** the card decision, when a label's `prompt` counts,
+- **The core's shared code holds** the card decision, when a label's `prompt` counts,
   the card made from it, and the order of the steps that fill a prompt in.
+- **A writer's definition** (`core/writer/harness.go`) holds the harness's
+  command, the hooks that run `crook hook`, how to read what each sends (which
+  moment of a turn or session it is, and whether it is a subagent's), and the
+  form in which a session-start hook hands the agent the instruction. Shared
+  code holds the turn numbers, the closing line's grammar, the terminal lookup
+  and the write. Where the harness takes its hooks from is setup's
+  (`core/setup/hooks.go`).
 - **Adding a harness** to the core takes a definition, whose picker reader is
   tested against screens recorded from it, and its entry in the function that
-  chooses one. Adding it to dnbg-workflow's hooks takes an adapter that turns
-  its hook input into the common `DNBG_HOOK_*` variables, and its tool for
-  each capability the hook list names, such as `fillable-question` for the
-  hook that writes the label's `prompt`. The checks and the surfaces know no harness.
+  chooses one. Adding it to the writer takes a definition there, tested on hook
+  input recorded from it, and its hooks file in setup. The surfaces know no
+  harness.
 
 ## Principles
 

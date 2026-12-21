@@ -6,15 +6,19 @@ everything its current turn asks, with buttons that act on it and a box to
 answer each ask. Its design is
 [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
-The agents' side of it, the hooks that write what each turn asks, is
-dnbg-workflow in [dnbg-plugins](https://github.com/dbaggott/dnbg-plugins), and
-any agent that writes [the contract](protocol/contract.md) gets the same cards.
+The agents' side of it is a line each turn ends on, saying what the agent needs
+from you. `crook setup` installs hooks that tell your agents to write it and
+that turn it into the card's asks ([Harnesses](#harnesses)). Any agent whose
+workflow writes [the contract](protocol/contract.md) itself gets the same cards.
 
 ## Layout
 
 - `core/`: the Go module `github.com/dbaggott/crook/core`,
-  whose `crook` command runs on the machine the agents run on.
-- `protocol/`: JSON Schemas, with example files under `protocol/examples/`,
+  whose `crook` command runs on the machine the agents run on. Its
+  `core/writer/` is `crook hook`, which the agents' harnesses run.
+- `protocol/`: the contract an agent's writer keeps to, `contract.md`, the line
+  an agent ends a turn on for crook's own writer, `closing-line.md`, and JSON
+  Schemas, with example files under `protocol/examples/`,
   for what crosses the boundary between the core and the agents and surfaces
   around it:
   - `item-list.schema.json`: what `crook ls --json` prints, and the server's
@@ -30,15 +34,18 @@ any agent that writes [the contract](protocol/contract.md) gets the same cards.
 
 ## Harnesses
 
-[dnbg-workflow](https://github.com/dbaggott/dnbg-plugins) writes the contract
-([`protocol/contract.md`](protocol/contract.md)) for these harnesses. It writes
-the label on the Herdr terminal whose foreground process group ran the hook,
-and on no terminal when none did, as for a hook run by a server shared
-between sessions in a process group of its own:
+crook's hooks write the contract
+([`protocol/contract.md`](protocol/contract.md)) for the harnesses below, from
+the line a turn ends on ([`protocol/closing-line.md`](protocol/closing-line.md)),
+which they tell the agent of when its session starts. They write the label on
+the Herdr terminal whose foreground process group ran the hook, and on no
+terminal when none did, as for a hook run by a server shared between sessions in
+a process group of its own. A subagent's hooks do nothing:
 
 - **Claude Code**: writes the contract at turn start, turn end, and a new or
   cleared session's start, and the label's `prompt` before each question
-  prompt, from `PreToolUse` on `AskUserQuestion`. Claude Code runs `PreToolUse` on its question
+  prompt, from `PreToolUse` on `AskUserQuestion`. A turn that stops at the
+  account's usage limit ends with a `limited` ask. Claude Code runs `PreToolUse` on its question
   tool, `AskUserQuestion`, before it shows a question, and `PermissionRequest`
   as it shows one, even with permissions bypassed, both with the questions and
   their options; at a permission prompt it runs `PermissionRequest` with the
@@ -47,19 +54,19 @@ between sessions in a process group of its own:
 - **Codex**: writes the contract at turn start, turn end, and a new or
   cleared session's start, `/new` included, only when started with
   `codex --no-daemon`. By default Codex runs every session's hooks in one
-  shared background daemon, in a process group of its own, so dnbg cannot
+  shared background daemon, in a process group of its own, so crook cannot
   tell which terminal a hook's session is in, and writes nothing.
   `daemon_auto_start = false` in Codex's config does not keep a session out of
   a daemon already running; `--no-daemon` does. Codex also runs a hook before it
   shows a question, `PreToolUse` on its question tool with the questions and
   their options, and one before a permission prompt, `PermissionRequest` with
   the tool and its input.
-- **OpenCode**: writes nothing. OpenCode has turn-start, turn-end and
-  session-start hooks, but they run in dnbg's server plugin. By default that
-  server is shared by every OpenCode window on the machine, so it cannot tell
-  which terminal a session is in, or which terminal's label to write.
-  https://github.com/dbaggott/dnbg-plugins/issues/280 is to write the contract
-  from a plugin running in each window's own process. OpenCode has no hook of
+- **OpenCode**: crook has no hooks for it, so nothing is written. OpenCode has
+  turn-start, turn-end and session-start hooks, but they run in a plugin of its
+  server. By default that server is shared by every OpenCode window on the
+  machine, so a hook cannot tell which terminal a session is in, or which
+  terminal's label to write. That takes a plugin running in each window's own
+  process. OpenCode has no hook of
   its own for a picker or a permission prompt. A server plugin sees both as the
   `form.created` and `permission.asked` events, and sees each permission check
   through its `evaluate` hook, whose `effect` is `ask` when a prompt is shown.
@@ -89,8 +96,8 @@ crook has three parts, each installed on its own:
   tailnet. Notifications also need a Firebase project of your own
   ([Notifications](#notifications)).
 
-Your agents need a writer of [the contract](protocol/contract.md), such as
-dnbg-workflow. Without one, an agent's card says only that it is waiting for a
+Your agents need a writer of [the contract](protocol/contract.md), which is
+crook's own [hooks](#the-hooks) unless their workflow has one. Without one, an agent's card says only that it is waiting for a
 prompt, and Reply sends it one.
 
 ### The core and the mod
@@ -152,6 +159,33 @@ and then runs the new build's `crook setup`, the one on the login shell's
 `PATH`, exiting as that does. It refuses, before changing anything, a `dev`
 build, a copy that is neither Homebrew's nor in a `bin` folder you can write,
 and one that is not the `crook` on the login shell's `PATH`.
+
+#### The hooks
+
+`crook setup` asks once whether to install crook's hooks, in each of Claude
+Code, Codex and Antigravity CLI it finds: one whose command, `claude`, `codex`
+or `agy`, is on the login shell's `PATH`, or that has run here. Run it on every
+machine that runs agents. It keeps the answer as `hooks` in
+`~/.config/crook/config.json`, and later runs bring the hooks up to date, add
+them to a harness installed since, or leave them out, without asking.
+
+```bash
+crook setup --hooks      # install them, whatever you answered
+crook setup --no-hooks   # take them out
+```
+
+They go in each harness's own user-level file, where setup changes only the
+entries that run `crook hook`:
+
+| Harness | File |
+| --- | --- |
+| Claude Code | `~/.claude/settings.json`, or in `$CLAUDE_CONFIG_DIR` |
+| Codex | `~/.codex/hooks.json`, or in `$CODEX_HOME` |
+| Antigravity CLI | `~/.gemini/config/hooks.json` |
+
+Codex runs new or changed hooks only once you trust them: its next session
+asks, or run `/hooks` in it. One agent must have one writer, so leave crook's
+hooks out where a workflow of your agents writes the contract itself.
 
 #### Versions
 
@@ -298,7 +332,7 @@ When the ask names the head commit the agent judged ready, the command is
 pinned to it and the ask offers Merge. Pressing Merge reads GitHub again and,
 under your own `gh` login, merges that commit only when the merge works now;
 otherwise it merges nothing, and the result says why. An ask without a head,
-such as one from an older dnbg-workflow, shows its command and no Merge. The
+such as one whose merge command has no `--match-head-commit`, shows its command and no Merge. The
 merge uses the first method the repository allows, of squash, merge and
 rebase, so a repository with a merge convention enforces it in GitHub's
 allowed merge methods. How the merge is chosen is in

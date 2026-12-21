@@ -1,0 +1,17 @@
+{
+  "version": 4,
+  "writer": "crook",
+  "time": 1766246400000,
+  "pid": 4242,
+  "turn": 1,
+  "ended": true,
+  "asks": [
+    {
+      "kind": "merge",
+      "text": "merge https://github.com/dbaggott/dnbg-plugins/pull/214, with the command below or from the browser. I'm watching for the merge.",
+      "subject": "https://github.com/dbaggott/dnbg-plugins/pull/214",
+      "command": "gh pr merge 214 --repo dbaggott/dnbg-plugins --squash --match-head-commit 4c1f0e7b9a2d3c5e6f708192a3b4c5d6e7f80912 --delete-branch",
+      "head": "4c1f0e7b9a2d3c5e6f708192a3b4c5d6e7f80912"
+    }
+  ]
+}

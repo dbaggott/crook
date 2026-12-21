@@ -29,6 +29,9 @@ type Config struct {
 	// Log is the level the inbox server logs at, as log/slog names it, such as
 	// debug; empty is info.
 	Log string `json:"log,omitempty"`
+	// Hooks is whether the operator wants crook's hooks in their agent
+	// harnesses, or nil when they have not said.
+	Hooks *bool `json:"hooks,omitempty"`
 }
 
 // Server is what the inbox server checks each request against.
@@ -78,10 +81,16 @@ func Read(path string) (Config, error) {
 	return c, nil
 }
 
-// SetServer records server in the config file at path, keeping its other
-// keys, its mode, and a symlink to it. A file that is not a JSON object is
-// replaced.
-func SetServer(path string, server Server) error {
+// SetServer records server in the config file at path, as set does.
+func SetServer(path string, server Server) error { return set(path, "server", server) }
+
+// SetHooks records in the config file at path whether the operator wants
+// crook's hooks, as set does.
+func SetHooks(path string, hooks bool) error { return set(path, "hooks", hooks) }
+
+// set records key's value in the config file at path, keeping its other keys,
+// its mode, and a symlink to it. A file that is not a JSON object is replaced.
+func set(path, key string, value any) error {
 	keys := map[string]any{}
 	if data, err := os.ReadFile(path); err == nil {
 		var current map[string]json.RawMessage
@@ -93,7 +102,7 @@ func SetServer(path string, server Server) error {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	keys["server"] = server
+	keys[key] = value
 	data, err := json.MarshalIndent(keys, "", "  ")
 	if err != nil {
 		return err

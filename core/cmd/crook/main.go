@@ -4,7 +4,8 @@
 //	crook ls [--json]
 //	crook act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]...
 //	crook serve
-//	crook setup [--layout <name>] [--dev <dir>] [--serve]
+//	crook setup [--layout <name>] [--dev <dir>] [--serve] [--hooks | --no-hooks]
+//	crook hook <harness>
 //	crook notify post --group <group> --title <title> --message <message> [--execute <command>]
 //	crook notify remove <group>
 //	crook notify list
@@ -37,6 +38,7 @@ import (
 	"github.com/dbaggott/crook/core/selfupgrade"
 	"github.com/dbaggott/crook/core/serve"
 	"github.com/dbaggott/crook/core/setup"
+	"github.com/dbaggott/crook/core/writer"
 	herdrmod "github.com/dbaggott/crook/surfaces/herdr-mod"
 )
 
@@ -48,7 +50,8 @@ const usage = `usage:
   crook ls [--json]
   crook act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]...
   crook serve
-  crook setup [--layout <name>] [--dev <dir>] [--serve]
+  crook setup [--layout <name>] [--dev <dir>] [--serve] [--hooks | --no-hooks]
+  crook hook <harness>
   crook notify post --group <group> --title <title> --message <message> [--execute <command>]
   crook notify remove <group>
   crook notify list
@@ -86,6 +89,12 @@ func run(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.
 		return serveCards(ctx, in, args[1:], stderr)
 	case "setup":
 		return setUp(ctx, args[1:], stdout, stderr)
+	case "hook":
+		writer.Main(ctx, writer.Env{
+			In: os.Stdin, Out: stdout, Err: stderr,
+			Herdr: herdr.Client{Runner: herdr.ExecRunner{}}, Group: writer.HarnessGroup(), Now: time.Now,
+		}, args[1:])
+		return 0
 	case "notify":
 		exe, err := os.Executable()
 		if err != nil {
@@ -237,8 +246,17 @@ func setUp(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&opts.Layout, "layout", setup.DefaultLayout, "the Herdr layout to dock the mod in")
 	fs.StringVar(&opts.Dev, "dev", "", "link the mod of the crook source tree `dir` in place of this build's, for development")
 	fs.BoolVar(&opts.Serve, "serve", false, "set up the server for a phone, published on the tailnet")
+	hooks := fs.Bool("hooks", false, "install crook's hooks in the agent harnesses here, whatever was answered before")
+	noHooks := fs.Bool("no-hooks", false, "take crook's hooks out of the agent harnesses here")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return 2
+	}
+	if *hooks && *noHooks {
+		fmt.Fprintln(stderr, "crook setup: give --hooks or --no-hooks, not both")
+		return 2
+	}
+	if *hooks || *noHooks {
+		opts.Hooks = hooks
 	}
 	failed := func(err error) int {
 		fmt.Fprintf(stderr, "crook setup: %v\n", err)

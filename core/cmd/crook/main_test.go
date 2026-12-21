@@ -164,9 +164,19 @@ func TestActStalePrintsStale(t *testing.T) {
 }
 
 func TestUsage(t *testing.T) {
-	for _, args := range [][]string{{}, {"nope"}, {"act", "t1:4242:w4:m"}, {"act", "t1:4242:w4:m", "reply", "extra"}, {"ls", "x"}, {"act", "a", "b", "--for", "1h"}, {"act", "a", "b", "--answer", "no key"}, {"act", "a", "b", "--choose", "no key"}, {"serve", "x"}, {"version", "x"}, {"setup", "x"}, {"setup", "--bogus"}} {
+	for _, args := range [][]string{{}, {"nope"}, {"act", "t1:4242:w4:m"}, {"act", "t1:4242:w4:m", "reply", "extra"}, {"ls", "x"}, {"act", "a", "b", "--for", "1h"}, {"act", "a", "b", "--answer", "no key"}, {"act", "a", "b", "--choose", "no key"}, {"serve", "x"}, {"version", "x"}, {"setup", "x"}, {"setup", "--bogus"}, {"setup", "--hooks", "--no-hooks"}} {
 		if code, _, _ := runCmd(t, &stubHC{}, args...); code != 2 {
 			t.Errorf("%q: exit %d, want 2", args, code)
+		}
+	}
+}
+
+// A harness takes a hook's exit 2 as a refusal of the prompt or of the turn's
+// end.
+func TestHookExitsZeroWhateverItIsGiven(t *testing.T) {
+	for _, args := range [][]string{{"hook"}, {"hook", "nope"}, {"hook", "claude"}, {"hook", "claude", "x"}, {"hook", "--bogus"}} {
+		if code, out, _ := runCmd(t, &stubHC{}, args...); code != 0 || out != "" {
+			t.Errorf("%q: exit %d, printed %q", args, code, out)
 		}
 	}
 }

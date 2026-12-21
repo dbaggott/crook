@@ -1,0 +1,14 @@
+{
+  "version": 4,
+  "writer": "crook",
+  "time": 1766246400000,
+  "pid": 4242,
+  "turn": 1,
+  "ended": true,
+  "asks": [
+    {
+      "kind": "limited",
+      "text": "You've hit your limit · resets 3pm (America/Los_Angeles)"
+    }
+  ]
+}

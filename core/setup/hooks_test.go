@@ -1,0 +1,346 @@
+package setup
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/dbaggott/crook/core/writer"
+)
+
+// newHooksFixture is a machine with every harness on its PATH, and the files
+// their hooks go in.
+func newHooksFixture(t *testing.T) (f *fixture, files map[string]string) {
+	t.Helper()
+	f = newFixture(t)
+	for _, h := range writer.Harnesses {
+		f.tool(h.Name)
+	}
+	return f, map[string]string{
+		"claude": filepath.Join(f.env.Home, ".claude", "settings.json"),
+		"codex":  filepath.Join(f.env.Home, ".codex", "hooks.json"),
+		"agy":    filepath.Join(f.env.Home, ".gemini", "config", "hooks.json"),
+	}
+}
+
+// answers has setup ask, and records the questions.
+func (f *fixture) answers(yes bool) *[]string {
+	asked := &[]string{}
+	f.env.Ask = func(q string) bool {
+		*asked = append(*asked, q)
+		return yes
+	}
+	return asked
+}
+
+// runWith is one run with --hooks or --no-hooks, and leaves neither.
+func (f *fixture) runWith(hooks bool) {
+	f.t.Helper()
+	f.opts.Hooks = &hooks
+	if code := f.run(); code != 0 {
+		f.t.Fatalf("exit %d: %s", code, f.err.String())
+	}
+	f.opts.Hooks = nil
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+func wantJSON(t *testing.T, got, want string) {
+	t.Helper()
+	var g, w any
+	if err := json.Unmarshal([]byte(got), &g); err != nil {
+		t.Fatalf("%v: %s", err, got)
+	}
+	if err := json.Unmarshal([]byte(want), &w); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(g, w) {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
+const claudeHooks = `{"hooks": {
+  "SessionStart": [{"hooks": [{"type": "command", "command": "crook hook claude || true", "timeout": 10}]}],
+  "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "crook hook claude || true", "timeout": 10}]}],
+  "Stop": [{"hooks": [{"type": "command", "command": "crook hook claude || true", "timeout": 10}]}],
+  "StopFailure": [{"hooks": [{"type": "command", "command": "crook hook claude || true", "timeout": 10}]}],
+  "PreToolUse": [{"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "crook hook claude || true", "timeout": 10}]}]
+}}`
+
+func TestYesInstallsEachHarnessesHooksAndIsNotAskedAgain(t *testing.T) {
+	f, files := newHooksFixture(t)
+	asked := f.answers(true)
+	if code := f.run(); code != 0 {
+		t.Fatalf("exit %d: %s", code, f.err.String())
+	}
+	if len(*asked) != 1 || !strings.Contains((*asked)[0], "Claude Code, Codex, Antigravity CLI") {
+		t.Errorf("asked %q", *asked)
+	}
+	wantJSON(t, f.read(files["claude"]), claudeHooks)
+	wantJSON(t, f.read(files["codex"]), `{"hooks": {
+	  "SessionStart": [{"hooks": [{"type": "command", "command": "crook hook codex || true", "timeout": 10}]}],
+	  "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "crook hook codex || true", "timeout": 10}]}],
+	  "Stop": [{"hooks": [{"type": "command", "command": "crook hook codex || true", "timeout": 10}]}]
+	}}`)
+	wantJSON(t, f.read(files["agy"]), `{"crook": {
+	  "SessionStart": [{"type": "command", "command": "crook hook agy || true", "timeout": 10}],
+	  "PreInvocation": [{"type": "command", "command": "crook hook agy || true", "timeout": 10}],
+	  "Stop": [{"type": "command", "command": "crook hook agy || true", "timeout": 10}]
+	}}`)
+	f.wantStdout(t, "/hooks")
+
+	before := map[string]string{}
+	for name, file := range files {
+		before[name] = f.read(file)
+		// A write would fail.
+		os.Chmod(file, 0o444)
+	}
+	if code := f.run(); code != 0 {
+		t.Fatalf("exit %d: %s", code, f.err.String())
+	}
+	if len(*asked) != 1 {
+		t.Errorf("asked again: %q", *asked)
+	}
+	for name, file := range files {
+		if f.read(file) != before[name] {
+			t.Errorf("a second run changed %s", file)
+		}
+	}
+}
+
+func TestNoInstallsNothingAndIsNotAskedAgain(t *testing.T) {
+	f, files := newHooksFixture(t)
+	asked := f.answers(false)
+	for range 2 {
+		if code := f.run(); code != 0 {
+			t.Fatalf("exit %d: %s", code, f.err.String())
+		}
+		f.wantStdout(t, "crook setup --hooks")
+	}
+	if len(*asked) != 1 {
+		t.Errorf("asked %q, want one question", *asked)
+	}
+	for _, file := range files {
+		if exists(file) {
+			t.Errorf("wrote %s", file)
+		}
+	}
+	f.runWith(true)
+	wantJSON(t, f.read(files["claude"]), claudeHooks)
+	f.run()
+	if len(*asked) != 1 {
+		t.Errorf("asked again after --hooks: %q", *asked)
+	}
+}
+
+func TestWhereSetupCannotAskItInstallsNothing(t *testing.T) {
+	f, files := newHooksFixture(t)
+	if code := f.run(); code != 0 {
+		t.Fatalf("exit %d: %s", code, f.err.String())
+	}
+	f.wantStdout(t, "crook setup --hooks")
+	for _, file := range files {
+		if exists(file) {
+			t.Errorf("wrote %s", file)
+		}
+	}
+	if exists(f.config()) {
+		t.Errorf("recorded an answer: %s", f.read(f.config()))
+	}
+}
+
+func TestTheAnswerKeepsTheRestOfTheConfig(t *testing.T) {
+	f, _ := newHooksFixture(t)
+	f.write(f.config(), `{"server": {"login": "me@example.com", "host": "mac"}, "other": 1}`)
+	f.runWith(true)
+	wantJSON(t, f.read(f.config()), `{"server": {"login": "me@example.com", "host": "mac"}, "other": 1, "hooks": true}`)
+	f.runWith(false)
+	wantJSON(t, f.read(f.config()), `{"server": {"login": "me@example.com", "host": "mac"}, "other": 1, "hooks": false}`)
+}
+
+func TestAConfigThatCannotBeReadLeavesTheHooks(t *testing.T) {
+	f, files := newHooksFixture(t)
+	f.answers(true)
+	f.write(f.config(), `{`)
+	if code := f.run(); code != 1 {
+		t.Errorf("exit %d, want 1", code)
+	}
+	f.wantStderr(t, "config could not be read")
+	if exists(files["claude"]) || f.read(f.config()) != "{" {
+		t.Error("changed a file")
+	}
+}
+
+// Files with other hooks and settings, as an operator has them.
+var others = map[string]string{
+	"claude": `{
+  "model": "opus",
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "say done 2>&1 && true"
+          }
+        ]
+      }
+    ],
+    "Notification": []
+  },
+  "env": {
+    "A": "<b>"
+  }
+}
+`,
+	"codex": `{
+  "description": "mine",
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "say done 2>&1 && true"
+          }
+        ]
+      }
+    ]
+  }
+}
+`,
+	"agy": `{
+  "mine": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "say done 2>&1 && true"
+      }
+    ]
+  }
+}
+`,
+}
+
+func TestOtherHooksAndSettingsStayAsTheyWere(t *testing.T) {
+	f, files := newHooksFixture(t)
+	for name, file := range files {
+		f.write(file, others[name])
+	}
+	f.runWith(true)
+	for name, file := range files {
+		got := f.read(file)
+		if !strings.Contains(got, "crook hook "+name) || !strings.Contains(got, `say done 2>&1 && true`) {
+			t.Errorf("%s has\n%s", file, got)
+		}
+	}
+	if got := f.read(files["claude"]); strings.Index(got, `"model"`) > strings.Index(got, `"hooks"`) || !strings.Contains(got, `"<b>"`) {
+		t.Errorf("the settings moved:\n%s", got)
+	}
+	f.runWith(false)
+	for name, file := range files {
+		if got := f.read(file); got != others[name] {
+			t.Errorf("%s has\n%s\nwant it as it was", file, got)
+		}
+	}
+}
+
+func TestNoHooksLeavesNoFileOfItsOwnMaking(t *testing.T) {
+	f, files := newHooksFixture(t)
+	f.runWith(false)
+	for _, file := range files {
+		if exists(file) {
+			t.Errorf("wrote %s", file)
+		}
+	}
+}
+
+// Codex keeps the operator's trust in a hook by its place in its list.
+func TestAnOlderEntryIsUpdatedInItsPlace(t *testing.T) {
+	f, files := newHooksFixture(t)
+	f.write(files["codex"], `{"hooks": {
+	  "Stop": [
+	    {"hooks": [{"type": "command", "command": "/old/bin/crook hook codex"}]},
+	    {"hooks": [{"type": "command", "command": "mine"}]},
+	    {"hooks": [{"type": "command", "command": "crook hook codex", "timeout": 5}]}
+	  ],
+	  "SessionEnd": [{"hooks": [{"type": "command", "command": "crook hook codex"}]}]
+	}}`)
+	f.runWith(true)
+	const own = `{"hooks": [{"type": "command", "command": "crook hook codex || true", "timeout": 10}]}`
+	wantJSON(t, f.read(files["codex"]), `{"hooks": {
+	  "Stop": [`+own+`, {"hooks": [{"type": "command", "command": "mine"}]}],
+	  "SessionStart": [`+own+`], "UserPromptSubmit": [`+own+`]
+	}}`)
+}
+
+func TestAHookPutInCrooksGroupStays(t *testing.T) {
+	f, files := newHooksFixture(t)
+	f.runWith(true)
+	mixed := strings.Replace(f.read(files["claude"]), `"Stop": [
+      {
+        "hooks": [`, `"Stop": [
+      {
+        "hooks": [{"type": "command", "command": "mine"},`, 1)
+	f.write(files["claude"], mixed)
+	f.runWith(false)
+	wantJSON(t, f.read(files["claude"]), `{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "mine"}]}]}}`)
+}
+
+func TestAHooksFileThatCannotBeReadIsATODOAndIsKept(t *testing.T) {
+	for _, text := range []string{`{`, `[]`, `{"hooks": []}`, `{"hooks": {"Stop": {}}}`, `{} {}`} {
+		f, files := newHooksFixture(t)
+		f.write(files["claude"], text)
+		yes := true
+		f.opts.Hooks = &yes
+		if code := f.run(); code != 1 {
+			t.Errorf("%s: exit %d, want 1", text, code)
+		}
+		f.wantStderr(t, files["claude"])
+		if got := f.read(files["claude"]); got != text {
+			t.Errorf("%s became %s", text, got)
+		}
+		if !exists(files["codex"]) {
+			t.Error("Codex's hooks were not installed")
+		}
+	}
+}
+
+func TestOnlyTheHarnessesHereGetHooks(t *testing.T) {
+	f := newFixture(t)
+	asked := f.answers(true)
+	f.run()
+	if len(*asked) != 0 {
+		t.Errorf("with no harness, asked %q", *asked)
+	}
+	// One not on the PATH that has run here counts, wherever its folder is.
+	dir := filepath.Join(t.TempDir(), "codex")
+	os.Mkdir(dir, 0o755)
+	f.vars["CODEX_HOME"] = dir
+	f.run()
+	if len(*asked) != 1 || strings.Contains((*asked)[0], "Claude") {
+		t.Errorf("asked %q", *asked)
+	}
+	if !exists(filepath.Join(dir, "hooks.json")) || exists(filepath.Join(f.env.Home, ".claude")) {
+		t.Error("want Codex's hooks alone")
+	}
+}
+
+func TestEveryHarnessHasAPlaceForItsHooks(t *testing.T) {
+	f := newFixture(t)
+	for _, h := range (&run{Env: f.env}).hookHosts() {
+		if h.title == "" || h.file == "" || h.key == "" || h.home == "" {
+			t.Errorf("%s has %+v", h.Name, h)
+		}
+		if h.flat && slices.ContainsFunc(h.Hooks, func(k writer.Hook) bool { return k.Tool != "" }) {
+			t.Errorf("%s lists a tool's hook, which its flat lists cannot hold", h.Name)
+		}
+	}
+}

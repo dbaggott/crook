@@ -1,8 +1,9 @@
 // Package setup installs crook on this machine: it checks that the core is on
 // the login shell's PATH, writes out the mod this build carries, links it into
-// Herdr's mods folder, docks it and sets up banners, and sets up the server
-// for a phone, or restarts the one set up before. Every step is safe to
-// repeat, so it is run again after each upgrade.
+// Herdr's mods folder, docks it and sets up banners, sets up the server for a
+// phone, or restarts the one set up before, and installs crook's hooks in the
+// agent harnesses here. Every step is safe to repeat, so it is run again after
+// each upgrade.
 package setup
 
 import (
@@ -31,6 +32,9 @@ type Options struct {
 	// Tailscale login as the operator's, runs `crook serve` as a service and
 	// publishes it on the tailnet.
 	Serve bool
+	// Hooks, when set, is whether to have crook's hooks in the agent harnesses
+	// here, whatever was answered before.
+	Hooks *bool
 }
 
 // Env is the machine setup works on, passed in so a test can give it a
@@ -182,6 +186,7 @@ func (s *run) setUp(ctx context.Context) {
 	s.checkCore()
 	s.setUpHerdr(ctx)
 	s.setUpServer(ctx)
+	s.setUpHooks()
 }
 
 // setUpHerdr installs the mod, docks it and sets up its banners, where
@@ -250,6 +255,9 @@ func (s *run) rerun() string {
 	}
 	if s.opts.Serve {
 		cmd += " --serve"
+	}
+	if s.opts.Hooks != nil {
+		cmd += map[bool]string{true: " --hooks", false: " --no-hooks"}[*s.opts.Hooks]
 	}
 	return cmd
 }
