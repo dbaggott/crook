@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 6.0.0 — 2026-12-22
+
+- A Claude Code prompt with a question that takes several answers is one card, also when that is its only question: choose any of the options, write your own beside them, and one Send fills in the whole prompt. Cards for Claude Code's questions also show each option's description beneath it, in the Herdr mod and in the app, and a single question's text no longer breaks its lines where the terminal does. The protocol's version is now 6 and the `crook` label's is 7, so update crook on every machine, update the Android app, and restart your agents: until then, a card or the app says which side to update.
+
 ## 5.0.0 — 2026-12-22
 
 - Merge uses the method the agent asks for, as in `gh pr merge --rebase` or "rebase and merge", and otherwise your own on GitHub for that repository: the one you last used there, or else its default. The card's command shows the method, and pressing Merge uses that one. A method the agent names that the repository or the base branch's rules do not allow merges nothing, and the card says so. A merge ask that names no method gets its Merge button once crook has read the pull request, so a notification sent before that has none. The `crook` label's version is now 6, so update crook on every machine and restart your agents: until then, a card whose agent writes the other version says which side to update.
