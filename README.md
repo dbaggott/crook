@@ -285,7 +285,8 @@ which setup names rather than runs:
   `tailscale serve`, which Tailscale otherwise lets only root do.
 
 A Linux server does not report whether you are at the machine, so using it
-does not keep the phone quiet ([Notifications](#notifications)).
+does not keep the phone quiet, though its cards carry what its peers report
+([Notifications](#notifications)).
 
 To remove it, run `crook setup --no-phone`.
 
@@ -526,9 +527,17 @@ doesn't count as leaving: choose a shorter "Away after" to hear cards sooner.
 A Mac that sleeps without locking first can keep the phone quiet for up to 30
 minutes, and so can a phone that Android holds in Doze, which can put off the
 Mac's word that you left. The Machines tab shows which
-machine says you're at it, and until when. Only a Mac reports, only with a
-Firebase key, and only while its server runs, so a laptop with no agents
-needs `crook serve` for this.
+machine says you're at it, and until when. Only a Mac reports, and only while
+its server runs, so a laptop with no agents needs `crook serve` for this.
+
+For a card from one machine to stay quiet while you are at another, introduce
+the two to each other once: run `crook peer invite` on one, and `crook peer
+add` with what it printed on the other, within 10 minutes. Each then sends
+the other whether you are at it, and every card carries what its machine
+heard, so the phone needs no word from the Mac you are at, which then needs
+no Firebase key. `crook peer ls` lists a machine's peers, and `crook peer
+remove` removes one, on that machine only. A peer the app has no machine for
+shows on the Machines tab under the machine whose card said you are at it.
 
 Very little is stored, so a notification is now and then wrong: after a server
 restarts, one you swiped away comes back once, and a late message can leave the
