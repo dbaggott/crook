@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 6.2.0 — 2026-12-22
+
+- Close terminal, in the Herdr mod and the Android app, no longer asks you to confirm: hold the button down until it fills up, and the terminal closes. Letting go early or sliding off the button closes nothing. With TalkBack or a keyboard, the app still asks.
+
 ## 6.1.1 — 2026-12-22
 
 - In the Herdr mod, Merge says what came of it as soon as GitHub answers, instead of after the agent has been told, which waits while the agent's terminal holds an unfinished draft. A merge that worked no longer shows as `crook took longer than 30 s and was stopped`. If the agent could not be told, the card comes back and says so.
