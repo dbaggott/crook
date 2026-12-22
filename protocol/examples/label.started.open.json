@@ -1,0 +1,15 @@
+{
+  "version": 5,
+  "writer": "crook",
+  "time": 1766246400000,
+  "pid": 48810,
+  "turn": 11,
+  "ended": false,
+  "asks": [],
+  "open": {
+    "request": 9,
+    "asks": [
+      { "kind": "question", "text": "Keep the old flag?", "options": ["Keep it", "Drop it"], "id": "old-flag" }
+    ]
+  }
+}

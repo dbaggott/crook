@@ -13,6 +13,7 @@ import (
 	"io"
 	"slices"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -138,7 +139,8 @@ func write(ctx context.Context, env Env, group int, e event) error {
 	if err != nil || !ok {
 		return err
 	}
-	value, err := encode(next(current(t.Labels[inbox.LabelKey]), e, group, env.Now()))
+	said := spoken{hidden: t.Labels[inbox.HiddenKey], refused: t.Labels[inbox.RefusedKey]}
+	value, err := encode(next(current(t.Labels[inbox.LabelKey]), e, group, env.Now(), said))
 	if err != nil {
 		return err
 	}
@@ -184,9 +186,14 @@ func current(value string) inbox.Label {
 	return l
 }
 
+// spoken is what the operator's presses left on the agent's terminal: the
+// dismissed card, as inbox.HiddenKey holds it, and the turn's card a press was
+// refused on, as inbox.RefusedKey does.
+type spoken struct{ hidden, refused string }
+
 // next is the label that follows last at e, for the agent whose process is
-// pid.
-func next(last inbox.Label, e event, pid int, now time.Time) inbox.Label {
+// pid, with said on its terminal.
+func next(last inbox.Label, e event, pid int, now time.Time, said spoken) inbox.Label {
 	own := last.Pid == pid
 	l := inbox.Label{
 		Version: inbox.LabelVersion, Writer: name, Time: now.UnixMilli(), Pid: pid,
@@ -195,18 +202,68 @@ func next(last inbox.Label, e event, pid int, now time.Time) inbox.Label {
 	switch e.moment {
 	case sessionStarted:
 		l.Ended = true
+	case turnStarted:
+		if e.byAgent && own {
+			l.Open = unanswered(last)
+		}
 	case turnEnded:
+		var open *inbox.Open
 		if own && !last.Ended {
-			l.Turn = last.Turn
+			l.Turn, open = last.Turn, last.Open
 		}
 		l.Ended, l.Asks = true, append(l.Asks, e.asks...)
+		// Without a request, a label's asks are its own turn's.
+		if open != nil && len(l.Asks) > 0 && repeats(open.Asks, l.Asks) && !said.answered(open.Request, l.Asks, pid) {
+			l.Request = &open.Request
+		}
 	case promptShown:
+		// The turn goes on only once the operator has dealt with the prompt.
 		if own {
-			l.Turn, l.Ended, l.Asks = last.Turn, last.Ended, last.Asks
+			l.Turn, l.Ended, l.Asks, l.Request = last.Turn, last.Ended, last.Asks, last.Request
 		}
 		l.Prompt = e.prompt
 	}
 	return l
+}
+
+// unanswered is what last, the agent's own label, leaves the operator owing
+// as a turn that the agent's own work started begins: the asks of the turn
+// that ended, or what the turn that runs carries, if any.
+func unanswered(last inbox.Label) *inbox.Open {
+	switch {
+	case last.Ended && len(last.Asks) > 0:
+		return &inbox.Open{Request: last.RequestTurn(), Asks: last.Asks}
+	case !last.Ended:
+		return last.Open
+	}
+	return nil
+}
+
+// answered reports whether a press of the operator's on the agent whose
+// process is pid makes asks, which repeat those of request, a new request: a
+// press refused on a card of the request or a later one, or a dismissal of the
+// request that asks would not keep hidden, since they say something else.
+func (s spoken) answered(request uint64, asks []inbox.LabelAsk, pid int) bool {
+	if _, p, turn, _, err := inbox.ParseItemID(s.refused); err == nil && p == pid {
+		if n, ok := writerTurn(turn); ok && n >= request {
+			return true
+		}
+	}
+	_, p, turn, dismissed, err := inbox.ParseItemID(s.hidden)
+	if err != nil || p != pid || turn != inbox.WriterTurn(request) {
+		return false
+	}
+	return dismissed != inbox.AsksDigest(asks)
+}
+
+// writerTurn is the number of a writer's turn key, w and a number.
+func writerTurn(key string) (uint64, bool) {
+	digits, ok := strings.CutPrefix(key, "w")
+	if !ok {
+		return 0, false
+	}
+	n, err := strconv.ParseUint(digits, 10, 64)
+	return n, err == nil
 }
 
 // encode is l as the label's value, once crook itself can read it.

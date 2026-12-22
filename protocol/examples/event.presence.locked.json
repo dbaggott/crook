@@ -1,1 +1,1 @@
-{ "protocolVersion": 4, "machine": "enoki.tail1234.ts.net", "observedAtMs": 1800000020000, "kind": "presence", "present": false, "lastInputAtMs": 1800000019000, "locked": true }
+{ "protocolVersion": 5, "machine": "enoki.tail1234.ts.net", "observedAtMs": 1800000020000, "kind": "presence", "present": false, "lastInputAtMs": 1800000019000, "locked": true }

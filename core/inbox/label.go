@@ -56,6 +56,8 @@ func ParseLabel(value string) (Label, error) {
 		Ended   json.RawMessage `json:"ended"`
 		Asks    []wireAsk       `json:"asks"`
 		Prompt  json.RawMessage `json:"prompt"`
+		Request json.RawMessage `json:"request"`
+		Open    json.RawMessage `json:"open"`
 	}
 	if err := decode(value, &wire); err != nil {
 		return l, err
@@ -71,12 +73,9 @@ func ParseLabel(value string) (Label, error) {
 	if !written.IsInt() || written.Sign() <= 0 || written.Cmp(big.NewRat(maxTime, 1)) > 0 {
 		return l, fmt.Errorf("time %s is not an integer from 1 to %d", wire.Time, maxTime)
 	}
-	turn, err := number("turn", wire.Turn)
+	turn, err := turnNumber("turn", wire.Turn)
 	if err != nil {
 		return l, err
-	}
-	if !turn.IsInt() || turn.Sign() < 0 || turn.Cmp(big.NewRat(MaxTurn, 1)) > 0 {
-		return l, fmt.Errorf("turn %s is not an integer from 0 to %d", wire.Turn, MaxTurn)
 	}
 	if wire.Ended == nil {
 		return l, errors.New("ended is missing")
@@ -85,44 +84,35 @@ func ParseLabel(value string) (Label, error) {
 	if err := json.Unmarshal(wire.Ended, &ended); err != nil || string(wire.Ended) == "null" {
 		return l, fmt.Errorf("ended %s is not true or false", wire.Ended)
 	}
-	l = Label{Version: LabelVersion, Writer: wire.Writer, Time: written.Num().Int64(), Pid: pid, Turn: turn.Num().Uint64(), Ended: ended}
+	l = Label{Version: LabelVersion, Writer: wire.Writer, Time: written.Num().Int64(), Pid: pid, Turn: turn, Ended: ended}
 	if l.Writer == "" {
 		return l, errors.New("writer is empty")
 	}
 	if wire.Asks == nil {
 		return l, errors.New("asks is missing")
 	}
-	l.Asks = make([]LabelAsk, len(wire.Asks))
-	for i, w := range wire.Asks {
-		a := w.LabelAsk
-		if w.ID != nil {
-			if err := json.Unmarshal(w.ID, &a.ID); err != nil || string(w.ID) == "null" {
-				return l, fmt.Errorf("asks[%d]: id %s is not a string", i, w.ID)
-			}
-			if !labelID.MatchString(a.ID) {
-				return l, fmt.Errorf("asks[%d]: id %q does not match %s", i, a.ID, labelID)
-			}
+	if l.Asks, err = parseAsks("asks", wire.Asks); err != nil {
+		return l, err
+	}
+	if wire.Request != nil {
+		if !l.Ended || len(l.Asks) == 0 {
+			return l, errors.New("request is on a label that is not ended with asks")
 		}
-		if w.Head != nil {
-			if err := json.Unmarshal(w.Head, &a.Head); err != nil || string(w.Head) == "null" {
-				return l, fmt.Errorf("asks[%d]: head %s is not a string", i, w.Head)
-			}
-			if !headSHA.MatchString(a.Head) {
-				return l, fmt.Errorf("asks[%d]: head %q does not match %s", i, a.Head, headSHA)
-			}
+		request, err := turnNumber("request", wire.Request)
+		if err != nil {
+			return l, err
 		}
-		l.Asks[i] = a
-		switch a.Kind {
-		case KindQuestion, KindCheck, KindMerge, KindDone, KindLimited:
-		default:
-			return l, fmt.Errorf("asks[%d]: kind %q is not question, check, merge, done or limited", i, a.Kind)
+		l.Request = &request
+	}
+	if wire.Open != nil {
+		if l.Ended {
+			return l, errors.New("open is on an ended label")
 		}
-		if a.Text == "" {
-			return l, fmt.Errorf("asks[%d]: text is empty", i)
+		open, err := parseOpen(wire.Open)
+		if err != nil {
+			return l, fmt.Errorf("open: %w", err)
 		}
-		if a.Subject != "" && !subjectURL.MatchString(a.Subject) {
-			return l, fmt.Errorf("asks[%d]: subject %q is not an http(s) URL", i, a.Subject)
-		}
+		l.Open = &open
 	}
 	if wire.Prompt != nil {
 		p, err := parsePrompt(wire.Prompt)
@@ -132,6 +122,82 @@ func ParseLabel(value string) (Label, error) {
 		l.Prompt = &p
 	}
 	return l, nil
+}
+
+// turnNumber reads a turn number, as turn and request hold one.
+func turnNumber(field string, raw json.RawMessage) (uint64, error) {
+	n, err := number(field, raw)
+	if err != nil {
+		return 0, err
+	}
+	if !n.IsInt() || n.Sign() < 0 || n.Cmp(big.NewRat(MaxTurn, 1)) > 0 {
+		return 0, fmt.Errorf("%s %s is not an integer from 0 to %d", field, raw, MaxTurn)
+	}
+	return n.Num().Uint64(), nil
+}
+
+// parseAsks validates the asks of field, the label's or its open's.
+func parseAsks(field string, wire []wireAsk) ([]LabelAsk, error) {
+	asks := make([]LabelAsk, len(wire))
+	for i, w := range wire {
+		a := w.LabelAsk
+		if w.ID != nil {
+			if err := json.Unmarshal(w.ID, &a.ID); err != nil || string(w.ID) == "null" {
+				return nil, fmt.Errorf("%s[%d]: id %s is not a string", field, i, w.ID)
+			}
+			if !labelID.MatchString(a.ID) {
+				return nil, fmt.Errorf("%s[%d]: id %q does not match %s", field, i, a.ID, labelID)
+			}
+		}
+		if w.Head != nil {
+			if err := json.Unmarshal(w.Head, &a.Head); err != nil || string(w.Head) == "null" {
+				return nil, fmt.Errorf("%s[%d]: head %s is not a string", field, i, w.Head)
+			}
+			if !headSHA.MatchString(a.Head) {
+				return nil, fmt.Errorf("%s[%d]: head %q does not match %s", field, i, a.Head, headSHA)
+			}
+		}
+		asks[i] = a
+		switch a.Kind {
+		case KindQuestion, KindCheck, KindMerge, KindDone, KindLimited:
+		default:
+			return nil, fmt.Errorf("%s[%d]: kind %q is not question, check, merge, done or limited", field, i, a.Kind)
+		}
+		if a.Text == "" {
+			return nil, fmt.Errorf("%s[%d]: text is empty", field, i)
+		}
+		if a.Subject != "" && !subjectURL.MatchString(a.Subject) {
+			return nil, fmt.Errorf("%s[%d]: subject %q is not an http(s) URL", field, i, a.Subject)
+		}
+	}
+	return asks, nil
+}
+
+// parseOpen decodes and validates a started label's open.
+func parseOpen(raw json.RawMessage) (Open, error) {
+	var wire struct {
+		Request json.RawMessage `json:"request"`
+		Asks    []wireAsk       `json:"asks"`
+	}
+	var o Open
+	if string(raw) == "null" {
+		return o, errors.New("is null")
+	}
+	if err := decode(string(raw), &wire); err != nil {
+		return o, err
+	}
+	request, err := turnNumber("request", wire.Request)
+	if err != nil {
+		return o, err
+	}
+	if len(wire.Asks) == 0 {
+		return o, errors.New("asks is missing or empty")
+	}
+	asks, err := parseAsks("asks", wire.Asks)
+	if err != nil {
+		return o, err
+	}
+	return Open{Request: request, Asks: asks}, nil
 }
 
 // parsePrompt decodes and validates a label's prompt.

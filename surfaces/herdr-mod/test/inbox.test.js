@@ -82,8 +82,8 @@ test("the same terminal id on two machines is two agents", () => {
 });
 
 test("a list of another protocol version says which side to update", () => {
-  assert.throws(() => parseItemList(JSON.stringify({ protocolVersion: 3, items: [] })), /older than this mod. Upgrade crook there with brew or the curl installer/);
-  assert.throws(() => parseItemList(JSON.stringify({ protocolVersion: 5, items: [] })), /newer than this mod. Upgrade crook on this computer .* then run crook setup/);
+  assert.throws(() => parseItemList(JSON.stringify({ protocolVersion: 4, items: [] })), /older than this mod. Upgrade crook there with brew or the curl installer/);
+  assert.throws(() => parseItemList(JSON.stringify({ protocolVersion: 6, items: [] })), /newer than this mod. Upgrade crook on this computer .* then run crook setup/);
   assert.throws(() => parseItemList("{}"), /not an item list/);
   assert.throws(() => parseItemList("not json"));
 });
@@ -826,7 +826,7 @@ test("the empty inbox says how many machines did not answer, as the Android app 
 
 test("a list names the crook that sent it", () => {
   assert.equal(parseItemList(read("item-list.json")).crookVersion, "3.0.0");
-  assert.equal(parseItemList(JSON.stringify({ protocolVersion: 4, items: [] })).crookVersion, null);
+  assert.equal(parseItemList(JSON.stringify({ protocolVersion: 5, items: [] })).crookVersion, null);
 });
 
 test("a card's info reads when the agent reported, the crook that listed it, its pid and turn, and shows the label laid out and the card without the report", () => {
@@ -843,10 +843,10 @@ test("a card's info reads when the agent reported, the crook that listed it, its
 
 test("a card's info says when the label is another agent's, refused, or missing, and is null from a crook that sends no report", () => {
   const item = (report, message) => ({ id: "t1:7:3:stopped-1", agent: { status: "done", pid: 7, turn: 3, message }, asks: [], report });
-  const other = debugInfo(item({ raw: '{"version":4,"writer":"w","time":1,"pid":8,"turn":2,"ended":false,"asks":[]}', state: "otherAgent" }), {}, 1000);
+  const other = debugInfo(item({ raw: '{"version":5,"writer":"w","time":1,"pid":8,"turn":2,"ended":false,"asks":[]}', state: "otherAgent" }), {}, 1000);
   assert.ok(other.lines.includes("Reported by another agent, pid 8"));
   // A refused label is not another agent's, whatever pid it carries, or none.
-  for (const label of ['{"version":3,"writer":"w","pid":8,"turn":2,"ended":false,"asks":[]}', '{"version":4,"writer":"w","time":1,"turn":3,"ended":true,"asks":[]}']) {
+  for (const label of ['{"version":3,"writer":"w","pid":8,"turn":2,"ended":false,"asks":[]}', '{"version":5,"writer":"w","time":1,"turn":3,"ended":true,"asks":[]}']) {
     const lines = debugInfo(item({ raw: label, error: "e", state: "refused" }), {}, 2).lines;
     assert.deepEqual(lines.filter((l) => !l.startsWith("Agent reported")), ["Terminal pid 7, Herdr turn 3, done", "Report refused: e"]);
   }

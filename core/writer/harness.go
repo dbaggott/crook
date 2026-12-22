@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/dbaggott/crook/core/inbox"
 )
@@ -61,6 +62,9 @@ type event struct {
 	prompt *inbox.Prompt
 	// settle is whether Herdr may not know the agent's terminal yet.
 	settle bool
+	// byAgent marks a turn that the agent's own background work started, such
+	// as a task's notification, and not the operator.
+	byAgent bool
 	// instruct is whether the agent is to be told how to end a turn.
 	instruct bool
 }
@@ -98,6 +102,9 @@ type claudeInput struct {
 	// AgentID is a subagent's, and empty in the main session.
 	AgentID string `json:"agent_id"`
 	Source  string `json:"source"`
+	// Prompt is what started a turn: the operator's message, or what the
+	// harness sends in their place.
+	Prompt string `json:"prompt"`
 	// Message is the turn's final message, or at StopFailure the error as
 	// shown, whose kind Error is.
 	Message   string          `json:"last_assistant_message"`
@@ -108,6 +115,11 @@ type claudeInput struct {
 }
 
 const askTool = "AskUserQuestion"
+
+// taskNotification starts the prompt of a turn that Claude Code starts when a
+// background task the agent started ends. Its UserPromptSubmit hook runs for
+// it, and for a message the operator types while a turn runs.
+const taskNotification = "<task-notification>"
 
 var claudeCode = Harness{
 	Name: "claude",
@@ -125,7 +137,7 @@ var claudeCode = Harness{
 		case "SessionStart":
 			return sessionFrom(in.Source), nil
 		case "UserPromptSubmit":
-			return event{moment: turnStarted}, nil
+			return event{moment: turnStarted, byAgent: strings.HasPrefix(in.Prompt, taskNotification)}, nil
 		case "Stop":
 			return endedOn(in.Message), nil
 		case "StopFailure":

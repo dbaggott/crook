@@ -82,8 +82,11 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 		return Failed(err)
 	}
 	item, ok := in.TerminalItem(ctx, t)
-	if !ok || item.ID != p.ItemID || hidden(t, item) {
-		return stale()
+	if !ok || item.ID != p.ItemID {
+		return in.refuse(ctx, t, p, ok && hidden(t, item))
+	}
+	if hidden(t, item) {
+		return in.refuse(ctx, t, p, true)
 	}
 	if ask := item.ask(p.Ask); ask != nil && in.Merger != nil {
 		// Act reads no facts, so the recomputed ask lacks the Merge that
@@ -94,7 +97,7 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 	}
 	action := item.button(p.Ask, p.ActionID)
 	if action == nil {
-		return stale()
+		return in.refuse(ctx, t, p, false)
 	}
 	if action.Kind != ActionEffect {
 		return Failed(fmt.Errorf("%s is a navigate action, which the surface runs", action.ID))
@@ -104,7 +107,7 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 	}
 	for _, a := range p.Answers {
 		if item.ask(a.Ask) == nil {
-			return stale()
+			return in.refuse(ctx, t, p, false)
 		}
 	}
 	switch action.ID {
@@ -119,7 +122,7 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 			err = in.Herdr.Send(ctx, address, text)
 		}
 	case ActDismiss:
-		err = in.Herdr.Label(ctx, address, HiddenKey, item.ID)
+		err = in.Herdr.Label(ctx, address, HiddenKey, item.Dismissed())
 	case ActClose:
 		err = in.closeTerminal(ctx, address)
 	default:
@@ -280,6 +283,24 @@ func (in *Inbox) closeTerminal(ctx context.Context, address string) error {
 		return fmt.Errorf("the agent was ended, but its terminal was not removed: %w", err)
 	}
 	return nil
+}
+
+// refuse refuses press p as stale. On a turn's card, any press but Merge is the
+// operator's word on its request, which they think is now off their hands, so
+// it leaves the card's id in RefusedKey on t, for the writer to make what the
+// agent asks next a new request. A Dismiss on a terminal whose current card is
+// hidden leaves none: that dismissal already went through, and the next
+// identical repeat stays hidden.
+func (in *Inbox) refuse(ctx context.Context, t herdr.Terminal, p Press, currentHidden bool) ActResult {
+	_, _, _, key, _ := ParseItemID(p.ItemID)
+	if key != askCardKey || p.Merges() || p.ActionID == ActDismiss && currentHidden {
+		return stale()
+	}
+	result := stale()
+	if err := in.Herdr.Label(ctx, t.Address, RefusedKey, p.ItemID); err != nil {
+		result.Message += ", and the refused press could not be recorded on the agent's terminal: " + err.Error()
+	}
+	return result
 }
 
 func stale() ActResult {

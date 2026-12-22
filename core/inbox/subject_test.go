@@ -66,9 +66,13 @@ func subjectLabel(t *testing.T, turn uint64, subjects ...string) string {
 // ls reads each distinct claimed URL's facts once, all at the same time,
 // under one deadline, and none for an unclaimed URL or a hidden card.
 func TestItemsFetchFactsOncePerURL(t *testing.T) {
+	l, err := ParseLabel(subjectLabel(t, 4, "https://p/hidden"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	hidden := map[string]string{
 		LabelKey:  subjectLabel(t, 4, "https://p/hidden"),
-		HiddenKey: id("t2", "w4", askCardKey),
+		HiddenKey: RequestID("t2", agentPid, 4) + ":" + AsksDigest(l.Asks),
 	}
 	f := newFakeHC(
 		agent("t1", StateDone, 7, map[string]string{LabelKey: subjectLabel(t, 7, "https://p/a", "https://p/b", "https://other/c")}),

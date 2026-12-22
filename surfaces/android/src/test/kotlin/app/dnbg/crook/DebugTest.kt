@@ -13,7 +13,7 @@ class DebugTest {
     @Test
     fun `a card's info reads when the agent reported, the crook that listed it, its pid and turn, and shows the label laid out and the card without the report`() {
         val written = 1797768000000 // 2026-12-20 12:00:00 UTC
-        val label = """{"version":4,"writer":"crook","time":$written,"pid":7,"turn":9,"ended":true,"asks":[]}"""
+        val label = """{"version":5,"writer":"crook","time":$written,"pid":7,"turn":9,"ended":true,"asks":[]}"""
         val info = debugInfo(item(Report(label, state = "ended")), written + 30_000, "3.0.0", written + 5 * 60_000, ZoneOffset.UTC)!!
         assertEquals(
             listOf(
@@ -24,13 +24,13 @@ class DebugTest {
             ),
             info.lines,
         )
-        assertTrue(info.label!!.startsWith("{\n  \"version\": 4,"))
+        assertTrue(info.label!!.startsWith("{\n  \"version\": 5,"))
         assertEquals(item(null), wire.decodeFromString(Item.serializer(), info.card))
     }
 
     @Test
     fun `a card's info says when the label is another agent's, refused, or missing, and is null from a crook that sends no report`() {
-        val other = """{"version":4,"writer":"w","time":1,"pid":8,"turn":2,"ended":false,"asks":[]}"""
+        val other = """{"version":5,"writer":"w","time":1,"pid":8,"turn":2,"ended":false,"asks":[]}"""
         assertTrue("Reported by another agent, pid 8" in debugInfo(item(Report(other, state = "otherAgent")), null, null, 1000)!!.lines)
         // A refused label is not another agent's, whatever pid it carries.
         val refusedOther = """{"version":3,"writer":"w","pid":8,"turn":2,"ended":false,"asks":[]}"""

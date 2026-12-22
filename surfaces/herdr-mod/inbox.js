@@ -6,7 +6,7 @@
 // The protocol is protocol/; nothing here decides what an agent
 // needs.
 
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 // Herdr names a terminal on another machine `<machine>/<id>`; null is this
 // computer, which is how `exec`'s `on` names it too.

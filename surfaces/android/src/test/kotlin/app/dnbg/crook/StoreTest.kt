@@ -16,8 +16,8 @@ class StoreTest {
             """
             {"machines": [
               {"host": "enoki", "cards": "{\"version\": 1, \"items\": []}", "readAt": 1},
-              {"host": "cremini", "cards": "{\"protocolVersion\": 4, \"crookVersion\": \"dev\", \"items\": [{\"id\": \"t1\"}]}", "readAt": 1},
-              {"host": "morel", "cards": "{\"protocolVersion\": 4, \"crookVersion\": \"dev\", \"items\": []}", "readAt": 1}
+              {"host": "cremini", "cards": "{\"protocolVersion\": 5, \"crookVersion\": \"dev\", \"items\": [{\"id\": \"t1\"}]}", "readAt": 1},
+              {"host": "morel", "cards": "{\"protocolVersion\": 5, \"crookVersion\": \"dev\", \"items\": []}", "readAt": 1}
             ]}
             """,
         )

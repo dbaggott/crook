@@ -7,7 +7,7 @@
   "required": ["protocolVersion", "result", "id", "publicKey"],
   "additionalProperties": false,
   "properties": {
-    "protocolVersion": { "const": 4 },
+    "protocolVersion": { "const": 5 },
     "result": { "const": "ok" },
     "message": { "type": "string" },
     "id": {

@@ -1,5 +1,5 @@
 {
-  "protocolVersion": 4,
+  "protocolVersion": 5,
   "crookVersion": "3.0.0",
   "items": [
     {
@@ -74,7 +74,9 @@
         { "id": "jump", "label": "Jump", "kind": "navigate", "target": { "terminal": "t12" } },
         { "id": "dismiss", "label": "Dismiss", "kind": "effect" }
       ],
-      "source": "label"
+      "source": "label",
+      "request": "t12:48810:w7",
+      "digest": "5d1e7c42"
     }
   ]
 }
