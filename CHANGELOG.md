@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 5.0.0 — 2026-12-22
+
+- Merge uses the method the agent asks for, as in `gh pr merge --rebase` or "rebase and merge", and otherwise your own on GitHub for that repository: the one you last used there, or else its default. The card's command shows the method, and pressing Merge uses that one. A method the agent names that the repository or the base branch's rules do not allow merges nothing, and the card says so. A merge ask that names no method gets its Merge button once crook has read the pull request, so a notification sent before that has none. The `crook` label's version is now 6, so update crook on every machine and restart your agents: until then, a card whose agent writes the other version says which side to update.
+
 ## 4.3.0 — 2026-12-22
 
 - Merge now tells the agent, as a Reply does: once the merge has gone through, crook types what came of it into the agent's terminal, so any agent goes on by itself, and the card goes. A line at the top of the list says whether GitHub merged the pull request or only accepted the merge, as with auto-merge. If the agent could not be told, the card stays and says so.
