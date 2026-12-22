@@ -233,6 +233,7 @@ func TestComposeMethod(t *testing.T) {
 		noRebase   = `"rebaseMergeAllowed":true`
 		linearSet  = `[{"type":"deletion"},{"type":"required_linear_history"}]`
 		rebaseOnly = `[{"type":"pull_request","parameters":{"allowed_merge_methods":["rebase"]}}]`
+		queue      = `[{"type":"merge_queue","parameters":{"merge_method":"MERGE"}}]`
 		anyMethod  = `[{"type":"pull_request","parameters":{"required_approving_review_count":1}}]`
 		together   = `[{"type":"pull_request","parameters":{"allowed_merge_methods":["merge","rebase"]}},{"type":"required_linear_history"}]`
 	)
@@ -251,6 +252,8 @@ func TestComposeMethod(t *testing.T) {
 		{"named, with a pull request rule that limits none", repoJSON, anyMethod, "merge", "merge"},
 		{"named, forbidden by one rule of two", repoJSON, together, "merge", ""},
 		{"named, linear history leaves the others", repoWith(noRule, linearRule), linearSet, "rebase", "rebase"},
+		{"named, other than the merge queue's", repoJSON, queue, "rebase", ""},
+		{"the merge queue's, over the operator's own", repoJSON, queue, "", "merge"},
 		{"the operator's own", repoWith(own, ownRebase), "", "", "rebase"},
 		{"the operator's own, off in the repo", repoWith(own, ownRebase, noRebase, `"rebaseMergeAllowed":false`), "", "", "squash"},
 		{"the operator's own, forbidden by linear history", repoWith(own, ownMerge, noRule, linearRule), "", "", "squash"},
@@ -269,6 +272,15 @@ func TestComposeMethod(t *testing.T) {
 				t.Errorf("Compose = %+v, %v, want %+v", got, err, want)
 			}
 		})
+	}
+}
+
+// A repo whose plan has no rules has none to read.
+func TestComposePlanWithoutRules(t *testing.T) {
+	g := gh(pr("CLEAN"))
+	g.rulesErr = errors.New("gh api: exit status 1: gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)")
+	if got, err := (Merger{Runner: g}).Compose(t.Context(), mergeURL, squashPin); err != nil || got.Command != plainCmd {
+		t.Errorf("Compose = %+v, %v, want %s", got, err, plainCmd)
 	}
 }
 

@@ -606,8 +606,9 @@ by which method: the ask's `head` and `method`. The core decides the rest.
   allowed of squash, merge and rebase.
 - **The allowed methods** are those the repo's settings allow, less every one
   that a rule on the PR's base branch forbids: a `pull_request` rule with
-  allowed methods, a `required_linear_history` rule, which forbids `merge`, and
-  classic branch protection's linear history, as it holds for the operator.
+  allowed methods, a `merge_queue` rule, which merges by its own method
+  whatever `gh` is given, a `required_linear_history` rule, which forbids
+  `merge`, and classic branch protection's linear history, as it holds for the operator.
   Once the PR is no longer open, only the repo's settings count, since its base
   branch may be gone.
 - **Merge's id carries what the ask leaves open.** The core keeps no state, so

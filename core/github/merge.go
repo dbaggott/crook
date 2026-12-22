@@ -291,8 +291,8 @@ func (r repoSettings) method() (string, error) {
 	return r.methods[0], nil
 }
 
-// forbid takes away the methods that keep does not hold for.
-func (r *repoSettings) forbid(keep func(method string) bool) {
+// allowOnly takes away the methods that keep does not hold for.
+func (r *repoSettings) allowOnly(keep func(method string) bool) {
 	r.methods = slices.DeleteFunc(r.methods, func(m string) bool { return !keep(m) })
 }
 
@@ -369,7 +369,7 @@ func (m Merger) readRepo(ctx context.Context, repo string, pr prView) (repoSetti
 		return fail(fmt.Errorf("GitHub gave no branch %q", pr.BaseRefName))
 	}
 	if w.Ref.Rule != nil && w.Ref.Rule.LinearHistory {
-		r.forbid(notMergeCommit)
+		r.allowOnly(notMergeCommit)
 	}
 	if err := m.applyRules(ctx, repo, pr.BaseRefName, &r); err != nil {
 		return repoSettings{}, fmt.Errorf("could not read the rules on %s: %w", pr.BaseRefName, err)
@@ -377,9 +377,17 @@ func (m Merger) readRepo(ctx context.Context, repo string, pr prView) (repoSetti
 	return r, nil
 }
 
+// needsPlan is in GitHub's refusal to read the rules of a repo whose plan has
+// none, as a private one's on a free plan. Assumed from what GitHub documents of
+// its plans, not observed on this read.
+const needsPlan = "Upgrade to GitHub"
+
 // applyRules takes from r the methods that a ruleset's rule on branch forbids.
 func (m Merger) applyRules(ctx context.Context, repo, branch string, r *repoSettings) error {
 	out, err := m.Runner.Run(ctx, "api", "repos/"+repo+"/rules/branches/"+url.PathEscape(branch)+"?per_page=100")
+	if err != nil && strings.Contains(err.Error(), needsPlan) {
+		return nil
+	}
 	if err != nil {
 		return whyStopped(ctx, "gh api", err)
 	}
@@ -388,6 +396,9 @@ func (m Merger) applyRules(ctx context.Context, repo, branch string, r *repoSett
 		Parameters struct {
 			// Methods is absent where the rule limits none.
 			Methods []string `json:"allowed_merge_methods"`
+			// QueueMethod is how a merge queue merges, whatever method a merge
+			// names.
+			QueueMethod string `json:"merge_method"`
 		} `json:"parameters"`
 	}
 	if err := json.Unmarshal(out, &rules); err != nil {
@@ -396,9 +407,11 @@ func (m Merger) applyRules(ctx context.Context, repo, branch string, r *repoSett
 	for _, rule := range rules {
 		switch {
 		case rule.Type == "required_linear_history":
-			r.forbid(notMergeCommit)
+			r.allowOnly(notMergeCommit)
+		case rule.Type == "merge_queue":
+			r.allowOnly(func(method string) bool { return strings.EqualFold(method, rule.Parameters.QueueMethod) })
 		case rule.Type == "pull_request" && rule.Parameters.Methods != nil:
-			r.forbid(func(method string) bool { return slices.Contains(rule.Parameters.Methods, method) })
+			r.allowOnly(func(method string) bool { return slices.Contains(rule.Parameters.Methods, method) })
 		}
 	}
 	return nil

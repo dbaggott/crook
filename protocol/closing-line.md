@@ -91,7 +91,8 @@ the same three. The other delimiter inside it is text.
     rebase and merge";
   - or just after the pull request: "with", "by", "using" or "as", and then
     "squash", "rebase", "merge commit", "squashing" or "rebasing"; or one of
-    these alone in parentheses.
+    these alone in parentheses. What the text says of the method ends there:
+    "with rebase conflicts resolved" names none.
 
   Any other "squash" or "rebase" in the text names none, as in "the rebase is
   pushed: merge <url>", and neither does one that asks for the merge of another
@@ -100,7 +101,9 @@ the same three. The other delimiter inside it is text.
 
 **A `gh pr merge` is read as a shell reads it**, by its quotes, backslashes and
 comments, up to the end of its line or an unquoted `;`, `&` or `|`. The value of
-a flag, such as `--body`, names no pull request. One with a quote left open, or
+a flag, such as `--body`, names no pull request. The first one counts, and a
+later one for the same pull request with another commit or method makes them
+several. One with a quote left open, or
 with more than one argument besides its flags, can't be read.
 
 **A text asks for a merge in words** when all of these hold:

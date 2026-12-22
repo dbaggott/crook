@@ -19,6 +19,10 @@ const (
 	prURL   = `https?://[^\s\v\x{85}\p{Z}/]+/[^\s\v\x{85}\p{Z}/]+/[^\s\v\x{85}\p{Z}/]+/pull/[0-9]+`
 	tick    = "`"
 
+	// phraseEnd is where what a merge phrase says of the merge ends: with its
+	// clause, or where the clause goes on.
+	phraseEnd = `(?:$|[\n.,;:!?)(–—]|` + space + `(?:-` + space + `|(?:and|or|then|now|when|whenever|once|if|after|as|at|into|please|yourself|today)` + wordEnd + `))`
+
 	// method is a merge method as a text names it, and methods one or several.
 	method  = `(?:squash|rebas)(?:e|ing)?(?:[ -]merg(?:e|ing))?|merge[ -]commit`
 	methods = `[-*_` + tick + `]*(?:` + method + `)[*_` + tick + `]*(?:(?:,|/|` + space + `+(?:or|and))` + space + `*(?:a` + space + `+)?[-*_` + tick + `]*(?:` + method + `)[*_` + tick + `]*)*`
@@ -57,8 +61,7 @@ var (
 	objectURL    = regexp.MustCompile(`(?i)^(?:` + space + `|[][()<>*_:#]|it|the|this|pr|pull request|[0-9]+)*(` + prURL + `)`)
 	objectNumber = regexp.MustCompile(`(?i)^[*_]*` + space + `+(?:the` + space + `+)?(?:(?:pr|pull request)` + space + `*#?|#)([1-9][0-9]*)` + wordEnd)
 	noObject     = regexp.MustCompile(`(?i)^[*_]*(?:` + space + `+it` + wordEnd +
-		`|(?:` + space + `+(?:this|that|(?:(?:the|this|that)` + space + `+)?(?:pr|pull request)))?[*_]*` + space + `*(?:$|[\n.,;:!?)(–—]` +
-		`|` + space + `(?:-` + space + `|(?:and|or|then|now|when|whenever|once|if|after|as|at|into|please|yourself|today)` + wordEnd + `)))`)
+		`|(?:` + space + `+(?:this|that|(?:(?:the|this|that)` + space + `+)?(?:pr|pull request)))?[*_]*` + space + `*` + phraseEnd + `)`)
 
 	// A method is part of the merge phrase in one of two places. methodVerb is
 	// one joined to "merge", which ends the text it is matched on: its groups
@@ -66,13 +69,15 @@ var (
 	// merge"), and the method. methodAfter is one or several just after the
 	// merge's object, its groups: after "with", "by", "using" or "as", or
 	// alone in parentheses.
-	methodVerb  = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{M}\p{Nd}\p{Pc}-])(?:(the|an?|this|that|its|my|your|our)` + space + `+)?(squash|rebase)(?:[ -]|` + space + `+(?:and|&)` + space + `+)[*_]*merge$`)
+	methodVerb  = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{M}\p{Nd}\p{Pc}-])(?:(the|an?|this|that|its|my|your|our)` + space + `+)?(squash|rebase)[*_` + tick + `]*(?:[ -]|` + space + `+(?:and|&)` + space + `+)[*_]*merge$`)
 	methodAfter = regexp.MustCompile(`(?i)^[\p{L}\p{Nd}/#_-]*[])>*_` + tick + `]*,?` + space + `*(?:` +
-		`(?:(?:with|by|using|as)` + space + `+(?:a` + space + `+)?|using` + space + `+the` + space + `+)(` + methods + `)` + wordEnd +
+		`(?:(?:with|by|using|as)` + space + `+(?:a` + space + `+)?|using` + space + `+the` + space + `+)(` + methods + `)(?:` + space + `+(?:it|method|strategy|option)` + wordEnd + `)?(?:` + phraseEnd + `|` + space + `(?:to|so|for|onto|because|since)` + wordEnd + `)` +
 		`|\((` + methods + `)\))`)
 	methodName = regexp.MustCompile(`(?i)` + method)
-	// objectWord is the merge's object when it is no URL or number.
+	// objectWord is the pull request already spoken of, as the merge's object,
+	// or nothing, and spokenOf is one that the clause may go on from.
 	objectWord = regexp.MustCompile(`(?i)^[*_]*(?:` + space + `+(?:(?:(?:the|this|that)` + space + `+)?(?:pr|pull request)|it|this|that))?`)
+	spokenOf   = regexp.MustCompile(`(?i)^[*_]*` + space + `+(?:it|(?:(?:the|this|that)` + space + `+)?(?:pr|pull request))(?:$|[*_.,;:!?)(–—]|` + space + `)`)
 
 	questionMark = regexp.MustCompile(`\?($|` + space + `|[)*_` + tick + `"])`)
 	questionVerb = regexp.MustCompile(`(?i)^[*_]*(answer|approve|confirm|choose|decide|pick|reply|say|sign off|tell me)` + wordEnd)
@@ -245,8 +250,12 @@ func actionAsk(lines []line) inbox.LabelAsk {
 		a.Text = a.Command
 	}
 	call, called := readMerge(a.Command)
-	if m := mergeSpan.FindStringSubmatch(a.Text); !called && m != nil {
-		call, called = readMerge(strings.ReplaceAll(m[1], "\n", " "))
+	if !called {
+		var spans []string
+		for _, m := range mergeSpan.FindAllStringSubmatch(a.Text, -1) {
+			spans = append(spans, strings.ReplaceAll(m[1], "\n", " "))
+		}
+		call, called = readMerge(strings.Join(spans, "\n"))
 	}
 	phrases := mergePhrases(a.Text)
 	pr := askedMerge(phrases)
@@ -307,22 +316,37 @@ var mergeMethodFlags = map[string]string{
 }
 
 // readMerge reads the first `gh pr merge` in the shell text s, and whether
-// there is one.
+// there is one. When a later one merges the same pull request at another commit
+// or by another method, which of them is meant is left open.
 func readMerge(s string) (mergeCall, bool) {
 	commands, ok := shellCommands(s)
 	if !ok {
 		called := mergeCommand.MatchString(s)
 		return mergeCall{unread: called}, called
 	}
+	var calls []mergeCall
 	for _, words := range commands {
 		for i := range words {
 			if len(words) >= i+3 && slices.Equal(words[i:i+3], []string{"gh", "pr", "merge"}) {
-				return readMergeArgs(words[i+3:]), true
+				calls = append(calls, readMergeArgs(words[i+3:]))
+				break
 			}
 		}
 	}
-	return mergeCall{}, false
+	if len(calls) == 0 {
+		return mergeCall{}, false
+	}
+	first := calls[0]
+	for _, c := range calls[1:] {
+		if c.number == first.number && samePR(c.url, first.url) && (differ(c.head, first.head) || differ(c.method, first.method)) {
+			return mergeCall{unread: true}, true
+		}
+	}
+	return first, true
 }
+
+// differ reports whether a and b are both given, and not the same.
+func differ(a, b string) bool { return a != "" && b != "" && a != b }
 
 // readMergeArgs reads the arguments of a `gh pr merge`.
 func readMergeArgs(args []string) mergeCall {
@@ -482,14 +506,14 @@ func onlyPR(text string) string {
 // mergePhrase is a place where a text tells the operator to merge.
 type mergePhrase struct {
 	// pr is the pull request it asks to merge, "" when it leaves open which,
-	// or asks for the merge of something else, and number the pull request's
-	// number, when it gives that.
+	// and number the pull request's number, when it gives that.
 	pr, number string
 	// methods are those it names.
 	methods []string
 }
 
-// mergePhrases are the merge phrases of text that ask for a merge now.
+// mergePhrases are the merge phrases of text that ask for the merge of a pull
+// request now.
 func mergePhrases(text string) []mergePhrase {
 	var out []mergePhrase
 	for _, at := range mergeWord.FindAllStringSubmatchIndex(text, -1) {
@@ -508,8 +532,13 @@ func mergePhrases(text string) []mergePhrase {
 		} else if m := objectNumber.FindStringSubmatchIndex(after); m != nil {
 			p.number, object = after[m[2]:m[3]], m[3]
 			p.pr = numberedPR(text, p.number)
-		} else if only := onlyPR(text); noObject.MatchString(after) && strings.Contains(before, only) {
-			p.pr = only
+		} else if noObject.MatchString(after) {
+			if only := onlyPR(text); strings.Contains(before, only) {
+				p.pr = only
+			}
+		} else if !spokenOf.MatchString(after) && !methodAfter.MatchString(after[object:]) {
+			// Something else is merged, such as a branch.
+			continue
 		}
 		if m := methodVerb.FindStringSubmatch(text[:at[3]]); m != nil && m[1] == "" {
 			p.methods = append(p.methods, methodsIn(m[2])...)
@@ -549,13 +578,21 @@ func askedMerge(phrases []mergePhrase) string {
 	return ""
 }
 
+// samePR reports whether a and b are URLs of one pull request: GitHub's owner
+// and repo names ignore case.
+func samePR(a, b string) bool {
+	_, a, _ = strings.Cut(a, "://")
+	_, b, _ = strings.Cut(b, "://")
+	return strings.EqualFold(a, b)
+}
+
 // namedMethod is the method that phrases name for the merge of pr, "" when they
 // name none, and whether they name several. A phrase about another pull request
 // says nothing of this one.
 func namedMethod(phrases []mergePhrase, pr string) (method string, several bool) {
 	var named []string
 	for _, p := range phrases {
-		if p.pr != "" && p.pr != pr || p.pr == "" && p.number != "" && !strings.HasSuffix(pr, "/pull/"+p.number) {
+		if p.pr != "" && !samePR(p.pr, pr) || p.pr == "" && p.number != "" && !strings.HasSuffix(pr, "/pull/"+p.number) {
 			continue
 		}
 		named = append(named, p.methods...)
