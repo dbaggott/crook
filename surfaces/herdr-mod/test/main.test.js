@@ -60,15 +60,17 @@ test("a picker option's button shows its description beneath its label, and one 
 });
 
 // Presses Merge on a card whose `act` leaves its agent untold, and returns the
-// view, each `crook` run, as { args, options, end }, and the shared values.
-const pressMerge = async () => {
+// view, each `crook` run and the settled cards. With `closed`, the view closes
+// while the merge runs.
+const pressMerge = async ({ closed = false } = {}) => {
   const runs = [];
   globalThis.host = {
     shared: new Map(),
     exec: (_command, args, options) => new Promise((resolve, reject) => runs.push({ args, options, resolve, reject })),
   };
   const view = Object.assign(inbox(), { unsent: [], said: [], listed: [card], pending: null });
-  const cx = { notify() {}, spawn: (run) => run(cx) };
+  // Closing the view cancels the tasks it owns.
+  const cx = { notify() {}, spawn: (run, opts) => { if (opts?.owner === null || !closed) run(cx); } };
   view.act(cx, card, { ask: card.item.asks[0].key, action: { id: "merge", label: "Merge", kind: "effect", tellLater: true } });
   const [act] = runs;
   act.resolve({ code: 0, stdout: '{"protocolVersion":6,"result":"ok","message":"Merged into main.","untold":"I merged it."}', stderr: "" });
@@ -96,5 +98,14 @@ test("a merge whose agent could not be told brings its card back, saying both", 
   await turn();
   assert.deepEqual(settled(), []);
   assert.deepEqual(view.unsent.map((e) => [e.on, e.reason]),
-    [[card.key, "Merged into main. But the agent could not be told: crook took longer than 240 s and was stopped"]]);
+    [[card.key, "Merged into main. But the agent may not have been told: crook took longer than 240 s and was stopped"]]);
+});
+
+test("a merge still tells its agent when the panel closes while it runs", async () => {
+  const { runs, settled } = await pressMerge({ closed: true });
+  assert.equal(runs[1].args[0], "tell");
+  const held = settled()[0].from;
+  runs[1].resolve({ code: 0, stdout: '{"protocolVersion":6,"result":"ok"}', stderr: "" });
+  await turn();
+  assert.ok(settled()[0].from < held);
 });

@@ -385,7 +385,7 @@ test("a press that went through stays so once its agent is told, and is otherwis
   const done = { result: "ok", refetch: true, message: "Merged into main.", untold: "I merged it." };
   assert.equal(toldOutcome(done, { result: "ok", refetch: true, message: null }), done);
   assert.deepEqual(toldOutcome(done, { result: "error", refetch: false, message: "hc send: blocked" }),
-    { result: "error", refetch: true, message: "Merged into main. But the agent could not be told: hc send: blocked" });
+    { result: "error", refetch: true, message: "Merged into main. But the agent may not have been told: hc send: blocked" });
 });
 
 test("a message on an ok result is kept for the card", () => {

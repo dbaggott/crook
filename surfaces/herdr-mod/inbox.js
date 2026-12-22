@@ -280,9 +280,9 @@ export const tellArgs = (itemId, untold) => ["tell", itemId, untold];
 
 // What an `act` run means for the view: the run's `result`, `refetch` when the
 // list may have changed, which a stale result says outright and an ok one
-// implies, and the message to show, if any, and `untold`, what the agent has yet to be told of it. A run that printed no
-// result is an error whose message is what it said on stderr; any result but
-// ok or stale is an error.
+// implies, the message to show, if any, and `untold`, what the agent has yet to
+// be told of it. A run that printed no result is an error whose message is what
+// it said on stderr; any result but ok or stale is an error.
 export function actOutcome({ code, stdout, stderr }) {
   let result;
   try {
@@ -299,10 +299,11 @@ export function actOutcome({ code, stdout, stderr }) {
 }
 
 // The outcome of a press that went through, as `done`, once telling its agent
-// ended as `told`: an error that says both when the agent was not told.
+// ended as `told`: an error that says both when that failed. A run that was cut
+// short may still deliver its message.
 export function toldOutcome(done, told) {
   if (told.result === "ok") return done;
-  return { result: "error", refetch: true, message: `${done.message} But the agent could not be told: ${undoneReason(told)}` };
+  return { result: "error", refetch: true, message: `${done.message} But the agent may not have been told: ${undoneReason(told)}` };
 }
 
 // Why a press with this outcome did nothing, or null when it went through.

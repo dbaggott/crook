@@ -680,25 +680,25 @@ by which method: the ask's `head` and `method`. The core decides the rest.
   PR's URL, which say "merged" only when GitHub does: also for a PR already
   merged, whose merge the agent may not know of. It goes to the agent that
   asked, by its pid, whatever its card is by then, since a merge can outlast
-  the card; when that agent has gone, there is no one to tell. But for
-  `--tell-later`, below, the result is `ok` only once the agent is told: a send that fails is an error that says the
-  PR merged and the agent was not told, and pressing Merge again tells it,
-  except for a PR in a merge queue, which GitHub refuses to merge twice, where
-  Reply does. A merge that did not go through, or is unknown, tells the agent
-  nothing.
+  the card; when that agent has gone, there is no one to tell. Without
+  `--tell-later`, below, the result is `ok` only once the agent is told: a send
+  that fails is an error that says the PR merged and the agent was not told,
+  and pressing Merge again tells it, except for a PR in a merge queue, which
+  GitHub refuses to merge twice, where Reply does. A merge that did not go
+  through, or is unknown, tells the agent nothing.
 - **The mod shows what came of a merge before the agent is told**, since `hc
   send` waits for a draft in the agent's terminal, which can take a minute or
   more. It presses with `--tell-later`, which an action that takes it says as
   `tellLater`: `act` then returns once the merge is made, with what the agent
-  has yet to be told as `untold`, and `crook tell` sends that by the same rule.
-  The mod says what came of the merge at once and keeps the card off while
-  `tell` runs. Only when `tell` fails does the operator hear of it: the card
-  comes back, saying that the PR merged and the agent was not told. If the mod
+  has yet to be told as `untold`, and `crook tell` sends that by the same rule,
+  also when the panel has closed. The card stays off while `tell` runs. Only
+  when `tell` fails does the operator hear of it: the card comes back, saying
+  what came of the merge and that the agent may not have been told. If the mod
   stops in between, the card comes back too, and Merge again tells the agent.
-  The app presses without it: the server tells the agent whether or not the
-  phone is still there.
-- crook does not notice a merge made elsewhere, or the later landing
-  of one GitHub only accepted.
+  The app presses without `--tell-later`: the server tells the agent whether or
+  not the phone is still there.
+- **crook does not notice** a merge made elsewhere, or the later landing of one
+  GitHub only accepted.
 
 ## Harnesses
 
