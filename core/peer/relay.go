@@ -141,25 +141,24 @@ func (r *Relay) Run(ctx context.Context) {
 }
 
 // deliver sends s, trying again with growing pauses until the peer answers,
-// a newer report replaces it, the peer leaves the peers, or ctx ends. A
-// peer that refuses it, or runs a crook with no peer presence, is not tried
-// again: the next report tries it.
+// a newer report replaces it, the peer leaves the peers, or ctx ends. A peer
+// that refuses it is not tried again: the next report tries it.
 func (r *Relay) deliver(ctx context.Context, s send) {
 	pause := r.firstPause
 	for {
 		if !r.isLatest(s) {
 			return
 		}
-		status, err := r.post(ctx, s)
+		status, answer, err := r.post(ctx, s)
 		switch {
 		case err == nil && status == http.StatusOK:
-			r.failed(s.to, "", "")
-			return
-		case err == nil && status == http.StatusNotFound:
-			r.failed(s.to, "older", "a peer runs a crook that takes no presence from its peers; upgrade crook on it")
+			r.logOnce(s.to, "", "")
 			return
 		case err == nil && status < 500:
-			r.failed(s.to, fmt.Sprint(status), fmt.Sprintf("a peer refused this machine's presence (HTTP %d); run crook peer ls on both machines, and introduce them again if either lacks the other", status))
+			// A crook older than the peer presence refuses it as it refuses
+			// any request without the operator's login.
+			r.logOnce(s.to, fmt.Sprint(status), "a peer refused this machine's presence: upgrade crook on it, or, if crook peer ls on either machine lacks the other, introduce them again",
+				"status", status, "answer", answer)
 			return
 		case err == nil:
 			err = fmt.Errorf("HTTP %d", status)
@@ -167,7 +166,7 @@ func (r *Relay) deliver(ctx context.Context, s send) {
 		if ctx.Err() != nil {
 			return
 		}
-		r.failed(s.to, "unreachable", "could not send this machine's presence to a peer; trying again", "error", err)
+		r.logOnce(s.to, "unreachable", "could not send this machine's presence to a peer; trying again", "error", err)
 		select {
 		case <-ctx.Done():
 			return
@@ -177,9 +176,10 @@ func (r *Relay) deliver(ctx context.Context, s send) {
 	}
 }
 
-// failed logs msg of peer p, with args, unless its last failure logged was of
-// the same kind. An empty kind is a send that worked, which logs nothing.
-func (r *Relay) failed(p Peer, kind, msg string, args ...any) {
+// logOnce logs msg of peer p, with args, unless the last send to p that
+// failed was logged with the same kind. An empty kind is a send that worked,
+// which logs nothing.
+func (r *Relay) logOnce(p Peer, kind, msg string, args ...any) {
 	r.mu.Lock()
 	logged := r.logged[p.ID] == kind
 	r.logged[p.ID] = kind
@@ -195,20 +195,22 @@ func (r *Relay) failed(p Peer, kind, msg string, args ...any) {
 	}
 }
 
-// post sends s once, and returns the peer's answer's status.
-func (r *Relay) post(ctx context.Context, s send) (int, error) {
+// post sends s once, and returns the status of the peer's answer and its
+// message, if it gave one.
+func (r *Relay) post(ctx context.Context, s send) (int, string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, BaseURL(s.to.Address, r.port)+PresencePath, bytes.NewReader(s.body))
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := r.client.Do(req)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
-	return resp.StatusCode, nil
+	var answer inbox.ActResult
+	_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&answer)
+	return resp.StatusCode, answer.Message, nil
 }
 
 // isLatest reports whether s is still to be sent: the latest report, for a

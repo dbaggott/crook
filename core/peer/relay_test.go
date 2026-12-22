@@ -229,7 +229,7 @@ func TestEachAnswerOfAPeerIsTakenFinalOrRetried(t *testing.T) {
 			return got
 		}
 
-		// A refusal, or a crook with no peer presence, is not tried again,
+		// A refusal, whatever its status, is not tried again,
 		// and the next report is.
 		for _, status := range []int{http.StatusForbidden, http.StatusNotFound} {
 			n.set(func(n *network) { n.reply["cremini"] = status })

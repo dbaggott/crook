@@ -323,7 +323,7 @@ func TestARetriedCardCarriesTheReportOfItsTry(t *testing.T) {
 	})
 }
 
-// peerReport is a peer's report held since observed, a time this long ago.
+// peerReport is the report of peer n, observed at observed.
 func peerReport(n int, observed int64) inbox.PresenceEntry {
 	return inbox.PresenceEntry{
 		Present: true, PresentUntilMs: observed + 1_800_000, LastInputAtMs: observed - 1000, ObservedAtMs: observed,

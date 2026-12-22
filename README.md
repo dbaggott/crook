@@ -534,8 +534,8 @@ For a card from one machine to stay quiet while you are at another, introduce
 the two to each other once: run `crook peer invite` on one, and `crook peer
 add` with what it printed on the other, within 10 minutes. Each then sends
 the other whether you are at it, and every card carries what its machine
-heard, so the phone needs no word from the Mac you are at, which then needs
-no Firebase key. `crook peer ls` lists a machine's peers, and `crook peer
+heard, so the phone needs no word from the Mac you are at, and a Mac with no
+Firebase key of its own still tells its peers. `crook peer ls` lists a machine's peers, and `crook peer
 remove` removes one, on that machine only. A peer the app has no machine for
 shows on the Machines tab under the machine whose card said you are at it.
 
