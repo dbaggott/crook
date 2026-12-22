@@ -9,6 +9,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -17,6 +18,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
@@ -139,9 +143,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -648,6 +656,74 @@ private fun CloseIconButton(onClick: () -> Unit, modifier: Modifier = Modifier, 
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
         IconButton(onClick, modifier.size(36.dp), enabled, content = content)
     }
+
+/** How long a [HoldButton] is held before it runs, as in the Herdr mod. */
+private const val PRESS_HOLD_MILLIS = 600
+
+private const val HOLD_DRAIN_MILLIS = 150
+private const val HINT_MILLIS = 1500L
+
+/**
+ * A button that runs [onHeld] once held for [PRESS_HOLD_MILLIS], filling up
+ * meanwhile. Sliding off it or scrolling lets go of it, and letting go too
+ * soon shows [hint]. A press that can't be held, TalkBack's or a keyboard's,
+ * runs [onClick].
+ */
+@Composable
+private fun HoldButton(label: String, hint: String, onHeld: () -> Unit, onClick: () -> Unit, modifier: Modifier, enabled: Boolean) {
+    var held by remember { mutableStateOf(false) }
+    var hints by remember { mutableIntStateOf(0) }
+    var hinted by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
+    val run by rememberUpdatedState(onHeld)
+    LaunchedEffect(hints) {
+        if (hints == 0) return@LaunchedEffect
+        hinted = true
+        delay(HINT_MILLIS)
+        hinted = false
+    }
+    val fill by animateFloatAsState(if (held) 1f else 0f, tween(if (held) PRESS_HOLD_MILLIS else HOLD_DRAIN_MILLIS, easing = LinearEasing), label = "hold")
+    val color = MaterialTheme.colorScheme.errorContainer
+    OutlinedButton(
+        onClick,
+        modifier.pointerInput(enabled) {
+            if (!enabled) return@pointerInput
+            awaitEachGesture {
+                // Taken before the button sees it, so that a touch is never its click.
+                awaitFirstDown(pass = PointerEventPass.Initial).consume()
+                awaitPointerEvent(PointerEventPass.Final)
+                held = true
+                hinted = false
+                var released = false
+                val full = try {
+                    withTimeoutOrNull(PRESS_HOLD_MILLIS.toLong()) { released = waitForUpOrCancellation() != null } == null
+                } finally {
+                    held = false
+                }
+                if (full) {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    run()
+                } else if (released) {
+                    hints++
+                }
+            }
+        },
+        enabled = enabled,
+        contentPadding = PaddingValues(),
+    ) {
+        Box(
+            Modifier
+                .heightIn(min = ButtonDefaults.MinHeight)
+                .drawBehind { drawRect(color, size = Size(size.width * fill, size.height)) }
+                .padding(ButtonDefaults.ContentPadding),
+            contentAlignment = Alignment.Center,
+        ) {
+            // The label keeps its place under the hint, so the button keeps its width.
+            Text(label, Modifier.alpha(if (hinted) 0f else 1f))
+            if (hinted) Text(hint, maxLines = 1, softWrap = false)
+        }
+    }
+}
 
 /** An agent's Jump, as the Herdr app's icon, which needs nothing from its machine. */
 @Composable
@@ -1360,8 +1436,17 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
                                         buttons.button(send.id),
                                         enabled = card.enabled && canSend(item, answers),
                                     ) { Text("Send") }
+                                } else if (action == close) {
+                                    HoldButton(
+                                        close.label,
+                                        hint = "Hold to close",
+                                        onHeld = { on.press(host, item, null, close, Input()) },
+                                        onClick = { closing = true },
+                                        buttons.button(close.id),
+                                        card.enabled,
+                                    )
                                 } else {
-                                    OutlinedButton({ if (action == close) closing = true else on.press(host, item, null, action, Input()) }, buttons.button(action.id), enabled = card.enabled) { Text(action.label) }
+                                    OutlinedButton({ on.press(host, item, null, action, Input()) }, buttons.button(action.id), enabled = card.enabled) { Text(action.label) }
                                 }
                             }
                         }

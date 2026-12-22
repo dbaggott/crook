@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, answerText, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, chooseOption, debugInfo, categoryColor, categoryOf, confirms, dismissSaid, dismissUnsent, filledIn, inView, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
+  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, answerText, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, chooseOption, debugInfo, categoryColor, categoryOf, needsHold, outside, dismissSaid, dismissUnsent, filledIn, inView, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
   notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, pressEnded, pressStarted, pruneMarks, SAID_MS, saidAt, sayDone, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, takesChoices, tellArgs, textMarkdown, toCards, toldOutcome, TURN_DELAY_MS, unaware, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
 } from "../inbox.js";
 
@@ -436,9 +436,16 @@ test("a card's category is its most urgent ask's, as the app's, and picks its th
   assert.deepEqual(CATEGORIES.map((c) => categoryColor(theme, c)), ["red", "grey", "amber", "blue"]);
 });
 
-test("only Close terminal asks the operator before it is pressed", () => {
-  assert.equal(confirms({ id: "close" }), true);
-  for (const id of ["dismiss", "reply", "merge", "answer", "exit"]) assert.equal(confirms({ id }), false);
+test("only Close terminal is held down to press", () => {
+  assert.equal(needsHold({ id: "close" }), true);
+  for (const id of ["dismiss", "reply", "merge", "answer", "exit"]) assert.equal(needsHold({ id }), false);
+});
+
+test("a mouse event is outside its element past any edge of its box, and not when the box is unknown", () => {
+  const bounds = { x: 100, y: 50, width: 80, height: 24 };
+  for (const [x, y] of [[0, 0], [40, 12], [80, 24]]) assert.equal(outside({ local_position: { x, y }, bounds }), false);
+  for (const [x, y] of [[-1, 12], [81, 12], [40, -1], [40, 25]]) assert.equal(outside({ local_position: { x, y }, bounds }), true);
+  assert.equal(outside({}), false);
 });
 
 const plan = (delivered, seen, keys, active, seed = [], { answered = [null], known = [null, "vps"] } = {}) =>

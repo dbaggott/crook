@@ -1,0 +1,1 @@
+- Close terminal, in the Herdr mod and the Android app, no longer asks you to confirm: hold the button down until it fills up, and the terminal closes. Letting go early or sliding off the button closes nothing. With TalkBack or a keyboard, the app still asks.

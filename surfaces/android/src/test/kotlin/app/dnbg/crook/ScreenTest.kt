@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -34,6 +35,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -323,13 +325,55 @@ class ScreenTest {
     }
 
     @Test
-    fun `Close terminal asks first, and presses only once confirmed`() {
+    fun `Close terminal is pressed once held down, before it is let go`() {
         val item = show("item-list.done.json", "w12:turn")
-        click("Close terminal")
+        val button = screen.onNodeWithText("Close terminal")
+        button.performTouchInput { down(center); advanceEventTime(500); move() }
+        assertEquals(emptyList<Any>(), presses)
+        button.performTouchInput { advanceEventTime(200); move() }
+        assertEquals(listOf(listOf(item.id, null, "close", null)), presses)
+        button.performTouchInput { up() }
+        assertEquals(1, presses.size)
+        screen.onNode(isDialog()).assertDoesNotExist()
+    }
+
+    @Test
+    fun `Close terminal let go too soon says to hold it, and presses nothing`() {
+        show("item-list.done.json", "w12:turn")
+        screen.mainClock.autoAdvance = false
+        screen.onNodeWithText("Close terminal").performTouchInput { down(center); advanceEventTime(300); up() }
+        screen.mainClock.advanceTimeBy(100)
+        screen.onNodeWithText("Hold to close").assertExists()
+        assertTrue(presses.isEmpty())
+        screen.onNode(isDialog()).assertDoesNotExist()
+        screen.mainClock.advanceTimeBy(2_000)
+        screen.onNodeWithText("Hold to close").assertDoesNotExist()
+        screen.mainClock.autoAdvance = true
+    }
+
+    @Test
+    fun `sliding off Close terminal lets go of it`() {
+        show("item-list.done.json", "w12:turn")
+        screen.onNodeWithText("Close terminal").performTouchInput {
+            down(center)
+            advanceEventTime(200)
+            moveTo(Offset(centerX, -300f))
+            advanceEventTime(800)
+            move()
+            up()
+        }
+        assertTrue(presses.isEmpty())
+    }
+
+    @Test
+    fun `a press of Close terminal that can't be held asks first`() {
+        val item = show("item-list.done.json", "w12:turn")
+        fun activate() = screen.onNodeWithText("Close terminal").performSemanticsAction(SemanticsActions.OnClick)
+        activate()
         screen.onNodeWithText("Close this agent's terminal?").assertIsDisplayed()
         click("Cancel")
         assertEquals(emptyList<Any>(), presses)
-        click("Close terminal")
+        activate()
         screen.onNode(hasText("Close terminal") and hasAnyAncestor(isDialog())).performClick()
         assertEquals(listOf(listOf(item.id, null, "close", null)), presses)
     }

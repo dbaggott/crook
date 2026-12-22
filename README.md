@@ -382,7 +382,7 @@ card of an agent without the contract that stopped, offer Exit agent and
 Close terminal while the agent is stopped. Exit agent ends the agent and leaves
 its terminal at the shell you started it from; an agent that is its terminal's
 own program has no such button. Close terminal ends the agent and removes its
-terminal, after you confirm it.
+terminal, once you have held it down for a moment.
 
 ## The Herdr mod
 

@@ -453,9 +453,16 @@ export function categoryColor(theme, category) {
   return { waiting: theme.blocked, unknown: theme.dim, limited: theme.working, done: theme.accent }[category];
 }
 
-// Whether a press of the action asks the operator first: Close terminal ends
+// Whether the action's button runs only once held down: Close terminal ends
 // the agent, and nothing brings it back.
-export const confirms = (action) => action.id === "close";
+export const needsHold = (action) => action.id === "close";
+
+// How long such a button is held before it runs, as in the Android app.
+export const PRESS_HOLD_MS = 600;
+
+// Whether a mouse event's place, in its element's box, is outside that box.
+export const outside = ({ local_position: at, bounds }) =>
+  Boolean(at && bounds) && (at.x < 0 || at.y < 0 || at.x > bounds.width || at.y > bounds.height);
 
 // Past nine the exact count tells the operator nothing more.
 export function badgeText(count) {
