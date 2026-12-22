@@ -40,13 +40,13 @@ type Inbox struct {
 	// goes by the screen this one left.
 	picking sync.Mutex
 
-	// terminate asks the process pid to end.
-	terminate func(pid int) error
+	// terminate asks the processes of a group to end.
+	terminate func(group int) error
 }
 
 // New returns the inbox that reads and writes Herdr through client.
 func New(client herdr.Client) *Inbox {
-	return &Inbox{Herdr: client, terminate: func(pid int) error { return syscall.Kill(pid, syscall.SIGTERM) }}
+	return &Inbox{Herdr: client, terminate: func(group int) error { return syscall.Kill(-group, syscall.SIGTERM) }}
 }
 
 // UnreadTerminal is a terminal that could not be read, and why.
@@ -475,6 +475,12 @@ func (a *Ask) pressedMerge(id string) (MergePin, bool) {
 	return MergePin{Head: a.pin.Head + m[1], Method: a.pin.Method + m[2]}, true
 }
 
+// stopped reports whether the agent in t is at its prompt, so that ending it
+// ends no work.
+func stopped(t herdr.Terminal) bool {
+	return t.Status != nil && (t.Status.State == StateDone || t.Status.State == StateIdle)
+}
+
 // cardActions builds a card's own buttons, per ARCHITECTURE.md's card
 // decision.
 func cardActions(t herdr.Terminal, c card) []Action {
@@ -492,7 +498,7 @@ func cardActions(t herdr.Terminal, c card) []Action {
 	default:
 		actions = []Action{jump, dismiss}
 	}
-	if c.finished && (t.Status.State == StateDone || t.Status.State == StateIdle) {
+	if c.finished && stopped(t) {
 		if t.OverProgram() {
 			actions = append(actions, Action{ID: ActExit, Label: "Exit agent", Kind: ActionEffect})
 		}

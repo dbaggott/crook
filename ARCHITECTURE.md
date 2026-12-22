@@ -517,10 +517,10 @@ crook serve
   question. Someone at the terminal can still move the prompt between a check
   and its key.
 - **Exit agent ends the agent and leaves its terminal**, back at the shell that
-  started it, with SIGTERM to the agent's pid, which needs no text typed past
-  a draft. A harness that does not give the terminal back in order on SIGTERM
+  started it, with SIGTERM to the terminal's foreground process group, which
+  needs no text typed past a draft. A harness that does not give the terminal back in order on SIGTERM
   has a quit key in its definition instead, as Codex has, pressed until it
-  ends. The press is done once Herdr no longer reports the agent, which has no
+  ends, and not once it works again. The press is done once Herdr no longer reports the agent, which has no
   card then. It asks for no confirmation, since the terminal stays.
 - **Close terminal ends the agent's program and removes its terminal**, with
   `hc kill` and then `hc rm`. Nothing brings either back, so a surface has the

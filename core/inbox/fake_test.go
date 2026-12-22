@@ -48,6 +48,10 @@ type fakeHC struct {
 	// running when it is.
 	terminated []int
 	stuck      bool
+	// staleStatus keeps the status of an agent that ended.
+	staleStatus bool
+	// worksAfter makes the agent work once ctrl+c is pressed.
+	worksAfter bool
 	// quitAfter is how many presses of ctrl+c end the agent, if any do.
 	quitAfter int
 	// machines are the machines added to this one, which `ls` lists; with
@@ -134,6 +138,9 @@ func (f *fakeHC) Run(_ context.Context, args ...string) ([]byte, error) {
 		}
 		return json.Marshal(t)
 	case "send", "keys":
+		if f.worksAfter {
+			t.Status.State = StateWorking
+		}
 		if args[0] == "keys" && args[4] == "ctrl+c" && f.quitAfter > 0 {
 			if f.quitAfter--; f.quitAfter == 0 {
 				f.exit(t)
@@ -192,7 +199,10 @@ func (f *fakeHC) inbox() *Inbox {
 
 // exit ends the agent in t, which leaves the shell that started it.
 func (f *fakeHC) exit(t *herdr.Terminal) {
-	t.Status, t.Foreground = nil, &herdr.Foreground{Pid: t.Program}
+	t.Foreground = &herdr.Foreground{Pid: t.Program}
+	if !f.staleStatus {
+		t.Status = nil
+	}
 }
 
 // inShell is t with its agent started from a shell.

@@ -315,7 +315,8 @@ const (
 
 // exitAgent ends the agent in t and leaves its terminal to the program that
 // started it. It returns once Herdr no longer reports the agent, so that the
-// next list has no card for it.
+// next list has no card for it. SIGTERM goes to the whole foreground group,
+// since its leader can be a script that started the agent.
 func (in *Inbox) exitAgent(ctx context.Context, t herdr.Terminal) error {
 	key := harnessOf(t.Status.App).quitKey()
 	if key == "" {
@@ -339,11 +340,14 @@ func (in *Inbox) exitAgent(ctx context.Context, t herdr.Terminal) error {
 		}
 		if !time.Now().Before(deadline) {
 			if ended {
-				return nil
+				return fmt.Errorf("the agent ended, but Herdr still reported one in its terminal after %s", finishTimeout)
 			}
 			return fmt.Errorf("the agent was asked to exit, but was still running after %s", finishTimeout)
 		}
-		if key != "" && !ended && time.Since(pressed) >= quitPoll {
+		if key != "" && !ended && now.Status != nil && time.Since(pressed) >= quitPoll {
+			if !stopped(now) {
+				return errors.New("the agent was not ended, since it started to work")
+			}
 			if err := in.Herdr.Keys(ctx, t.Address, key); err != nil {
 				return fmt.Errorf("the agent could not be asked to exit: %w", err)
 			}

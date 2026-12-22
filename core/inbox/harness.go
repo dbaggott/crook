@@ -41,7 +41,8 @@ func (noHarness) page(string, []PromptQuestion) (promptPage, bool) { return prom
 func (noHarness) keys() promptKeys                                 { return promptKeys{} }
 func (noHarness) quitKey() string                                  { return "" }
 
-// pickerHarness is a harness of which the inbox reads pickers and no more.
+// pickerHarness is a harness of which the inbox reads pickers and no other
+// screen, with its quit key, if it needs one.
 type pickerHarness struct {
 	noHarness
 	layout *pickerLayout

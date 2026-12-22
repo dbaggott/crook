@@ -312,12 +312,30 @@ func TestExitNeedsAShell(t *testing.T) {
 	}
 }
 
-func TestExitSaysTheAgentStillRuns(t *testing.T) {
-	f := newFakeHC(inShell(agent("t1", StateDone, 7, nil)))
-	f.stuck = true
-	res := f.inbox().Act(t.Context(), Press{ItemID: items(t, f)[0].ID, ActionID: ActExit})
-	if res.Result != ResultError || !strings.Contains(res.Message, "still running") {
-		t.Errorf("exit = %+v, want an error saying the agent still runs", res)
+// Exit agent is an error that says why when the agent is not gone.
+func TestExitFails(t *testing.T) {
+	for _, c := range []struct {
+		name, app, want string
+		fault           func(*fakeHC)
+	}{
+		{"it still runs", "claude-code", "still running", func(f *fakeHC) { f.stuck = true }},
+		{"Herdr still reports it", "claude-code", "the agent ended, but", func(f *fakeHC) { f.staleStatus = true }},
+		{"it starts to work between two presses", "codex", "started to work", func(f *fakeHC) { f.worksAfter = true }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			term := inShell(agent("t1", StateDone, 7, nil))
+			term.Status.App = c.app
+			f := newFakeHC(term)
+			c.fault(f)
+			res := f.inbox().Act(t.Context(), Press{ItemID: items(t, f)[0].ID, ActionID: ActExit})
+			if res.Result != ResultError || !strings.Contains(res.Message, c.want) {
+				t.Errorf("exit = %+v, want an error with %q", res, c.want)
+			}
+			if c.app == "codex" && len(f.writes()) != 1 {
+				t.Errorf("writes %q, want one press", f.writes())
+			}
+		})
 	}
 }
 
