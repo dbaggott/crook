@@ -699,13 +699,17 @@ class Inbox(
     fun know(host: String, card: Item) = change(host) { it.know(card) }
 
     /**
-     * The operator pressed [action] on [card] of [host]'s notification: a press
-     * of its request runs, and unless it is Merge, which does not answer the
-     * agent, a card of its request alerts again unless they deal with it.
+     * The operator pressed [action] on [card] of [host]'s notification: unless
+     * it is Merge, which does not answer the agent, a card of its request
+     * alerts again unless they deal with it.
      */
     fun touched(host: String, card: Item, action: Action) {
-        card.request?.let { pressing += "$host $it" }
         if (!isMerge(action)) change(host) { it.unaware(card.agent.address) }
+    }
+
+    /** A press made on [card] of [host]'s notification runs, until [ended] keeps what came of it: no card of its request alerts meanwhile. */
+    fun running(host: String, card: Item) {
+        card.request?.let { pressing += "$host $it" }
     }
 
     /** Sends [press], made on a notification, once, whatever the app last read of its machine. */

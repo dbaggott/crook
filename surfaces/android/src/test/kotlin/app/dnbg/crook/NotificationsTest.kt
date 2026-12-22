@@ -932,6 +932,7 @@ class NotificationsTest {
             clock += 1000
             val press = NotificationPress(HOST, card("w1", request = "w1"), "q", reply, "Reply", "Drop it")
             inbox.touched(HOST, press.card, reply)
+            inbox.running(HOST, press.card)
             take(inbox, event(Event.CARD, card("w2", request = "w1")))
             assertFalse("a repeat while the press runs", sounds(showing().getValue("t1")))
             presses.run(presses.accept(press))
@@ -980,6 +981,18 @@ class NotificationsTest {
             delay(1)
             snoozeUp(HOST, card("w1", request = "w1").id, inbox, notifications)
             assertEquals(card("w2", request = "w1").id, shown().card.id)
+            assertTrue(sounds(showing().getValue("t1")))
+        }
+    }
+
+    @Test
+    fun `a notification's press that could not be kept alerts its request again`() {
+        Store(inboxFile).save(Saved(listOf(SavedMachine(HOST))))
+        wired(FakeServer(Outcome.Done(null))) { inbox, _ ->
+            take(inbox, event(Event.CARD, card("w1", request = "w1")))
+            // As the receiver does when the press can't be kept: touched, and never running.
+            inbox.touched(HOST, card("w1", request = "w1"), reply)
+            notifications.end(HOST, card("w1", request = "w1"), "Reply", Outcome.Failed("could not keep the press: disk full"))
             assertTrue(sounds(showing().getValue("t1")))
         }
     }

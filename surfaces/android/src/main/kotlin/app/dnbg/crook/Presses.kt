@@ -107,6 +107,7 @@ class PressReceiver : BroadcastReceiver() {
         }
         if (!app.notifications.begin(shown, button)) return app.presses.drop(id)
         app.inbox.touched(shown.host, shown.card, button.action)
+        app.inbox.running(shown.host, shown.card)
         PressWorker.start(context, id)
     }
 }

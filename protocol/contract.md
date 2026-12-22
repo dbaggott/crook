@@ -124,8 +124,9 @@ are identical. A writer that never writes these fields gets a request per turn.
 `open`'s and the operator said nothing in between; otherwise its request is
 its own turn. Asks repeat others when the distinct asks of both, in order, pair
 up with equal kind, subject, head and options, equal command except on a
-`merge` ask, whose command crook composes itself, and texts whose words share
-a longest common subsequence of at least 0.8 of the longer one's.
+`merge` ask, whose command crook composes itself, and similar texts: twice the
+length of the longest common subsequence of their words, over the count of
+words in both, is at least 0.8.
 
 **The operator said something** when they started a turn or typed a message
 while the agent's own turn ran, which a writer marks by writing no `open` at
