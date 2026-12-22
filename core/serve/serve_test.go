@@ -24,6 +24,7 @@ import (
 	"github.com/dbaggott/crook/core/identity"
 	"github.com/dbaggott/crook/core/inbox"
 	"github.com/dbaggott/crook/core/peer"
+	"github.com/dbaggott/crook/core/presence"
 	"github.com/dbaggott/crook/core/push"
 )
 
@@ -162,6 +163,13 @@ func newServer(t *testing.T, hc *fakeHC, providers ...inbox.SubjectProvider) *Se
 // newServerOn is newServer, with the peers it keeps.
 func newServerOn(t *testing.T, hc *fakeHC, providers ...inbox.SubjectProvider) (*Server, *peer.Store) {
 	t.Helper()
+	return newServerWith(t, hc, nil, http.DefaultTransport, providers...)
+}
+
+// newServerWith is newServerOn with a server that reads with read whether
+// someone is at the machine, and reaches its peers through network.
+func newServerWith(t *testing.T, hc *fakeHC, read presence.Reader, network http.RoundTripper, providers ...inbox.SubjectProvider) (*Server, *peer.Store) {
+	t.Helper()
 	in := inbox.New(herdr.Client{Runner: hc})
 	in.Providers = providers
 	log := slog.New(slog.DiscardHandler)
@@ -179,8 +187,8 @@ func newServerOn(t *testing.T, hc *fakeHC, providers ...inbox.SubjectProvider) (
 	if err != nil {
 		t.Fatal(err)
 	}
-	relay := peer.NewRelay(peers, id.ID, signer, http.DefaultClient, 443, log)
-	s, err := New(in, hc, config.Server{Login: login, Host: host}, id, peers, push.NewPusher(phones, nil, host, relay.Held, log), nil, relay, testVersion, time.Now, log)
+	relay := peer.NewRelay(peers, id.ID, signer, &http.Client{Transport: network}, 443, log)
+	s, err := New(in, hc, config.Server{Login: login, Host: host}, id, peers, push.NewPusher(phones, nil, host, relay.Held, log), read, relay, testVersion, time.Now, log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -960,5 +968,111 @@ func TestTheHandshakeNeedsOnlyTheInvite(t *testing.T) {
 	}
 	if code := post(peer.ConfirmPath, inbox.PeerConfirmRequest{Secret: token.Secret, ID: shiitake.ID, Signature: []byte("x")}); code != http.StatusForbidden {
 		t.Errorf("another machine's confirm: %d", code)
+	}
+}
+
+// tailnet hands each request to the server at its host, as Tailscale Serve
+// does, without the operator's login.
+type tailnet map[string]http.Handler
+
+func (n tailnet) RoundTrip(req *http.Request) (*http.Response, error) {
+	h, ok := n[req.URL.Hostname()]
+	if !ok {
+		return nil, errors.New("no route to host")
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	return w.Result(), nil
+}
+
+// introduce makes the servers a, at aAddress, and b, at bAddress, peers of
+// each other.
+func introduce(t *testing.T, a *Server, aPeers *peer.Store, aAddress string, b *Server, bPeers *peer.Store, bAddress string) {
+	t.Helper()
+	if err := aPeers.Add(peer.Peer{PeerIdentity: inbox.PeerIdentity{ID: b.identity.ID, PublicKey: b.identity.PublicKey, Address: bAddress}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := bPeers.Add(peer.Peer{PeerIdentity: inbox.PeerIdentity{ID: a.identity.ID, PublicKey: a.identity.PublicKey, Address: aAddress}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAServerWithNoFirebaseKeySharesEachReportWithItsPeers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		nw := tailnet{}
+		read := func(context.Context) (presence.Reading, error) { return presence.Reading{Idle: time.Second}, nil }
+		enoki, enokiPeers := newServerWith(t, newHC(), read, nw)
+		cremini, creminiPeers := newServerWith(t, newHC(), nil, nw)
+		nw["cremini"] = cremini
+		introduce(t, enoki, enokiPeers, "enoki", cremini, creminiPeers, "cremini")
+
+		// What Run starts for presence.
+		ctx, cancel := context.WithCancel(t.Context())
+		var wg sync.WaitGroup
+		wg.Go(func() { enoki.relay.Run(ctx) })
+		wg.Go(func() { presence.Watch(ctx, enoki.presence, enoki.present, enoki.log) })
+		t.Cleanup(func() { cancel(); wg.Wait() })
+
+		held := func() []inbox.PresenceEntry {
+			synctest.Wait()
+			return cremini.relay.Held()
+		}
+		first := held()
+		if len(first) != 1 || first[0].Machine != enoki.identity.ID || first[0].Address != "enoki" || !first[0].Present {
+			t.Fatalf("cremini holds %+v after enoki's first report", first)
+		}
+		time.Sleep(presence.RenewEvery)
+		renewed := held()
+		if len(renewed) != 1 || renewed[0].ObservedAtMs <= first[0].ObservedAtMs || renewed[0].PresentUntilMs <= first[0].PresentUntilMs {
+			t.Errorf("cremini holds %+v after the renewal, %+v before", renewed, first)
+		}
+	})
+}
+
+func TestOnlyThePeerRouteTakesARequestWithoutTheLogin(t *testing.T) {
+	enoki, enokiPeers := newServerOn(t, newHC())
+	cremini, creminiPeers := newServerOn(t, newHC())
+	introduce(t, enoki, enokiPeers, "enoki", cremini, creminiPeers, "cremini")
+	signer, err := enoki.identity.Signer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := []byte(`{"present":true,"presentUntilMs":1800001800000,"lastInputAtMs":1799999999000,"observedAtMs":1800000000000}`)
+	sig, err := signer.Sign(peer.PresenceMessage(enoki.identity.ID, report))
+	if err != nil {
+		t.Fatal(err)
+	}
+	post := func(from string, report []byte) int {
+		body, _ := json.Marshal(inbox.PeerPresenceRequest{From: from, Report: report, Signature: sig})
+		r := httptest.NewRequest("POST", peer.PresencePath, strings.NewReader(string(body)))
+		r.Host = "100.64.0.7"
+		return do(cremini, r).Code
+	}
+	if code := post(enoki.identity.ID, report); code != http.StatusOK {
+		t.Errorf("a signed report: %d", code)
+	}
+	if code := post(enoki.identity.ID, report); code != http.StatusOK {
+		t.Errorf("the same report again: %d", code)
+	}
+	if code := post(cremini.identity.ID, report); code != http.StatusForbidden {
+		t.Errorf("a report from a machine that is not a peer: %d", code)
+	}
+	if code := post(enoki.identity.ID, []byte(`{"present":false,"lastInputAtMs":1,"observedAtMs":1800000000001}`)); code != http.StatusForbidden {
+		t.Errorf("a report the signature does not cover: %d", code)
+	}
+	if held := cremini.relay.Held(); len(held) != 1 || held[0].ObservedAtMs != 1800000000000 {
+		t.Errorf("holds %+v", held)
+	}
+	for _, path := range []string{"/v2/cards", "/v2/act", "/v2/register", "/v2/unregister"} {
+		method := "POST"
+		if path == "/v2/cards" {
+			method = "GET"
+		}
+		r := httptest.NewRequest(method, path, strings.NewReader("{}"))
+		r.Host = host
+		r.Header.Set(ClientHeader, "")
+		if code := do(cremini, r).Code; code != http.StatusForbidden {
+			t.Errorf("%s %s without the login: %d", method, path, code)
+		}
 	}
 }
