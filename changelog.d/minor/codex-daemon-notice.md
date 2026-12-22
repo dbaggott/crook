@@ -1,1 +1,0 @@
-- A new Codex session whose hooks run in Codex's shared daemon now tells you, at its first message, that it will get no inbox cards and that starting Codex with `codex --no-daemon` gets them. It says nothing when Codex runs without the daemon, or when Herdr has no terminals on the machine.
