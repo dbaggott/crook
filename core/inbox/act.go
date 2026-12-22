@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/dbaggott/crook/core/herdr"
@@ -124,6 +125,8 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 		}
 	case ActDismiss:
 		err = in.Herdr.Label(ctx, address, HiddenKey, item.Dismissed())
+	case ActExit:
+		err = in.exitAgent(ctx, t)
 	case ActClose:
 		err = in.closeTerminal(ctx, address)
 	default:
@@ -301,9 +304,58 @@ func (in *Inbox) awaitScreen(ctx context.Context, t herdr.Terminal, ready func(s
 	}
 }
 
-// finishTimeout bounds how long Close waits for a killed agent's terminal to
-// finish before it removes it.
-const finishTimeout = 5 * time.Second
+const (
+	// finishTimeout bounds how long Close waits for a killed agent's terminal
+	// to finish before it removes it, and Exit for the agent to end.
+	finishTimeout = 5 * time.Second
+	// quitPoll is how long Exit gives a harness to end on its quit key before
+	// it presses the key again.
+	quitPoll = 500 * time.Millisecond
+)
+
+// exitAgent ends the agent in t and leaves its terminal to the program that
+// started it. It returns once Herdr no longer reports the agent, so that the
+// next list has no card for it.
+func (in *Inbox) exitAgent(ctx context.Context, t herdr.Terminal) error {
+	key := harnessOf(t.Status.App).quitKey()
+	if key == "" {
+		if err := in.terminate(t.Pid()); err != nil && !errors.Is(err, syscall.ESRCH) {
+			return fmt.Errorf("the agent could not be ended: %w", err)
+		}
+	}
+	deadline := time.Now().Add(finishTimeout)
+	var pressed time.Time
+	for {
+		now, err := in.Herdr.Get(ctx, t.Address)
+		if herdr.IsNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("the agent was asked to exit, but its terminal could not be read: %w", err)
+		}
+		ended := now.Pid() != t.Pid()
+		if ended && now.Status == nil {
+			return nil
+		}
+		if !time.Now().Before(deadline) {
+			if ended {
+				return nil
+			}
+			return fmt.Errorf("the agent was asked to exit, but was still running after %s", finishTimeout)
+		}
+		if key != "" && !ended && time.Since(pressed) >= quitPoll {
+			if err := in.Herdr.Keys(ctx, t.Address, key); err != nil {
+				return fmt.Errorf("the agent could not be asked to exit: %w", err)
+			}
+			pressed = time.Now()
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(redrawPoll):
+		}
+	}
+}
 
 // closeTerminal ends the agent at address and removes its terminal, once the
 // terminal has finished.

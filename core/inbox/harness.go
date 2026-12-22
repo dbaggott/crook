@@ -14,6 +14,10 @@ type harness interface {
 	page(screen string, qs []PromptQuestion) (promptPage, bool)
 	// keys are the keys that fill in a prompt.
 	keys() promptKeys
+	// quitKey is the key that, pressed again until the harness ends, quits it
+	// at its prompt, for a harness that leaves the terminal unusable for the
+	// shell when SIGTERM ends it, and empty for any other.
+	quitKey() string
 }
 
 // promptKeys are the names of the keys, besides an option's number, that fill
@@ -35,20 +39,25 @@ func (noHarness) picker() *pickerLayout                            { return nil 
 func (noHarness) fills(PromptQuestion) bool                        { return false }
 func (noHarness) page(string, []PromptQuestion) (promptPage, bool) { return promptPage{}, false }
 func (noHarness) keys() promptKeys                                 { return promptKeys{} }
+func (noHarness) quitKey() string                                  { return "" }
 
 // pickerHarness is a harness of which the inbox reads pickers and no more.
 type pickerHarness struct {
 	noHarness
 	layout *pickerLayout
+	quit   string
 }
 
 func (h pickerHarness) picker() *pickerLayout { return h.layout }
+func (h pickerHarness) quitKey() string       { return h.quit }
 
 // harnesses are the definitions of the harnesses the inbox knows, keyed by the
 // app an agent's status names.
 var harnesses = map[string]harness{
 	"claude-code": claudeCode{},
-	"codex":       pickerHarness{layout: &codexPicker},
+	// SIGTERM ends Codex with the terminal still in raw mode (observed with
+	// Codex 0.179.0).
+	"codex":       pickerHarness{layout: &codexPicker, quit: "ctrl+c"},
 	"antigravity": pickerHarness{layout: &antigravityPicker},
 	"opencode":    pickerHarness{layout: &openCodePicker},
 }

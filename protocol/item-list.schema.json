@@ -125,7 +125,7 @@
         "label": { "type": "string" },
         "description": { "description": "On a picker option's button: what the option's author says of it, which a surface shows beneath its label.", "type": "string" },
         "kind": {
-          "description": "navigate: the surface runs it. effect: the surface runs `crook act <item-id> <action-id>`, with --ask <key> for an ask's action. The effect close ends and removes the agent's terminal, so a surface has the operator confirm it before it runs.",
+          "description": "navigate: the surface runs it. effect: the surface runs `crook act <item-id> <action-id>`, with --ask <key> for an ask's action. The effect exit ends the agent and leaves its terminal to the shell that started it. The effect close ends and removes the agent's terminal, so a surface has the operator confirm it before it runs.",
           "enum": ["navigate", "effect"]
         },
         "input": {

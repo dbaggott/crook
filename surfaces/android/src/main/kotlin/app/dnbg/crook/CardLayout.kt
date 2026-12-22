@@ -87,7 +87,7 @@ fun cardLayout(item: Item): CardLayout {
                 buttons = buttons,
             )
         },
-        bottom = listOfNotNull(item.actions.find { it.id == "close" }?.id, send?.id),
+        bottom = listOf("exit", "close").filter { id -> item.actions.any { it.id == id } } + listOfNotNull(send?.id),
         footer = listOfNotNull(FooterPart.INFO.takeIf { item.report != null }, FooterPart.MESSAGE),
     )
 }

@@ -1350,7 +1350,7 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
                     }
                 }
                 if (layout.bottom.isNotEmpty()) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                         for (id in layout.bottom) {
                             val action = item.actions.first { it.id == id }
                             key(id) {
@@ -1361,7 +1361,7 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
                                         enabled = card.enabled && canSend(item, answers),
                                     ) { Text("Send") }
                                 } else {
-                                    OutlinedButton({ closing = true }, buttons.button(action.id), enabled = card.enabled) { Text(action.label) }
+                                    OutlinedButton({ if (action == close) closing = true else on.press(host, item, null, action, Input()) }, buttons.button(action.id), enabled = card.enabled) { Text(action.label) }
                                 }
                             }
                         }

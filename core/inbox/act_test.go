@@ -267,6 +267,60 @@ func TestClose(t *testing.T) {
 	}
 }
 
+// Exit agent ends the agent, leaves its terminal, and takes its card away: by
+// SIGTERM, or, for Codex, by its quit key until it ends.
+func TestExit(t *testing.T) {
+	codex := inShell(agent("t1", StateIdle, 7, map[string]string{LabelKey: doneLabel(t, 7)}))
+	codex.Status.App = "codex"
+	press := []string{"keys", "--json", "--", "t1", "ctrl+c"}
+	for _, c := range []struct {
+		name       string
+		term       herdr.Terminal
+		writes     [][]string
+		terminated []int
+	}{
+		{"a done ask", inShell(agent("t1", StateDone, 7, map[string]string{LabelKey: doneLabel(t, 7)})), nil, []int{agentPid}},
+		{"the fallback card", inShell(agent("t1", StateDone, 7, nil)), nil, []int{agentPid}},
+		{"Codex", codex, [][]string{press, press}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFakeHC(c.term)
+			f.quitAfter = 2
+			res := f.inbox().Act(t.Context(), Press{ItemID: items(t, f)[0].ID, ActionID: ActExit})
+			if res.Result != ResultOK || !reflect.DeepEqual(f.writes(), c.writes) || !reflect.DeepEqual(f.terminated, c.terminated) {
+				t.Errorf("exit = %+v, writes %q, SIGTERM to %v, want ok, %q and %v", res, f.writes(), f.terminated, c.writes, c.terminated)
+			}
+			if term := f.terms["t1"]; term == nil || term.Pid() != shellPid {
+				t.Errorf("the terminal is %+v, want it left to its shell", term)
+			}
+			if its := items(t, f); len(its) != 0 {
+				t.Errorf("cards after the exit: %v", ids(its))
+			}
+		})
+	}
+}
+
+// An agent that its terminal was started with has no Exit agent, since the
+// terminal would finish with it.
+func TestExitNeedsAShell(t *testing.T) {
+	own := agent("t1", StateDone, 7, nil)
+	own.Program = agentPid
+	f := newFakeHC(own)
+	res := f.inbox().Act(t.Context(), Press{ItemID: items(t, f)[0].ID, ActionID: ActExit})
+	if res.Result != ResultStale || f.terminated != nil {
+		t.Errorf("exit = %+v, SIGTERM to %v, want stale and none", res, f.terminated)
+	}
+}
+
+func TestExitSaysTheAgentStillRuns(t *testing.T) {
+	f := newFakeHC(inShell(agent("t1", StateDone, 7, nil)))
+	f.stuck = true
+	res := f.inbox().Act(t.Context(), Press{ItemID: items(t, f)[0].ID, ActionID: ActExit})
+	if res.Result != ResultError || !strings.Contains(res.Message, "still running") {
+		t.Errorf("exit = %+v, want an error saying the agent still runs", res)
+	}
+}
+
 // Close removes the terminal only once it has finished, and says what is left
 // when that fails.
 func TestCloseWaitsForTheTerminal(t *testing.T) {

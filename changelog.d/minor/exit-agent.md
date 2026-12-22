@@ -1,0 +1,1 @@
+- A card that offers Close terminal now also offers Exit agent, which ends the agent and leaves its terminal open at the shell you started it from. An agent that Herdr started directly, with no shell, has only Close terminal.

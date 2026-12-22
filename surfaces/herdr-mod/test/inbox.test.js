@@ -426,7 +426,7 @@ test("a card's category is its most urgent ask's, as the app's, and picks its th
 
 test("only Close terminal asks the operator before it is pressed", () => {
   assert.equal(confirms({ id: "close" }), true);
-  for (const id of ["dismiss", "reply", "merge", "answer"]) assert.equal(confirms({ id }), false);
+  for (const id of ["dismiss", "reply", "merge", "answer", "exit"]) assert.equal(confirms({ id }), false);
 });
 
 const plan = (delivered, seen, keys, active, seed = [], { answered = [null], known = [null, "vps"] } = {}) =>
