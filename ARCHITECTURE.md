@@ -525,8 +525,10 @@ crook serve
   ends, and not once it works again. The press is done once Herdr no longer reports the agent, which has no
   card then. It asks for no confirmation, since the terminal stays.
 - **Close terminal ends the agent's program and removes its terminal**, with
-  `hc kill` and then `hc rm`. Nothing brings either back, so a surface has the
-  operator confirm the press before it runs it.
+  `hc kill` and then `hc rm`. Nothing brings either back, so a surface runs
+  it only once its button has been held down, and shows the hold filling up.
+  In the app, a press that can't be held, TalkBack's or a keyboard's, is
+  confirmed instead.
 - **`serve`** answers `GET /v3/cards` with the last list it computed, without
   waiting on GitHub, and runs the press in a `POST /v3/act` as `act` does. It
   recomputes the list when Herdr reports a change to an agent's status, turn

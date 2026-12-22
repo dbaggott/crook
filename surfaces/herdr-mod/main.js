@@ -10,7 +10,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, confirms, debugInfo, dismissSaid, dismissUnsent, filledIn, HOLD_MS, inView, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, movedBlocks, navigation, nextAsk, notifierFor, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, saidAt, sayDone, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectLine, subjectRef, takesChoices, tellArgs, textMarkdown, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, debugInfo, dismissSaid, dismissUnsent, filledIn, HOLD_MS, inView, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, movedBlocks, navigation, needsHold, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, saidAt, sayDone, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectLine, subjectRef, takesChoices, tellArgs, textMarkdown, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -19,6 +19,10 @@ const SLOW_REFRESH_MS = 60000;
 const AGENTS_CHECK_MS = 2000;
 // How long a copy button says it copied.
 const COPIED_MS = 2000;
+// How long a button let go too soon says to hold it.
+const HINT_MS = 1500;
+// How long the fill of a button let go takes to drain.
+const HOLD_DRAIN_MS = 150;
 // Between the blocks of a card.
 const BLOCK_GAP = 14;
 // Above a card's first block and beneath its last.
@@ -146,6 +150,13 @@ export default class Inbox extends View {
       // The button waiting on the operator: { card, ask?, action, input? }, a
       // picker's option that takes text, with its box, or the card's Snooze.
       this.pending = null;
+      // The button being held down, { id, key, at, width, scrolled, drawn }:
+      // its block's key, when and at which scroll offset the hold began, the
+      // button's width, and whether the last render drew it enabled. Only a
+      // drawn button hears its release.
+      this.hold = null;
+      // The button just let go too soon, { id }, which says to hold it, or null.
+      this.hinted = null;
       // The list's blocks, each status line and each card's header, asks and
       // Send row, as listPlaces takes them, the measured heights, the places
       // those give, and when a button of each block last moved.
@@ -411,12 +422,6 @@ export default class Inbox extends View {
       else cx.open_url(to.url);
       return;
     }
-    if (confirms(action)) {
-      this.cancel();
-      this.pending = { card, ask, action, confirm: true };
-      cx.notify();
-      return;
-    }
     if (action.input !== "text") { this.act(cx, card, { ask: ask?.key, action }); return; }
     this.cancel();
     this.openInput(cx, card, ask, action);
@@ -510,10 +515,15 @@ export default class Inbox extends View {
     return { offset: this.scroll?.offset().y ?? 0, height: this.scroll?.viewport_size().height ?? 0 };
   }
 
+  // Whether the operator can see the list: Herdr is active and the panel open.
+  watched() {
+    return (window()?.active ?? false) && (this.part !== "panel" || panelState(layout()).open);
+  }
+
   // Takes out what a press said once the operator had it in view long enough.
   ageSaid(cx) {
     if (!this.said.length) return;
-    const watched = (window()?.active ?? false) && (this.part !== "panel" || panelState(layout()).open);
+    const watched = this.watched();
     const said = saidAt(this.said, (e) => watched && inView(this.places, saidKey(e), this.view()), Date.now());
     const changed = said.length !== this.said.length;
     this.said = said;
@@ -631,6 +641,59 @@ export default class Inbox extends View {
         : v_flex().min_w_0().child(div().child(label)).child(div().text_size(11).text_color(disabled ? t.dim : t.muted).child(description)));
   }
 
+  // A button of the block `key` that runs `onHeld` once held for
+  // PRESS_HOLD_MS, filling up meanwhile. Sliding off it, or its moving, lets
+  // go of it. `about` is its tooltip.
+  holdButton(id, key, label, about, onHeld, disabled) {
+    const t = theme();
+    const held = !disabled && this.hold?.id === id;
+    if (held) this.hold.drawn = true;
+    const hinted = this.hinted?.id === id;
+    // The label keeps its place under the hint, so the button keeps its width.
+    return this.button(id, div().relative().opacity(hinted ? 0 : 1).child(label), () => {}, disabled)
+      .relative().overflow_hidden().tooltip(about)
+      .when(!disabled, (el) => el
+        .on_mouse_down("left", this.ifStill(key, (e, cx) => { cx.stop_propagation(); this.startHold(cx, id, key, e, onHeld); }))
+        .on_window_mouse_move((e, cx) => { if (this.hold?.id === id && outside(e)) this.endHold(cx); })
+        .on_window_mouse_up("left", (_e, cx) => { if (this.hold?.id === id) { this.endHold(cx); this.hint(cx, id); } }))
+      .child(div().id(`${id}-fill`).absolute().left_0().top_0().bottom_0().rounded(5).bg(t.blocked).opacity(0.45)
+        .w(held ? this.hold.width : 0)
+        .transition("width", { duration: held ? PRESS_HOLD_MS : HOLD_DRAIN_MS, easing: "linear" }))
+      .when(hinted, (el) => el.child(div().absolute().inset_0().flex().items_center().justify_center().child("Hold to close")));
+  }
+
+  startHold(cx, id, key, event, onHeld) {
+    // The fill lies inside the button's border.
+    const width = Math.max(0, (event.bounds?.width ?? 0) / settings().zoom - 2);
+    const hold = { id, key, at: Date.now(), width, scrolled: this.view().offset, drawn: true };
+    this.hold = hold;
+    this.hinted = null;
+    cx.timer.after(PRESS_HOLD_MS, (cx) => {
+      if (this.hold !== hold) return;
+      this.endHold(cx);
+      if (hold.drawn && this.watched() && (this.movedAt.get(key) ?? 0) < hold.at && this.view().offset === hold.scrolled) onHeld(cx);
+    });
+    cx.notify();
+  }
+
+  endHold(cx) {
+    this.hold = null;
+    cx.notify();
+  }
+
+  // Lets go of a button the last render left out, before the next one draws.
+  keepHold() {
+    if (this.hold?.drawn) this.hold.drawn = false;
+    else this.hold = null;
+  }
+
+  // Has the button say for a moment that it is to be held.
+  hint(cx, id) {
+    const hinted = { id };
+    this.hinted = hinted;
+    cx.timer.after(HINT_MS, (cx) => { if (this.hinted === hinted) { this.hinted = null; cx.notify(); } });
+  }
+
   // Whether a card's buttons wait on a press of one of them.
   busy(card) {
     const m = this.marks.get(card.key);
@@ -701,12 +764,6 @@ export default class Inbox extends View {
     const p = this.pending;
     if (p?.card.key !== card.key || p.ask?.key !== ask?.key) return null;
     const close = this.button(`${key}-cancel`, "Cancel", this.ifStill(key, (_e, cx) => { this.cancel(); cx.notify(); }), false, "quiet");
-    if (p.confirm) {
-      return h_flex().gap(6).flex_wrap().items_center()
-        .child(div().text_size(11.5).text_color(t.muted).child("End the agent and remove its terminal?"))
-        .child(this.button(`${key}-confirm`, p.action.label, this.ifStill(key, (_e, cx) => { this.cancel(); this.act(cx, card, { ask: ask?.key, action: p.action }); }), this.busy(card), "primary"))
-        .child(close);
-    }
     if (p.action === SNOOZE) {
       return h_flex().gap(6).flex_wrap().items_center()
         .child(div().text_size(11.5).text_color(t.muted).child("Snooze for"))
@@ -872,6 +929,9 @@ export default class Inbox extends View {
     const bottom = (id) => {
       const a = actions.find((b) => b.id === id);
       if (a === send) return this.button(`${card.key}-${a.id}`, "Send", this.ifStill(sendKey(card), (_e, cx) => { cx.stop_propagation(); this.send(cx, card); }), this.busy(card) || !ready, "primary");
+      if (needsHold(a)) {
+        return this.holdButton(`${card.key}-${a.id}`, sendKey(card), a.label, "Hold to end the agent and remove its terminal. This can't be undone.", (cx) => this.press(cx, card, undefined, a), this.busy(card));
+      }
       return this.button(`${card.key}-${a.id}`, a.label, this.ifStill(sendKey(card), (_e, cx) => { cx.stop_propagation(); this.press(cx, card, undefined, a); }), this.busy(card));
     };
     // Right padding 7: a corner icon's glyph sits 3 inside its box, so the
@@ -968,6 +1028,7 @@ export default class Inbox extends View {
   render(cx) {
     if (this.runs) this.check(cx);
     if (this.part === "button") return this.renderButton();
+    this.keepHold();
     const { cards: all, failures, notices, read, crook = {}, machines = { total: 0, unavailable: 0 }, version = null } = this.sync(cx);
     const cards = shown(all, read);
     this.slots = placeCards(this.slots, cards, this.holding() ? this.cardHeights : null);
