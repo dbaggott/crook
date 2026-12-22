@@ -35,7 +35,14 @@ class InboxApp : Application(), CoroutineScope by MainScope() {
     val settings by lazy { SettingsStore(File(filesDir, "settings.json")) }
 
     val notifications: Notifications by lazy {
-        Notifications(this, settings = { settings.settings.value }, quietUntil = { inbox.quietUntil(settings.settings.value.awayAfter) }, wakeAt = { QuietWorker.start(this, it) })
+        Notifications(
+            this,
+            settings = { settings.settings.value },
+            quietUntil = { inbox.quietUntil(settings.settings.value.awayAfter) },
+            wakeAt = { QuietWorker.start(this, it) },
+            knows = inbox::knows,
+            alerted = inbox::know,
+        )
     }
 
     val inbox by lazy {
@@ -134,7 +141,12 @@ fun receive(event: Event, inbox: Inbox, notifications: Notifications, scope: Cor
     }
 }
 
-/** Ends the snooze of the card [id] of [host] if its time is up: with the app in front, the card is back in the queue, and otherwise it notifies. */
+/**
+ * Ends the snooze of the card [id] of [host] if its time is up: with the app in
+ * front, the card is back in the queue, and otherwise it notifies. A snooze of
+ * a request that holds no card, its agent's own turn running, posts nothing:
+ * the request's next card alerts.
+ */
 fun snoozeUp(host: String, id: String, inbox: Inbox, notifications: Notifications) {
     val snooze = inbox.takeSnooze(host, id) ?: return
     if (!inbox.inFront(host) && snooze.card != null) notifications.snoozeUp(host, snooze.card, snooze.time)

@@ -124,6 +124,11 @@ data class Shown(
  *
  * While the machines say someone is at one, a card that would sound posts
  * silently instead. When that ends, the newest of them sounds once.
+ *
+ * A card of a turn's asks alerts unless the operator knows its request waits
+ * on them, as [knows] says, and posts silently otherwise, so that the shade
+ * shows the current card. [alerted] hears of each request that has alerted,
+ * once its sound is no longer owed.
  */
 class Notifications(
     private val context: Context,
@@ -134,6 +139,10 @@ class Notifications(
     private val quietUntil: () -> Long? = { null },
     /** Has [settleQuiet] run again at the given time, in Unix milliseconds. */
     private val wakeAt: (Long) -> Unit = {},
+    /** Whether the operator knows that the card of the host waits on them. */
+    private val knows: (host: String, card: Item) -> Boolean = { _, _ -> false },
+    /** The card of the host has alerted, or the operator has otherwise seen it. */
+    private val alerted: (host: String, card: Item) -> Unit = { _, _ -> },
 ) {
     private val manager = context.getSystemService(NotificationManager::class.java).also {
         it.createNotificationChannel(NotificationChannel(CHANNEL, "Cards", NotificationManager.IMPORTANCE_HIGH))
@@ -193,22 +202,32 @@ class Notifications(
 
     /**
      * Posts [card] of [host], as of [time], as a new notification, unless its
-     * alert is Off, which takes away its agent's earlier one. One whose alert
-     * is Sound posts silently while someone is at a machine, and otherwise its
-     * sound pays what the quiet cards owe.
+     * alert is Off, which takes away its agent's earlier one. A card whose
+     * request the operator knows of posts silently.
      */
     private fun notify(host: String, card: Item, time: Long) {
         val settings = settings()
-        val alert = settings.alertOf(host, card)
-        if (alert == Alert.OFF) {
+        if (settings.alertOf(host, card) == Alert.OFF) {
             showing(host)[card.agent.address]?.let(::cancel)
             return
         }
+        val shown = Shown(host, card, time, now(), snooze = settings.snooze)
+        if (knows(host, card)) post(shown, alert = false, channel = SILENT_CHANNEL) else sound(shown)
+    }
+
+    /**
+     * Posts [shown] with its alert. One whose alert is Sound posts silently
+     * while someone is at a machine, owing its sound, and otherwise its sound
+     * pays what the quiet cards owe.
+     */
+    private fun sound(shown: Shown) {
+        val alert = settings().alertOf(shown.host, shown.card)
         val end = quietEnd().takeIf { alert == Alert.SOUND }
         // The card owes its sound until the quiet ends, which no event may say.
         if (end != null) wakeAt(end) else if (alert == Alert.SOUND) unmark()
         val quiet = end != null
-        post(Shown(host, card, time, now(), snooze = settings.snooze, quiet = quiet), alert = true)
+        post(shown.copy(quiet = quiet), alert = true)
+        if (!quiet) alerted(shown.host, shown.card)
     }
 
     /** When the quiet ends, or null when there is none. */
@@ -226,10 +245,14 @@ class Notifications(
         val quiet = all().filter { it.quiet }
         val loud = quiet.filter { settings().alertOf(it.host, it.card) == Alert.SOUND }.maxByOrNull { it.posted }
         quiet.forEach { post(it.copy(quiet = false), alert = it === loud) }
+        quiet.forEach { alerted(it.host, it.card) }
     }
 
-    /** Clears every quiet mark without a sound. */
-    private fun unmark() = all().filter { it.quiet }.forEach { post(it.copy(quiet = false)) }
+    /** Clears every quiet mark without a sound: the sound that clears them, or the app opened, stands for theirs. */
+    private fun unmark() = all().filter { it.quiet }.forEach {
+        post(it.copy(quiet = false))
+        alerted(it.host, it.card)
+    }
 
     /** Takes away the notification of [card] of [host], as a snooze does. */
     @Synchronized
@@ -319,13 +342,27 @@ class Notifications(
         return true
     }
 
-    /** Shows what came of a press of the button [label] on [card], if its notification still shows. */
+    /**
+     * Shows what came of a press of the button [label] on [card], if its
+     * notification still shows. A press that did not go through leaves its
+     * request waiting on an operator who thinks it off their hands, so the
+     * notification of a card of the request alerts, unless they know of it
+     * again by now.
+     */
     @Synchronized
     fun end(host: String, card: Item, label: String, outcome: Outcome) {
-        val current = showing(host)[card.agent.address]?.takeIf { it.card.id == card.id } ?: return
-        val lost = if (outcome is Outcome.Lost) " Tap to see whether the card is still there." else ""
-        val press = if (outcome is Outcome.Failed) Shown.State.NONE else Shown.State.ENDED
-        post(current.copy(press = press, result = pressText(label, outcome) + lost, changed = now()))
+        val showing = showing(host)[card.agent.address]
+        val current = showing?.takeIf { it.card.id == card.id }
+        val ended = current?.let {
+            val lost = if (outcome is Outcome.Lost) " Tap to see whether the card is still there." else ""
+            val press = if (outcome is Outcome.Failed) Shown.State.NONE else Shown.State.ENDED
+            it.copy(press = press, result = pressText(label, outcome) + lost, changed = now())
+        } ?: showing
+        val back = outcome !is Outcome.Done && ended != null && ended.card.request != null && ended.card.request == card.request && !knows(host, ended.card)
+        when {
+            back -> sound(ended!!)
+            current != null -> post(ended!!)
+        }
     }
 
     /** The notifications of [host] that show, by agent. */
@@ -344,9 +381,11 @@ class Notifications(
 
     /**
      * Posts [shown], which alerts as its channel does if [alert]: a change to
-     * one that shows makes no sound, and stays on its channel.
+     * one that shows makes no sound, and stays on its channel. [channel] is
+     * the channel of one posted without an alert, when it is not the
+     * channel it shows on.
      */
-    private fun post(shown: Shown, alert: Boolean = false) {
+    private fun post(shown: Shown, alert: Boolean = false, channel: String? = null) {
         val (host, card) = shown
         val text = notificationText(card)
         val extras = Bundle().apply { putString(EXTRA_SHOWN, wire.encodeToString(Shown.serializer(), shown)) }
@@ -354,6 +393,7 @@ class Notifications(
         val channel = when {
             shown.quiet -> SILENT_CHANNEL
             alert -> channelOf(host, card)
+            channel != null -> channel
             else -> manager.activeNotifications.find { it.tag == tag }?.notification?.channelId ?: channelOf(host, card)
         }
         val built = Notification.Builder(context, channel)

@@ -53,9 +53,9 @@ class ProtocolTest {
 
     @Test
     fun `another version of the protocol is refused, saying which side to update`() {
-        val older = assertThrows(SerializationException::class.java) { parseItemList("""{"protocolVersion": 3, "items": []}""") }
+        val older = assertThrows(SerializationException::class.java) { parseItemList("""{"protocolVersion": 4, "items": []}""") }
         assertTrue(older.message!!.contains("Update crook"))
-        val newer = assertThrows(SerializationException::class.java) { parseItemList("""{"protocolVersion": 5, "lists": []}""") }
+        val newer = assertThrows(SerializationException::class.java) { parseItemList("""{"protocolVersion": 6, "lists": []}""") }
         assertTrue(newer.message!!.contains("Update the app"))
     }
 }

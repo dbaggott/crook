@@ -28,7 +28,7 @@ class StoreTest {
     }
 
     @Test
-    fun `snoozes, what was not sent and presence outlive the app`() {
+    fun `snoozes, what was not sent, presence and what the operator knows of outlive the app`() {
         val store = Store(folder.root.resolve("inbox.json"))
         val saved = Saved(
             listOf(
@@ -38,8 +38,10 @@ class StoreTest {
                     snoozes = listOf(
                         Snooze("t1:2:w3:turn", "t1", blocked = false, until = 5),
                         Snooze("t2:2:w3:turn", "t2", blocked = false, until = 5, card = Examples.list("item-list.json").items.first(), time = 4),
+                        Snooze("t3:2:w4:turn", "t3", blocked = false, until = UNTIL_CHANGED, request = "t3:2:w3", digest = "5d1e7c42"),
                     ),
                     presence = Presence(present = false, until = 0, time = 3, input = 2, locked = true),
+                    aware = mapOf("t3" to "t3:2:w3"),
                 ),
             ),
         )

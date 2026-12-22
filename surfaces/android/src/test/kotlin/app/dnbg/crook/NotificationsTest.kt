@@ -57,9 +57,9 @@ class NotificationsTest {
     private val reply = Action("reply", "Reply", "effect", "answers")
     private val dismiss = Action("dismiss", "Dismiss", "effect")
 
-    /** The card [turn] of the agent [agent], with [asks]. */
-    private fun card(turn: String, agent: String = "t1", asks: List<Ask> = listOf(Ask("q", "question", "Text of $turn", actions = emptyList())), actions: List<Action> = listOf(reply, dismiss), unread: Boolean = false) =
-        Item("$agent:7:$turn:card", Agent(agent, "orchard / 1", "orchard", "claude-code", "done", 7, 1), asks, actions, "label", unread)
+    /** The card [turn] of the agent [agent], with [asks], of the request its agent's turn [request] raised, if given. */
+    private fun card(turn: String, agent: String = "t1", asks: List<Ask> = listOf(Ask("q", "question", "Text of $turn", actions = emptyList())), actions: List<Action> = listOf(reply, dismiss), unread: Boolean = false, request: String? = null) =
+        Item("$agent:7:$turn:card", Agent(agent, "orchard / 1", "orchard", "claude-code", "done", 7, 1), asks, actions, "label", unread, request = request?.let { "$agent:7:$it" }, digest = request?.let { "d" })
 
     private fun blocked(turn: String, agent: String = "t1", unread: Boolean = false) =
         card(turn, agent, listOf(Ask("blocked-$turn", "blocked", "Allow it?", actions = emptyList())), emptyList(), unread)
@@ -806,5 +806,181 @@ class NotificationsTest {
         snoozeUp(HOST, card("w1").id, inbox, notifications)
         assertTrue(showing().isEmpty())
         assertEquals(listOf(card("w1").id), inbox.machines.value.single().shown(System.currentTimeMillis()).map { it.id })
+    }
+
+    /** What the operator knows of, by agent, for notifications that [knowing] makes. */
+    private val aware = mutableMapOf<String, String>()
+    private val alerts = mutableListOf<String>()
+
+    /** Notifications that ask [aware] whether the operator knows of a card's request, and keep each one that alerts there. */
+    private fun knowing() {
+        notifications = Notifications(
+            context, settings = { settings }, now = { clock }, quietUntil = { quietUntil() }, wakeAt = { wakes += it },
+            knows = { _, c -> c.request != null && aware[c.agent.address] == c.request },
+            alerted = { _, c -> alerts += c.id; c.request?.let { aware[c.agent.address] = it } },
+        )
+    }
+
+    @Test
+    fun `a repeat of a request already alerted for posts silently, whatever came between`() {
+        knowing()
+        cardEvent(card("w1", request = "w1"))
+        assertTrue(sounds(showing().getValue("t1")))
+        assertEquals(listOf(card("w1", request = "w1").id), alerts)
+        // Its own turn: the notification goes, as today.
+        apply(event(Event.GONE, agent = "t1"))
+        assertTrue(showing().isEmpty())
+        cardEvent(card("w3", request = "w1"))
+        assertEquals(card("w3", request = "w1").id, shown().card.id)
+        assertEquals("cards-silent", showing().getValue("t1").channelId)
+        assertFalse(sounds(showing().getValue("t1")))
+        // A prompt between alerts, and leaves the request known.
+        cardEvent(blocked("4"))
+        assertTrue(sounds(showing().getValue("t1")))
+        cardEvent(card("w5", request = "w1"))
+        assertFalse(sounds(showing().getValue("t1")))
+    }
+
+    @Test
+    fun `a request never alerted for alerts, also when its first card was missed`() {
+        knowing()
+        cardEvent(card("w4", request = "w3"))
+        assertTrue(sounds(showing().getValue("t1")))
+        cardEvent(card("w5", request = "w5"))
+        assertTrue(sounds(showing().getValue("t1")))
+    }
+
+    @Test
+    fun `a quiet card's request still owes its sound, and its repeat owes it too, until the quiet ends`() {
+        knowing()
+        quietUntil = { 50_000 }
+        cardEvent(card("w1", request = "w1"))
+        assertTrue(shown().quiet)
+        assertEquals(emptyList<String>(), alerts)
+        cardEvent(card("w2", request = "w1"))
+        assertTrue(shown().quiet)
+        cardEvent(card("w1", agent = "t2", request = "w1"))
+        quietUntil = { null }
+        notifications.settleQuiet()
+        // Only the newest sounds, and both requests count as alerted for.
+        assertEquals(mapOf("t1" to "t1:7:w1", "t2" to "t2:7:w1"), aware)
+        cardEvent(card("w3", request = "w1"))
+        assertFalse(sounds(showing().getValue("t1")))
+    }
+
+    @Test
+    fun `a press that did not go through alerts again for a card of its request, and one that did, or Merge, does not`() {
+        knowing()
+        for (outcome in listOf(Outcome.Stale, Outcome.Failed("no Herdr"), Outcome.Lost("timeout"))) {
+            cardEvent(card("w1", request = "w1"))
+            clock += 1000
+            assertTrue(notifications.begin(shown(), shown().buttons.first()))
+            // The touch clears what the operator knows.
+            aware.clear()
+            notifications.end(HOST, card("w1", request = "w1"), "Reply", outcome)
+            assertTrue("$outcome", sounds(showing().getValue("t1")))
+            assertTrue("$outcome", shown().result!!.isNotEmpty())
+            apply(event(Event.GONE, agent = "t1"))
+        }
+        // A repeat that replaced the pressed card's notification alerts too, unless the operator knows of it again.
+        cardEvent(card("w1", request = "w1"))
+        cardEvent(card("w2", request = "w1"))
+        assertFalse(sounds(showing().getValue("t1")))
+        notifications.end(HOST, card("w1", request = "w1"), "Reply", Outcome.Stale)
+        assertFalse("known again by then", sounds(showing().getValue("t1")))
+        aware.clear()
+        notifications.end(HOST, card("w1", request = "w1"), "Reply", Outcome.Stale)
+        assertTrue(sounds(showing().getValue("t1")))
+        apply(event(Event.GONE, agent = "t1"))
+
+        cardEvent(card("w1", request = "w1"))
+        clock += 1000
+        notifications.begin(shown(), shown().buttons.first())
+        notifications.end(HOST, card("w1", request = "w1"), "Merge", Outcome.Failed("not mergeable"))
+        assertFalse("Merge leaves the request known", sounds(showing().getValue("t1")))
+        aware.clear()
+        notifications.end(HOST, card("w1", request = "w1"), "Reply", Outcome.Done(null))
+        assertFalse(sounds(showing().getValue("t1")))
+    }
+
+    /** Runs [body] with notifications that ask the app's inbox what the operator knows of, as the app makes them. */
+    private fun wired(server: Server, body: suspend CoroutineScope.(Inbox, NotificationPresses) -> Unit) = process(server) { inbox, presses ->
+        notifications = Notifications(context, settings = { settings }, now = { clock }, quietUntil = { quietUntil() }, wakeAt = { wakes += it }, knows = inbox::knows, alerted = inbox::know)
+        body(inbox, NotificationPresses(pressFolder, inbox, notifications))
+    }
+
+    @Test
+    fun `what the operator knows of outlives the app`() {
+        Store(inboxFile).save(Saved(listOf(SavedMachine(HOST))))
+        wired(FakeServer(Outcome.Done(null))) { inbox, _ ->
+            take(inbox, event(Event.CARD, card("w1", request = "w1")))
+            assertTrue(sounds(showing().getValue("t1")))
+            delay(100)
+        }
+        manager.cancelAll()
+        wired(FakeServer(Outcome.Done(null))) { inbox, _ ->
+            take(inbox, event(Event.CARD, card("w2", request = "w1")))
+            assertFalse(sounds(showing().getValue("t1")))
+        }
+    }
+
+    @Test
+    fun `a notification's press keeps its request from alerting while it runs, and one refused alerts it again`() {
+        Store(inboxFile).save(Saved(listOf(SavedMachine(HOST))))
+        wired(FakeServer(Outcome.Stale)) { inbox, presses ->
+            take(inbox, event(Event.CARD, card("w1", request = "w1")))
+            clock += 1000
+            val press = NotificationPress(HOST, card("w1", request = "w1"), "q", reply, "Reply", "Drop it")
+            inbox.touched(HOST, press.card, reply)
+            take(inbox, event(Event.CARD, card("w2", request = "w1")))
+            assertFalse("a repeat while the press runs", sounds(showing().getValue("t1")))
+            presses.run(presses.accept(press))
+            assertTrue(sounds(showing().getValue("t1")))
+        }
+    }
+
+    @Test
+    fun `Merge on a notification leaves its request known`() {
+        Store(inboxFile).save(Saved(listOf(SavedMachine(HOST))))
+        wired(FakeServer(Outcome.Done(null))) { inbox, _ ->
+            take(inbox, event(Event.CARD, card("w1", request = "w1")))
+            inbox.touched(HOST, card("w1", request = "w1"), Action("merge", "Merge", "effect"))
+            inbox.ended(NotificationPress(HOST, card("w1", request = "w1"), "m", Action("merge", "Merge", "effect"), "Merge"), Outcome.Done(null))
+            take(inbox, event(Event.CARD, card("w2", request = "w1")))
+            assertFalse(sounds(showing().getValue("t1")))
+        }
+    }
+
+    @Test
+    fun `a snooze of a request whose time is up while its agent has no card posts nothing, and its next card alerts`() {
+        Store(inboxFile).save(Saved(listOf(SavedMachine(HOST))))
+        wired(FakeServer(Outcome.Done(null))) { inbox, _ ->
+            take(inbox, event(Event.CARD, card("w1", request = "w1")))
+            inbox.snooze(HOST, card("w1", request = "w1"), millis = 0, time = time)
+            notifications.remove(HOST, card("w1", request = "w1").id)
+            take(inbox, event(Event.GONE, agent = "t1"))
+            assertEquals(1, inbox.machines.value.single().snoozes.size)
+            delay(1)
+            snoozeUp(HOST, card("w1", request = "w1").id, inbox, notifications)
+            assertTrue(showing().isEmpty())
+            take(inbox, event(Event.CARD, card("w2", request = "w1")))
+            assertTrue(sounds(showing().getValue("t1")))
+        }
+    }
+
+    @Test
+    fun `a snooze of a request whose time is up with its card there alerts`() {
+        Store(inboxFile).save(Saved(listOf(SavedMachine(HOST))))
+        wired(FakeServer(Outcome.Done(null))) { inbox, _ ->
+            take(inbox, event(Event.CARD, card("w1", request = "w1")))
+            inbox.snooze(HOST, card("w1", request = "w1"), millis = 0, time = time)
+            notifications.remove(HOST, card("w1", request = "w1").id)
+            take(inbox, event(Event.CARD, card("w2", request = "w1")))
+            assertTrue("the snooze holds the repeat", showing().isEmpty())
+            delay(1)
+            snoozeUp(HOST, card("w1", request = "w1").id, inbox, notifications)
+            assertEquals(card("w2", request = "w1").id, shown().card.id)
+            assertTrue(sounds(showing().getValue("t1")))
+        }
     }
 }
