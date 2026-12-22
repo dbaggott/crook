@@ -98,7 +98,7 @@ func (f *fakeHC) Run(ctx context.Context, args ...string) ([]byte, error) {
 			"address": args[3], "turn": 1, "foreground": map[string]int{"pid": 7},
 			"status": map[string]string{"app": "codex", "state": "idle"},
 			"labels": map[string]string{
-				"crook":        `{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":1,"ended":true,"asks":[` + asks + `]}`,
+				"crook":        `{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":1,"ended":true,"asks":[` + asks + `]}`,
 				"crook.hidden": f.hidden[args[3]],
 			},
 		})
@@ -395,10 +395,10 @@ func (p *fakePRs) Facts(ctx context.Context, _ string) []inbox.Fact {
 	return []inbox.Fact{{Name: "read", Value: fmt.Sprint(n)}}
 }
 
-func (*fakePRs) Compose(context.Context, string, string) (inbox.MergeCommand, error) {
+func (*fakePRs) Compose(context.Context, string, inbox.MergePin) (inbox.MergeCommand, error) {
 	return inbox.MergeCommand{Form: inbox.FormNone, Reason: "head-moved"}, nil
 }
-func (p *fakePRs) Merge(context.Context, string, string) (inbox.MergeResult, error) {
+func (p *fakePRs) Merge(context.Context, string, inbox.MergePin) (inbox.MergeResult, error) {
 	if p.during != nil {
 		p.during()
 	}
@@ -462,7 +462,7 @@ func TestFactsAreReadOnlyWhenACardAppearsOrTheAppAsks(t *testing.T) {
 func TestAMergePressReadsThePullRequestAgain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		hc, prs := newHC(), &fakePRs{}
-		hc.t2 = `{"kind":"merge","text":"Merge it","subject":"` + pr5 + `","head":"1111111111111111111111111111111111111111","id":"m"}`
+		hc.t2 = `{"kind":"merge","text":"Merge it","subject":"` + pr5 + `","head":"1111111111111111111111111111111111111111","method":"squash","id":"m"}`
 		s := newServer(t, hc, prs)
 		s.inbox.Merger = prs
 		start(t, s)
@@ -482,7 +482,7 @@ func TestAMergePressReadsOtherCardsOfThePullRequestAgain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		hc := newHC()
 		hc.t1 = `{"kind":"check","text":"A","subject":"` + pr5 + `","id":"a"}`
-		hc.t2 = `{"kind":"merge","text":"Merge it","subject":"` + pr5 + `","head":"1111111111111111111111111111111111111111","id":"m"}`
+		hc.t2 = `{"kind":"merge","text":"Merge it","subject":"` + pr5 + `","head":"1111111111111111111111111111111111111111","method":"squash","id":"m"}`
 		prs := &fakePRs{merge: inbox.MergeResult{State: inbox.MergeDone, Base: "main"}}
 		s := newServer(t, hc, prs)
 		s.inbox.Merger = prs
@@ -616,7 +616,7 @@ func TestAPressThatTypesWaitsForTheAgentToStart(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				hc := newHC()
 				hc.screen = c.screen
-				hc.t2 = `{"kind":"merge","text":"Merge it","subject":"` + pr5 + `","head":"1111111111111111111111111111111111111111","id":"m"}`
+				hc.t2 = `{"kind":"merge","text":"Merge it","subject":"` + pr5 + `","head":"1111111111111111111111111111111111111111","method":"squash","id":"m"}`
 				prs := &fakePRs{merge: inbox.MergeResult{State: inbox.MergeDone, Base: "main"}}
 				s := newServer(t, hc, prs)
 				s.inbox.Merger = prs

@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "writer": "crook",
   "time": 1766246400000,
   "pid": 4242,
@@ -10,7 +10,8 @@
       "kind": "merge",
       "text": "Merge PR 213 (the shepherd is watching for the merge):",
       "subject": "https://github.com/dbaggott/dnbg-plugins/pull/213",
-      "command": "gh pr merge 213 --repo dbaggott/dnbg-plugins --squash --auto"
+      "command": "gh pr merge 213 --repo dbaggott/dnbg-plugins --squash --auto",
+      "method": "squash"
     },
     {
       "kind": "question",

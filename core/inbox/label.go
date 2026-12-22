@@ -157,6 +157,11 @@ func parseAsks(field string, wire []wireAsk) ([]LabelAsk, error) {
 				return nil, fmt.Errorf("%s[%d]: head %q does not match %s", field, i, a.Head, headSHA)
 			}
 		}
+		if w.Method != nil {
+			if err := json.Unmarshal(w.Method, &a.Method); err != nil || !IsMethod(a.Method) {
+				return nil, fmt.Errorf("%s[%d]: method %s is not squash, merge or rebase", field, i, w.Method)
+			}
+		}
 		asks[i] = a
 		switch a.Kind {
 		case KindQuestion, KindCheck, KindMerge, KindDone, KindLimited:
@@ -318,12 +323,13 @@ func writtenFor(version, pid json.RawMessage) (int, error) {
 	return int(p.Num().Int64()), nil
 }
 
-// wireAsk is an ask as the label holds it. Its id and head are read raw, so
-// that a null or a number is refused rather than read as none.
+// wireAsk is an ask as the label holds it. Its id, head and method are read
+// raw, so that a null or a number is refused rather than read as none.
 type wireAsk struct {
 	LabelAsk
-	ID   json.RawMessage `json:"id"`
-	Head json.RawMessage `json:"head"`
+	ID     json.RawMessage `json:"id"`
+	Head   json.RawMessage `json:"head"`
+	Method json.RawMessage `json:"method"`
 }
 
 // number reads the JSON number raw holds by value, as the schema's validator

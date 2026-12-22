@@ -100,7 +100,7 @@
           },
           "actions": [
             { "id": "open", "label": "Open", "kind": "navigate", "target": { "url": "https://github.com/acme/web/pull/90" } },
-            { "id": "merge-7b1e4d0c2f9a8e6d5c3b1a0f9e8d7c6b5a493827", "label": "Merge", "kind": "effect" }
+            { "id": "merge-7b1e4d0c2f9a8e6d5c3b1a0f9e8d7c6b5a493827-squash", "label": "Merge", "kind": "effect" }
           ]
         }
       ],

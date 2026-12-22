@@ -224,7 +224,7 @@ func askCard(l Label) card {
 			key = askDigest(a)
 		}
 		taken[key] = true
-		ask := Ask{Key: key, Kind: a.Kind, Text: a.Text, Options: a.Options, Command: quotable(a.Command), head: a.Head}
+		ask := Ask{Key: key, Kind: a.Kind, Text: a.Text, Options: a.Options, Command: quotable(a.Command), pin: MergePin{Head: a.Head, Method: a.Method}}
 		if a.Subject != "" {
 			ask.Subject = &Subject{URL: a.Subject}
 		}
@@ -234,7 +234,9 @@ func askCard(l Label) card {
 }
 
 // askDigest is a digest of what a asks.
-func askDigest(a LabelAsk) string { return digest(a.Kind, a.Subject, a.Text, a.Command, a.Head) }
+func askDigest(a LabelAsk) string {
+	return digest(a.Kind, a.Subject, a.Text, a.Command, a.Head, a.Method)
+}
 
 // DistinctAsks are asks with each ask that is identical to an earlier one in
 // what it asks left out, whatever their ids: the asks of the card they make.
@@ -256,7 +258,7 @@ func DistinctAsks(asks []LabelAsk) []LabelAsk {
 func AsksDigest(asks []LabelAsk) string {
 	var parts []string
 	for _, a := range DistinctAsks(asks) {
-		parts = append(parts, a.Kind, a.Subject, spaced(a.Text), spaced(a.Command), a.Head, strconv.Itoa(len(a.Options)))
+		parts = append(parts, a.Kind, a.Subject, spaced(a.Text), spaced(a.Command), a.Head, a.Method, strconv.Itoa(len(a.Options)))
 		for _, o := range a.Options {
 			parts = append(parts, spaced(o))
 		}
@@ -373,8 +375,8 @@ func (in *Inbox) item(t herdr.Terminal, turn string, c card) Item {
 		if a.isMerge() {
 			// Only a composed command is shown.
 			a.Command = ""
-			if a.head != "" && in.Merger != nil {
-				a.Actions = append(a.Actions, mergeAction(ActMerge))
+			if a.pin.full() && in.Merger != nil {
+				a.Actions = append(a.Actions, a.mergeAction(a.pin))
 			}
 		}
 	}
@@ -416,29 +418,36 @@ const (
 // optionPrefix starts the id of every picker option's action.
 const optionPrefix = "option-"
 
-// mergePrefix starts the id of Merge on an ask that names no commit, which
-// goes on with the commit it merges, so that a press merges what its card
-// showed. On an ask that names its commit, the id is ActMerge.
+// mergePrefix starts the id of Merge on an ask that leaves its commit, its
+// method or both open. The id goes on with what the ask leaves open, so that a
+// press merges as its card was read: merge-<commit>, merge-<method> or
+// merge-<commit>-<method>. On an ask that names both, the id is ActMerge.
 const mergePrefix = ActMerge + "-"
 
-func mergeAction(id string) Action { return Action{ID: id, Label: "Merge", Kind: ActionEffect} }
+// mergeID matches the id of Merge: its groups are the commit and the method it
+// carries.
+var mergeID = regexp.MustCompile(`^` + ActMerge + `(?:-([0-9a-f]{40}))?(?:-(` + MethodSquash + `|` + MethodMerge + `|` + MethodRebase + `))?$`)
 
-// mergeHead is the commit that action id merges for ask a, or "" when a has no
-// such action.
-func (a *Ask) mergeHead(id string) string {
-	if !a.isMerge() {
-		return ""
+// mergeAction is Merge on ask a, merging as pin says.
+func (a *Ask) mergeAction(pin MergePin) Action {
+	id := ActMerge
+	if a.pin.Head == "" {
+		id += "-" + pin.Head
 	}
-	if a.head != "" {
-		if id == ActMerge {
-			return a.head
-		}
-		return ""
+	if a.pin.Method == "" {
+		id += "-" + pin.Method
 	}
-	if head, ok := strings.CutPrefix(id, mergePrefix); ok && headSHA.MatchString(head) {
-		return head
+	return Action{ID: id, Label: "Merge", Kind: ActionEffect}
+}
+
+// pressedMerge is how action id merges for ask a. It is false when a has no
+// such action: id must carry what a leaves open, and nothing else.
+func (a *Ask) pressedMerge(id string) (MergePin, bool) {
+	m := mergeID.FindStringSubmatch(id)
+	if !a.isMerge() || m == nil || (m[1] == "") != (a.pin.Head != "") || (m[2] == "") != (a.pin.Method != "") {
+		return MergePin{}, false
 	}
-	return ""
+	return MergePin{Head: a.pin.Head + m[1], Method: a.pin.Method + m[2]}, true
 }
 
 // cardActions builds a card's own buttons, per ARCHITECTURE.md's card

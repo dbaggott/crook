@@ -59,8 +59,8 @@ func Failed(err error) ActResult {
 
 // Act recomputes the pressed item and, if it and the action still exist,
 // carries out the action's effect. Every command it runs is built from typed
-// fields. Text an agent wrote reaches a command only as Merge's PR URL and
-// head, which the Merger checks against their patterns, as it does a head from
+// fields. Text an agent wrote reaches a command only as Merge's PR URL,
+// head and method, which the Merger checks, as it does a head and a method from
 // the press, as the same PR URL in what a Merge tells the agent, and as the
 // asks that a Reply to several, or a Merge on a card of several, quotes back to
 // the agent that wrote them. Other text typed
@@ -92,8 +92,8 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 	if ask := item.ask(p.Ask); ask != nil && in.Merger != nil {
 		// Act reads no facts, so the recomputed ask lacks the Merge that
 		// WithReadings adds.
-		if head := ask.mergeHead(p.ActionID); head != "" {
-			return in.merge(ctx, t, item.Asks, *ask, head)
+		if pin, ok := ask.pressedMerge(p.ActionID); ok {
+			return in.merge(ctx, t, item.Asks, *ask, pin)
 		}
 	}
 	action := item.button(p.Ask, p.ActionID)
@@ -139,11 +139,11 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 	return ActResult{ProtocolVersion: ProtocolVersion, Result: ResultOK}
 }
 
-// merge merges head of the PR of ask, one of the asks on the card of the agent
+// merge merges the PR of ask as pin says, one of the asks on the card of the agent
 // in t, and unless nothing merged, sends that agent what came of it as the
 // operator's answer to ask.
-func (in *Inbox) merge(ctx context.Context, t herdr.Terminal, asks []Ask, ask Ask, head string) ActResult {
-	res, err := in.Merger.Merge(ctx, ask.Subject.URL, head)
+func (in *Inbox) merge(ctx context.Context, t herdr.Terminal, asks []Ask, ask Ask, pin MergePin) ActResult {
+	res, err := in.Merger.Merge(ctx, ask.Subject.URL, pin)
 	if err != nil {
 		return Failed(fmt.Errorf("could not confirm the merge: %w", err))
 	}

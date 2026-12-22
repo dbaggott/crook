@@ -98,6 +98,12 @@ its next.
   one, it merges the commit that was the PR's head when crook read the PR for
   the card, and the card says so. A writer that was given a commit it cannot
   write here in full does not write a `merge` ask without it.
+- **`method`** is optional, on the same asks: how to merge the pull request,
+  `squash`, `merge` (a merge commit) or `rebase`. With one, Merge uses that
+  method and no other, and merges nothing where the repository or the base
+  branch's rules do not allow it. Without one, Merge uses the operator's own
+  method on GitHub, and the card's command shows it. A writer that was given
+  several methods does not write a `merge` ask without one.
 - **A turn's asks are one card**, which shows them in the label's order and
   sends the operator's answers to them back as one message.
 - **`id`** is optional: the writer's own key for the ask, which names it on its
@@ -105,7 +111,8 @@ its next.
   the ask's text within a turn. It is 1 to 64 letters, digits, `.`, `_` and
   `-`, and should be shared with no other ask of the label: crook keys a
   later ask that repeats an `id` on its content instead.
-- **Asks identical in kind, subject, text, command and head are one ask.**
+- **Asks identical in kind, subject, text, command, head and method are one
+  ask.**
 
 ## Requests
 
@@ -123,7 +130,7 @@ are identical. A writer that never writes these fields gets a request per turn.
 **At a turn end**, the turn keeps `open`'s `request` when its asks repeat
 `open`'s and the operator said nothing in between; otherwise its request is
 its own turn. Asks repeat others when the distinct asks of both, in order, pair
-up with equal kind, subject, head and options, equal command except on a
+up with equal kind, subject, head, method and options, equal command except on a
 `merge` ask, whose command crook composes itself, and similar texts: twice the
 length of the longest common subsequence of their words, over the count of
 words in both, is at least 0.8.

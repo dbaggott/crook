@@ -357,9 +357,15 @@ agent could not be told, the card stays and says so, and pressing Merge again
 tells it, or, for a pull request waiting in a merge queue, a Reply does. If you
 merged in the browser, press Merge to tell the agent. It merges into the base the pull
 request names, whichever branch that is, and leaves deleting the merged branch
-to the repository's "Automatically delete head branches" setting. The merge uses the first method the repository allows, of squash, merge and
-rebase, so a repository with a merge convention enforces it in GitHub's
-allowed merge methods. How the merge is chosen is in
+to the repository's "Automatically delete head branches" setting.
+
+The command shows the merge method, and Merge uses that one. It is the one the
+agent names, as in `--rebase` or "rebase and merge", and otherwise your own on
+GitHub for that repository: the one you last used there, or else the
+repository's default. When GitHub does not allow yours there, it is the first
+allowed of squash, merge and rebase. A method the agent names that the
+repository's settings or the base branch's rules do not allow merges nothing,
+and the card says `method-not-allowed`. How the merge is chosen is in
 [`ARCHITECTURE.md`](ARCHITECTURE.md), "The merge".
 
 A `done` ask says the agent's task is complete and nothing it started still

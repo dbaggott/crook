@@ -77,6 +77,9 @@ func (s *stubGH) Run(ctx context.Context, args ...string) ([]byte, error) {
 	case args[0] == "api" && s.hang:
 		<-ctx.Done()
 		return nil, ctx.Err()
+	case args[0] == "api" && args[1] != "graphql":
+		// No rule applies to any branch.
+		answer = "[]"
 	case args[0] == "api":
 		answer = s.repo
 	case len(args) > 1 && args[0] == "pr" && args[1] == "merge":
@@ -144,7 +147,7 @@ func TestActFlags(t *testing.T) {
 		t.Errorf("reply ran %q, want %q", got, want)
 	}
 
-	hc = &stubHC{label: `{"version":5,"writer":"test","time":1766246400000,"pid":4242,"turn":4,"ended":true,"asks":[{"kind":"question","text":"One?","id":"1"},{"kind":"question","text":"Two?","id":"2"}]}`}
+	hc = &stubHC{label: `{"version":6,"writer":"test","time":1766246400000,"pid":4242,"turn":4,"ended":true,"asks":[{"kind":"question","text":"One?","id":"1"},{"kind":"question","text":"Two?","id":"2"}]}`}
 	runCmd(t, hc, "act", "t1:4242:w4:turn", "reply", "--answer", "1=first", "--answer", "2=second")
 	if got := last(hc); !strings.Contains(got, "first") || !strings.Contains(got, "second") {
 		t.Errorf("reply to two ran %q, want both answers", got)
@@ -253,7 +256,7 @@ func TestVersion(t *testing.T) {
 const prSubject = "https://github.com/o/r/pull/5"
 
 // prLabel is a label for t1's turn 4 whose one ask is about prSubject.
-const prLabel = `{"version":5,"writer":"test","time":1766246400000,"pid":4242,"turn":4,"ended":true,"asks":[{"kind":"check","text":"Look at it","subject":"` + prSubject + `","id":"m"}]}`
+const prLabel = `{"version":6,"writer":"test","time":1766246400000,"pid":4242,"turn":4,"ended":true,"asks":[{"kind":"check","text":"Look at it","subject":"` + prSubject + `","id":"m"}]}`
 
 // lsPRItem runs `ls --json` on prLabel and returns its one item, after
 // checking the output against the item-list schema.
@@ -329,7 +332,7 @@ func TestLsGitHubUnreachable(t *testing.T) {
 }
 
 func TestLsNonPRSubjectRunsNoGH(t *testing.T) {
-	label := `{"version":5,"writer":"test","time":1766246400000,"pid":4242,"turn":4,"ended":true,"asks":[{"kind":"check","text":"Look","subject":"https://github.com/o/r/issues/5"}]}`
+	label := `{"version":6,"writer":"test","time":1766246400000,"pid":4242,"turn":4,"ended":true,"asks":[{"kind":"check","text":"Look","subject":"https://github.com/o/r/issues/5"}]}`
 	gh := &stubGH{}
 	code, out, errOut := runWith(t, &stubHC{label: label}, gh, "ls", "--json")
 	if code != 0 || strings.Contains(out, `"kind":"github-pr"`) || strings.Contains(out, `"facts"`) {
@@ -355,15 +358,15 @@ func TestActRunsNoGH(t *testing.T) {
 const mergeHead = "1111111111111111111111111111111111111111"
 
 // mergeLabel is a label for t1's turn 4, from a writer other than crook,
-// asking for prSubject's merge at mergeHead, with a command of its own.
-const mergeLabel = `{"version":5,"writer":"test","time":1766246400000,"pid":4242,"turn":4,"ended":true,"asks":[{"kind":"merge","text":"Merge it","subject":"` + prSubject + `","command":"$(rm -rf ~)","head":"` + mergeHead + `","id":"m"}]}`
+// asking for prSubject's squash merge at mergeHead, with a command of its own.
+const mergeLabel = `{"version":6,"writer":"test","time":1766246400000,"pid":4242,"turn":4,"ended":true,"asks":[{"kind":"merge","text":"Merge it","subject":"` + prSubject + `","command":"$(rm -rf ~)","head":"` + mergeHead + `","method":"squash","id":"m"}]}`
 
 // noHeadLabel is mergeLabel without its head.
 var noHeadLabel = strings.Replace(mergeLabel, `"head":"`+mergeHead+`",`, "", 1)
 
-// mergeRepo is `gh api repos/o/r` for a repo that allows squash and
-// auto-merge, and deletes no branch on merge itself.
-const mergeRepo = `{"default_branch":"main","allow_squash_merge":true,"allow_merge_commit":false,"allow_rebase_merge":false,"allow_auto_merge":true,"delete_branch_on_merge":false}`
+// mergeRepo is the answer to `gh api graphql` for a repo that allows squash and
+// auto-merge.
+const mergeRepo = `{"data":{"repository":{"viewerPermission":"ADMIN","viewerDefaultMergeMethod":"SQUASH","squashMergeAllowed":true,"mergeCommitAllowed":false,"rebaseMergeAllowed":false,"autoMergeAllowed":true,"ref":{"refUpdateRule":null}}}}`
 
 // mergePR is `gh pr view` of prSubject: clean, at head, based on main.
 func mergePR(head string) string {

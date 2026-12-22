@@ -112,7 +112,7 @@ how it is doing, and the operator can uncover the cards at once.
 | --- | --- | --- |
 | Agent → Herdr | `crook` at each turn start and end, and with its `prompt` before a question prompt (`protocol/contract.md`) | No label, or one crook cannot read: the fallback card, or a prompt's card made from the screen |
 | Core → Herdr | `hc` reads of terminals, labels and screens; keys, text and labels written; a terminal closed | `ls` and a recompute fail; `act` fails and sends nothing more |
-| Core → GitHub | `gh` reads of a pull request's facts, its merge state and its repo's merge settings; the merge | A fact says what could not be read; Merge's result says why nothing merged |
+| Core → GitHub | `gh` reads of a pull request's facts, its merge state, and the merge settings and rules of its repo and base branch; the merge | A fact says what could not be read; Merge's result says why nothing merged |
 | Server → app | The item list and a press's result, over Tailscale | The app keeps the last list, less the cards an event says are gone, its buttons off, marks its cards as from a machine it can't reach, and on the Machines tab says where the read most likely broke, and why; on coming to the front, it covers the inbox while the machines in play are unsettled |
 | Server → server | Each presence report a server makes, signed with its key, to each of its peers, over Tailscale (`protocol/peer-presence-request.schema.json`) | A peer that is unreachable, or answers with a server error, is tried again with growing pauses until it takes the report or a newer one replaces it. One that refuses it, not knowing the sender or its signature, or runs a crook without the request, is not tried again until the next report, and is logged once. Either way the receiver keeps the last report it took, and the phone ends that report's quiet as it would its own: a failure ends in the card sounding within the 30-minute lease |
 | Server → Google → app | Sealed events, each card event carrying the server's latest report of whether someone is at it, and the latest it holds from each peer, and the phone's registration with each server | No key on the machine: no events, though it still shares its presence with its peers. An idle phone holds back `presence` events, which go at normal priority, but not card events, which go at high, so a card's sound is decided from the reports it carries. A card that does not fit with every peer's report goes without the oldest, rather than not at all. Google keeps an event until the phone can take it, and if it discards some, the app says that cards may have been missed, keeps the cards a lost event would have taken away until the next read, and does not wait for a lost card's machine on coming to the front |
@@ -339,15 +339,15 @@ A card holds one ask or more. The cards, with the ask kind each carries:
   validation error otherwise. It shows no screen text.
 
 One function builds every card's buttons, from its source, its asks' kinds and
-subjects, and whether a merge ask names a head. One button waits on GitHub:
-Merge on an ask that names none is added with what was read of its pull
-request ("The merge"). A card has its own
+subjects, and whether a merge ask names a head and a method. One button waits on
+GitHub: Merge on an ask that leaves either open is added with what was read of
+its pull request ("The merge"). A card has its own
 buttons, and each ask the buttons of that ask alone:
 
 - a turn's card: Reply, which sends an answer to each ask given, Jump and
   Dismiss, and Close terminal when it holds a `done` ask. Each ask has Open
   for a subject a provider claims, and a `merge` ask whose subject is a GitHub
-  PR has Merge, once the commit to merge is known;
+  PR has Merge, once the commit to merge and the method are known;
 - the blocked card: Jump, and on its ask its picker's options. It has no
   Dismiss, since hiding it would leave the agent stuck unseen;
 - a prompt's card: Answer, which fills in the whole prompt, and Jump;
@@ -470,8 +470,9 @@ crook serve
   its asks as the card does, which it may not: identical asks are one on the
   card.
 - **No command runs agent-written text.** Text an agent wrote reaches a command
-  only as a merge ask's PR URL and head, each checked against its pattern
-  before any `gh` runs, as is a commit that a press carries, that same URL in
+  only as a merge ask's PR URL, head and method, each checked before any `gh`
+  runs, the method against its three values and the others against their
+  patterns, as are a commit and a method that a press carries, that same URL in
   what a Merge tells the agent, and as the asks that a Reply to several, or a
   Merge on a card with several, quotes back to the agent that wrote them, without the control characters but
   a new line and a tab. An ask's own command is shown and copied, never run,
@@ -593,37 +594,51 @@ handshake of `protocol/peer-invite.md`. A peer's presence report is
 
 The core composes and makes the merge of a pull request itself
 (`core/github/merge.go`), from GitHub's state, and runs no workflow's code. The
-writer decides that the operator should merge, and may decide which commit: the
-ask's `head`. The core decides how.
+writer decides that the operator should merge, and may decide which commit and
+by which method: the ask's `head` and `method`. The core decides the rest.
 
 - **The commit** is the ask's head when it names one, and otherwise the PR's
   own head when the card's command was composed, which a `commit` fact says.
-  The core keeps no state, so the button carries that commit: Merge's id is
-  `merge` when the ask names a head, and `merge-<sha>` when it does not, as a
-  picker option's id carries its picker's digest. A press so merges the commit
-  its card showed and no later one, and a press that names another commit than
-  its ask is stale. Until the PR is read, an ask with no head has no Merge, so
-  a phone's notification, sent before the read, has none either.
-- **The form** comes from one read of the repo's merge settings and one of the
-  PR, in this order: `none` with the PR's state, `merged` or `closed`, as the
+- **The method** is the ask's `method` when it names one. Otherwise it is
+  chosen once, when the card's command is composed: the operator's own on
+  GitHub, `viewerDefaultMergeMethod`, which is the one they last used in the
+  repo or else the repo's default, when it is allowed, and otherwise the first
+  allowed of squash, merge and rebase.
+- **The allowed methods** are those the repo's settings allow, less every one
+  that a rule on the PR's base branch forbids: a `pull_request` rule with
+  allowed methods, a `required_linear_history` rule, which forbids `merge`, and
+  classic branch protection's linear history, as it holds for the operator.
+  Once the PR is no longer open, only the repo's settings count, since its base
+  branch may be gone.
+- **Merge's id carries what the ask leaves open.** The core keeps no state, so
+  the button does: its id is `merge` when the ask names both a head and a
+  method, and otherwise goes on with the commit, the method or both, as in
+  `merge-<sha>-squash`, as a picker option's id carries its picker's digest. A
+  press so merges the commit its card showed and no later one, by the method
+  composed then, also when the operator's own has changed since, and a press
+  that carries what its ask names is stale. Until the PR is read, an ask that
+  leaves either open has no Merge, so a phone's notification, sent before the
+  read, has none either.
+- **The form** comes from one read of the PR and one of what its repo and base
+  branch allow, in this order: `none` with the PR's state, `merged` or `closed`, as the
   reason when it is no longer open, since that is final whatever its head;
-  `none` with `head-moved` when the PR's head is not the commit; `plain` when
+  `none` with `head-moved` when the PR's head is not the commit; `none` with
+  `method-not-allowed` when the method is not an allowed one; `plain` when
   GitHub says it is clean, has hooks or is unstable;
   `auto`, or `after-checks` where the repo has no auto-merge, when it is
   blocked only on checks running or not yet reported; and otherwise `none`,
-  with the block's cause or GitHub's status as the reason. A repo read missing
-  a merge setting, as it is for a caller without push access, is a failed
-  read.
+  with the block's cause or GitHub's status as the reason. A caller without push
+  access can merge nothing, so theirs is a failed read, and a failed read of the
+  settings or of any rule is a failed composition.
 - **The base** is the one the PR names, whichever branch that is: a `base`
   fact shows it, and the result of a merge that went through names it.
-- **The command** is `gh pr merge` with the first method the repo allows, of
-  squash, merge and rebase, `--match-head-commit` and the commit, and
-  `--auto` for `auto`. Whether the merged branch is deleted is the repo's
+- **The command** is `gh pr merge` with the method, `--match-head-commit` and
+  the commit, and `--auto` for `auto`. Whether the merged branch is deleted is the repo's
   setting alone. A merge ask shows it, composed when `ls` runs, in place of the
   ask's own `command`. A `none` form shows its reason as a `merge` fact, with
   no command, and so does a composition that fails or runs out of time, with
   its error.
-- **A Merge press** reads both again, waiting up to 30 seconds for a merge
+- **A Merge press** reads it all again, waiting up to 30 seconds for a merge
   status GitHub is still computing, and runs the command under the operator's
   own `gh` login only at `plain` or `auto`. Otherwise it merges nothing, and
   its result gives the form and reason. GitHub refuses the merge if the head
@@ -739,14 +754,16 @@ retired one leaves a gap.
   surface.** The value carries its turn, so nothing piles up on the
   terminal (D8,
   [304-D22](https://github.com/dbaggott/dnbg-plugins/issues/304#issuecomment-7754786423)).
-- **P10. Merge runs no agent-written text, and merges one commit: the core
-  composes the merge itself, taking from the ask only the PR URL and, when it
-  names one, the head, each checked against its pattern, and otherwise pins it
-  to the head the card was read at; the card shows the command composed when it is listed, and Merge is
+- **P10. Merge runs no agent-written text, and merges one commit by one
+  method: the core composes the merge itself, taking from the ask only the PR
+  URL and, when it names them, the head and the method, the first two checked
+  against their patterns and the method against its three values, and pins what
+  the ask leaves open to the head and the method the card was read at; the card shows the command composed when it is listed, and Merge is
   offered whatever the state of the pull request.** An agent's command can be
   hours stale or carry injected content, what the operator reads should be
   what runs, and the merge refuses a merge that does not work now (D9,
-  [304-D18](https://github.com/dbaggott/dnbg-plugins/issues/304#issuecomment-7754532613)).
+  [304-D18](https://github.com/dbaggott/dnbg-plugins/issues/304#issuecomment-7754532613),
+  [operator's sign-off](https://github.com/dbaggott/crook/issues/120)).
 - **P11. Each fact has one home, and every other document links to it.** The
   contract's rules live in `protocol/`; the decision table, card identity and
   hiding, the press model and the merge live here. A copy that

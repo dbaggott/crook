@@ -35,27 +35,35 @@ type fakeMerger struct {
 	merged   []string
 }
 
-func (m *fakeMerger) Compose(_ context.Context, url, head string) (MergeCommand, error) {
-	m.composed = append(m.composed, url+"@"+head)
+func (m *fakeMerger) Compose(_ context.Context, url string, pin MergePin) (MergeCommand, error) {
+	m.composed = append(m.composed, at(url, pin))
 	return m.compose, m.err
 }
 
-func (m *fakeMerger) Merge(_ context.Context, url, head string) (MergeResult, error) {
-	m.merged = append(m.merged, url+"@"+head)
+func (m *fakeMerger) Merge(_ context.Context, url string, pin MergePin) (MergeResult, error) {
+	m.merged = append(m.merged, at(url, pin))
 	if m.during != nil {
 		m.during()
 	}
 	return m.res, m.mergeErr
 }
 
+// at names a merge of the pull request at url, as pin says.
+func at(url string, pin MergePin) string { return url + "@" + pin.Head + " " + pin.Method }
+
 const (
 	mergePR = "https://github.com/o/r/pull/1"
 	head1   = "1111111111111111111111111111111111111111"
 )
 
+// pin1 leaves nothing open.
+var pin1 = MergePin{Head: head1, Method: MethodSquash}
+
+// mergeLabel is the label of one ask, m, that names head, when it is not empty,
+// and squash.
 func mergeLabel(t *testing.T, writer, kind, subject, head string) string {
 	return labelJSON(t, Label{Version: LabelVersion, Writer: writer, Pid: agentPid, Turn: 7, Ended: true, Asks: []LabelAsk{
-		{Kind: kind, Text: "Merge it", Subject: subject, Head: head, ID: "m"},
+		{Kind: kind, Text: "Merge it", Subject: subject, Head: head, Method: MethodSquash, ID: "m"},
 	}})
 }
 
@@ -123,10 +131,10 @@ func TestMergeNotReady(t *testing.T) {
 // press names. A press that names none, or something else, is stale.
 func TestMergeWithoutHead(t *testing.T) {
 	label := labelJSON(t, Label{Version: LabelVersion, Writer: writer, Pid: agentPid, Turn: 7, Ended: true, Asks: []LabelAsk{
-		{Kind: KindMerge, Text: "Merge it", Subject: mergePR, Command: "$(rm -rf ~)", ID: "m"},
+		{Kind: KindMerge, Text: "Merge it", Subject: mergePR, Command: "$(rm -rf ~)", Method: MethodSquash, ID: "m"},
 	}})
 	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: label}))
-	m := &fakeMerger{compose: MergeCommand{Form: "plain", Command: "gh pr merge 1", Head: head1}, res: MergeResult{State: MergeDone}}
+	m := &fakeMerger{compose: MergeCommand{Form: "plain", Command: "gh pr merge 1", Pin: pin1}, res: MergeResult{State: MergeDone}}
 	in := mergeInbox(f, m)
 	a := withFacts(t, in)[0].Asks[0]
 	if got := actionIDs(a.Actions); !reflect.DeepEqual(got, []string{"merge-" + head1}) || a.Command != m.compose.Command {
@@ -135,7 +143,7 @@ func TestMergeWithoutHead(t *testing.T) {
 	if f := a.Subject.Facts; len(f) != 1 || f[0].Name != FactCommit || !strings.HasPrefix(f[0].Value, head1[:7]) {
 		t.Errorf("facts = %+v, want the commit crook chose", f)
 	}
-	if !reflect.DeepEqual(m.composed, []string{mergePR + "@"}) {
+	if !reflect.DeepEqual(m.composed, []string{at(mergePR, MergePin{Method: MethodSquash})}) {
 		t.Errorf("composed %q, want %s with no head", m.composed, mergePR)
 	}
 	press := func(action string) ActResult {
@@ -146,7 +154,7 @@ func TestMergeWithoutHead(t *testing.T) {
 			t.Errorf("%s: result = %+v, merged %q, want stale and nothing", action, res, m.merged)
 		}
 	}
-	if res := press("merge-" + head1); res.Result != ResultOK || !reflect.DeepEqual(m.merged, []string{mergePR + "@" + head1}) {
+	if res := press("merge-" + head1); res.Result != ResultOK || !reflect.DeepEqual(m.merged, []string{at(mergePR, pin1)}) {
 		t.Errorf("result = %+v, merged %q, want %s", res, m.merged, head1)
 	}
 }
@@ -159,7 +167,7 @@ func TestMergeWithoutHeadNotReady(t *testing.T) {
 		want  []string
 		facts []string
 	}{
-		{&fakeMerger{compose: MergeCommand{Form: FormNone, Reason: "dirty", Head: head1}}, []string{"merge-" + head1}, []string{FactMerge, FactCommit}},
+		{&fakeMerger{compose: MergeCommand{Form: FormNone, Reason: "dirty", Pin: pin1}}, []string{"merge-" + head1}, []string{FactMerge, FactCommit}},
 		{&fakeMerger{err: errors.New("boom")}, []string{}, []string{FactMerge}},
 	} {
 		f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: mergeLabel(t, writer, KindMerge, mergePR, "")}))
@@ -218,8 +226,8 @@ func TestMergeComposeFails(t *testing.T) {
 func TestMergeEachHead(t *testing.T) {
 	const head2 = "2222222222222222222222222222222222222222"
 	label := labelJSON(t, Label{Version: LabelVersion, Writer: writer, Pid: agentPid, Turn: 7, Ended: true, Asks: []LabelAsk{
-		{Kind: KindMerge, Text: "Merge it", Subject: mergePR, Head: head1, ID: "a"},
-		{Kind: KindMerge, Text: "Merge it", Subject: mergePR, Head: head2, ID: "b"},
+		{Kind: KindMerge, Text: "Merge it", Subject: mergePR, Head: head1, Method: MethodSquash, ID: "a"},
+		{Kind: KindMerge, Text: "Merge it", Subject: mergePR, Head: head2, Method: MethodSquash, ID: "b"},
 	}})
 	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: label}))
 	m := &fakeMerger{compose: MergeCommand{Form: "plain", Command: "gh pr merge"}}
@@ -228,11 +236,11 @@ func TestMergeEachHead(t *testing.T) {
 		t.Fatalf("asks = %+v, want two", its[0].Asks)
 	}
 	slices.Sort(m.composed)
-	if want := []string{mergePR + "@" + head1, mergePR + "@" + head2}; !reflect.DeepEqual(m.composed, want) {
+	if want := []string{at(mergePR, pin1), at(mergePR, MergePin{head2, MethodSquash})}; !reflect.DeepEqual(m.composed, want) {
 		t.Errorf("composed %q, want %q", m.composed, want)
 	}
 	in.Act(t.Context(), Press{ItemID: id("t1", "w7", askCardKey), Ask: "b", ActionID: ActMerge})
-	if want := []string{mergePR + "@" + head2}; !reflect.DeepEqual(m.merged, want) {
+	if want := []string{at(mergePR, MergePin{head2, MethodSquash})}; !reflect.DeepEqual(m.merged, want) {
 		t.Errorf("merged %q, want %q", m.merged, want)
 	}
 }
@@ -283,7 +291,7 @@ func TestMergePress(t *testing.T) {
 			if !reflect.DeepEqual(res, c.want) || !slices.Equal(sent, c.sent) {
 				t.Errorf("result = %+v, sent %q, want %+v and %q", res, sent, c.want, c.sent)
 			}
-			if want := []string{mergePR + "@" + head1}; !reflect.DeepEqual(c.m.merged, want) {
+			if want := []string{at(mergePR, pin1)}; !reflect.DeepEqual(c.m.merged, want) {
 				t.Errorf("merged %q, want %q", c.m.merged, want)
 			}
 		})
@@ -294,7 +302,7 @@ func TestMergePress(t *testing.T) {
 func TestMergeQuotesItsAsk(t *testing.T) {
 	label := labelJSON(t, Label{Version: LabelVersion, Writer: writer, Pid: agentPid, Turn: 7, Ended: true, Asks: []LabelAsk{
 		{Kind: KindQuestion, Text: "Which colour?", ID: "q"},
-		{Kind: KindMerge, Text: "Merge it", Subject: mergePR, Head: head1, ID: "m"},
+		{Kind: KindMerge, Text: "Merge it", Subject: mergePR, Head: head1, Method: MethodSquash, ID: "m"},
 	}})
 	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: label}))
 	res, sent := pressMerge(t, f, &fakeMerger{res: MergeResult{State: MergeDone, Base: "main"}})
@@ -349,4 +357,70 @@ func TestMergeStaleRunsNothing(t *testing.T) {
 	if res.Result != ResultStale || len(m.merged) != 0 {
 		t.Errorf("result = %+v, merged %q", res, m.merged)
 	}
+}
+
+// Merge's id carries what the ask leaves open, the commit, the method or both,
+// and a press merges as that id says. One that carries less, or what the ask
+// names, is stale.
+func TestMergeCarriesWhatTheAskLeavesOpen(t *testing.T) {
+	all := []string{ActMerge, "merge-" + head1, "merge-rebase", "merge-merge", "merge-" + head1 + "-rebase", "merge-rebase-" + head1, "merge-" + head1 + "-fast", "merge-" + head1 + "-"}
+	for _, c := range []struct {
+		named  MergePin
+		action string
+	}{
+		{MergePin{head1, MethodRebase}, ActMerge},
+		{MergePin{"", MethodRebase}, "merge-" + head1},
+		{MergePin{head1, ""}, "merge-rebase"},
+		{MergePin{}, "merge-" + head1 + "-rebase"},
+	} {
+		label := labelJSON(t, Label{Version: LabelVersion, Writer: writer, Pid: agentPid, Turn: 7, Ended: true, Asks: []LabelAsk{
+			{Kind: KindMerge, Text: "Merge it", Subject: mergePR, Head: c.named.Head, Method: c.named.Method, ID: "m"},
+		}})
+		composed := MergePin{head1, MethodRebase}
+		m := &fakeMerger{compose: MergeCommand{Form: "plain", Command: "gh pr merge 1", Pin: composed}, res: MergeResult{State: MergeDone}}
+		in := mergeInbox(newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: label})), m)
+		if got := actionIDs(withFacts(t, in)[0].Asks[0].Actions); !slices.Equal(got, []string{c.action}) {
+			t.Errorf("%+v: actions = %q, want %s", c.named, got, c.action)
+		}
+		for _, action := range all {
+			if action == c.action || action == "merge-merge" && c.action == "merge-rebase" {
+				continue
+			}
+			if res := in.Act(t.Context(), Press{ItemID: id("t1", "w7", askCardKey), Ask: "m", ActionID: action}); res.Result != ResultStale || len(m.merged) != 0 {
+				t.Errorf("%+v, %s: result = %+v, merged %q, want stale and nothing", c.named, action, res, m.merged)
+			}
+		}
+		res := in.Act(t.Context(), Press{ItemID: id("t1", "w7", askCardKey), Ask: "m", ActionID: c.action})
+		if res.Result != ResultOK || !slices.Equal(m.merged, []string{at(mergePR, composed)}) {
+			t.Errorf("%+v, %s: result = %+v, merged %q, want %+v", c.named, c.action, res, m.merged, composed)
+		}
+	}
+}
+
+// Two asks that differ only in their method are two, each with its own command.
+func TestMergeEachMethod(t *testing.T) {
+	label := labelJSON(t, Label{Version: LabelVersion, Writer: writer, Pid: agentPid, Turn: 7, Ended: true, Asks: []LabelAsk{
+		{Kind: KindMerge, Text: "Merge it", Subject: mergePR, Head: head1, Method: MethodSquash},
+		{Kind: KindMerge, Text: "Merge it", Subject: mergePR, Head: head1, Method: MethodRebase},
+	}})
+	in := mergeInbox(newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: label})), echoMerger{})
+	asks := withFacts(t, in)[0].Asks
+	if len(asks) != 2 || asks[0].Key == asks[1].Key || asks[0].Command != "squash" || asks[1].Command != "rebase" {
+		t.Errorf("asks = %+v, want two, each with its own key and command", asks)
+	}
+	squash, rebase := []LabelAsk{{Kind: KindMerge, Text: "t", Method: MethodSquash}}, []LabelAsk{{Kind: KindMerge, Text: "t", Method: MethodRebase}}
+	if AsksDigest(squash) == AsksDigest(rebase) {
+		t.Error("the asks of two methods have one digest")
+	}
+}
+
+// echoMerger composes the method it is held to.
+type echoMerger struct{ fakeMerger }
+
+func (echoMerger) Compose(_ context.Context, _ string, pin MergePin) (MergeCommand, error) {
+	return MergeCommand{Form: "plain", Command: pin.Method, Pin: pin}, nil
+}
+
+func (echoMerger) Merge(context.Context, string, MergePin) (MergeResult, error) {
+	return MergeResult{}, nil
 }

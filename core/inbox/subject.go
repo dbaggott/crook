@@ -25,16 +25,24 @@ type SubjectProvider interface {
 // than holding up `ls`.
 const FactsTimeout = 10 * time.Second
 
+// MergePin is what a merge is held to: the commit it merges and its method.
+// Each is empty where an ask leaves it open.
+type MergePin struct{ Head, Method string }
+
+// full reports whether p leaves nothing open.
+func (p MergePin) full() bool { return p.Head != "" && p.Method != "" }
+
 // Merger is the core's merge of a pull request, ARCHITECTURE.md's "The
-// merge". head is the commit the ask names, empty when it names none.
+// merge".
 type Merger interface {
 	// Compose returns the merge command for a pull request as GitHub's state
-	// stands, pinned to head, or to the pull request's own when head is empty.
-	Compose(ctx context.Context, prURL, head string) (MergeCommand, error)
-	// Merge merges head of a pull request when the operator presses Merge,
-	// if the merge works now, and returns what came of it. It fails when it
-	// could not tell whether the pull request merged.
-	Merge(ctx context.Context, prURL, head string) (MergeResult, error)
+	// stands, held to what pin names, and choosing what it leaves open.
+	Compose(ctx context.Context, prURL string, pin MergePin) (MergeCommand, error)
+	// Merge merges a pull request when the operator presses Merge, as pin
+	// says, which leaves nothing open, if the merge works now, and returns
+	// what came of it. It fails when it could not tell whether the pull
+	// request merged.
+	Merge(ctx context.Context, prURL string, pin MergePin) (MergeResult, error)
 }
 
 // MergeState is what came of a merge, as GitHub has it.
@@ -63,10 +71,11 @@ type MergeResult struct {
 }
 
 // MergeCommand is what the Merger composes for a pull request: its form, the
-// reason for a FormNone, and otherwise the command. Head is the commit it is
-// pinned to.
+// reason for a FormNone, and otherwise the command. Pin is what it is held to,
+// with nothing left open.
 type MergeCommand struct {
-	Form, Reason, Command, Head string
+	Form, Reason, Command string
+	Pin                   MergePin
 }
 
 // FormNone is the form of a pull request with nothing to merge.
@@ -101,20 +110,20 @@ func (in *Inbox) provider(url string) (kind string, p SubjectProvider, actions [
 }
 
 // isMerge reports whether an ask is for the merge of a GitHub PR. Every such
-// ask shows a composed command or why it has none, and offers Merge once the
-// commit to merge is known: the head it names, or else the pull request's own
-// when its command was composed.
+// ask shows a composed command or why it has none, and offers Merge once its
+// commit and method are known: those it names, or else those its command was
+// composed with.
 func (a *Ask) isMerge() bool {
 	return a.Kind == KindMerge && a.Subject != nil && a.Subject.Kind == SubjectGitHubPR
 }
 
 // SubjectRef names what there is to read about one card's subject: its facts,
-// and its merge command when one of the card's asks is for its merge, pinned
-// to that ask's head.
+// and its merge command when one of the card's asks is for its merge, held to
+// what that ask names.
 type SubjectRef struct {
 	ItemID, URL string
 	Merge       bool
-	Head        string
+	Pin         MergePin
 }
 
 // Subjects returns what there is to read about items, each once.
@@ -138,7 +147,7 @@ func (it *Item) subject(a *Ask) (SubjectRef, bool) {
 	}
 	ref := SubjectRef{ItemID: it.ID, URL: a.Subject.URL, Merge: a.isMerge()}
 	if ref.Merge {
-		ref.Head = a.head
+		ref.Pin = a.pin
 	}
 	return ref, true
 }
@@ -161,7 +170,10 @@ func (in *Inbox) Read(ctx context.Context, refs []SubjectRef) map[SubjectRef]Rea
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	type merge struct{ url, head string }
+	type merge struct {
+		url string
+		pin MergePin
+	}
 	type composed struct {
 		cmd MergeCommand
 		err error
@@ -177,17 +189,17 @@ func (in *Inbox) Read(ctx context.Context, refs []SubjectRef) map[SubjectRef]Rea
 				wg.Go(func() { f = p.Facts(ctx, ref.URL) })
 			}
 		}
-		if m := (merge{ref.URL, ref.Head}); ref.Merge && merges[m] == nil {
+		if m := (merge{ref.URL, ref.Pin}); ref.Merge && merges[m] == nil {
 			c := &composed{}
 			merges[m] = c
-			wg.Go(func() { c.cmd, c.err = in.compose(ctx, m.url, m.head) })
+			wg.Go(func() { c.cmd, c.err = in.compose(ctx, m.url, m.pin) })
 		}
 	}
 	wg.Wait()
 	out := make(map[SubjectRef]Reading, len(refs))
 	for _, ref := range refs {
 		r := Reading{facts: *facts[ref.URL]}
-		if c := merges[merge{ref.URL, ref.Head}]; ref.Merge {
+		if c := merges[merge{ref.URL, ref.Pin}]; ref.Merge {
 			r.merge, r.mergeErr = c.cmd, c.err
 		}
 		out[ref] = r
@@ -198,18 +210,18 @@ func (in *Inbox) Read(ctx context.Context, refs []SubjectRef) map[SubjectRef]Rea
 // errNoMerger is why an inbox with no Merger composes nothing.
 var errNoMerger = errors.New("this inbox has no merge")
 
-// compose asks the Merger for prURL's merge command, pinned to head.
-func (in *Inbox) compose(ctx context.Context, prURL, head string) (MergeCommand, error) {
+// compose asks the Merger for prURL's merge command, held to pin.
+func (in *Inbox) compose(ctx context.Context, prURL string, pin MergePin) (MergeCommand, error) {
 	if in.Merger == nil {
 		return MergeCommand{}, errNoMerger
 	}
-	return in.Merger.Compose(ctx, prURL, head)
+	return in.Merger.Compose(ctx, prURL, pin)
 }
 
 // WithReadings returns a copy of items in which every subject that readings
 // has shows its facts, and every merge ask its composed command, or a fact
-// saying why it has none. One that names no commit gets Merge at the commit
-// its command was composed for. It leaves items as they are.
+// saying why it has none. One that leaves its commit or its method open gets
+// Merge as its command was composed. It leaves items as they are.
 func WithReadings(items []Item, readings map[SubjectRef]Reading) []Item {
 	out := slices.Clone(items)
 	for i := range out {
@@ -239,10 +251,13 @@ func WithReadings(items []Item, readings map[SubjectRef]Reading) []Item {
 			default:
 				a.Command = r.merge.Command
 			}
-			if a.head == "" && r.merge.Head != "" {
-				s.Facts = append(s.Facts, Fact{Name: FactCommit, Value: r.merge.Head[:min(7, len(r.merge.Head))] + ", the latest when read: the agent named none"})
-				a.Actions = append(slices.Clone(a.Actions), mergeAction(mergePrefix+r.merge.Head))
+			if a.pin.full() || !r.merge.Pin.full() {
+				continue
 			}
+			if a.pin.Head == "" {
+				s.Facts = append(s.Facts, Fact{Name: FactCommit, Value: r.merge.Pin.Head[:min(7, len(r.merge.Pin.Head))] + ", the latest when read: the agent named none"})
+			}
+			a.Actions = append(slices.Clone(a.Actions), a.mergeAction(r.merge.Pin))
 		}
 	}
 	return out
