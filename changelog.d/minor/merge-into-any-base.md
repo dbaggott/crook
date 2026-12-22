@@ -1,1 +1,0 @@
-- Merge works for a pull request into any branch, not only the repository's default one, and a pull request's card shows its base. crook no longer deletes the merged branch: turn on GitHub's "Automatically delete head branches" setting in a repository to have merged branches deleted.
