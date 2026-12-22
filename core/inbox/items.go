@@ -324,14 +324,16 @@ func fallbackCard(state labelState, labelErr error) card {
 }
 
 // blockedCard is a blocked agent's card: what its status says, with the
-// picker on its screen when its harness's reader recognises one, and the
-// picker's question when it has one, or the card of the whole prompt when the
-// screen shows a page of prompt, the prompt in the agent's own label, and Send
-// can answer its questions together. A card of that prompt on the screen is
-// named by its id, whatever the card shows. A picker's options are its buttons
-// alone, never also the ask's options, so a surface shows each once. The screen is read only for
-// a harness with a reader. A screen that cannot be read costs the card its
-// options, not the card: a blocked agent with no card is stuck unseen.
+// picker on its screen when its harness's reader recognises one. When the
+// screen shows a page of prompt, the prompt in the agent's own label, the card
+// is of the whole prompt if Send can answer its questions together, and
+// otherwise the picker's, with the label's question. Either is named by the
+// prompt's id, whatever the card shows. For any other picker the question is
+// the screen's, when it has one. A picker's options are its buttons
+// alone, never also the ask's options, so a surface shows each once. The
+// screen is read only for a harness with a reader. A screen that cannot be
+// read costs the card its options, not the card: a blocked agent with no card
+// is stuck unseen.
 func (in *Inbox) blockedCard(ctx context.Context, t herdr.Terminal, prompt *Prompt) card {
 	s := t.Status
 	text := s.Msg
@@ -359,7 +361,10 @@ func (in *Inbox) blockedCard(ctx context.Context, t herdr.Terminal, prompt *Prom
 	if labelled {
 		c.key = promptKey(*prompt)
 		if page.at < len(prompt.Questions) {
-			c.options = prompt.Questions[page.at].Options
+			q := prompt.Questions[page.at]
+			// The screen's text is broken into lines at the terminal's width.
+			c.asks[0].Text = q.Text
+			c.options = q.Options
 		}
 	}
 	return c

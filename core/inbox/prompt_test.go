@@ -119,7 +119,8 @@ func TestPromptCard(t *testing.T) {
 }
 
 // The label's id names the card of a prompt with one question too, the card
-// that the screen makes, whatever the cursor and a draft do.
+// that the screen makes but for the question's text, whatever the cursor and a
+// draft do.
 func TestPromptIDNamesTheScreensCard(t *testing.T) {
 	colour := []PromptQuestion{{Text: "Which colour?", Header: "Colour", Options: named("Red", "Green")}}
 	fruit := []PromptQuestion{{Text: "Which fruit do you prefer?", Header: "Fruit", Options: named("Apple", "Banana", "Cherry")}}
@@ -140,8 +141,9 @@ func TestPromptIDNamesTheScreensCard(t *testing.T) {
 			// The two agents' labels differ, so what was read of them does.
 			want.ID, got.ID = "", ""
 			want.Report, got.Report = nil, nil
+			want.Asks[0].Text = qs[0].Text
 			if !reflect.DeepEqual(got, want) {
-				t.Errorf("card = %+v, want the screen's, %+v", got, want)
+				t.Errorf("card = %+v, want the screen's with the label's question, %+v", got, want)
 			}
 		})
 	}
@@ -226,8 +228,10 @@ func TestPromptCardFromTheScreen(t *testing.T) {
 				}
 				want.ID = id("t1", turn, key)
 				if named {
-					// The label alone says what an option's author wrote of it.
+					// The label alone says what an option's author wrote of it,
+					// and has the question without the screen's tabs.
 					want.Asks = slices.Clone(want.Asks)
+					want.Asks[0].Text = colourAndSize[0].Text
 					want.Asks[0].Actions = slices.Clone(want.Asks[0].Actions)
 					want.Asks[0].Actions[0].Description, want.Asks[0].Actions[1].Description = "Warm", "Calm"
 				}
@@ -244,6 +248,21 @@ func TestPromptCardFromTheScreen(t *testing.T) {
 			t.Errorf("card = %+v, want the screen's, named by its digest", got)
 		}
 	})
+}
+
+// A plain question's card has the question as its author wrote it, however the
+// terminal wraps it.
+func TestPlainQuestionIsNotWrapped(t *testing.T) {
+	q := PromptQuestion{Text: "Which fruit do you prefer?", Header: "Fruit", Options: []Option{{Label: "Apple"}, {Label: "Banana"}, {Label: "Cherry"}}}
+	drawn := readScreen(t, "screen-claude-code-ask.txt")
+	wrapped := strings.Replace(drawn, "  "+q.Text, "  Which fruit do\n  you prefer?", 1)
+	if wrapped == drawn {
+		t.Fatal("the screen does not have the question")
+	}
+	got := items(t, promptOn(t, []PromptQuestion{q}, wrapped))[0]
+	if len(got.Asks) != 1 || got.Asks[0].Text != q.Text || len(got.Asks[0].Actions) != 4 {
+		t.Errorf("asks = %+v, want %q with a button for each option", got.Asks, q.Text)
+	}
 }
 
 // Only a harness whose definition fills in a prompt gets its card, and a

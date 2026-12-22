@@ -318,8 +318,9 @@ A card holds one ask or more. The cards, with the ask kind each carries:
   holds a draft. One that leaves the picker unanswered, "Chat about this", has none.
   When the question says in how long the harness will answer it, the card says
   "soon" for the time, which would be out of date. When the picker is a page of
-  the `prompt` of the agent's label, an option's button also shows its
-  description, from the label. A picker whose options are check boxes has no
+  the `prompt` of the agent's label, the question comes from the label, where
+  no terminal has wrapped it, and an option's button also shows its
+  description, from there too. A picker whose options are check boxes has no
   option buttons, since one press can't answer it.
 - **A prompt's card**, the blocked card of an agent at a prompt that one Send
   can fill in, has one `blocked` ask for each question, with its options and
@@ -330,7 +331,7 @@ A card holds one ask or more. The cards, with the ask kind each carries:
   reads it. Send can fill in the prompt when its questions have different texts,
   the definition can fill in each, and there are two or more, or the only one
   takes several answers. A lone question that takes one answer needs no Send:
-  its card is made from the screen, as above, as is any other prompt's.
+  its card is the blocked card above, as is any other prompt's.
 - **The error card**, `error`, shows Herdr's status message, or "The agent reported an
   error" when there is none. It replaces any asks the label has, but those of
   a turn that ended with a `limited` ask: Claude Code reports a stop at the
