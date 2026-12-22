@@ -884,9 +884,10 @@ func TestARefusalNamesTheServersVersion(t *testing.T) {
 	}
 }
 
-// Another machine introduces itself without the operator's login, this
-// machine's name or the app's header: the invite's secret alone lets it in.
-func TestAnIntroductionNeedsOnlyTheInvitesSecret(t *testing.T) {
+// Another machine introduces itself and confirms without the operator's
+// login, this machine's name or the app's header: the invite's secret, and
+// the confirm's signature, let it in.
+func TestTheHandshakeNeedsOnlyTheInvite(t *testing.T) {
 	s, peers := newServerOn(t, newHC())
 	srv := httptest.NewTLSServer(s)
 	t.Cleanup(srv.Close)
@@ -899,45 +900,60 @@ func TestAnIntroductionNeedsOnlyTheInvitesSecret(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	post := func(path string, body any) int {
+		t.Helper()
+		data, _ := json.Marshal(body)
+		resp, err := srv.Client().Post(srv.URL+path, "application/json", strings.NewReader(string(data)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if code := post(peer.IntroducePath, inbox.PeerIntroduceRequest{Secret: token.Secret, PeerIdentity: cremini}); code != http.StatusBadRequest {
+		t.Errorf("introduced the server to itself: %d", code)
+	}
+
 	enokiID, err := identity.Open(filepath.Join(t.TempDir(), "identity.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	enoki := inbox.PeerIdentity{ID: enokiID.ID, PublicKey: enokiID.PublicKey, Address: "enoki.example.ts.net"}
-	enokiPeers := peer.Open(filepath.Join(t.TempDir(), "peers.json"), filepath.Join(t.TempDir(), "invite.json"))
-
-	self, _ := json.Marshal(inbox.PeerIntroduceRequest{Secret: token.Secret, PeerIdentity: cremini})
-	resp, err := srv.Client().Post(srv.URL+peer.IntroducePath, "application/json", strings.NewReader(string(self)))
+	signer, err := enokiID.Signer()
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
-	if _, ok, _ := peers.Get(cremini.ID); resp.StatusCode != http.StatusBadRequest || ok {
-		t.Errorf("introduced the server to itself: %d, kept %v", resp.StatusCode, ok)
+	enoki := peer.Joiner{
+		Client: srv.Client(),
+		Store:  peer.Open(filepath.Join(t.TempDir(), "peers.json"), filepath.Join(t.TempDir(), "invite.json")),
+		Self:   inbox.PeerIdentity{ID: enokiID.ID, PublicKey: enokiID.PublicKey, Address: "enoki.example.ts.net"},
+		Signer: signer,
+		Retry:  peer.Retry{For: time.Second, First: 10 * time.Millisecond},
+		Now:    time.Now,
 	}
-
 	wrong := token
 	wrong.Secret = "wrong"
-	if _, err := peer.Join(t.Context(), srv.Client(), enokiPeers, wrong, enoki, srv.URL+peer.IntroducePath, time.Now()); err == nil {
+	if _, err := peer.Join(t.Context(), enoki, wrong, srv.URL); err == nil {
 		t.Error("joined with a wrong secret")
 	}
-	if _, err := peer.Join(t.Context(), srv.Client(), enokiPeers, token, enoki, srv.URL+peer.IntroducePath, time.Now()); err != nil {
+	if _, err := peer.Join(t.Context(), enoki, token, srv.URL); err != nil {
 		t.Fatalf("join: %v", err)
 	}
-	if p, ok, err := peers.Get(enoki.ID); err != nil || !ok || p.Address != enoki.Address {
+	if p, ok, err := peers.Get(enoki.Self.ID); err != nil || !ok || p.Address != enoki.Self.Address {
 		t.Errorf("the inviter kept %+v, %v, %v", p, ok, err)
 	}
-	if _, ok, _ := enokiPeers.Get(cremini.ID); !ok {
+	if _, ok, _ := enoki.Store.Get(cremini.ID); !ok {
 		t.Error("the joiner did not keep the inviter")
 	}
 
-	body, _ := json.Marshal(inbox.PeerIntroduceRequest{Secret: token.Secret, PeerIdentity: enoki})
-	resp, err = srv.Client().Post(srv.URL+peer.IntroducePath, "application/json", strings.NewReader(string(body)))
+	other, err := identity.Open(filepath.Join(t.TempDir(), "identity.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden {
-		t.Errorf("the same secret again: %d", resp.StatusCode)
+	shiitake := inbox.PeerIdentity{ID: other.ID, PublicKey: other.PublicKey, Address: "shiitake"}
+	if code := post(peer.IntroducePath, inbox.PeerIntroduceRequest{Secret: token.Secret, PeerIdentity: shiitake}); code != http.StatusForbidden {
+		t.Errorf("another machine with the used secret: %d", code)
+	}
+	if code := post(peer.ConfirmPath, inbox.PeerConfirmRequest{Secret: token.Secret, ID: shiitake.ID, Signature: []byte("x")}); code != http.StatusForbidden {
+		t.Errorf("another machine's confirm: %d", code)
 	}
 }
