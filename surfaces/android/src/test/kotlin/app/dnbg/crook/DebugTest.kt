@@ -24,7 +24,7 @@ class DebugTest {
             ),
             info.lines,
         )
-        assertTrue(info.label!!.startsWith("{\n  \"version\": 5,"))
+        assertTrue(info.label!!.startsWith("{\n  \"version\": 6,"))
         assertEquals(item(null), wire.decodeFromString(Item.serializer(), info.card))
     }
 

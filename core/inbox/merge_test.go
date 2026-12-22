@@ -185,6 +185,37 @@ func TestMergeWithoutHeadNotReady(t *testing.T) {
 	}
 }
 
+// A merge ask without a method says which one Merge uses, also where there is no
+// command to show it.
+func TestMergeWithoutMethodSaysWhich(t *testing.T) {
+	label := labelJSON(t, Label{Version: LabelVersion, Writer: writer, Pid: agentPid, Turn: 7, Ended: true, Asks: []LabelAsk{
+		{Kind: KindMerge, Text: "Merge it", Subject: mergePR, Head: head1, ID: "m"},
+	}})
+	for _, c := range []struct {
+		compose MergeCommand
+		facts   []string
+	}{
+		{MergeCommand{Form: FormNone, Reason: "indeterminate", Pin: pin1}, []string{FactMerge, FactMethod}},
+		{MergeCommand{Form: "plain", Command: "gh pr merge 1", Pin: pin1}, []string{FactMethod}},
+	} {
+		f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: label}))
+		a := withFacts(t, mergeInbox(f, &fakeMerger{compose: c.compose}))[0].Asks[0]
+		if got, want := actionIDs(a.Actions), []string{"merge-" + MethodSquash}; !slices.Equal(got, want) {
+			t.Errorf("%s: actions = %q, want %q", c.compose.Form, got, want)
+		}
+		var facts []string
+		for _, f := range a.Subject.Facts {
+			facts = append(facts, f.Name)
+			if f.Name == FactMethod && !strings.HasPrefix(f.Value, MethodSquash+",") {
+				t.Errorf("%s: method fact = %q, want %s", c.compose.Form, f.Value, MethodSquash)
+			}
+		}
+		if !slices.Equal(facts, c.facts) {
+			t.Errorf("%s: facts = %+v, want %q", c.compose.Form, a.Subject.Facts, c.facts)
+		}
+	}
+}
+
 // A press cannot merge another commit than the one its ask names.
 func TestMergePressKeepsTheAsksHead(t *testing.T) {
 	m := &fakeMerger{}

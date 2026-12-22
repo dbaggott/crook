@@ -95,7 +95,8 @@
               { "name": "mergeable", "value": "mergeable (clean)" },
               { "name": "diff", "value": "+4 -31" },
               { "name": "closes", "value": "none" },
-              { "name": "commit", "value": "7b1e4d0, the latest when read: the agent named none" }
+              { "name": "commit", "value": "7b1e4d0, the latest when read: the agent named none" },
+              { "name": "method", "value": "squash, chosen when read: the agent named none" }
             ]
           },
           "actions": [

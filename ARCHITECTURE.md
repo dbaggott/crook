@@ -603,7 +603,8 @@ by which method: the ask's `head` and `method`. The core decides the rest.
   chosen once, when the card's command is composed: the operator's own on
   GitHub, `viewerDefaultMergeMethod`, which is the one they last used in the
   repo or else the repo's default, when it is allowed, and otherwise the first
-  allowed of squash, merge and rebase.
+  allowed of squash, merge and rebase. A `method` fact says which, also where
+  there is no command to show it.
 - **The allowed methods** are those the repo's settings allow, less every one
   that a rule on the PR's base branch forbids: a `pull_request` rule with
   allowed methods, a `merge_queue` rule, which merges by its own method

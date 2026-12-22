@@ -88,6 +88,10 @@ const FactMerge = "merge"
 // commit: which one Merge merges, and that crook chose it.
 const FactCommit = "commit"
 
+// FactMethod is the fact a merge ask gets with its Merge when it names no
+// method: which one Merge uses, and that crook chose it.
+const FactMethod = "method"
+
 // claim gives an ask's subject to the first provider that recognises its URL,
 // and returns the actions that provider adds.
 func (in *Inbox) claim(a *Ask) []Action {
@@ -256,6 +260,9 @@ func WithReadings(items []Item, readings map[SubjectRef]Reading) []Item {
 			}
 			if a.pin.Head == "" {
 				s.Facts = append(s.Facts, Fact{Name: FactCommit, Value: r.merge.Pin.Head[:min(7, len(r.merge.Pin.Head))] + ", the latest when read: the agent named none"})
+			}
+			if a.pin.Method == "" {
+				s.Facts = append(s.Facts, Fact{Name: FactMethod, Value: r.merge.Pin.Method + ", chosen when read: the agent named none"})
 			}
 			a.Actions = append(slices.Clone(a.Actions), a.mergeAction(r.merge.Pin))
 		}

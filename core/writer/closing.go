@@ -249,13 +249,13 @@ func actionAsk(lines []line) inbox.LabelAsk {
 	if a.Text == "" {
 		a.Text = a.Command
 	}
-	call, called := readMerge(a.Command)
+	call, called := readMerge(a.Command, a.Text)
 	if !called {
 		var spans []string
 		for _, m := range mergeSpan.FindAllStringSubmatch(a.Text, -1) {
 			spans = append(spans, strings.ReplaceAll(m[1], "\n", " "))
 		}
-		call, called = readMerge(strings.Join(spans, "\n"))
+		call, called = readMerge(strings.Join(spans, "\n"), a.Text)
 	}
 	phrases := mergePhrases(a.Text)
 	pr := askedMerge(phrases)
@@ -263,11 +263,8 @@ func actionAsk(lines []line) inbox.LabelAsk {
 		call.head, call.unread = namedCommit(a.Text)
 	}
 	subject := pr
-	switch {
-	case call.url != "":
+	if call.url != "" || call.number != "" {
 		subject = call.url
-	case call.number != "":
-		subject = numberedPR(a.Text, call.number)
 	}
 	if (called || pr != "") && call.method == "" && !call.unread {
 		call.method, call.unread = namedMethod(phrases, subject)
@@ -288,17 +285,39 @@ func actionAsk(lines []line) inbox.LabelAsk {
 	return a
 }
 
-// mergeCall is what a `gh pr merge` names.
-type mergeCall struct {
-	// url is the pull request's, when the call gives it or its repo, and
-	// number its number, when the call gives that.
+// mergeTarget is the pull request that a `gh pr merge` names.
+type mergeTarget struct {
+	// url is the pull request's, "" when the call and the text leave its repo
+	// open, and number its number.
 	url, number string
-	// head is the commit of --match-head-commit.
-	head string
-	// method is the one its flags name.
-	method string
-	// unread is whether the call names a commit that is not a full SHA or
-	// several methods, or can't be read.
+	// other is an argument that is neither, such as a branch.
+	other string
+}
+
+// same reports whether t and o are one pull request. A number alone is that of
+// any pull request with it.
+func (t mergeTarget) same(o mergeTarget) bool {
+	return t.number == o.number && t.other == o.other && (t.url == "" || o.url == "" || samePR(t.url, o.url))
+}
+
+// mergeArgs is what the arguments of one `gh pr merge` name.
+type mergeArgs struct {
+	mergeTarget
+	// heads are the commits of --match-head-commit, and methods those its
+	// flags name.
+	heads, methods []string
+	// unread is whether it names a commit that is not a full SHA, or can't be
+	// read.
+	unread bool
+}
+
+// mergeCall is what the `gh pr merge` calls for one pull request name together.
+type mergeCall struct {
+	mergeTarget
+	// head is the commit they name, and method the method.
+	head, method string
+	// unread is whether they name several commits or methods, or one of them
+	// is unread.
 	unread bool
 }
 
@@ -315,20 +334,24 @@ var mergeMethodFlags = map[string]string{
 	"s": inbox.MethodSquash, "m": inbox.MethodMerge, "r": inbox.MethodRebase,
 }
 
-// readMerge reads the first `gh pr merge` in the shell text s, and whether
-// there is one. When a later one merges the same pull request at another commit
-// or by another method, which of them is meant is left open.
-func readMerge(s string) (mergeCall, bool) {
+// readMerge reads the first `gh pr merge` in the shell text s, together with
+// every later one for the same pull request, and whether there is one. A number
+// alone is that of the pull request text names with it.
+func readMerge(s, text string) (mergeCall, bool) {
 	commands, ok := shellCommands(s)
 	if !ok {
 		called := mergeCommand.MatchString(s)
 		return mergeCall{unread: called}, called
 	}
-	var calls []mergeCall
+	var calls []mergeArgs
 	for _, words := range commands {
 		for i := range words {
 			if len(words) >= i+3 && slices.Equal(words[i:i+3], []string{"gh", "pr", "merge"}) {
-				calls = append(calls, readMergeArgs(words[i+3:]))
+				c := readMergeArgs(words[i+3:])
+				if c.url == "" && c.number != "" {
+					c.url = numberedPR(text, c.number)
+				}
+				calls = append(calls, c)
 				break
 			}
 		}
@@ -336,23 +359,26 @@ func readMerge(s string) (mergeCall, bool) {
 	if len(calls) == 0 {
 		return mergeCall{}, false
 	}
-	first := calls[0]
-	for _, c := range calls[1:] {
-		if c.number == first.number && samePR(c.url, first.url) && (differ(c.head, first.head) || differ(c.method, first.method)) {
-			return mergeCall{unread: true}, true
+	call := mergeCall{mergeTarget: calls[0].mergeTarget}
+	var heads, methods []string
+	for _, c := range calls {
+		if c.same(call.mergeTarget) {
+			heads, methods = append(heads, c.heads...), append(methods, c.methods...)
+			call.unread = call.unread || c.unread
 		}
 	}
-	return first, true
+	var severalHeads, severalMethods bool
+	call.head, severalHeads = onlyName(heads)
+	call.method, severalMethods = onlyName(methods)
+	call.unread = call.unread || severalHeads || severalMethods
+	return call, true
 }
 
-// differ reports whether a and b are both given, and not the same.
-func differ(a, b string) bool { return a != "" && b != "" && a != b }
-
 // readMergeArgs reads the arguments of a `gh pr merge`.
-func readMergeArgs(args []string) mergeCall {
+func readMergeArgs(args []string) mergeArgs {
 	var positional []string
 	flags := map[string]string{}
-	var named []string
+	var c mergeArgs
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if arg == "--" {
@@ -363,7 +389,7 @@ func readMergeArgs(args []string) mergeCall {
 			positional = append(positional, arg)
 			continue
 		}
-		named = append(named, methodFlags(arg)...)
+		c.methods = append(c.methods, methodFlags(arg)...)
 		name, value, given := valueFlag(arg)
 		if name == "" {
 			continue
@@ -374,29 +400,25 @@ func readMergeArgs(args []string) mergeCall {
 		}
 		flags[name] = value
 	}
-	if len(positional) > 1 {
-		return mergeCall{unread: true}
-	}
-	method, several := oneMethod(named)
-	if several {
-		return mergeCall{unread: true}
-	}
-	c := mergeCall{method: method}
 	if head, named := flags["match-head-commit"]; named {
-		if !fullSHA.MatchString(head) {
-			return mergeCall{unread: true}
+		c.heads = []string{strings.ToLower(head)}
+		c.unread = !fullSHA.MatchString(head)
+	}
+	switch {
+	case len(positional) == 0:
+	case len(positional) > 1:
+		c.unread = true
+	case number.MatchString(positional[0]):
+		c.number = positional[0]
+		if repo := flags["repo"]; repoName.MatchString(repo) {
+			c.url = "https://github.com/" + repo + "/pull/" + c.number
 		}
-		c.head = strings.ToLower(head)
-	}
-	if len(positional) == 0 {
-		return c
-	}
-	if c.url = pullRequest.FindString(positional[0]); c.url != "" || !number.MatchString(positional[0]) {
-		return c
-	}
-	c.number = positional[0]
-	if repo := flags["repo"]; repoName.MatchString(repo) {
-		c.url = "https://github.com/" + repo + "/pull/" + c.number
+	default:
+		if c.url = pullRequest.FindString(positional[0]); c.url == "" {
+			c.other = positional[0]
+			break
+		}
+		c.number = c.url[strings.LastIndex(c.url, "/")+1:]
 	}
 	return c
 }
@@ -447,8 +469,9 @@ func methodFlags(arg string) []string {
 	return out
 }
 
-// oneMethod is the method named, "" when none is, and whether several are.
-func oneMethod(named []string) (method string, several bool) {
+// onlyName is the one name in named, "" when there is none, and whether there
+// are several.
+func onlyName(named []string) (name string, several bool) {
 	slices.Sort(named)
 	switch named = slices.Compact(named); len(named) {
 	case 0:
@@ -597,7 +620,7 @@ func namedMethod(phrases []mergePhrase, pr string) (method string, several bool)
 		}
 		named = append(named, p.methods...)
 	}
-	return oneMethod(named)
+	return onlyName(named)
 }
 
 // limitedAsk is the ask of a turn that stopped at the account's usage limit,

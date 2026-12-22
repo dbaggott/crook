@@ -101,10 +101,11 @@ the same three. The other delimiter inside it is text.
 
 **A `gh pr merge` is read as a shell reads it**, by its quotes, backslashes and
 comments, up to the end of its line or an unquoted `;`, `&` or `|`. The value of
-a flag, such as `--body`, names no pull request. The first one counts, and a
-later one for the same pull request with another commit or method makes them
-several. One with a quote left open, or
-with more than one argument besides its flags, can't be read.
+a flag, such as `--body`, names no pull request. The first one counts,
+together with every later one for the same pull request: the ask's commit and
+method are what any of them names, and different ones are several. One with a
+quote left open, or with more than one argument besides its flags, can't be
+read.
 
 **A text asks for a merge in words** when all of these hold:
 
