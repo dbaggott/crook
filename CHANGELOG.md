@@ -2,6 +2,14 @@
 
 <!-- releases below -->
 
+## 3.8.0 — 2026-12-22
+
+- `crook peer` introduces your machines to each other, once per pair: run
+  `crook peer invite` on one and `crook peer add` with what it printed on the
+  other. `crook peer ls` lists a machine's peers and `crook peer remove` removes
+  one. Each machine's server now has an identity of its own, which the phone
+  learns when it registers. Nothing uses the peers yet.
+
 ## 3.7.1 — 2026-12-21
 
 - A card from the Mac you are at posts quietly on the phone, even when the phone
