@@ -833,7 +833,7 @@ export function listPlaces(blocks, heights) {
     if (least !== undefined) y = Math.max(y, cardEnd);
     y += gap;
     if (least !== undefined) cardEnd = y + least;
-    places.set(key, { top: y, above: heights.get(aboveKey(key)), buttons });
+    places.set(key, { top: y, height: heights.get(key), above: heights.get(aboveKey(key)), buttons });
     y += heights.get(key);
   }
   return { places, height: Math.max(y, cardEnd) };
@@ -843,28 +843,37 @@ export function listPlaces(blocks, heights) {
 export const STRIP_SHARE = 0.4;
 
 // The keys of the blocks with a button that a change of a scroll area from
-// `before` to `after` moved on screen or added, new blocks included. Each is
-// { places, height, viewport, edge }: the blocks' places from listPlaces, the
-// heights of the content and of the area, and where the area starts in the
-// pane. The kit tells sizes and not places, so this goes by what decides a
-// button's place: its block's place on screen, the height above the buttons,
-// and which buttons there are. `offset` is how far the area was scrolled
-// before the change, and an area whose content ends sooner is pulled down.
+// `before` to `after` moved on screen, uncovered or added, new blocks included.
+// Each is { places, height, viewport, edge }: the blocks' places from
+// listPlaces, the heights of the content and of the area, and where the area
+// starts in the pane. The kit tells sizes and not places, so this goes by what
+// decides a button's place: its block's place on screen, the height above the
+// buttons, and which buttons there are. `offset` is how far the area is
+// scrolled, read before or after the change is laid out: an area found at its
+// end may have been pulled down to it, so it counts as at its end before too.
 export function movedBlocks(before, after, offset) {
-  const start = ({ edge, height, viewport }) => edge - Math.min(offset, Math.max(0, height - viewport));
+  const end = ({ height, viewport }) => Math.max(0, height - viewport);
+  const from = offset >= end(after) - 1 ? Math.max(offset, end(before)) : offset;
+  const start = (area) => area.edge - Math.min(from, end(area));
+  // How much of a block is outside its area.
+  const hidden = (area, { top, height }) => {
+    const y = start(area) + top;
+    return height - Math.max(0, Math.min(y + height, area.edge + area.viewport) - Math.max(y, area.edge));
+  };
   const shift = start(after) - start(before);
   // An empty slot's height is measured as one and its card's as a sum, which can differ by a rounding.
-  const stayed = (a, b) => a !== undefined && Math.abs(a.top - b.top - shift) < 0.5 && a.above === b.above && a.buttons === b.buttons;
+  const stayed = (a, b) => a !== undefined && Math.abs(a.top - b.top - shift) < 0.5 && a.above === b.above && a.buttons === b.buttons
+    && hidden(before, a) - hidden(after, b) < 0.5;
   return [...after.places].filter(([key, place]) => !stayed(before.places.get(key), place)).map(([key]) => key);
 }
 
 // A scroll area of the pane and where its blocks are: `scroll` is its kit
-// handle, null while Herdr only checks the mod, `pad` what it draws above and
-// beneath its blocks, and `box` tells its { viewport, edge }, as movedBlocks
+// handle, null while Herdr only checks the mod, `pad` what it draws { above,
+// beneath } its blocks, and `box` tells its { viewport, edge }, as movedBlocks
 // takes them, for the height of its content.
 export class ScrollArea {
   constructor(scroll, pad, box) {
-    Object.assign(this, { scroll, pad, box, blocks: [], heights: new Map(), offset: 0 });
+    Object.assign(this, { scroll, pad, box, blocks: [], heights: new Map() });
     this.at = this.measure();
   }
 
@@ -873,11 +882,8 @@ export class ScrollArea {
     return { offset: this.scroll?.offset().y ?? 0, height: this.scroll?.viewport_size().height ?? 0 };
   }
 
-  // Takes the blocks about to be drawn, and returns those that moved. The
-  // offset is read here alone, since once a change is laid out the handle
-  // answers with where the area was pulled to.
+  // Takes the blocks about to be drawn, and returns those that moved.
   draw(blocks) {
-    this.offset = this.view().offset;
     this.blocks = blocks;
     const drawn = new Set(blocks.flatMap(({ key }) => [key, aboveKey(key)]));
     for (const key of this.heights.keys()) if (!drawn.has(key)) this.heights.delete(key);
@@ -897,7 +903,7 @@ export class ScrollArea {
   place() {
     const after = this.measure();
     if (after === null) return [];
-    const moved = movedBlocks(this.at, after, this.offset);
+    const moved = movedBlocks(this.at, after, this.view().offset);
     this.at = after;
     return moved;
   }
@@ -905,12 +911,14 @@ export class ScrollArea {
   measure() {
     const list = listPlaces(this.blocks, this.heights);
     if (list === null) return null;
-    const height = list.height + this.pad;
+    const height = this.pad.above + list.height + this.pad.beneath;
     return { places: list.places, height, ...this.box(height) };
   }
 
+  // Whether the top of the block `key` is in view.
   shows(key) {
-    return inView(this.at, key, this.view());
+    const { offset, height } = this.view();
+    return inView(this.at, key, { offset: offset - this.pad.above, height });
   }
 }
 

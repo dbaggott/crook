@@ -770,8 +770,8 @@ test("a list that gets shorter at its end is pulled down with every block", () =
 
 // A scroll area whose kit handle answers with `at`, holding blocks of the
 // given heights, by key, each drawn with no gap but the list's own.
-const areaOf = (at, box, sizes) => {
-  const area = new ScrollArea({ offset: () => ({ y: at.offset }), viewport_size: () => ({ height: at.height }) }, 0, box);
+const areaOf = (at, box, sizes, pad = { above: 0, beneath: 0 }) => {
+  const area = new ScrollArea({ offset: () => ({ y: at.offset }), viewport_size: () => ({ height: at.height }) }, pad, box);
   const draw = (...keys) => {
     const moved = area.draw(keys.map((key) => ({ key, gap: CARD_GAP })));
     return [...new Set([...moved, ...keys.flatMap((key) => area.keepHeight(key, sizes[key]))])];
@@ -801,8 +801,8 @@ test("in a strip that stays at its cap, a change moves the notices beneath it", 
   assert.deepEqual(draw("n", "b", "c"), ["b", "c"]);
 });
 
-test("a list that its area grows over at its end is pulled down, and elsewhere is not", () => {
-  for (const [offset, moved] of [[348, ["x", "y", "z"]], [10, []]]) {
+test("a list whose area grows is pulled down at its end, and elsewhere only uncovers what was cut off", () => {
+  for (const [offset, moved] of [[348, ["x", "y", "z"]], [10, ["y"]]]) {
     const box = { viewport: 276, edge: 0 }, at = { offset, height: 276 };
     const { area, draw } = areaOf(at, () => box, { x: 200, y: 200, z: 200 });
     draw("x", "y", "z");
@@ -819,6 +819,27 @@ test("a card that gets shorter at the end pulls the list down, though the handle
   draw("x", "y", "z");
   at.offset = 224;
   assert.deepEqual(area.keepHeight("z", 100), ["x", "y", "z"]);
+});
+
+test("a pull is seen though the list was scrolled since it was drawn", () => {
+  const at = { offset: 0, height: 276 }, box = { viewport: 276, edge: 0 };
+  const { area, draw } = areaOf(at, () => box, { x: 200, y: 200, z: 200 });
+  draw("x", "y", "z");
+  // Scrolled to its end, 348, and pulled to 248 by the taller area.
+  at.offset = 248;
+  box.viewport = 376;
+  assert.deepEqual(area.place(), ["x", "y", "z"]);
+});
+
+test("a block shows once its top, beneath the area's padding, is in view", () => {
+  const at = { offset: 8, height: 60 };
+  const { area, draw } = areaOf(at, () => ({ viewport: 60, edge: 0 }), { x: 40, y: 40 }, { above: 8, beneath: 8 });
+  draw("x", "y");
+  assert.deepEqual([area.shows("x"), area.shows("y")], [true, true]);
+  at.offset = 9;
+  assert.equal(area.shows("x"), false);
+  Object.assign(at, { offset: 0, height: 60 });
+  assert.equal(area.shows("y"), false);
 });
 
 test("scrolling moves no block", () => {

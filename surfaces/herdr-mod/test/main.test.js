@@ -25,7 +25,7 @@ const HOST = `
   export const image = div, svg = div, InputState = null, Input = null, ScrollHandle = null, TextView = { markdown: () => element(false) };
   export const appHome = null, exec = (...args) => globalThis.host.exec(...args), readTextFile = null, run = null, panes = null, machines = null,
     terminals = null, setBadge = null, checking = () => true, home = null, window = () => globalThis.host.window, props = () => ({ part: "panel" }), layout = null,
-    shared = (key) => globalThis.host.shared.get(key), setShared = (key, value) => globalThis.host.shared.set(key, value), settings = () => ({ zoom: 1 });
+    shared = (key) => globalThis.host.shared.get(key), setShared = (key, value) => globalThis.host.shared.set(key, value), settings = () => ({ zoom: globalThis.host.zoom ?? 1 });
 `;
 const hostUrl = `data:text/javascript,${encodeURIComponent(HOST)}`;
 registerHooks({
@@ -209,4 +209,13 @@ test("while the pointer holds, a notice that goes leaves its space, and the stri
   assert.deepEqual(draw({}).strip.drawn.map((el) => [el.name, texts(el)]), [["notice-Run crook setup.-empty", []]]);
   view.heldAt = 0;
   assert.equal(draw({}).strip, undefined);
+});
+
+test("the strip's cap is 40% of the pane at any zoom", () => {
+  const { view, draw } = panel({ notices: ["Run crook setup."] });
+  view.paneSize = 800;
+  assert.equal(view.stripCap(), 320);
+  globalThis.host.zoom = 2;
+  assert.equal(view.stripCap(), 160);
+  assert.ok(draw().strip);
 });

@@ -29,10 +29,9 @@ const BLOCK_GAP = 14;
 const CARD_PAD = 10;
 // What a card's box adds to the height of its blocks: its padding and borders.
 const CARD_BOX = 2 * CARD_PAD + 2;
-// Beneath the list's last card.
-const LIST_PAD = 10;
-// Above and beneath the strip's notices together.
-const STRIP_PAD = 16;
+// What the list and the strip draw above and beneath their blocks.
+const LIST_PAD = { above: 0, beneath: 10 };
+const STRIP_PAD = { above: 8, beneath: 8 };
 // Herdr started from the Dock runs programs with the login shell's PATH, not
 // an interactive shell's.
 const NOT_STARTED_HINT = "If crook is not installed there, install it there with brew or the curl installer, as crook's README says.";
@@ -70,6 +69,9 @@ const snoozes = () => shared(SNOOZES_KEY) ?? [];
 const settled = () => shared(SETTLED_KEY) ?? [];
 const aware = () => shared(AWARE_KEY) ?? {};
 const pressing = () => shared(PRESSING_KEY) ?? [];
+
+// Window pixels as the lengths that elements take.
+const unzoomed = (px) => px / settings().zoom;
 
 // The cards to show and count.
 const shown = (cards, read) => awake(unsettled(cards, settled(), read), snoozes());
@@ -165,14 +167,15 @@ export default class Inbox extends View {
       // card's header, asks and Send row in the one and each notice in the
       // other, and when a button of each block last moved.
       this.movedAt = new Map();
-      this.listHeight = 0;
-      this.paneHeight = 0;
+      // The list's and the pane's heights in window pixels, which a zoom leaves as they are.
+      this.listSize = 0;
+      this.paneSize = 0;
       const handle = () => (checking() ? null : ScrollHandle.new());
-      this.list = new ScrollArea(handle(), LIST_PAD, () => ({ viewport: this.listHeight, edge: 0 }));
+      this.list = new ScrollArea(handle(), LIST_PAD, () => ({ viewport: unzoomed(this.listSize), edge: 0 }));
       // Its bottom is fixed, so it starts higher the taller it is.
       this.strip = new ScrollArea(handle(), STRIP_PAD, (height) => {
         const viewport = Math.min(height, this.stripCap());
-        return { viewport, edge: this.paneHeight - viewport };
+        return { viewport, edge: unzoomed(this.paneSize) - viewport };
       });
       // The slots of the list and of the strip, as placeSlots keeps them, when
       // the pointer last held them, and the height of each card drawn, by agentKey.
@@ -516,7 +519,7 @@ export default class Inbox extends View {
   }
 
   stripCap() {
-    return Math.floor(this.paneHeight * STRIP_SHARE);
+    return Math.floor(unzoomed(this.paneSize) * STRIP_SHARE);
   }
 
   // Whether the operator can see the list: Herdr is active and the panel open.
@@ -541,7 +544,7 @@ export default class Inbox extends View {
   // Calls `keep` with an element's height, at first and when it changes, in
   // the pixels the gaps and the scroll area's place are in.
   onHeight(el, keep) {
-    return el.on_size_change((size, cx) => keep(size.height / settings().zoom, cx));
+    return el.on_size_change((size) => keep(unzoomed(size.height)));
   }
 
   // Keeps the height of a block of `area`, or of its part above the buttons, current.
@@ -1051,8 +1054,8 @@ export default class Inbox extends View {
     this.noticeSlots = placeSlots(this.noticeSlots, notes.reverse(), held ? this.strip.heights : null);
     const strip = [...this.noticeSlots].reverse();
     const slotBlock = (slot) => (slot.shown ? slot.key : emptyKey(slot));
-    this.setBlocks([
-      ...this.slots.flatMap((slot) => {
+    this.setBlocks(
+      this.slots.flatMap((slot) => {
         const c = slot.shown;
         if (c === null) return [{ key: emptyKey(slot), gap: CARD_GAP, least: 0 }];
         const layout = cardLayout(c.item);
@@ -1064,17 +1067,18 @@ export default class Inbox extends View {
           ...(footerShown(this.footer(c, layout)) ? [{ key: footerKey(c), gap: BLOCK_GAP }] : []),
         ];
       }),
-    ], strip.map((slot) => ({ key: slotBlock(slot), gap: CARD_GAP })));
+      strip.map((slot) => ({ key: slotBlock(slot), gap: CARD_GAP })),
+    );
     // Bare, as Herdr's panels are in its main layout: no fill of its own and a
     // 32 pt header, the count where Files shows its folder.
     const bare = props()?.bare === true;
-    const pane = this.onHeight(v_flex().id("crook"), (height, cx) => {
-      this.paneHeight = height;
+    const pane = v_flex().id("crook").on_size_change((size, cx) => {
+      this.paneSize = size.height;
       this.moved(this.strip.place());
       cx.notify();
     });
-    const list = this.onHeight(v_flex().id("crook-list"), (height) => {
-      this.listHeight = height;
+    const list = v_flex().id("crook-list").on_size_change((size) => {
+      this.listSize = size.height;
       this.moved(this.list.place());
     });
     return pane.size_full()
@@ -1088,10 +1092,10 @@ export default class Inbox extends View {
         : h_flex().px(12).py(10).gap(6).items_center()
           .child(div().text_size(13).font_semibold().text_color(t.foreground).child("Crook"))
           .when(count > 0, (el) => el.child(div().text_size(12).text_color(t.muted).child(String(count)))))
-      .child(list.flex_1().min_h(0).px(bare ? 14 : 10).pb(LIST_PAD).gap(CARD_GAP).overflow_y_scrollbar().when(this.list.scroll !== null, (el) => el.track_scroll(this.list.scroll))
+      .child(list.flex_1().min_h(0).px(bare ? 14 : 10).pb(LIST_PAD.beneath).gap(CARD_GAP).overflow_y_scrollbar().when(this.list.scroll !== null, (el) => el.track_scroll(this.list.scroll))
         .children(this.slots.map((s) => (s.shown ? this.card(s, read, crook, failing) : this.measured(div().id(emptyKey(s)), emptyKey(s)).h(s.least).flex_none())))
         .when(!cards.length, (el) => el.child(this.emptyState(machines))))
-      .when(strip.length > 0, (el) => el.child(v_flex().id("crook-notices").flex_none().max_h(this.stripCap()).px(bare ? 14 : 10).py(STRIP_PAD / 2).gap(CARD_GAP)
+      .when(strip.length > 0, (el) => el.child(v_flex().id("crook-notices").flex_none().max_h(this.stripCap()).px(bare ? 14 : 10).pt(STRIP_PAD.above).pb(STRIP_PAD.beneath).gap(CARD_GAP)
         .overflow_y_scroll().when(this.strip.scroll !== null, (el) => el.track_scroll(this.strip.scroll))
         .children(strip.map((s) => this.measured(v_flex().id(slotBlock(s)), slotBlock(s), this.strip).flex_none().w_full().min_h(s.least)
           .when(s.shown !== null, (el) => el.child(s.shown.draw()))))))
