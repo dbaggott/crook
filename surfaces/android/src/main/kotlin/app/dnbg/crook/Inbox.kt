@@ -53,11 +53,11 @@ data class Press(
     val settled: Boolean = false,
 ) {
     /**
-     * Whether the press went through and answered the agent, so that its card
-     * goes until a list that reflects the press decides about it. Merge does
-     * not answer the agent.
+     * Whether its card is off the list: from the touch, until the press comes
+     * to nothing or a list that reflects it decides about the card. Merge does
+     * not answer the agent, so its card stays.
      */
-    val settlesCard: Boolean get() = outcome is Outcome.Done && !isMerge(action)
+    val takesCard: Boolean get() = !isMerge(action) && (outcome == null || outcome is Outcome.Done && !settled)
 }
 
 /** An answer to one ask, with the ask's text, so that it can be read once the card has left. */
@@ -211,9 +211,9 @@ data class Machine(
     /** Whether it holds the app's [Front]: it is in play and has neither answered nor been shown failing since the app came to the front. */
     val holdsFront: Boolean get() = inPlay && link == Link.Waiting
 
-    /** The cards to show at [now]: those no snooze keeps away and no press has just answered. */
+    /** The cards to show at [now]: those no snooze keeps away and no press takes off. */
     fun shown(now: Long): List<Item> = items.filter { item ->
-        snoozes.none { it.until > now && it.covers(item) } && presses[item.id]?.let { it.settlesCard && !it.settled } != true
+        snoozes.none { it.until > now && it.covers(item) } && presses[item.id]?.takesCard != true
     }
 
     /** Each snooze that keeps a card away at [now], with the card it keeps: its own when listed, or else one it covers. */
@@ -534,10 +534,10 @@ class Inbox(
     /** Reads [host]'s cards now, and has its server read GitHub again. */
     fun refresh(host: String) = wake(host, fresh = true)
 
-    /** Refreshes, and returns once every read it asked for has ended. */
-    suspend fun refreshed() {
+    /** Refreshes, and returns the machines once every read it asked for has ended. */
+    suspend fun refreshed(): List<Machine> {
         refresh()
-        machines.first { all -> all.none { it.reading } }
+        return machines.first { all -> all.none { it.reading } }
     }
 
     /**

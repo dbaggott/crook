@@ -51,6 +51,73 @@ fun queue(machines: List<Machine>, now: Long): List<Card> = machines.flatMap { m
 private fun Machine.card(item: Item): Card =
     Card(Key(host, item.id), item, pressable(item), presses[item.id], drafts(item.id))
 
+/** An agent across machines: two can both have a terminal `t2`. */
+data class AgentKey(val host: String, val address: String)
+
+val Card.agent: AgentKey get() = AgentKey(key.host, item.agent.address)
+
+/**
+ * One agent's place in the list. [height] is the least room it takes, in
+ * pixels: that of the card that last left it, until the list closes up, so
+ * that a shorter card after it moves nothing beneath.
+ */
+sealed interface Slot {
+    val agent: AgentKey
+    val height: Int
+
+    /** The card in it, or null for an empty slot. */
+    val card: Card?
+
+    /** Showing its agent's [card]. */
+    data class Showing(override val agent: AgentKey, override val card: Card, override val height: Int = 0) : Slot
+
+    /** Waiting for its agent's next card: the last one went without the operator acting on it here. */
+    data class Empty(override val agent: AgentKey, override val height: Int) : Slot {
+        override val card: Card? get() = null
+    }
+
+    /** Taking no room but keeping its place, while an Undo of [card] is on offer. */
+    data class Away(override val agent: AgentKey, override val card: Card, override val height: Int = 0) : Slot
+}
+
+/**
+ * The slots that follow [slots] once the cards [shown], in the queue's order,
+ * those [away] while an Undo of them is on offer, and those [taken] off the
+ * list by the operator acting on them here, are as they are now. [heights]
+ * are the cards' heights as last drawn.
+ *
+ * An agent keeps its slot while it has a card, and its next card takes it. A
+ * slot goes with a card that was taken, and a put-away one once its card is
+ * neither away nor shown; one whose card went by itself is left empty, for
+ * that agent's next card alone. A new agent's slot goes at the end, and when
+ * no card is left, no empty slot stays.
+ */
+fun arrange(slots: List<Slot>, shown: List<Card>, away: List<Card>, taken: Set<Key>, heights: Map<Key, Int>): List<Slot> {
+    val showing = shown.associateBy { it.agent }
+    val putAway = away.associateBy { it.agent }
+    // The room a slot keeps once its card, if any, has left it.
+    fun after(slot: Slot) = maxOf(slot.height, slot.card?.let { heights[it.key] } ?: 0)
+    val kept = slots.mapNotNull { slot ->
+        val next = showing[slot.agent]
+        val held = putAway[slot.agent]
+        when {
+            next != null -> Slot.Showing(slot.agent, next, if (next.key == slot.card?.key) slot.height else after(slot))
+            held != null -> Slot.Away(slot.agent, held, slot.height)
+            slot is Slot.Showing && slot.card.key !in taken -> Slot.Empty(slot.agent, after(slot))
+            slot is Slot.Empty -> slot
+            else -> null
+        }
+    }
+    val placed = kept.map { it.agent }.toSet()
+    val arrived = shown.filter { it.agent !in placed }.map { Slot.Showing(it.agent, it) } +
+        away.filter { it.agent !in placed && it.agent !in showing }.map { Slot.Away(it.agent, it) }
+    val all = kept + arrived
+    return if (all.none { it is Slot.Showing }) all.filterIsInstance<Slot.Away>() else all
+}
+
+/** Whether [card] is back after a press of the operator's that took it off the list: it is to be seen again. */
+fun cameBack(card: Card): Boolean = card.press?.let { it.outcome != null && !isMerge(it.action) } == true
+
 /** A card a snooze keeps out of the queue, and when the snooze, named by [snooze], ends. */
 data class Snoozed(val card: Card, val snooze: String, val until: Long)
 

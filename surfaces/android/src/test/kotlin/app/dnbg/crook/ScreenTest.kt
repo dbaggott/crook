@@ -37,7 +37,9 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import kotlinx.coroutines.flow.receiveAsFlow
 import org.junit.Assert.assertEquals
@@ -70,14 +72,27 @@ class ScreenTest {
     private val wakes = mutableListOf<String>()
     private val replaced = mutableListOf<Pair<String, String>>()
 
+    /** Whether a snooze takes its card off, as the app's does, and a wake brings it back. */
+    private var snoozing = false
+
+    /** What a pull to refresh does, and the machines it returns once its reads have ended. */
+    private var refreshing: () -> List<Machine> = { machines }
+
     private val handlers = Handlers(
         press = { _, item, ask, action, input -> presses += listOf(item.id, ask?.key, action.id, input.text ?: input.answers.ifEmpty { null }) },
         draft = { _, _, _, action, text -> drafts += action.id to text },
         fill = { _, _, _, answers -> fills += answers },
-        snooze = { _, _, millis -> snoozes += millis },
+        snooze = { _, item, millis ->
+            snoozes += millis
+            if (snoozing) machines = machines.map { it.snooze(item, millis) }
+        },
         dismiss = { _, unsent -> machines = machines.map { it.copy(unsent = it.unsent - unsent) } },
+        refresh = { refreshing() },
         retry = { retries += it },
-        wake = { _, id -> wakes += id },
+        wake = { _, id ->
+            wakes += id
+            if (snoozing) machines = machines.map { m -> m.copy(snoozes = m.snoozes.filterNot { it.id == id }) }
+        },
     )
 
     /** Shows the card of an example whose id ends in [key], alone on its machine. */
@@ -94,6 +109,7 @@ class ScreenTest {
                     onReplace = { host, to -> replaced += host to to },
                     now = { 0 },
                     settings = SettingsHandlers(settings, change = { settings = it(settings) }),
+                    front = front,
                 )
             }
         }
@@ -117,6 +133,7 @@ class ScreenTest {
         val first = another(show("item-list.json", "turn"), 1)
         val second = another(first, 2, "The second question")
         list(first, second)
+        closeSpaces()
         settle()
         return first to second
     }
@@ -126,8 +143,17 @@ class ScreenTest {
         val first = show("item-list.json", "turn")
         val items = (1..8).map { another(first, it) }
         list(*items.toTypedArray())
+        closeSpaces()
         settle()
         return items
+    }
+
+    /** Closes the spaces that cards which left have left, as coming back to the app does once it has connected. */
+    private fun closeSpaces() {
+        front = Front(0, connecting = true)
+        screen.waitForIdle()
+        front = front.copy(connecting = false)
+        screen.waitForIdle()
     }
 
     private fun list(vararg items: Item) {
@@ -429,8 +455,9 @@ class ScreenTest {
 
     @Test
     fun `a swipe that starts just after the card moved is not taken`() {
-        val (first, second) = showTwo()
+        val (_, second) = showTwo()
         list(second)
+        closeSpaces()
         swipeCard(agentTitle(second.agent), toRight = true)
         offerEnds()
         assertTrue(snoozes.isEmpty())
@@ -499,7 +526,11 @@ class ScreenTest {
             machines = machines.map { it.copy(presses = mapOf(item.id to item.reply(outcome, settled))) }
             screen.onNodeWithText(text, substring = true).assertIsDisplayed()
         }
-        shows(null, false, "Reply: running…")
+        machines = machines.map { it.copy(presses = mapOf(item.id to item.reply(null))) }
+        screen.onNodeWithText(agentTitle(item.agent)).assertDoesNotExist()
+        val merge = item.asks.first { ask -> ask.actions.any { it.id == "merge" } }
+        machines = machines.map { it.copy(presses = mapOf(item.id to Press(1, item, merge, merge.actions.first { it.id == "merge" }))) }
+        screen.onNodeWithText("Merge: running…", substring = true).assertIsDisplayed()
         screen.onNodeWithText("Merge").assertIsNotEnabled()
         shows(Outcome.Done(null), true, "Reply: done")
         screen.onNodeWithText("Merge").assertIsEnabled()
@@ -573,7 +604,8 @@ class ScreenTest {
         screen.waitForIdle()
         settle()
         list(items.first().copy(id = "new:1:1:turn", agent = items.first().agent.copy(address = "new", title = "a new agent")), *items.toTypedArray())
-        screen.onNodeWithText("a new agent").assertIsDisplayed()
+        // A new agent's card goes at the bottom, so the list keeps its top in view.
+        screen.onNodeWithContentDescription("Dismiss 1").assertIsDisplayed()
     }
 
     @Test
@@ -614,14 +646,14 @@ class ScreenTest {
         assertTrue(both.isNotEmpty())
         assertEquals(both.map { before[it] }, both.map { after[it] })
         assertTrue("line out of view", !lineShown())
-        click("Not sent: 1")
+        click("Needs another look: 1")
         screen.waitForIdle()
         assertTrue("an early tap does nothing", !lineShown())
         settle()
-        click("Not sent: 1")
+        click("Needs another look: 1")
         screen.waitForIdle()
         screen.onNodeWithText("Drop the flag, please").assertIsDisplayed()
-        screen.onNodeWithText("Not sent: 1").assertDoesNotExist()
+        screen.onNodeWithText("Needs another look: 1").assertDoesNotExist()
     }
 
     @Test
@@ -684,15 +716,17 @@ class ScreenTest {
     }
 
     @Test
-    fun `a card ignores a press just after a card above left, arrived or changed height`() {
+    fun `a card ignores a press just after the card above changed height or its space closed, and not after a card left or arrived below`() {
         val (first, second) = showTwo()
         assertEquals("not moved", listOf(true, true), pressesOfSecond())
-        list(second)
-        assertEquals("left", listOf(false, true), pressesOfSecond())
-        list(first, second)
-        assertEquals("arrived", listOf(false, true), pressesOfSecond())
         list(first.copy(asks = first.asks.map { it.copy(options = it.options + "Ask again later") }), second)
         assertEquals("changed height", listOf(false, true), pressesOfSecond())
+        list(second)
+        assertEquals("left, leaving a space", listOf(true, true), pressesOfSecond())
+        closeSpaces()
+        assertEquals("the space closed", listOf(false, true), pressesOfSecond())
+        list(first, second)
+        assertEquals("arrived below", listOf(true, true), pressesOfSecond())
     }
 
     @Test
@@ -835,6 +869,205 @@ class ScreenTest {
         icon("Machines")
         icon("Inbox")
         screen.onNodeWithContentDescription("Remove").assertDoesNotExist()
+    }
+
+    /** The place of each of the cards [numbers] on screen, or null for one not composed. */
+    private fun places(vararg numbers: Int) = numbers.associateWith { n ->
+        screen.onAllNodesWithContentDescription("Dismiss $n").fetchSemanticsNodes().singleOrNull()?.positionInRoot?.y
+    }
+
+    private fun spaces() = screen.onAllNodesWithTag(SPACE).fetchSemanticsNodes().size
+
+    /** Shows the cards of agents 1, 2 and 3, then takes the second off the list, as an event would, and returns the three. */
+    private fun showOneLeft(): List<Item> {
+        val (first, second) = showTwo()
+        val third = another(first, 3)
+        list(first, second, third)
+        settle()
+        list(first, third)
+        return listOf(first, second, third)
+    }
+
+    @Test
+    fun `the cards beneath one that left by itself do not move, and its agent's next card takes the space`() {
+        val items = showMany()
+        val second = items[1]
+        val before = places(3, 4, 5, 6, 7, 8)
+        list(*(items - second).toTypedArray())
+        assertEquals(1, spaces())
+        assertEquals(before, places(3, 4, 5, 6, 7, 8))
+        list(*items.map { if (it == second) it.copy(id = "many-2:1:2:turn") else it }.toTypedArray())
+        assertEquals(0, spaces())
+        assertEquals(before, places(3, 4, 5, 6, 7, 8))
+    }
+
+    @Test
+    fun `a card that appears in the place of its agent's last one ignores a press at first`() {
+        val (first, second) = showTwo()
+        list(first, second.copy(id = "many-2:1:2:turn"))
+        assertEquals(listOf(false, true), pressesOfSecond())
+    }
+
+    @Test
+    fun `a new agent's card appears at the bottom`() {
+        val (first, second) = showTwo()
+        val third = another(first, 3)
+        list(third, first, second)
+        val at = places(1, 2, 3)
+        assertTrue(at.toString(), at[1]!! < at[2]!! && at[2]!! < at[3]!!)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h800dp")
+    fun `a drag closes the spaces, and the list's own scrolling does not`() {
+        val items = showMany()
+        list(*items.drop(1).toTypedArray())
+        assertEquals(1, spaces())
+        screen.onNode(hasScrollAction()).performScrollToIndex(5)
+        screen.onNode(hasScrollAction()).performScrollToIndex(0)
+        screen.waitForIdle()
+        assertEquals("scrolled by itself", 1, spaces())
+        screen.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+        screen.onNode(hasScrollAction()).performScrollToIndex(0)
+        screen.waitForIdle()
+        assertEquals("dragged", 0, spaces())
+    }
+
+    @Test
+    fun `a drag closes the spaces of a list too short to scroll`() {
+        showOneLeft()
+        assertEquals(1, spaces())
+        screen.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+        screen.waitForIdle()
+        assertEquals(0, spaces())
+    }
+
+    @Test
+    fun `a card whose press took nothing off leaves a space when it later leaves by itself`() {
+        val (first, _, third) = showOneLeft()
+        closeSpaces()
+        val second = another(first, 2)
+        list(first, second, third)
+        settle()
+        screen.onNodeWithContentDescription("Dismiss 2").performClick()
+        assertEquals(1, presses.size)
+        list(first, third)
+        assertEquals(1, spaces())
+    }
+
+    @Test
+    fun `Undo of a snooze swipe brings the card back in its place`() {
+        snoozing = true
+        val (first, second) = showTwo()
+        val third = another(first, 3)
+        list(first, second, third)
+        settle()
+        val y = screen.onNodeWithContentDescription("Dismiss 2").fetchSemanticsNode().boundsInRoot.center.y
+        screen.onRoot().performTouchInput { swipe(Offset(left + 40f, y), Offset(right - 40f, y)) }
+        screen.waitForIdle()
+        screen.onNodeWithContentDescription("Dismiss 2").assertDoesNotExist()
+        click("Undo")
+        screen.waitForIdle()
+        val at = places(1, 2, 3)
+        assertTrue(at.toString(), at[1]!! < at[2]!! && at[2]!! < at[3]!!)
+    }
+
+    @Test
+    fun `a card a pull finds gone leaves no space`() {
+        val (_, _, third) = showOneLeft()
+        assertEquals(1, spaces())
+        refreshing = {
+            machines = machines.map { it.copy(list = it.list!!.copy(items = listOf(third))) }
+            machines
+        }
+        screen.onNode(hasScrollAction()).performTouchInput { swipeDown() }
+        screen.waitForIdle()
+        screen.onNodeWithContentDescription("Dismiss 1").assertDoesNotExist()
+        assertEquals(0, spaces())
+        screen.onNodeWithContentDescription("Dismiss 3").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a card a pull finds gone leaves no space when the read reaches the screen after the pull ended`() {
+        val (_, second) = showTwo()
+        val read = machines.map { it.copy(list = it.list!!.copy(items = listOf(second)), reads = it.reads + 1) }
+        refreshing = { read }
+        screen.onNode(hasScrollAction()).performTouchInput { swipeDown() }
+        screen.waitForIdle()
+        screen.onNodeWithContentDescription("Dismiss 1").assertIsDisplayed()
+        machines = read
+        screen.waitForIdle()
+        screen.onNodeWithContentDescription("Dismiss 1").assertDoesNotExist()
+        assertEquals(0, spaces())
+    }
+
+    @Test
+    fun `the empty screen shows once no card is left`() {
+        showOneLeft()
+        list()
+        screen.onNodeWithText("There are no messages for you", substring = true).assertIsDisplayed()
+        assertEquals(0, spaces())
+    }
+
+    @Test
+    fun `choosing the Inbox tab closes the spaces, and another tab keeps the order`() {
+        val (first, _, third) = showOneLeft()
+        val fourth = another(first, 4)
+        list(fourth, first, third)
+        assertEquals(1, spaces())
+        icon("Machines")
+        icon("Inbox")
+        screen.waitForIdle()
+        assertEquals(0, spaces())
+        val at = places(1, 3, 4)
+        assertTrue(at.toString(), at[1]!! < at[3]!! && at[3]!! < at[4]!!)
+    }
+
+    @Test
+    fun `coming back to the app closes the spaces once it has connected`() {
+        showOneLeft()
+        assertEquals(1, spaces())
+        front = Front(1, connecting = true)
+        screen.waitForIdle()
+        assertEquals(1, spaces())
+        front = front.copy(connecting = false)
+        screen.waitForIdle()
+        assertEquals(0, spaces())
+    }
+
+    @Test
+    fun `coming back to the app closes the spaces only once each machine has been read since`() {
+        showOneLeft()
+        assertEquals(1, spaces())
+        front = Front(1_000, connecting = true)
+        screen.waitForIdle()
+        front = front.copy(connecting = false)
+        screen.waitForIdle()
+        assertEquals("read before the app came back", 1, spaces())
+        machines = machines.map { it.copy(readAt = 1_000) }
+        screen.waitForIdle()
+        assertEquals(0, spaces())
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h800dp")
+    fun `a card back after a press is announced while out of view, until it has been seen`() {
+        val items = showMany()
+        val first = items.first()
+        screen.onNodeWithContentDescription("Dismiss 1").performClick()
+        val press = Press(1, first, null, first.action("dismiss"))
+        machines = machines.map { it.copy(presses = mapOf(first.id to press)) }
+        screen.waitForIdle()
+        screen.onNodeWithContentDescription("Dismiss 1").assertDoesNotExist()
+        machines = machines.map { it.copy(presses = mapOf(first.id to press.copy(outcome = Outcome.Stale))) }
+        screen.waitForIdle()
+        assertTrue("at the bottom, out of view", screen.onAllNodesWithContentDescription("Dismiss 1").fetchSemanticsNodes().isEmpty())
+        settle()
+        click("Needs another look: 1")
+        screen.waitForIdle()
+        settle()
+        screen.onNodeWithContentDescription("Dismiss 1").assertIsDisplayed()
+        screen.onNodeWithText("Needs another look: 1").assertDoesNotExist()
     }
 
     @Test

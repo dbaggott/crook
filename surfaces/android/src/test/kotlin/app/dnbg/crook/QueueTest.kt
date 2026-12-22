@@ -159,4 +159,93 @@ class QueueTest {
         assertEquals(at(19, 17, 30) - at(19, 15), untilNext(at(19, 15), 17, 30, zone))
         assertEquals(at(20, 14) - at(19, 15), untilNext(at(19, 15), 14, 0, zone))
     }
+
+    /** The card of agent [address] on [host], [n] its turn: a next card of the same agent has another [n]. */
+    private fun card(host: String, address: String, n: Int = 1): Card {
+        val item = cards.item("turn").let { it.copy(id = "$address:1:w$n:turn", agent = it.agent.copy(address = address)) }
+        return Card(Key(host, item.id), item, enabled = true, press = null, drafts = emptyList())
+    }
+
+    /** Each slot as its agent's address, `-` for an empty one, `~` before a put-away one. */
+    private fun List<Slot>.shape() = map {
+        when (it) {
+            is Slot.Showing -> it.card.item.id.substringBefore(":1:")
+            is Slot.Empty -> "-"
+            is Slot.Away -> "~" + it.agent.address
+        }
+    }
+
+    private fun arranged(slots: List<Slot>, shown: List<Card>, away: List<Card> = emptyList(), taken: Set<Key> = emptySet(), heights: Map<Key, Int> = emptyMap()) =
+        arrange(slots, shown, away, taken, heights)
+
+    @Test
+    fun `a new agent's card goes at the end whatever its machine, and the same address on two machines is two agents`() {
+        val a = card("enoki", "a")
+        val b = card("enoki", "b")
+        val first = arranged(emptyList(), listOf(a, b))
+        assertEquals(listOf("a", "b"), first.shape())
+        val elsewhere = card("cremini", "a")
+        val next = arranged(first, listOf(elsewhere, a, b))
+        assertEquals(listOf("a", "b", "a"), next.shape())
+        assertEquals(listOf("enoki", "enoki", "cremini"), next.map { it.agent.host })
+    }
+
+    @Test
+    fun `an agent's next card takes its slot, or its space, and no other agent's fills it`() {
+        val (a, b, c) = listOf("a", "b", "c").map { card("enoki", it) }
+        val start = arranged(emptyList(), listOf(a, b, c))
+        val replaced = arranged(start, listOf(a, card("enoki", "b", 2), c))
+        assertEquals(listOf("a", "b", "c"), replaced.shape())
+        assertEquals("b:1:w2:turn", replaced[1].card!!.item.id)
+        val left = arranged(replaced, listOf(a, c))
+        assertEquals(listOf("a", "-", "c"), left.shape())
+        val another = card("enoki", "d")
+        val arrived = arranged(left, listOf(a, c, another))
+        assertEquals(listOf("a", "-", "c", "d"), arrived.shape())
+        val back = arranged(arrived, listOf(a, card("enoki", "b", 3), c, another))
+        assertEquals(listOf("a", "b", "c", "d"), back.shape())
+    }
+
+    @Test
+    fun `a card taken off at the touch takes its slot, and comes back at the end, whichever of an event and the press's reply comes first`() {
+        val (a, b, c) = listOf("a", "b", "c").map { card("enoki", it) }
+        val start = arranged(emptyList(), listOf(a, b, c))
+        // Pressed: still listed, but no longer shown.
+        val pressed = arranged(start, listOf(a, c), taken = setOf(b.key))
+        assertEquals(listOf("a", "c"), pressed.shape())
+        // An event then takes it off the list, or the press comes to nothing and it is shown again.
+        assertEquals(listOf("a", "c"), arranged(pressed, listOf(a, c)).shape())
+        assertEquals(listOf("a", "c", "b"), arranged(pressed, listOf(a, b, c)).shape())
+    }
+
+    @Test
+    fun `a put-away card keeps its place until its Undo ends, and leaves no slot when it left meanwhile`() {
+        val (a, b, c) = listOf("a", "b", "c").map { card("enoki", it) }
+        val start = arranged(emptyList(), listOf(a, b, c))
+        val away = arranged(start, listOf(a, c), away = listOf(b))
+        assertEquals(listOf("a", "~b", "c"), away.shape())
+        assertEquals("an Undo puts it back in its place", listOf("a", "b", "c"), arranged(away, listOf(a, b, c)).shape())
+        assertEquals("the offer ended, and the act took it", listOf("a", "c"), arranged(away, listOf(a, c), taken = setOf(b.key)).shape())
+        assertEquals("its card left while the offer ran", listOf("a", "c"), arranged(away, listOf(a, c), away = emptyList()).shape())
+    }
+
+    @Test
+    fun `a next card shorter than the slot keeps the slot's height, and an empty one keeps its card's`() {
+        val (a, b) = listOf("a", "b").map { card("enoki", it) }
+        val start = arranged(emptyList(), listOf(a, b))
+        val heights = mapOf(a.key to 300, b.key to 200)
+        val next = card("enoki", "a", 2)
+        assertEquals(listOf(300, 0), arranged(start, listOf(next, b), heights = heights).map { it.height })
+        assertEquals(listOf(0, 200), arranged(start, listOf(a), heights = heights).map { it.height })
+        assertEquals("the same card keeps none", listOf(0, 0), arranged(start, listOf(a, b), heights = heights).map { it.height })
+    }
+
+    @Test
+    fun `no empty slot stays once no card is left`() {
+        val (a, b) = listOf("a", "b").map { card("enoki", it) }
+        val start = arranged(emptyList(), listOf(a, b))
+        assertEquals(listOf("-", "b"), arranged(start, listOf(b)).shape())
+        assertEquals(emptyList<String>(), arranged(arranged(start, listOf(b)), emptyList()).shape())
+        assertEquals("a put-away card stays", listOf("~b"), arranged(start, emptyList(), away = listOf(b)).shape())
+    }
 }
