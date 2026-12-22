@@ -163,10 +163,6 @@ export const TURN_DELAY_MS = 1000;
 // named none.
 export const isMerge = (action) => action.id === "merge" || action.id.startsWith("merge-");
 
-// Whether a press that went through settles its card. Merge does not, since the
-// agent has not been answered.
-export const settles = (action) => !isMerge(action);
-
 // The name of a machine in `read`, the time the last good fetch of each began.
 export const machineKey = (machine) => machine ?? "";
 
@@ -262,7 +258,7 @@ export function actArgs(itemId, { ask, action, text, answers }) {
 
 // What an `act` run means for the view: the run's `result`, `refetch` when the
 // list may have changed, which a stale result says outright and an ok one
-// implies, and the message to show on the card, if any. A run that printed no
+// implies, and the message to show, if any. A run that printed no
 // result is an error whose message is what it said on stderr; any result but
 // ok or stale is an error.
 export function actOutcome({ code, stdout, stderr }) {
@@ -374,6 +370,27 @@ export function unsentHeadline(entry) {
   return `${entry.label}: ${entry.reason ?? "not sent before the card left the list"}`;
 }
 
+// How long what a press said stays in view before it goes by itself.
+export const SAID_MS = 10000;
+
+// `said`, what the presses that went through said once their cards had left,
+// with `message`, of a press on `card`, added: { number, agent, machine, text,
+// since }, since being when it last came into view, null while it is out of it.
+export function sayDone(said, card, message) {
+  if (!message) return said;
+  const number = Math.max(0, ...said.map((e) => e.number)) + 1;
+  return [...said, { number, agent: card.item.agent.title || card.item.agent.address, machine: card.machine, text: message, since: null }];
+}
+
+// `said` at `now`, `visible` telling whether an entry is in view: without
+// those in view for SAID_MS.
+export function saidAt(said, visible, now) {
+  return said.map((e) => ({ ...e, since: visible(e) ? e.since ?? now : null }))
+    .filter((e) => e.since === null || now - e.since < SAID_MS);
+}
+
+export const dismissSaid = (said, number) => said.filter((e) => e.number !== number);
+
 // Text as Markdown for a TextView: a code block, so that it reads and copies
 // as it was typed, its fence longer than any run of backticks in it.
 export function textMarkdown(text) {
@@ -477,11 +494,9 @@ export function bannerPlan({ delivered, seen, cards, aware, pressing, answered, 
 }
 
 // `aware` with the agent of `card` no longer known to wait on the operator:
-// they acted on it, with a snooze or a press of `action`, so a card of its
-// request alerts again unless they deal with it. Merge leaves it as it is,
-// since the agent has not been answered.
-export function unaware(aware, card, action = null) {
-  if (action && isMerge(action)) return aware;
+// they acted on it, with a snooze or a press, so a card of its request alerts
+// again unless they deal with it.
+export function unaware(aware, card) {
   const { [card.agentKey]: _, ...rest } = aware;
   return rest;
 }
@@ -631,12 +646,11 @@ export function part(props) {
 // Brings a drawing copy's marks in line with a newly published inbox: a
 // mark's settling, the refresh request its press made, ends once a fetch
 // that started after that request is published (asked), and a mark goes once
-// its key is gone or it has nothing left to show, unless its press is still
-// running.
+// its key is gone or it has settled, unless its press is still running.
 export function pruneMarks(marks, live, asked) {
   for (const [key, m] of marks) {
     if (m.settling !== undefined && m.settling <= asked) delete m.settling;
-    if (!m.pressing && (!live.has(key) || (m.message === undefined && m.settling === undefined))) marks.delete(key);
+    if (!m.pressing && (!live.has(key) || m.settling === undefined)) marks.delete(key);
   }
 }
 
@@ -797,6 +811,13 @@ export function movedBlocks(before, after, view) {
   // An empty slot's height is measured as one and its card's as a sum, which can differ by a rounding.
   const stayed = (a, b) => a !== undefined && Math.abs(a.top - b.top) < 0.5 && a.above === b.above && a.buttons === b.buttons;
   return [...after.places].filter(([key, place]) => pulled || !stayed(before.places.get(key), place)).map(([key]) => key);
+}
+
+// Whether the top of the list's block `key` is in the scroll area, `view` as
+// movedBlocks takes it, by its place in `list`, from listPlaces.
+export function inView(list, key, view) {
+  const top = list?.places.get(key)?.top;
+  return top !== undefined && top >= view.offset && top < view.offset + view.height;
 }
 
 // What a card's info shows of what the core read of its agent, or null when

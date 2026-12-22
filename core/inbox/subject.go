@@ -32,8 +32,34 @@ type Merger interface {
 	// stands, pinned to head, or to the pull request's own when head is empty.
 	Compose(ctx context.Context, prURL, head string) (MergeCommand, error)
 	// Merge merges head of a pull request when the operator presses Merge,
-	// if the merge works now.
-	Merge(ctx context.Context, prURL, head string) ActResult
+	// if the merge works now, and returns what came of it. It fails when it
+	// could not tell whether the pull request merged.
+	Merge(ctx context.Context, prURL, head string) (MergeResult, error)
+}
+
+// MergeState is what came of a merge, as GitHub has it.
+type MergeState int
+
+const (
+	// MergeNone is a merge that did not go through.
+	MergeNone MergeState = iota
+	// MergeDone is a pull request the press merged.
+	MergeDone
+	// MergeAlready is a pull request that was merged before the press.
+	MergeAlready
+	// MergeAuto is a pull request GitHub merges once its checks pass.
+	MergeAuto
+	// MergeAccepted is a merge GitHub took that is not seen merged, as one in
+	// a merge queue.
+	MergeAccepted
+)
+
+// MergeResult is what came of a merge: its state, the branch the pull request
+// merges into, and for MergeNone, why.
+type MergeResult struct {
+	State MergeState
+	Base  string
+	Why   string
 }
 
 // MergeCommand is what the Merger composes for a pull request: its form, the

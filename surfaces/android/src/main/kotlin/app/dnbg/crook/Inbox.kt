@@ -54,10 +54,9 @@ data class Press(
 ) {
     /**
      * Whether its card is off the list: from the touch, until the press comes
-     * to nothing or a list that reflects it decides about the card. Merge does
-     * not answer the agent, so its card stays.
+     * to nothing or a list that reflects it decides about the card.
      */
-    val takesCard: Boolean get() = !isMerge(action) && (outcome == null || outcome is Outcome.Done && !settled)
+    val takesCard: Boolean get() = outcome == null || outcome is Outcome.Done && !settled
 }
 
 /** An answer to one ask, with the ask's text, so that it can be read once the card has left. */
@@ -92,6 +91,9 @@ data class Unsent(
     /** Whether it holds anything the operator filled in. */
     val filled: Boolean get() = text != null || answers.isNotEmpty()
 }
+
+/** What a press on the card [on] that went through said, shown once that card has left the list. */
+data class Said(val number: Int, val on: String, val agent: String, val text: String)
 
 /**
  * A snooze of the card [id] until [until], in Unix milliseconds. [blocked] is
@@ -230,6 +232,7 @@ data class Machine(
     /** The last press on each card, by the card's id. */
     val presses: Map<String, Press> = emptyMap(),
     val unsent: List<Unsent> = emptyList(),
+    val said: List<Said> = emptyList(),
     val snoozes: List<Snooze> = emptyList(),
     /** Whether its list is being read, or is about to be read again. */
     val reading: Boolean = false,
@@ -325,13 +328,20 @@ data class Machine(
     fun start(press: Press): Machine = copy(
         presses = presses + (press.item.id to press),
         unsent = unsent.filterNot { it.on == press.item.id && (it.isFor(press.ask, press.action) || !it.filled) },
+        said = said.filterNot { it.on == press.item.id },
     )
 
     fun end(press: Press, outcome: Outcome): Machine {
         val ended = copy(presses = presses.mapValues { (_, p) -> if (p.number == press.number) p.copy(outcome = outcome) else p })
-        val reason = undoneText(outcome) ?: return ended
+        val reason = undoneText(outcome) ?: return ended.saying(press.item, outcome)
         val text = press.input.text.takeIf { press.action.input == "text" }
         return ended.keep(press.item, press.ask, press.action, text, given(press.item, press.input.answers), reason)
+    }
+
+    /** The machine with what a press on [item] said when it went through, if it said anything. */
+    private fun saying(item: Item, outcome: Outcome): Machine {
+        val text = (outcome as? Outcome.Done)?.message ?: return this
+        return copy(said = said + Said((said.maxOfOrNull { it.number } ?: 0) + 1, item.id, agentTitle(item.agent), text))
     }
 
     /** The machine with [text] as what the operator has typed so far for [action] of [ask] on [item]. */
@@ -383,7 +393,7 @@ data class Machine(
         val ask = press.ask.takeIf { press.card.actions.none { it.id == press.action.id } }
         fun Unsent.onButton() = on == press.card.id && this.ask == ask && action == press.action.id
         val earlier = unsent.filter { it.onButton() && it.reason != null }
-        if (reason == null) return if (outcome is Outcome.Done) copy(unsent = unsent - earlier.toSet()) else this
+        if (reason == null) return if (outcome is Outcome.Done) copy(unsent = unsent - earlier.toSet()).saying(press.card, outcome) else this
         // A different text drafted in the app for the same button stays beside it.
         val same = unsent.find { it.onButton() && (it.reason != null || it.text == text && it.answers == answers) }
         val number = same?.number ?: ((unsent.maxOfOrNull { it.number } ?: 0) + 1)
@@ -687,7 +697,7 @@ class Inbox(
     fun press(host: String, item: Item, ask: Ask?, action: Action, input: Input = Input()) {
         if (machine(host)?.pressable(item) != true) return
         val press = Press(++pressed, item, ask, action, input)
-        change(host) { m -> m.start(press).let { if (isMerge(action)) it else it.unaware(item.agent.address) } }
+        change(host) { m -> m.start(press).unaware(item.agent.address) }
         val connection = connection(host)
         scope.launch {
             val outcome = connection.server.press(actRequest(item, ask, action, input))
@@ -708,14 +718,8 @@ class Inbox(
     /** Keeps that the operator knows [card] of [host] waits on them. */
     fun know(host: String, card: Item) = change(host) { it.know(card) }
 
-    /**
-     * The operator pressed [action] on [card] of [host]'s notification: unless
-     * it is Merge, which does not answer the agent, a card of its request
-     * alerts again unless they deal with it.
-     */
-    fun touched(host: String, card: Item, action: Action) {
-        if (!isMerge(action)) change(host) { it.unaware(card.agent.address) }
-    }
+    /** The operator pressed a button of [card] of [host]'s notification: a card of its request alerts again unless they deal with it. */
+    fun touched(host: String, card: Item) = change(host) { it.unaware(card.agent.address) }
 
     /** A press made on [card] of [host]'s notification runs, until [ended] keeps what came of it: no card of its request alerts meanwhile. */
     fun running(host: String, card: Item) {
@@ -784,6 +788,10 @@ class Inbox(
 
     fun dismiss(host: String, unsent: Unsent) {
         change(host) { it.copy(unsent = it.unsent - unsent) }
+    }
+
+    fun dismiss(host: String, said: Said) {
+        change(host) { it.copy(said = it.said - said) }
     }
 
     private fun machine(host: String) = state.value.find { it.host == host }

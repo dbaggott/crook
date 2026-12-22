@@ -8,8 +8,8 @@ import (
 	"github.com/dbaggott/crook/core/herdr"
 )
 
-// A stale press writes nothing, except that one on a turn's card, Merge
-// aside, leaves the card's id in RefusedKey: the operator's word on its
+// A stale press writes nothing, except that one on a turn's card leaves the
+// card's id in RefusedKey: the operator's word on its
 // request, which the writer reads.
 func TestActStale(t *testing.T) {
 	cases := []struct {
@@ -21,10 +21,10 @@ func TestActStale(t *testing.T) {
 		{"no such card", Press{ItemID: id("t1", "w7", "zz"), ActionID: ActDismiss}, false},
 		{"another agent in the terminal", Press{ItemID: ItemID("t1", agentPid+1, "w7", askCardKey), ActionID: ActDismiss}, true},
 		{"no such action", Press{ItemID: id("t1", "w7", askCardKey), ActionID: "nope"}, true},
-		{"an ask's action pressed on the card", Press{ItemID: id("t1", "w7", askCardKey), ActionID: ActMerge}, false},
+		{"an ask's action pressed on the card", Press{ItemID: id("t1", "w7", askCardKey), ActionID: ActMerge}, true},
 		{"the card's action pressed on an ask", Press{ItemID: id("t1", "w7", askCardKey), Ask: "m", ActionID: ActDismiss}, true},
-		{"no such ask", Press{ItemID: id("t1", "w7", askCardKey), Ask: "gone", ActionID: ActMerge}, false},
-		{"merge of an earlier turn", Press{ItemID: id("t1", "w6", askCardKey), Ask: "m", ActionID: ActMerge}, false},
+		{"no such ask", Press{ItemID: id("t1", "w7", askCardKey), Ask: "gone", ActionID: ActMerge}, true},
+		{"merge of an earlier turn", Press{ItemID: id("t1", "w6", askCardKey), Ask: "m", ActionID: ActMerge}, true},
 		{"an answer to an ask that is gone", Press{ItemID: id("t1", "w7", askCardKey), ActionID: ActReply, Answers: []Answer{{Ask: "q", Text: "a"}, {Ask: "gone", Text: "b"}}}, true},
 		{"a reply to an earlier turn", Press{ItemID: id("t1", "w6", askCardKey), ActionID: ActReply, Answers: []Answer{{Ask: "q", Text: "a"}}}, true},
 		{"agent working now", Press{ItemID: id("t2", "7", "stopped-00000000"), ActionID: ActDismiss}, false},

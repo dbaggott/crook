@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, debugInfo, categoryColor, categoryOf, confirms, dismissUnsent, filledIn, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
-  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, pressEnded, pressStarted, pruneMarks, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, settles, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, takesChoices, textMarkdown, toCards, TURN_DELAY_MS, unaware, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
+  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, debugInfo, categoryColor, categoryOf, confirms, dismissSaid, dismissUnsent, filledIn, inView, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
+  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, pressEnded, pressStarted, pruneMarks, SAID_MS, saidAt, sayDone, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, takesChoices, textMarkdown, toCards, TURN_DELAY_MS, unaware, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
 } from "../inbox.js";
 
 const examples = fileURLToPath(new URL("../../../protocol/examples/", import.meta.url));
@@ -224,9 +224,32 @@ test("Enter goes to the next ask without an answer, and sends when there is none
   assert.equal(next(["a", "b", "c"], "a"), undefined);
 });
 
-test("every press but Merge settles its card", () => {
-  for (const id of ["reply", "answer", "dismiss", "option-1-x"]) assert.equal(settles({ id }), true);
-  for (const id of ["merge", "merge-3f1c2a9"]) assert.equal(settles({ id }), false);
+test("what a press said is a line until it was in view for SAID_MS, without a break, or is dismissed", () => {
+  const card = { key: "t1:7:w1:turn", machine: "mac", item: { agent: { address: "t1", title: "api" }, asks: [] } };
+  assert.deepEqual(sayDone([], card, null), []);
+  let said = sayDone(sayDone([], card, "Merged into main."), card, "Already merged.");
+  assert.deepEqual(said.map((e) => [e.number, e.agent, e.machine, e.text]), [[1, "api", "mac", "Merged into main."], [2, "api", "mac", "Already merged."]]);
+  const first = (e) => e.number === 1;
+  // Out of view, it stays however long.
+  said = saidAt(said, () => false, SAID_MS * 5);
+  said = saidAt(said, first, SAID_MS * 6);
+  assert.equal(saidAt(said, first, SAID_MS * 7 - 1).length, 2);
+  assert.deepEqual(saidAt(said, first, SAID_MS * 7).map((e) => e.number), [2]);
+  // Coming back into view starts it again.
+  const back = saidAt(saidAt(said, () => false, SAID_MS * 7 - 1), first, SAID_MS * 7);
+  assert.equal(back.length, 2);
+  assert.equal(saidAt(back, first, SAID_MS * 8 - 1).length, 2);
+  assert.deepEqual(dismissSaid(said, 1).map((e) => e.number), [2]);
+});
+
+test("text typed for another ask is kept when a merge takes the card", () => {
+  const send = { id: "reply", label: "Send", kind: "effect", input: "answers" };
+  const card = { key: "t1:7:w1:turn", machine: null, item: { agent: { address: "t1" }, actions: [send], asks: [{ key: "q", text: "Which colour?" }, { key: "m", text: "Merge it" }] } };
+  const drafts = [{ card, press: { action: send, answers: [{ ask: "q", text: "Red" }] } }];
+  const merge = { ask: "m", action: { id: "merge", label: "Merge" } };
+  const unsent = pressEnded(pressStarted([], card, merge), card, merge, { result: "ok", message: "Merged into main." }, [card]);
+  const left = leftUnsent(cardsLeft(unsent, [], drafts));
+  assert.deepEqual(left.map((e) => e.answers), [[{ ask: "q", text: "Red", question: "Which colour?" }]]);
 });
 
 test("a settled card is off before any new list, and an older list does not bring it back", () => {
@@ -567,14 +590,12 @@ test("a press settles once a fetch after its refresh request is published", () =
   const marks = new Map([
     ["waiting", { settling: 3 }],
     ["settled", { settling: 2 }],
-    ["said", { message: "done", settling: 2 }],
-    ["gone", { message: "done" }],
+    ["gone", { settling: 3 }],
     ["running", { pressing: true }],
   ]);
-  pruneMarks(marks, new Set(["waiting", "settled", "said"]), 2);
+  pruneMarks(marks, new Set(["waiting", "settled"]), 2);
   assert.deepEqual(Object.fromEntries(marks), {
     waiting: { settling: 3 },
-    said: { message: "done" },
     running: { pressing: true },
   });
 });
@@ -647,6 +668,16 @@ test("a card whose buttons change or shift while it stays put has moved buttons"
   assert.deepEqual(movedBlocks(before, list(A, ["c1", 8, 100, 50], C2), top), ["c1"]);
   // A row opened beneath its buttons makes a card taller, and moves the next.
   assert.deepEqual(movedBlocks(before, list(A, ["c1", 8, 130, 60], C2), top), ["c2"]);
+});
+
+test("a block is in view while its top is", () => {
+  const places = list(A, C1, C2), topOf = (key) => places.places.get(key).top;
+  assert.equal(inView(places, "agent", { offset: topOf("agent"), height: 10 }), true);
+  assert.equal(inView(places, "agent", { offset: topOf("agent") + 1, height: 10 }), false);
+  assert.equal(inView(places, "c2", { offset: 0, height: topOf("c2") }), false);
+  assert.equal(inView(places, "c2", { offset: 0, height: topOf("c2") + 1 }), true);
+  assert.equal(inView(places, "gone", top), false);
+  assert.equal(inView(null, "agent", top), false);
 });
 
 test("a list has no places until every height is known", () => {
@@ -912,14 +943,10 @@ test("no banner while a press of the request runs, also for a repeat that arrive
   assert.deepEqual(next(during, [cardOf("w2:turn", { request: "w1" })]).post, ["t1:7:w2:turn"]);
 });
 
-test("any press but Merge, and a snooze, take the agent out of what the operator knows", () => {
+test("a press, and a snooze, take the agent out of what the operator knows", () => {
   const card = cardOf("w1:turn", { request: "w1" }), other = cardOf("w1:turn", { agent: "t2", request: "w1" });
   const known = next(start, [card, other]).aware;
-  assert.deepEqual(unaware(known, card, { id: "merge" }), known);
-  assert.deepEqual(unaware(known, card, { id: "merge-0123456789abcdef0123456789abcdef01234567" }), known);
-  for (const action of [{ id: "reply" }, { id: "dismiss" }, { id: "close" }, null]) {
-    assert.deepEqual(unaware(known, card, action), { [other.agentKey]: other.request });
-  }
+  assert.deepEqual(unaware(known, card), { [other.agentKey]: other.request });
 });
 
 test("a request the operator sees arrive, or that was there before the mod could see it, counts as known", () => {

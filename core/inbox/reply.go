@@ -8,8 +8,8 @@ import (
 	"unicode"
 )
 
-// replyText is what a Reply with answers to a card's asks types into the
-// agent's terminal: the one ask's answer as it was typed, and for a card with
+// replyText is what a Reply with answers to a card's asks, or a Merge that
+// answers one, types into the agent's terminal: the one ask's answer as it was typed, and for a card with
 // several asks, each answer beneath the whole text of its ask, so that the
 // agent can't take it for another's. Blank answers don't count. It fails
 // without an answer, on two to one ask, and on an option, which only a prompt's

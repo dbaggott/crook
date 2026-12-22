@@ -363,8 +363,9 @@ func TestRestartsAnEndedStream(t *testing.T) {
 
 // fakePRs claims pr5, and reads its facts as the number of times it was asked
 // for them. Each read waits for hold when it is set. As a Merger it
-// composes nothing and merges nothing.
+// composes nothing, and answers a merge with merge.
 type fakePRs struct {
+	merge inbox.MergeResult
 	mu    sync.Mutex
 	reads int
 	hold  chan struct{}
@@ -391,8 +392,8 @@ func (p *fakePRs) Facts(ctx context.Context, _ string) []inbox.Fact {
 func (*fakePRs) Compose(context.Context, string, string) (inbox.MergeCommand, error) {
 	return inbox.MergeCommand{Form: inbox.FormNone, Reason: "head-moved"}, nil
 }
-func (*fakePRs) Merge(context.Context, string, string) inbox.ActResult {
-	return inbox.Failed(errors.New("Not merged"))
+func (p *fakePRs) Merge(context.Context, string, string) (inbox.MergeResult, error) {
+	return p.merge, nil
 }
 
 // facts asks for the cards with query and returns the facts on the last card's
@@ -576,17 +577,24 @@ func TestAPressThatTypesWaitsForTheAgentToStart(t *testing.T) {
 	}
 	for _, c := range []struct{ name, screen, effect string }{
 		{"reply", "", "send"},
+		{"merge", "", "send"},
 		{"picker option", string(screen), "keys"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				hc := newHC()
 				hc.screen = c.screen
-				s := newServer(t, hc)
+				hc.t2 = `{"kind":"merge","text":"Merge it","subject":"` + pr5 + `","head":"1111111111111111111111111111111111111111","id":"m"}`
+				prs := &fakePRs{merge: inbox.MergeResult{State: inbox.MergeDone, Base: "main"}}
+				s := newServer(t, hc, prs)
+				s.inbox.Merger = prs
 				start(t, s)
 				all, _ := cards(t, s)
 				card, body := card1, pressBody(card1, "reply")
-				if c.screen != "" {
+				switch c.name {
+				case "merge":
+					card, body = card2, askPressBody(card2, "m", "merge")
+				case "picker option":
 					var ask, action string
 					card, ask, action = option(t, s, "Banana")
 					body = askPressBody(card, ask, action)

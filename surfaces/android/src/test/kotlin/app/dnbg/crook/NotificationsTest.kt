@@ -869,7 +869,7 @@ class NotificationsTest {
     }
 
     @Test
-    fun `a press that did not go through alerts again for a card of its request, and one that did, or Merge, does not`() {
+    fun `a press that did not go through alerts again for a card of its request, and one that did does not`() {
         knowing()
         for (outcome in listOf(Outcome.Stale, Outcome.Failed("no Herdr"), Outcome.Lost("timeout"))) {
             cardEvent(card("w1", request = "w1"))
@@ -896,8 +896,6 @@ class NotificationsTest {
         cardEvent(card("w1", request = "w1"))
         clock += 1000
         notifications.begin(shown(), shown().buttons.first())
-        notifications.end(HOST, card("w1", request = "w1"), "Merge", Outcome.Failed("not mergeable"))
-        assertFalse("Merge leaves the request known", sounds(showing().getValue("t1")))
         aware.clear()
         notifications.end(HOST, card("w1", request = "w1"), "Reply", Outcome.Done(null))
         assertFalse(sounds(showing().getValue("t1")))
@@ -931,7 +929,7 @@ class NotificationsTest {
             take(inbox, event(Event.CARD, card("w1", request = "w1")))
             clock += 1000
             val press = NotificationPress(HOST, card("w1", request = "w1"), "q", reply, "Reply", "Drop it")
-            inbox.touched(HOST, press.card, reply)
+            inbox.touched(HOST, press.card)
             inbox.running(HOST, press.card)
             take(inbox, event(Event.CARD, card("w2", request = "w1")))
             assertFalse("a repeat while the press runs", sounds(showing().getValue("t1")))
@@ -941,14 +939,15 @@ class NotificationsTest {
     }
 
     @Test
-    fun `Merge on a notification leaves its request known`() {
+    fun `Merge on a notification says what came of it, and its request alerts when it is back`() {
         Store(inboxFile).save(Saved(listOf(SavedMachine(HOST))))
         wired(FakeServer(Outcome.Done(null))) { inbox, _ ->
             take(inbox, event(Event.CARD, card("w1", request = "w1")))
-            inbox.touched(HOST, card("w1", request = "w1"), Action("merge", "Merge", "effect"))
-            inbox.ended(NotificationPress(HOST, card("w1", request = "w1"), "m", Action("merge", "Merge", "effect"), "Merge"), Outcome.Done(null))
+            inbox.touched(HOST, card("w1", request = "w1"))
+            inbox.ended(NotificationPress(HOST, card("w1", request = "w1"), "m", Action("merge", "Merge", "effect"), "Merge"), Outcome.Done("Merged into main."))
+            assertEquals(listOf("Merged into main."), inbox.machines.value.single().said.map { it.text })
             take(inbox, event(Event.CARD, card("w2", request = "w1")))
-            assertFalse(sounds(showing().getValue("t1")))
+            assertTrue(sounds(showing().getValue("t1")))
         }
     }
 
@@ -991,7 +990,7 @@ class NotificationsTest {
         wired(FakeServer(Outcome.Done(null))) { inbox, _ ->
             take(inbox, event(Event.CARD, card("w1", request = "w1")))
             // As the receiver does when the press can't be kept: touched, and never running.
-            inbox.touched(HOST, card("w1", request = "w1"), reply)
+            inbox.touched(HOST, card("w1", request = "w1"))
             notifications.end(HOST, card("w1", request = "w1"), "Reply", Outcome.Failed("could not keep the press: disk full"))
             assertTrue(sounds(showing().getValue("t1")))
         }

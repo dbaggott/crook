@@ -10,7 +10,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, confirms, debugInfo, dismissUnsent, filledIn, HOLD_MS, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, movedBlocks, navigation, nextAsk, notifierFor, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, pressEnded, pressStarted, pruneMarks, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, settles, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectLine, subjectRef, takesChoices, textMarkdown, toCards, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, confirms, debugInfo, dismissSaid, dismissUnsent, filledIn, HOLD_MS, inView, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, movedBlocks, navigation, nextAsk, notifierFor, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, pressEnded, pressStarted, pruneMarks, saidAt, sayDone, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectLine, subjectRef, takesChoices, textMarkdown, toCards, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -73,6 +73,8 @@ const SNOOZE = { id: "snooze" };
 const sendKey = (card) => `${card.key}-send-row`;
 const footerKey = (card) => `${card.key}-footer`;
 const infoKey = (card) => `${card.key}-info`;
+// The block of the line of what a press said.
+const saidKey = (entry) => `said-${entry.number}`;
 // The block of a slot whose card left.
 const emptyKey = (slot) => `${slot.agentKey}-empty`;
 
@@ -90,10 +92,8 @@ export default class Inbox extends View {
     }
     if (this.draws) {
       // What the last press on a card is doing, by the card's key:
-      // { ask?, action?, message?, pressing?, settling? }. ask is the key of the
-      // ask it was pressed on, missing for the card's own buttons; action is the
-      // id of the button pressed; message is what a press that went through
-      // said; pressing is a press whose act has not returned; settling is the
+      // { action?, pressing?, settling? }. action is the id of the button
+      // pressed; pressing is a press whose act has not returned; settling is the
       // refresh request made by a press that may have changed the list and left
       // the card, whose buttons stay disabled until a fetch started after it is
       // published. pruneMarks drops an entry once its card is gone and it is
@@ -101,6 +101,8 @@ export default class Inbox extends View {
       this.marks = new Map();
       // What the operator has not got through, as pressEnded and cardsLeft keep it.
       this.unsent = [];
+      // What the presses that went through said, as sayDone and saidAt keep it.
+      this.said = [];
       // The answer boxes' text states, by askKey, kept for as long as the ask
       // is in the list.
       this.boxes = new Map();
@@ -127,6 +129,7 @@ export default class Inbox extends View {
       this.heldAt = 0;
       this.cardHeights = new Map();
       if (!checking()) cx.timer.every(1000, (cx) => { if (!this.holding() && this.slots.some((s) => s.least > 0)) cx.notify(); });
+      if (!checking()) cx.timer.every(1000, (cx) => this.ageSaid(cx));
       // The published cards, and the published state the marks were last brought in line with.
       this.listed = [];
       this.synced = undefined;
@@ -456,9 +459,8 @@ export default class Inbox extends View {
   place() {
     const places = listPlaces(this.blocks, this.heights);
     if (places === null) return;
-    const view = { offset: this.scroll?.offset().y ?? 0, height: this.scroll?.viewport_size().height ?? 0 };
     const now = Date.now();
-    for (const key of movedBlocks(this.places, places, view)) this.movedAt.set(key, now);
+    for (const key of movedBlocks(this.places, places, this.view())) this.movedAt.set(key, now);
     for (const key of this.movedAt.keys()) if (!this.blocks.some((b) => b.key === key)) this.movedAt.delete(key);
     this.places = places;
   }
@@ -469,6 +471,21 @@ export default class Inbox extends View {
     const drawn = new Set(blocks.flatMap(({ key }) => [key, aboveKey(key)]));
     for (const key of this.heights.keys()) if (!drawn.has(key)) this.heights.delete(key);
     this.place();
+  }
+
+  // The scroll area's offset and height.
+  view() {
+    return { offset: this.scroll?.offset().y ?? 0, height: this.scroll?.viewport_size().height ?? 0 };
+  }
+
+  // Takes out what a press said once the operator had it in view long enough.
+  ageSaid(cx) {
+    if (!this.said.length) return;
+    const watched = (window()?.active ?? false) && (this.part !== "panel" || panelState(layout()).open);
+    const said = saidAt(this.said, (e) => watched && inView(this.places, saidKey(e), this.view()), Date.now());
+    const changed = said.length !== this.said.length;
+    this.said = said;
+    if (changed) cx.notify();
   }
 
   holding() {
@@ -519,10 +536,10 @@ export default class Inbox extends View {
   }
 
   act(cx, card, press) {
-    this.marks.set(card.key, { ask: press.ask, action: press.action.id, pressing: true });
+    this.marks.set(card.key, { action: press.action.id, pressing: true });
     this.unsent = pressStarted(this.unsent, card, press);
     // At the touch, whatever comes of the press.
-    setShared(AWARE_KEY, unaware(aware(), card, press.action));
+    setShared(AWARE_KEY, unaware(aware(), card));
     if (card.request) setShared(PRESSING_KEY, [...pressing(), { key: card.key, request: card.request }]);
     cx.notify();
     cx.spawn(async (cx) => {
@@ -533,8 +550,9 @@ export default class Inbox extends View {
         outcome = { result: "error", refetch: false, message: String(e?.message ?? e) };
       }
       if (card.request) setShared(PRESSING_KEY, pressing().filter((p) => p.key !== card.key));
-      if (outcome.result === "ok" && settles(press.action)) {
+      if (outcome.result === "ok") {
         this.marks.delete(card.key);
+        this.said = sayDone(this.said, card, outcome.message);
         this.empty(card, press.answers ?? []);
         setShared(SETTLED_KEY, [...settled().filter((s) => s.key !== card.key), settledBy(card, Date.now())]);
         cx.notify();
@@ -542,7 +560,6 @@ export default class Inbox extends View {
       }
       const m = this.mark(card.key);
       delete m.pressing;
-      if (outcome.result === "ok" && outcome.message) m.message = outcome.message;
       this.unsent = pressEnded(this.unsent, card, press, outcome, this.listed);
       if (outcome.refetch) {
         m.settling = (shared(REFRESH_KEY) ?? 0) + 1;
@@ -552,7 +569,7 @@ export default class Inbox extends View {
       // without taking the keyboard from wherever the operator now types.
       const listed = this.listed.find((c) => c.key === card.key);
       const ask = listed?.item.asks.find((a) => a.key === press.ask);
-      if (outcome.result !== "ok" && press.action.input === "text" && this.pending === null && ask) {
+      if (press.action.input === "text" && this.pending === null && ask) {
         this.openInput(cx, listed, ask, press.action);
       }
       cx.notify();
@@ -678,39 +695,49 @@ export default class Inbox extends View {
     return Input.new(input).flex_1().h(26).px(8).rounded(6).border_1().border_color(t.input).bg(t.background).text_size(12).text_color(t.foreground);
   }
 
-  // What a card's footer shows: what crook read, when it is open, and what the
-  // last presses on the card said. A press that went through says so in its
-  // mark; one that did nothing in its unsent entry.
+  // What a card's footer shows: what crook read, when it is open, and why the
+  // last presses on the card did nothing.
   footer(card, layout) {
-    const m = this.marks.get(card.key);
     return {
       info: layout.footer.includes("info") && this.info.has(card.key),
-      messages: [
-        ...(m?.message !== undefined ? [{ text: messageText(layout, m.ask, m.message), result: "ok" }] : []),
-        ...this.unsent.filter((e) => e.on === card.key && e.reason !== null).map((e) => ({ text: messageText(layout, e.ask, e.reason), result: "error" })),
-      ],
+      messages: this.unsent.filter((e) => e.on === card.key && e.reason !== null).map((e) => messageText(layout, e.ask, e.reason)),
     };
   }
 
-  // A line for what was not sent on a card that has left the list: the agent
-  // and where it ran, the button and why, what was filled in, selectable to
-  // copy, and Dismiss.
-  unsentLine(entry, key) {
+  // A line about a card that has left the list: the agent and where it ran,
+  // `parts` beneath them, and Dismiss, which `dismiss` runs.
+  leftLine(entry, key, color, parts, dismiss) {
     const t = theme();
-    const selectable = (id, text) => div().text_size(12).text_color(t.foreground).child(TextView.markdown(`${key}-${id}`, textMarkdown(text)).selectable(true));
-    return this.measured(h_flex().id(key), key).gap(8).items_start().px(10).py(8).rounded(8).border_1().border_color(t.blocked).bg(t.popover)
+    return this.measured(h_flex().id(key), key).gap(8).items_start().px(10).py(8).rounded(8).border_1().border_color(color).bg(t.popover)
       .child(v_flex().flex_1().min_w_0().gap(6)
         .child(div().text_size(12.5).font_semibold().text_color(t.foreground).child(`${entry.agent} · ${entry.machine ?? "this computer"}`))
-        .child(div().text_size(11.5).text_color(t.blocked).child(unsentHeadline(entry)))
-        .when(entry.text !== null, (el) => el.child(selectable("text", entry.text)))
-        .children(entry.answers.map((a, i) => v_flex().gap(2)
-          .child(div().text_size(11.5).text_color(t.muted).child(a.question))
-          .child(selectable(`answer-${i}`, a.option ?? a.text)))))
+        .children(parts))
       .child(div().id(`${key}-dismiss`).size(20).flex_none().flex().items_center().justify_center().rounded(5)
         .accessibility_label("Dismiss").tooltip("Dismiss").text_color(t.muted).cursor_pointer()
         .hover((s) => s.bg(t.selected).text_color(t.foreground))
-        .on_click(this.ifStill(key, (_e, cx) => { cx.stop_propagation(); this.unsent = dismissUnsent(this.unsent, entry.number); cx.notify(); }))
+        .on_click(this.ifStill(key, (_e, cx) => { cx.stop_propagation(); dismiss(); cx.notify(); }))
         .child(svg("mods/crook/dismiss.svg").size(14)));
+  }
+
+  // The line of what a press that went through said.
+  saidLine(entry, key) {
+    const color = messageColor(theme(), "ok");
+    return this.leftLine(entry, key, color, [div().text_size(11.5).text_color(color).child(entry.text)],
+      () => { this.said = dismissSaid(this.said, entry.number); });
+  }
+
+  // The line of what was not sent: the button and why, and what was filled in,
+  // selectable to copy.
+  unsentLine(entry, key) {
+    const t = theme();
+    const selectable = (id, text) => div().text_size(12).text_color(t.foreground).child(TextView.markdown(`${key}-${id}`, textMarkdown(text)).selectable(true));
+    return this.leftLine(entry, key, t.blocked, [
+      div().text_size(11.5).text_color(t.blocked).child(unsentHeadline(entry)),
+      ...(entry.text !== null ? [selectable("text", entry.text)] : []),
+      ...entry.answers.map((a, i) => v_flex().gap(2)
+        .child(div().text_size(11.5).text_color(t.muted).child(a.question))
+        .child(selectable(`answer-${i}`, a.option ?? a.text))),
+    ], () => { this.unsent = dismissUnsent(this.unsent, entry.number); });
   }
 
   // One of a card's asks, its parts as its `layout` has them: its number, when
@@ -818,7 +845,7 @@ export default class Inbox extends View {
     // Right padding 7: a corner icon's glyph sits 3 inside its box, so the
     // glyph is 10 from the edge, as the text is from the stripe.
     const footer = this.footer(card, layout);
-    const message = ({ text, result }) => div().text_size(11.5).text_color(messageColor(t, result)).child(text);
+    const message = (text) => div().text_size(11.5).text_color(messageColor(t, "error")).child(text);
     const body = v_flex().flex_1().min_w_0().gap(BLOCK_GAP).py(CARD_PAD).pl(10).pr(7)
       .child(header)
       .children(layout.asks.map((a, i) => this.ask(card, asks[i], a)))
@@ -926,6 +953,7 @@ export default class Inbox extends View {
     ];
     this.setBlocks([
       ...left.map((e) => ({ key: unsentKey(e), gap: CARD_GAP })),
+      ...this.said.map((e) => ({ key: saidKey(e), gap: CARD_GAP })),
       ...lines.map(({ key }) => ({ key, gap: CARD_GAP })),
       ...this.slots.flatMap((slot) => {
         const c = slot.card;
@@ -956,9 +984,10 @@ export default class Inbox extends View {
           .when(count > 0, (el) => el.child(div().text_size(12).text_color(t.muted).child(String(count)))))
       .child(v_flex().id("crook-list").flex_1().min_h(0).px(bare ? 14 : 10).pb(10).gap(CARD_GAP).overflow_y_scrollbar().when(this.scroll !== null, (el) => el.track_scroll(this.scroll))
         .children(left.map((e) => this.unsentLine(e, unsentKey(e))))
+        .children(this.said.map((e) => this.saidLine(e, saidKey(e))))
         .children(lines.map(({ key, text }) => this.measured(div().id(key), key).text_size(11.5).text_color(t.blocked).child(text)))
         .children(this.slots.map((s) => (s.card ? this.card(s, read, crook, failing) : this.measured(div().id(emptyKey(s)), emptyKey(s)).h(s.least).flex_none())))
-        .when(!cards.length && !left.length, (el) => el.child(this.emptyState(machines))))
+        .when(!cards.length && !left.length && !this.said.length, (el) => el.child(this.emptyState(machines))))
       .when(Boolean(version), (el) => el.child(h_flex().id("crook-version").flex_none().justify_end().px(bare ? 14 : 10).pt(4).pb(7)
         .text_size(10.5).text_color(t.dim).child(version)));
   }

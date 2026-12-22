@@ -1,0 +1,1 @@
+- Merge now tells the agent, as a Reply does: once the merge has gone through, crook types what came of it into the agent's terminal, so any agent goes on by itself, and the card goes. A line at the top of the list says whether GitHub merged the pull request or only accepted the merge, as with auto-merge. If the agent could not be told, the card stays and says so.

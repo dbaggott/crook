@@ -39,7 +39,7 @@ func (r ActRequest) Press() (Press, error) {
 // StartsTurn reports whether the press types into the agent's terminal, so
 // that its card goes only once the agent has started on what was typed.
 func (p Press) StartsTurn() bool {
-	return p.ActionID == ActReply || p.drivesPicker()
+	return p.ActionID == ActReply || p.Merges() || p.drivesPicker()
 }
 
 // Merges reports whether the press merges a pull request.
@@ -61,8 +61,9 @@ func Failed(err error) ActResult {
 // carries out the action's effect. Every command it runs is built from typed
 // fields. Text an agent wrote reaches a command only as Merge's PR URL and
 // head, which the Merger checks against their patterns, as it does a head from
-// the press, and as the asks that a
-// Reply to several quotes back to the agent that wrote them. Other text typed
+// the press, as the same PR URL in what a Merge tells the agent, and as the
+// asks that a Reply to several, or a Merge on a card of several, quotes back to
+// the agent that wrote them. Other text typed
 // into a terminal is the operator's own, and a picker option's key is the
 // number its harness's reader read.
 func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
@@ -92,7 +93,7 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 		// Act reads no facts, so the recomputed ask lacks the Merge that
 		// WithReadings adds.
 		if head := ask.mergeHead(p.ActionID); head != "" {
-			return in.Merger.Merge(ctx, ask.Subject.URL, head)
+			return in.merge(ctx, t, item.Asks, *ask, head)
 		}
 	}
 	action := item.button(p.Ask, p.ActionID)
@@ -136,6 +137,58 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 		return Failed(err)
 	}
 	return ActResult{ProtocolVersion: ProtocolVersion, Result: ResultOK}
+}
+
+// merge merges head of the PR of ask, one of the asks on the card of the agent
+// in t, and unless nothing merged, sends that agent what came of it as the
+// operator's answer to ask.
+func (in *Inbox) merge(ctx context.Context, t herdr.Terminal, asks []Ask, ask Ask, head string) ActResult {
+	res, err := in.Merger.Merge(ctx, ask.Subject.URL, head)
+	if err != nil {
+		return Failed(fmt.Errorf("could not confirm the merge: %w", err))
+	}
+	if res.State == MergeNone {
+		return Failed(errors.New("Not merged: " + res.Why))
+	}
+	operator, agent := res.sentences(ask.Subject.URL)
+	if err := in.tell(ctx, t, asks, Answer{Ask: ask.Key, Text: agent}); err != nil {
+		return Failed(fmt.Errorf("%s, but the agent could not be told: %w", operator, err))
+	}
+	return ActResult{ProtocolVersion: ProtocolVersion, Result: ResultOK, Message: operator + "."}
+}
+
+// sentences says what came of a merge that went through: to the operator,
+// without its full stop, and to the agent that asked for the merge of prURL.
+// The agent's names no base, a name crook has not checked.
+func (r MergeResult) sentences(prURL string) (operator, agent string) {
+	switch r.State {
+	case MergeDone:
+		return "Merged into " + r.Base, "I merged " + prURL + "."
+	case MergeAlready:
+		return "Already merged", prURL + " is already merged."
+	case MergeAuto:
+		return "Auto-merge is on: GitHub merges the PR once its required checks pass",
+			"I turned on auto-merge for " + prURL + ". It is not merged yet: GitHub merges it once its required checks pass."
+	}
+	return "GitHub accepted the merge into " + r.Base + ", but crook has not seen it merged yet",
+		"I asked GitHub to merge " + prURL + ". GitHub accepted, but it may not be merged yet, as when it waits in a merge queue."
+}
+
+// tell sends answer, to one of asks, to the agent that was in t, whatever its
+// card is now. When that agent has gone, there is no one to tell.
+func (in *Inbox) tell(ctx context.Context, t herdr.Terminal, asks []Ask, answer Answer) error {
+	now, err := in.Herdr.Get(ctx, t.Address)
+	if herdr.IsNotFound(err) || err == nil && now.Pid() != t.Pid() {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	text, err := replyText(asks, []Answer{answer})
+	if err != nil {
+		return err
+	}
+	return in.Herdr.Send(ctx, t.Address, text)
 }
 
 // ask returns the item's ask with key, or nil.
@@ -285,7 +338,7 @@ func (in *Inbox) closeTerminal(ctx context.Context, address string) error {
 	return nil
 }
 
-// refuse refuses press p as stale. On a turn's card, any press but Merge is the
+// refuse refuses press p as stale. On a turn's card, any press is the
 // operator's word on its request, which they think is now off their hands, so
 // it leaves the card's id in RefusedKey on t, for the writer to make what the
 // agent asks next a new request. A Dismiss on a terminal whose current card is
@@ -293,7 +346,7 @@ func (in *Inbox) closeTerminal(ctx context.Context, address string) error {
 // identical repeat stays hidden.
 func (in *Inbox) refuse(ctx context.Context, t herdr.Terminal, p Press, currentHidden bool) ActResult {
 	_, _, _, key, _ := ParseItemID(p.ItemID)
-	if key != askCardKey || p.Merges() || p.ActionID == ActDismiss && currentHidden {
+	if key != askCardKey || p.ActionID == ActDismiss && currentHidden {
 		return stale()
 	}
 	result := stale()

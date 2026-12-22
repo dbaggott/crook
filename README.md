@@ -348,7 +348,14 @@ judged ready, when it names one with `--match-head-commit`, and otherwise the
 pull request's latest when the card was read, which the card then says.
 Pressing Merge reads GitHub again and, under your own `gh` login, merges that
 commit only when it is still the latest and the merge works now; otherwise it
-merges nothing, and the result says why. It merges into the base the pull
+merges nothing, and the result says why. Once the merge has gone through, crook
+tells the agent in its terminal, as a Reply does, so the agent goes on and the
+card goes, with any other asks on it. A line at the top of the list says for a
+few seconds what came of it: merged, or only accepted by GitHub, as with
+auto-merge or a merge queue, whose later landing crook does not follow. If the
+agent could not be told, the card stays and says so, and pressing Merge again
+tells it, or, for a pull request waiting in a merge queue, a Reply does. If you
+merged in the browser, press Merge to tell the agent. It merges into the base the pull
 request names, whichever branch that is, and leaves deleting the merged branch
 to the repository's "Automatically delete head branches" setting. The merge uses the first method the repository allows, of squash, merge and
 rebase, so a repository with a merge convention enforces it in GitHub's

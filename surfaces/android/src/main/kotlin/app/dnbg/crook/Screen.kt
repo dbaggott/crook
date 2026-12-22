@@ -159,10 +159,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import java.time.LocalTime
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 
@@ -183,6 +188,8 @@ class Handlers(
     val retry: (host: String) -> Unit = {},
     /** Ends the snooze [id] of [host] now. */
     val wake: (host: String, id: String) -> Unit = { _, _ -> },
+    /** Takes away what a press said. */
+    val dismissSaid: (host: String, said: Said) -> Unit = { _, _ -> },
 )
 
 /** The settings as they are, and what changes them. */
@@ -298,7 +305,7 @@ fun InboxScreen(
             when (tab) {
                 Tab.INBOX -> {
                     Pulled({ places.close(once = readAfter(acting.refresh())) }) {
-                        QueueList(machines, slots, asleep, acting, notifying, settings.settings, seen, places) { card, swipe -> swipes.run(card, swipe, settings.settings.snooze, acting) }
+                        QueueList(machines, slots, asleep, acting, notifying, settings.settings, seen, places, covered) { card, swipe -> swipes.run(card, swipe, settings.settings.snooze, acting) }
                     }
                     if (covered) ConnectingCover(machines, now, uncover)
                 }
@@ -780,19 +787,23 @@ private fun QueueList(
     settings: Settings,
     seen: MutableState<List<String>>,
     places: Places,
+    covered: Boolean,
     onSwipe: (Card, Swipe) -> Unit,
 ) {
     val list = rememberLazyListState()
     // How each machine is doing is on the Machines tab, and counted on the tab itself.
     val unsent = machines.flatMap { machine -> machine.left.map { machine.host to it } }
     val cards = slots.mapNotNull { (it as? Slot.Showing)?.card }
+    val listed = cards.map { it.key }.toSet()
+    val said = machines.flatMap { machine -> machine.said.filter { Key(machine.host, it.on) !in listed }.map { machine.host to it } }
     var asleepOpen by rememberSaveable { mutableStateOf(false) }
-    val empty = cards.isEmpty() && unsent.isEmpty()
+    val empty = cards.isEmpty() && unsent.isEmpty() && said.isEmpty()
     // Every item's key, in the list's order.
-    val keys = listOf(NOTIFYING).filter { !notifying } + unsent.map(::unsentKey) + listOf(NOTHING).filter { empty } +
+    val keys = listOf(NOTIFYING).filter { !notifying } + unsent.map(::unsentKey) + said.map(::saidKey) + listOf(NOTHING).filter { empty } +
         slots.mapNotNull(::slotKey) + listOf(SNOOZED).filter { asleep.isNotEmpty() } + asleep.filter { asleepOpen }.map(::snoozedKey)
     val moves = rememberMoves(list, keys.toSet())
     StayAtTop(list, keys.firstOrNull())
+    for (of in said) key(saidKey(of)) { OnceSeen(list, saidKey(of), covered) { on.dismissSaid(of.first, of.second) } }
     val back = cards.filter(::cameBack).map(::itemKey)
     val unseen = rememberUnseen(list, unsent.map(::unsentKey) + back, seen)
     val atTop by remember(list) { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 } }
@@ -823,6 +834,12 @@ private fun QueueList(
             items(unsent, key = ::unsentKey) { of ->
                 val (host, what) = of
                 UnsentLine(host, what, rememberButtonMoves(moves, unsentKey(of), setOf("dismiss"))) { on.dismiss(host, what) }
+            }
+            items(said, key = ::saidKey) { of ->
+                val (host, what) = of
+                LeftLine(what.agent, host, MaterialTheme.colorScheme.primaryContainer, rememberButtonMoves(moves, saidKey(of), setOf("dismiss")), { on.dismissSaid(host, what) }) {
+                    Text(what.text, style = MaterialTheme.typography.bodySmall)
+                }
             }
             if (empty) {
                 item(key = NOTHING) {
@@ -1037,6 +1054,31 @@ private fun StayAtTop(list: LazyListState, first: Any?) {
 
 private fun unsentKey(of: Pair<String, Unsent>) = "unsent ${of.first} ${of.second.number}"
 
+private fun saidKey(of: Pair<String, Said>) = "said ${of.first} ${of.second.number}"
+
+/** How long what a press said stays in view before it goes by itself. */
+private val SAID_SHOWN = 10.seconds
+
+/** Calls [then] once the item [key] of [list] has been in view for [SAID_SHOWN], with the app in front and the list not [covered]. */
+@Composable
+private fun OnceSeen(list: LazyListState, key: String, covered: Boolean, then: () -> Unit) {
+    val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val open = rememberUpdatedState(!covered)
+    val done = rememberUpdatedState(then)
+    LaunchedEffect(list, key) {
+        snapshotFlow { open.value && state.isAtLeast(Lifecycle.State.RESUMED) && key in list.inView() }.collectLatest { inView ->
+            if (inView) {
+                delay(SAID_SHOWN)
+                done.value()
+            }
+        }
+    }
+}
+
+/** The keys of the items whose top is in view. Offsets count from below the top padding, so one whose top is under it is not yet. */
+private fun LazyListState.inView(): List<Any> =
+    layoutInfo.visibleItemsInfo.filter { it.offset >= 0 && it.offset < layoutInfo.viewportEndOffset }.map { it.key }
+
 /** The key under which the notice of unsent lines moves. It is not an item of the list. */
 private const val UNSENT_NOTICE = "unsent notice"
 
@@ -1047,10 +1089,7 @@ private fun rememberUnseen(list: LazyListState, lines: List<String>, seen: Mutab
     val current = rememberUpdatedState(lines)
     LaunchedEffect(list) {
         snapshotFlow {
-            val info = list.layoutInfo
-            // Offsets count from below the top padding, so a line whose top is under it is not yet in view.
-            val inView = info.visibleItemsInfo.filter { it.offset >= 0 && it.offset < info.viewportEndOffset }.map { it.key }
-            inView.filterIsInstance<String>().filter { it in current.value } to current.value
+            list.inView().filterIsInstance<String>().filter { it in current.value } to current.value
         }.collect { (visible, now) -> seen = (seen.filter { it in now } + visible).distinct() }
     }
     return lines.filter { it !in seen }
@@ -1163,6 +1202,7 @@ private class Places {
             snoozedHere -= Key(host, id)
             on.wake(host, id)
         },
+        dismissSaid = on.dismissSaid,
     )
 }
 
@@ -1172,25 +1212,30 @@ private const val MAY_HAVE_ARRIVED = ", so it may already have reached the agent
 /** What was not sent, or did nothing, on a card that has left the list, with what was filled in, to copy. */
 @Composable
 private fun UnsentLine(host: String, unsent: Unsent, moves: ButtonMoves, onDismiss: () -> Unit) {
-    Card(
-        moves.itself.fillMaxWidth(),
-        colors = CardDefaults.cardColors(MaterialTheme.colorScheme.errorContainer),
-    ) {
-        Row(Modifier.padding(start = 16.dp)) {
-            Column(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("${unsent.agent} · ${machineName(host)}", style = MaterialTheme.typography.titleSmall)
-                Text("${unsent.label}: ${unsent.reason ?: "not sent before the card left the list"}${MAY_HAVE_ARRIVED.takeIf { unsent.mayHaveArrived }.orEmpty()}", style = MaterialTheme.typography.bodySmall)
-                SelectionContainer {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (unsent.text != null) Text(unsent.text, style = MaterialTheme.typography.bodyMedium)
-                        for (given in unsent.answers) {
-                            Column {
-                                Text(given.question, style = MaterialTheme.typography.bodySmall)
-                                Text(given.option ?: given.text.orEmpty(), style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
+    LeftLine(unsent.agent, host, MaterialTheme.colorScheme.errorContainer, moves, onDismiss) {
+        Text("${unsent.label}: ${unsent.reason ?: "not sent before the card left the list"}${MAY_HAVE_ARRIVED.takeIf { unsent.mayHaveArrived }.orEmpty()}", style = MaterialTheme.typography.bodySmall)
+        SelectionContainer {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (unsent.text != null) Text(unsent.text, style = MaterialTheme.typography.bodyMedium)
+                for (given in unsent.answers) {
+                    Column {
+                        Text(given.question, style = MaterialTheme.typography.bodySmall)
+                        Text(given.option ?: given.text.orEmpty(), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
+            }
+        }
+    }
+}
+
+/** A line about a card of [agent] on [host] that has left the list: [content] beneath whose it was, and Dismiss. */
+@Composable
+private fun LeftLine(agent: String, host: String, color: Color, moves: ButtonMoves, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Card(moves.itself.fillMaxWidth(), colors = CardDefaults.cardColors(color)) {
+        Row(Modifier.padding(start = 16.dp)) {
+            Column(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("$agent · ${machineName(host)}", style = MaterialTheme.typography.titleSmall)
+                content()
             }
             IconButton(onDismiss, moves.button("dismiss")) {
                 Icon(painterResource(R.drawable.dismiss), "Dismiss", Modifier.size(20.dp))

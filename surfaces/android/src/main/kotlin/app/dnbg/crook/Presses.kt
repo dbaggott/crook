@@ -101,12 +101,12 @@ class PressReceiver : BroadcastReceiver() {
             app.presses.accept(press)
         } catch (e: IOException) {
             val failed = Outcome.Failed("could not keep the press: ${e.text()}")
-            app.inbox.touched(shown.host, shown.card, button.action)
+            app.inbox.touched(shown.host, shown.card)
             app.launch { app.inbox.ended(press, failed) }
             return app.notifications.end(shown.host, shown.card, button.label, failed)
         }
         if (!app.notifications.begin(shown, button)) return app.presses.drop(id)
-        app.inbox.touched(shown.host, shown.card, button.action)
+        app.inbox.touched(shown.host, shown.card)
         app.inbox.running(shown.host, shown.card)
         PressWorker.start(context, id)
     }
