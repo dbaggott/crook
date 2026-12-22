@@ -38,6 +38,9 @@ const (
 	reasonMerged = "merged"
 )
 
+// stateMerged is GitHub's state of a merged PR.
+const stateMerged = "MERGED"
+
 // statusIndeterminate is the merge status GitHub answers while it recomputes
 // mergeability.
 const statusIndeterminate = "indeterminate"
@@ -48,6 +51,10 @@ var (
 	settle     = 30 * time.Second
 	settlePoll = 5 * time.Second
 )
+
+// readBack bounds the read after a merge, so that one that stalls leaves the
+// press the time to tell the agent.
+var readBack = 15 * time.Second
 
 // Compose returns the merge command for the PR at prURL as GitHub's state
 // stands now, pinned to head, or to the PR's own head when head is empty. It
@@ -61,30 +68,49 @@ func (m Merger) Compose(ctx context.Context, prURL, head string) (inbox.MergeCom
 }
 
 // Merge merges head of the PR at prURL, under the operator's own `gh` login,
-// when its merge is plain or auto now. A PR already merged is the press's
-// goal met, so it answers ok; any other form merges nothing and says why. GitHub refuses the merge if the PR's head is no longer head.
-func (m Merger) Merge(ctx context.Context, prURL, head string) inbox.ActResult {
+// when its merge is plain or auto now, and returns what GitHub says came of
+// it. Any other form merges nothing. GitHub refuses the merge if the PR's head
+// is no longer head. It fails when it could not tell whether the PR merged.
+func (m Merger) Merge(ctx context.Context, prURL, head string) (inbox.MergeResult, error) {
 	if !headSHA.MatchString(head) {
-		return failed("Not merged: the ask names no head commit to merge (%q).", head)
+		return notMerged("the ask names no head commit to merge (%q)", head), nil
 	}
 	mg, err := m.read(ctx, prURL, head, true)
 	if err != nil {
-		return failed("Not merged: %v", err)
+		return notMerged("%v", err), nil
 	}
 	switch {
 	case mg.form == formPlain || mg.form == formAuto:
 	case mg.reason == reasonMerged:
-		return ok("Already merged.")
+		return inbox.MergeResult{State: inbox.MergeAlready, Base: mg.base}, nil
 	default:
-		return failed("Not merged (form %s, reason %s).", mg.form, orNone(mg.reason))
+		return notMerged("form %s, reason %s", mg.form, orNone(mg.reason)), nil
 	}
-	if _, err := m.Runner.Run(ctx, mg.args()...); err != nil {
-		return failed("Not merged: GitHub refused the merge: %v", whyStopped(ctx, "gh pr merge", err))
+	_, mergeErr := m.Runner.Run(ctx, mg.args()...)
+	mergeErr = whyStopped(ctx, "gh pr merge", mergeErr)
+	readCtx, cancel := context.WithTimeout(ctx, readBack)
+	defer cancel()
+	pr, readErr := view(readCtx, m.Runner, mg.url(), mergeFields)
+	if readErr == nil {
+		mg.base = pr.BaseRefName
 	}
-	if mg.form == formAuto {
-		return ok("Auto-merge is on: GitHub merges the PR once its required checks pass.")
+	switch {
+	// Whatever gh said: it can fail after GitHub merged, as when the answer is
+	// lost.
+	case readErr == nil && pr.State == stateMerged:
+		return inbox.MergeResult{State: inbox.MergeDone, Base: mg.base}, nil
+	case mergeErr != nil && readErr != nil:
+		return inbox.MergeResult{}, fmt.Errorf("the merge failed: %w; and the PR could not be read after it: %w", mergeErr, readErr)
+	case mergeErr != nil:
+		return notMerged("GitHub refused the merge: %v", mergeErr), nil
+	case mg.form == formAuto:
+		return inbox.MergeResult{State: inbox.MergeAuto, Base: mg.base}, nil
 	}
-	return ok(fmt.Sprintf("Merged into %s.", mg.base))
+	return inbox.MergeResult{State: inbox.MergeAccepted, Base: mg.base}, nil
+}
+
+func notMerged(format string, args ...any) inbox.MergeResult {
+	return inbox.MergeResult{State: inbox.MergeNone, Why: fmt.Sprintf(format, args...)}
 }
 
 // merge is the merge of one PR, chosen from GitHub's state.
@@ -95,6 +121,8 @@ type merge struct {
 	form, reason string
 	method       string
 }
+
+func (mg merge) url() string { return "https://github.com/" + mg.repo + "/pull/" + mg.number }
 
 // read reads the PR's repo and state and chooses its merge. On a press, an
 // indeterminate merge status is read again until it settles.
@@ -110,7 +138,8 @@ func (m Merger) read(ctx context.Context, pull, head string, press bool) (merge,
 	if err != nil {
 		return merge{}, err
 	}
-	url := "https://github.com/" + parts[1] + "/pull/" + parts[2]
+	mg := merge{repo: parts[1], number: parts[2], method: repo.method}
+	url := mg.url()
 	pr, err := view(ctx, m.Runner, url, mergeFields)
 	if err != nil {
 		return merge{}, err
@@ -120,7 +149,7 @@ func (m Merger) read(ctx context.Context, pull, head string, press bool) (merge,
 			return merge{}, fmt.Errorf("GitHub gave no head commit for %s", url)
 		}
 	}
-	mg := merge{repo: parts[1], number: parts[2], head: head, method: repo.method}
+	mg.head = head
 	mg.form, mg.reason = choose(repo, pr, head)
 	for deadline := time.Now().Add(settle); press && mg.reason == statusIndeterminate && time.Now().Before(deadline); {
 		select {
@@ -266,14 +295,6 @@ func (m Merger) readRepo(ctx context.Context, repo string) (repoSettings, error)
 		return repoSettings{}, fmt.Errorf("%s allows no merge method", repo)
 	}
 	return r, nil
-}
-
-func ok(msg string) inbox.ActResult {
-	return inbox.ActResult{ProtocolVersion: inbox.ProtocolVersion, Result: inbox.ResultOK, Message: msg}
-}
-
-func failed(format string, args ...any) inbox.ActResult {
-	return inbox.ActResult{ProtocolVersion: inbox.ProtocolVersion, Result: inbox.ResultError, Message: fmt.Sprintf(format, args...)}
 }
 
 var _ inbox.Merger = Merger{}

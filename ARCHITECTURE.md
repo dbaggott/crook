@@ -120,11 +120,11 @@ how it is doing, and the operator can uncover the cards at once.
 
 | Part | What it stores |
 | --- | --- |
-| Herdr's labels | `crook`, the agent's; `crook.hidden`, what names the dismissed card; and `crook.refused`, the id of the turn's card a press other than Merge was last refused on as stale |
+| Herdr's labels | `crook`, the agent's; `crook.hidden`, what names the dismissed card; and `crook.refused`, the id of the turn's card a press was last refused on as stale |
 | Server | Its identity, an id and a signing key pair, in a file of its own, made at its first start. Its peers, each with its id, public key, address and when it was added, in a file of their own, and its open invite, the SHA-256 of its secret, the address it gave, when it expires, and the machine it is bound to once one introduced itself, in another. The registered phones, in a file of their own. Each file is readable by its user only. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, the refused labels it last logged, what its last read said of the Mac, and the latest presence report each peer sent it, all of it a copy it can lose |
 | Herdr mod | Its snoozes, the request of each agent's card the operator knows waits on them, and the requests a press of runs, in values Herdr keeps for it |
 | `crook notify`, on Linux | `$XDG_RUNTIME_DIR/crook/notify/`: a file for each banner posted and not yet closed, an expired one included, named for its group (escaped), holding the notification's id and the pid and bus name of the `crook` process that waits on it, the one process the notification service lets close it. Cleared at logout, with the notifications |
-| Android app | Its machines, their last lists, its snoozes, each with its card, the request of each agent's card the operator knows waits on them, what the operator did not get through, each machine's last presence, the latest presence a machine's card carried of a peer the app has no machine with that id for, with that peer's address, the time of each machine's newest card event newer than its list, each machine's identity as its registration answered, and the machines removed that have yet to drop the phone, in its saved file; its settings (theme, how each category of card notifies and with which sound, each machine's own of those, what a swipe each way does, how long a swiped or notification snooze lasts, and whether to keep quiet while someone is at a Mac, and after how long without input they count as away), in a file of their own; its key pair and id; each notification keeps its own card, the time of its event, and whether it was posted quietly |
+| Android app | Its machines, their last lists, its snoozes, each with its card, the request of each agent's card the operator knows waits on them, what the operator did not get through, what their presses said and has yet to be seen, each machine's last presence, the latest presence a machine's card carried of a peer the app has no machine with that id for, with that peer's address, the time of each machine's newest card event newer than its list, each machine's identity as its registration answered, and the machines removed that have yet to drop the phone, in its saved file; its settings (theme, how each category of card notifies and with which sound, each machine's own of those, what a swipe each way does, how long a swiped or notification snooze lasts, and whether to keep quiet while someone is at a Mac, and after how long without input they count as away), in a file of their own; its key pair and id; each notification keeps its own card, the time of its event, and whether it was posted quietly |
 
 **What the agents are given**, by crook's own writer, in each harness whose
 hooks, or plugin, `crook setup` installed: at a session's start, the instruction to end
@@ -416,7 +416,7 @@ value an older version wrote matches no card, so it hides nothing.
 request waits on them. Each surface keeps, for each agent, the request they
 know of: set when it alerts for it, they see its card arrive, or they wake
 its snooze; cleared when they act on its card there, at the touch, by any
-press but Merge or a snooze. A card a snooze hides, or whose request a press
+press or a snooze. A card a snooze hides, or whose request a press
 runs for, does not alert. On the phone a card that does not alert posts
 silently, so the shade shows the current card; the mod posts no banner. A
 status card alerts as before.
@@ -471,8 +471,9 @@ crook serve
   card.
 - **No command runs agent-written text.** Text an agent wrote reaches a command
   only as a merge ask's PR URL and head, each checked against its pattern
-  before any `gh` runs, as is a commit that a press carries, and as the asks that a Reply to several
-  quotes back to the agent that wrote them, without the control characters but
+  before any `gh` runs, as is a commit that a press carries, that same URL in
+  what a Merge tells the agent, and as the asks that a Reply to several, or a
+  Merge on a card with several, quotes back to the agent that wrote them, without the control characters but
   a new line and a tab. An ask's own command is shown and copied, never run,
   and the core takes the same characters out of it, since the operator
   pastes it into a terminal. Other text typed into a terminal is the operator's
@@ -520,12 +521,11 @@ crook serve
   after it comes to the front.
 - **The list `serve` answers names the cards whose press it does not reflect
   yet**, as `pressed`: from a press's start until a recompute that began after
-  the press ended has succeeded. The second after a Reply or a picker option
+  the press ended has succeeded. The second after a Reply, a Merge or a picker option
   counts as part of the press, since the agent takes a moment to start its
   turn. A surface keeps those cards' buttons disabled.
 - **A press that settles its card takes it off the surface it was made on.**
-  Reply, Answer, a picker option, Dismiss and Close terminal settle the card;
-  Merge does not, since the agent has not been answered. The app takes the
+  Every effect action does. The app takes the
   card off at the touch, so that nothing moves after it, and the mod once the
   press is known to have gone through, without waiting for the next list. The
   card stays off until a list
@@ -548,6 +548,10 @@ crook serve
   since a snooze reaches no machine, with no time limit: such a card may be
   stuck, so it stays in Snoozed until its agent moves on or the operator wakes
   it.
+- **What a press that went through said shows once its card has left**, as a
+  line at the top of the list: of the actions, Merge says something. It goes by
+  itself once it has been in view for 10 seconds, or when the operator
+  dismisses it, since it holds nothing to lose.
 - **What the operator filled in and did not get through stays until a press of
   it goes through or they dismiss it**, with the reason when a press of it was
   stale or failed: on its card while the card is listed, and, once the card has
@@ -621,12 +625,30 @@ ask's `head`. The core decides how.
   its error.
 - **A Merge press** reads both again, waiting up to 30 seconds for a merge
   status GitHub is still computing, and runs the command under the operator's
-  own `gh` login only at `plain` or `auto`. A PR already merged answers ok,
-  since what the press asked for is done. Otherwise it merges nothing, and
+  own `gh` login only at `plain` or `auto`. Otherwise it merges nothing, and
   its result gives the form and reason. GitHub refuses the merge if the head
   moved after the read. Merge does not check the review: the ask is the
   approval, and the commit is the one the agent judged ready or the card
   showed.
+- **What came of it is what GitHub says after the command**, however `gh`
+  ended, in one more read of the PR: merged, when it is; not merged, with
+  `gh`'s error, when `gh` failed; auto-merge on, at `auto`; and otherwise only
+  accepted, as when a merge queue took it, or when that read failed or took
+  over 15 seconds. A `gh` and
+  a read that both failed leave it unknown, which is an error. A PR that was
+  merged before the press is already merged.
+- **A merge that went through is the operator's answer to its ask.** `act`
+  sends it to the agent as Reply sends an answer, in crook's own words with the
+  PR's URL, which say "merged" only when GitHub does: also for a PR already
+  merged, whose merge the agent may not know of. It goes to the agent that
+  asked, by its pid, whatever its card is by then, since a merge can outlast
+  the card; when that agent has gone, there is no one to tell. The result is
+  `ok` only once the agent is told: a send that fails is an error that says the
+  PR merged and the agent was not told, and pressing Merge again tells it,
+  except for a PR in a merge queue, which GitHub refuses to merge twice, where
+  Reply does. A merge that did not go through, or is unknown, tells the agent
+  nothing. crook does not notice a merge made elsewhere, or the later landing
+  of one GitHub only accepted.
 
 ## Harnesses
 

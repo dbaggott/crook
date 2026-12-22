@@ -137,7 +137,7 @@ that turn start, or by dropping it, and when crook's terminal labels say so:
   `<address>:<pid>:w<turn>`, and a digest of its asks. When that request is
   `open`'s, only asks with that digest keep it.
 - **`crook.refused`** holds the id of a turn's card, `<address>:<pid>:w<turn>:turn`,
-  on which crook refused a press other than Merge as stale. When its pid is the
+  on which crook refused a press as stale. When its pid is the
   agent's and its turn is `open`'s request or later, the turn's asks start a
   new request.
 

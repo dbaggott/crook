@@ -11,7 +11,7 @@ import "github.com/dbaggott/crook/core/herdr"
 const HiddenKey = "crook.hidden"
 
 // RefusedKey is the label on an agent's terminal that holds the id of the
-// turn's card that a press other than Merge was last refused on as stale. A
+// turn's card that a press was last refused on as stale. A
 // writer reads it as the operator's word on that turn's request.
 const RefusedKey = "crook.refused"
 

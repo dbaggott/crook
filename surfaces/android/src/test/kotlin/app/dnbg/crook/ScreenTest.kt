@@ -87,6 +87,7 @@ class ScreenTest {
             if (snoozing) machines = machines.map { it.snooze(item, millis) }
         },
         dismiss = { _, unsent -> machines = machines.map { it.copy(unsent = it.unsent - unsent) } },
+        dismissSaid = { _, said -> machines = machines.map { it.copy(said = it.said - said) } },
         refresh = { refreshing() },
         retry = { retries += it },
         wake = { _, id ->
@@ -531,8 +532,7 @@ class ScreenTest {
         screen.onNodeWithText(agentTitle(item.agent)).assertDoesNotExist()
         val merge = item.asks.first { ask -> ask.actions.any { it.id == "merge" } }
         machines = machines.map { it.copy(presses = mapOf(item.id to Press(1, item, merge, merge.actions.first { it.id == "merge" }))) }
-        screen.onNodeWithText("Merge: running…", substring = true).assertIsDisplayed()
-        screen.onNodeWithText("Merge").assertIsNotEnabled()
+        screen.onNodeWithText(agentTitle(item.agent)).assertDoesNotExist()
         shows(Outcome.Done(null), true, "Reply: done")
         screen.onNodeWithText("Merge").assertIsEnabled()
         shows(Outcome.Done("Merged."), true, "Merged.")
@@ -581,6 +581,34 @@ class ScreenTest {
         screen.onAllNodesWithContentDescription("Dismiss")[0].performClick()
         screen.onNodeWithText("Drop the flag, please").assertDoesNotExist()
         assertTrue(presses.isEmpty())
+    }
+
+    @Test
+    fun `what a press said shows at the top once its card has left, until it was in view for 10 seconds or is dismissed`() {
+        val item = show("item-list.json", "turn")
+        val said = Said(1, item.id, "plugins", "Merged into main.")
+        machines = machines.map { it.copy(said = listOf(said)) }
+        screen.onNodeWithText("Merged into main.").assertDoesNotExist()
+        list(another(item, 2))
+        fun top(text: String) = screen.onNodeWithText(text).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+        assertTrue(top("plugins · enoki") < top("Merged into main."))
+        assertTrue(top("Merged into main.") < screen.onNodeWithContentDescription("Dismiss 2").fetchSemanticsNode().boundsInRoot.top)
+        screen.mainClock.advanceTimeBy(9_000)
+        screen.onNodeWithText("Merged into main.").assertIsDisplayed()
+        // Out of view on another tab, its time starts again.
+        icon("Machines")
+        screen.mainClock.advanceTimeBy(20_000)
+        icon("Inbox")
+        screen.mainClock.advanceTimeBy(9_000)
+        screen.onNodeWithText("Merged into main.").assertIsDisplayed()
+        screen.mainClock.advanceTimeBy(2_000)
+        screen.onNodeWithText("Merged into main.").assertDoesNotExist()
+
+        machines = machines.map { it.copy(said = listOf(said.copy(number = 2))) }
+        screen.waitForIdle()
+        settle()
+        screen.onNodeWithContentDescription("Dismiss").performClick()
+        screen.onNodeWithText("Merged into main.").assertDoesNotExist()
     }
 
     @Test

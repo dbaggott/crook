@@ -23,11 +23,14 @@ func (prProvider) Claim(url string) (string, []Action, bool) {
 func (prProvider) Facts(context.Context, string) []Fact { return nil }
 
 // fakeMerger composes compose, or fails with err, and records each merge it
-// is asked to compose or make, answering a press with res.
+// is asked to compose or make, answering a press with res and mergeErr once
+// during, if set, has run.
 type fakeMerger struct {
 	compose  MergeCommand
 	err      error
-	res      ActResult
+	res      MergeResult
+	mergeErr error
+	during   func()
 	composed []string
 	merged   []string
 }
@@ -37,9 +40,12 @@ func (m *fakeMerger) Compose(_ context.Context, url, head string) (MergeCommand,
 	return m.compose, m.err
 }
 
-func (m *fakeMerger) Merge(_ context.Context, url, head string) ActResult {
+func (m *fakeMerger) Merge(_ context.Context, url, head string) (MergeResult, error) {
 	m.merged = append(m.merged, url+"@"+head)
-	return m.res
+	if m.during != nil {
+		m.during()
+	}
+	return m.res, m.mergeErr
 }
 
 const (
@@ -97,8 +103,7 @@ func TestMergeOffered(t *testing.T) {
 // Merge stays on an ask whose pull request has nothing to merge, with the
 // reason as a fact, and pressing it gives the Merger's reason.
 func TestMergeNotReady(t *testing.T) {
-	refused := ActResult{ProtocolVersion: ProtocolVersion, Result: ResultError, Message: "Not merged: head-moved"}
-	m := &fakeMerger{compose: MergeCommand{Form: FormNone, Reason: "head-moved"}, res: refused}
+	m := &fakeMerger{compose: MergeCommand{Form: FormNone, Reason: "head-moved"}, res: MergeResult{Why: "head-moved"}}
 	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: mergeLabel(t, writer, KindMerge, mergePR, head1)}))
 	in := mergeInbox(f, m)
 	a := withFacts(t, in)[0].Asks[0]
@@ -108,8 +113,8 @@ func TestMergeNotReady(t *testing.T) {
 	if got := actionIDs(a.Actions); !reflect.DeepEqual(got, []string{ActMerge}) {
 		t.Errorf("actions = %v, want Merge", got)
 	}
-	if res := in.Act(t.Context(), Press{ItemID: id("t1", "w7", askCardKey), Ask: "m", ActionID: ActMerge}); !reflect.DeepEqual(res, refused) {
-		t.Errorf("result = %+v, want %+v", res, refused)
+	if res := in.Act(t.Context(), Press{ItemID: id("t1", "w7", askCardKey), Ask: "m", ActionID: ActMerge}); res.Result != ResultError || res.Message != "Not merged: head-moved" {
+		t.Errorf("result = %+v, want the Merger's reason", res)
 	}
 }
 
@@ -121,7 +126,7 @@ func TestMergeWithoutHead(t *testing.T) {
 		{Kind: KindMerge, Text: "Merge it", Subject: mergePR, Command: "$(rm -rf ~)", ID: "m"},
 	}})
 	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: label}))
-	m := &fakeMerger{compose: MergeCommand{Form: "plain", Command: "gh pr merge 1", Head: head1}, res: ActResult{Result: ResultOK}}
+	m := &fakeMerger{compose: MergeCommand{Form: "plain", Command: "gh pr merge 1", Head: head1}, res: MergeResult{State: MergeDone}}
 	in := mergeInbox(f, m)
 	a := withFacts(t, in)[0].Asks[0]
 	if got := actionIDs(a.Actions); !reflect.DeepEqual(got, []string{"merge-" + head1}) || a.Command != m.compose.Command {
@@ -232,19 +237,108 @@ func TestMergeEachHead(t *testing.T) {
 	}
 }
 
-func TestMergePress(t *testing.T) {
-	want := ActResult{ProtocolVersion: ProtocolVersion, Result: ResultOK, Message: "Merged."}
-	m := &fakeMerger{res: want}
-	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: mergeLabel(t, writer, KindMerge, mergePR, head1)}))
+// pressMerge presses Merge on the ask m of t1's card in f, and returns the
+// result and what was sent to the agent, if anything.
+func pressMerge(t *testing.T, f *fakeHC, m *fakeMerger) (ActResult, []string) {
+	t.Helper()
+	f.calls = nil
 	res := mergeInbox(f, m).Act(t.Context(), Press{ItemID: id("t1", "w7", askCardKey), Ask: "m", ActionID: ActMerge})
-	if !reflect.DeepEqual(res, want) {
-		t.Errorf("result = %+v, want the Merger's %+v", res, want)
+	var sent []string
+	for _, w := range f.writes() {
+		if !slices.Equal(w[:4], []string{"send", "--json", "--", "t1"}) {
+			t.Errorf("merge wrote %q, want sends to t1 alone", w)
+		}
+		sent = append(sent, w[len(w)-1])
 	}
-	if want := []string{mergePR + "@" + head1}; !reflect.DeepEqual(m.merged, want) {
-		t.Errorf("merged %q, want %q", m.merged, want)
+	return res, sent
+}
+
+// A merge that went through is the operator's answer to its ask, in words that
+// say merged only when GitHub does; any other merge tells the agent nothing.
+func TestMergePress(t *testing.T) {
+	cases := []struct {
+		name string
+		m    fakeMerger
+		want ActResult
+		sent []string
+	}{
+		{"merged", fakeMerger{res: MergeResult{State: MergeDone, Base: "develop"}}, ActResult{Result: ResultOK, Message: "Merged into develop."},
+			[]string{"I merged " + mergePR + "."}},
+		{"already merged", fakeMerger{res: MergeResult{State: MergeAlready, Base: "main"}}, ActResult{Result: ResultOK, Message: "Already merged."},
+			[]string{mergePR + " is already merged."}},
+		{"auto-merge on", fakeMerger{res: MergeResult{State: MergeAuto, Base: "main"}},
+			ActResult{Result: ResultOK, Message: "Auto-merge is on: GitHub merges the PR once its required checks pass."},
+			[]string{"I turned on auto-merge for " + mergePR + ". It is not merged yet: GitHub merges it once its required checks pass."}},
+		{"accepted", fakeMerger{res: MergeResult{State: MergeAccepted, Base: "main"}},
+			ActResult{Result: ResultOK, Message: "GitHub accepted the merge into main, but crook has not seen it merged yet."},
+			[]string{"I asked GitHub to merge " + mergePR + ". GitHub accepted, but it may not be merged yet, as when it waits in a merge queue."}},
+		{"not merged", fakeMerger{res: MergeResult{State: MergeNone, Why: "dirty"}}, ActResult{Result: ResultError, Message: "Not merged: dirty"}, nil},
+		{"unknown", fakeMerger{mergeErr: errors.New("boom")}, ActResult{Result: ResultError, Message: "could not confirm the merge: boom"}, nil},
 	}
-	if w := f.writes(); len(w) != 0 {
-		t.Errorf("merge wrote %q to Herdr", w)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: mergeLabel(t, writer, KindMerge, mergePR, head1)}))
+			c.want.ProtocolVersion = ProtocolVersion
+			res, sent := pressMerge(t, f, &c.m)
+			if !reflect.DeepEqual(res, c.want) || !slices.Equal(sent, c.sent) {
+				t.Errorf("result = %+v, sent %q, want %+v and %q", res, sent, c.want, c.sent)
+			}
+			if want := []string{mergePR + "@" + head1}; !reflect.DeepEqual(c.m.merged, want) {
+				t.Errorf("merged %q, want %q", c.m.merged, want)
+			}
+		})
+	}
+}
+
+// On a card with several asks, what the agent is told quotes the merge ask.
+func TestMergeQuotesItsAsk(t *testing.T) {
+	label := labelJSON(t, Label{Version: LabelVersion, Writer: writer, Pid: agentPid, Turn: 7, Ended: true, Asks: []LabelAsk{
+		{Kind: KindQuestion, Text: "Which colour?", ID: "q"},
+		{Kind: KindMerge, Text: "Merge it", Subject: mergePR, Head: head1, ID: "m"},
+	}})
+	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: label}))
+	res, sent := pressMerge(t, f, &fakeMerger{res: MergeResult{State: MergeDone, Base: "main"}})
+	if res.Result != ResultOK || len(sent) != 1 || !strings.HasSuffix(sent[0], "\n\nYou asked:\n> Merge it\n\nThe operator's answer:\nI merged "+mergePR+".") || strings.Contains(sent[0], "colour") {
+		t.Errorf("result = %+v, sent %q, want the merge ask alone quoted", res, sent)
+	}
+}
+
+// Who is told is the agent that asked, whatever its card is once the merge is
+// done, and no one when it has gone.
+func TestMergeTellsTheAgentThatAsked(t *testing.T) {
+	cases := []struct {
+		name   string
+		during func(f *fakeHC)
+		told   bool
+	}{
+		{"its card replaced", func(f *fakeHC) { f.terms["t1"].Labels[LabelKey] = labelJSON(t, twoAsks(8)) }, true},
+		{"its card gone, working", func(f *fakeHC) { f.terms["t1"].Status.State = StateWorking }, true},
+		{"another agent in the terminal", func(f *fakeHC) { f.terms["t1"].Foreground.Pid = agentPid + 1 }, false},
+		{"the terminal gone", func(f *fakeHC) { delete(f.terms, "t1") }, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: mergeLabel(t, writer, KindMerge, mergePR, head1)}))
+			res, sent := pressMerge(t, f, &fakeMerger{res: MergeResult{State: MergeDone, Base: "main"}, during: func() { c.during(f) }})
+			if res.Result != ResultOK || (len(sent) == 1) != c.told {
+				t.Errorf("result = %+v, sent %q, want ok and told %v", res, sent, c.told)
+			}
+		})
+	}
+}
+
+// A merge whose agent could not be told is an error that says both, and
+// another press tells it.
+func TestMergeNotTold(t *testing.T) {
+	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: mergeLabel(t, writer, KindMerge, mergePR, head1)}))
+	res, sent := pressMerge(t, f, &fakeMerger{res: MergeResult{State: MergeDone, Base: "main"}, during: func() { f.fail["t1"] = true }})
+	if res.Result != ResultError || !strings.HasPrefix(res.Message, "Merged into main, but the agent could not be told: ") || len(sent) != 0 {
+		t.Errorf("result = %+v, sent %q, want an error saying it merged", res, sent)
+	}
+	delete(f.fail, "t1")
+	res, sent = pressMerge(t, f, &fakeMerger{res: MergeResult{State: MergeAlready, Base: "main"}})
+	if res.Result != ResultOK || res.Message != "Already merged." || len(sent) != 1 {
+		t.Errorf("pressed again: result = %+v, sent %q, want ok and one message", res, sent)
 	}
 }
 

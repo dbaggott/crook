@@ -46,20 +46,31 @@ func (s prState) with(f func(*prState)) prState { f(&s); return s }
 
 // mergeGH answers `gh api` with repo, each `gh pr view` with the next of prs
 // (the last one again once they run out), and `gh pr merge` with mergeErr,
-// recording every argv.
+// recording every argv. A `gh pr view` after a merge fails with afterErr when
+// it is set.
 type mergeGH struct {
 	repo     string
 	prs      []prState
 	mergeErr error
-	calls    [][]string
+	afterErr error
+	// stall has that read answer only when its context ends.
+	stall bool
+	calls [][]string
 }
 
-func (g *mergeGH) Run(_ context.Context, args ...string) ([]byte, error) {
+func (g *mergeGH) Run(ctx context.Context, args ...string) ([]byte, error) {
 	g.calls = append(g.calls, args)
 	switch {
 	case args[0] == "api":
 		return []byte(g.repo), nil
 	case args[0] == "pr" && args[1] == "view":
+		if g.stall && len(g.merges()) > 0 {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		if g.afterErr != nil && len(g.merges()) > 0 {
+			return nil, g.afterErr
+		}
 		s := g.prs[0]
 		if len(g.prs) > 1 {
 			g.prs = g.prs[1:]
@@ -199,75 +210,103 @@ func TestComposeRefusesBadInput(t *testing.T) {
 	}
 }
 
+// merged is s once merged.
+func merged(s prState) prState { s.State = "MERGED"; return s }
+
+// A press runs `gh pr merge` at plain or auto alone, once, and what GitHub
+// says of the PR after it, more than how gh ended, is what came of it.
 func TestMergePress(t *testing.T) {
+	noAuto := strings.Replace(repoJSON, `"allow_auto_merge":true`, `"allow_auto_merge":false`, 1)
+	plain, auto := strings.Fields(plainCmd)[1:], strings.Fields(autoCmd)[1:]
+	develop := pr("CLEAN").with(func(s *prState) { s.BaseRefName = "develop" })
+	boom, unread := errors.New("boom"), errors.New("no network")
+	none := func(why string) inbox.MergeResult { return inbox.MergeResult{State: inbox.MergeNone, Why: why} }
+	is := func(state inbox.MergeState, base string) inbox.MergeResult {
+		return inbox.MergeResult{State: state, Base: base}
+	}
 	cases := []struct {
-		name     string
-		pr       prState
+		name string
+		repo string
+		// prs are the PR as each read finds it.
+		prs      []prState
+		mergeErr error
+		// readErr fails the read after the merge.
+		readErr  error
 		wantArgs []string
-		wantMsg  string
+		want     inbox.MergeResult
+		// wantErr has the press fail with each of these.
+		wantErr []error
 	}{
-		{"plain", pr("CLEAN"), strings.Fields(plainCmd)[1:], "Merged into main."},
-		{"into a branch other than the default", pr("CLEAN").with(func(s *prState) { s.BaseRefName = "develop" }), strings.Fields(plainCmd)[1:], "Merged into develop."},
-		{"auto", pr("BLOCKED"), strings.Fields(autoCmd)[1:], "Auto-merge is on: GitHub merges the PR once its required checks pass."},
-		{"after checks", pr("BLOCKED"), nil, "Not merged (form after-checks, reason none)."},
-		{"not mergeable", pr("DIRTY"), nil, "Not merged (form none, reason dirty)."},
-		{"head moved", pr("CLEAN").with(func(s *prState) { s.HeadRefOid = otherSHA }), nil, "Not merged (form none, reason head-moved)."},
-		{"closed", pr("UNKNOWN").with(func(s *prState) { s.State = "CLOSED" }), nil, "Not merged (form none, reason closed)."},
+		{name: "merged", prs: []prState{pr("CLEAN"), merged(pr("CLEAN"))}, wantArgs: plain, want: is(inbox.MergeDone, "main")},
+		{name: "merged into a branch other than the default", prs: []prState{develop, merged(develop)}, wantArgs: plain, want: is(inbox.MergeDone, "develop")},
+		{name: "merged into the base of the last read", prs: []prState{pr("CLEAN"), merged(develop)}, wantArgs: plain, want: is(inbox.MergeDone, "develop")},
+		{name: "merged, though gh failed", prs: []prState{pr("CLEAN"), merged(pr("CLEAN"))}, mergeErr: boom, wantArgs: plain, want: is(inbox.MergeDone, "main")},
+		{name: "refused by GitHub", prs: []prState{pr("CLEAN")}, mergeErr: boom, wantArgs: plain, want: none("GitHub refused the merge: boom")},
+		{name: "failed, and unreadable after", prs: []prState{pr("CLEAN")}, mergeErr: boom, readErr: unread, wantArgs: plain, wantErr: []error{boom, unread}},
+		{name: "accepted", prs: []prState{pr("CLEAN")}, wantArgs: plain, want: is(inbox.MergeAccepted, "main")},
+		{name: "accepted, and unreadable after", prs: []prState{pr("CLEAN")}, readErr: unread, wantArgs: plain, want: is(inbox.MergeAccepted, "main")},
+		{name: "auto", prs: []prState{pr("BLOCKED")}, wantArgs: auto, want: is(inbox.MergeAuto, "main")},
+		{name: "auto, and unreadable after", prs: []prState{pr("BLOCKED")}, readErr: unread, wantArgs: auto, want: is(inbox.MergeAuto, "main")},
+		{name: "auto, merged at once", prs: []prState{pr("BLOCKED"), merged(pr("CLEAN"))}, wantArgs: auto, want: is(inbox.MergeDone, "main")},
+		{name: "auto, refused", prs: []prState{pr("BLOCKED")}, mergeErr: boom, wantArgs: auto, want: none("GitHub refused the merge: boom")},
+		{name: "already merged", prs: []prState{merged(pr("UNKNOWN"))}, want: is(inbox.MergeAlready, "main")},
+		{name: "after checks", repo: noAuto, prs: []prState{pr("BLOCKED")}, want: none("form after-checks, reason none")},
+		{name: "not mergeable", prs: []prState{pr("DIRTY")}, want: none("form none, reason dirty")},
+		{name: "head moved", prs: []prState{pr("CLEAN").with(func(s *prState) { s.HeadRefOid = otherSHA })}, want: none("form none, reason head-moved")},
+		{name: "closed", prs: []prState{pr("UNKNOWN").with(func(s *prState) { s.State = "CLOSED" })}, want: none("form none, reason closed")},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			g := gh(c.pr)
-			if c.name == "after checks" {
-				g.repo = strings.Replace(repoJSON, `"allow_auto_merge":true`, `"allow_auto_merge":false`, 1)
+			g := gh(c.prs...)
+			if c.repo != "" {
+				g.repo = c.repo
 			}
-			res := Merger{Runner: g}.Merge(t.Context(), mergeURL, head)
-			wantResult := inbox.ResultOK
-			if c.wantArgs == nil {
-				wantResult = inbox.ResultError
+			g.mergeErr, g.afterErr = c.mergeErr, c.readErr
+			got, err := Merger{Runner: g}.Merge(t.Context(), mergeURL, head)
+			if got != c.want || (err != nil) != (c.wantErr != nil) {
+				t.Errorf("Merge = %+v, %v, want %+v, %v", got, err, c.want, c.wantErr)
 			}
-			if res.Result != wantResult || res.Message != c.wantMsg {
-				t.Errorf("result = %+v, want %s saying %q", res, wantResult, c.wantMsg)
-			}
-			if n := len(g.views()); n != 1 {
-				t.Errorf("PR reads = %d, want 1", n)
+			for _, want := range c.wantErr {
+				if !errors.Is(err, want) {
+					t.Errorf("err = %v, want one with %v", err, want)
+				}
 			}
 			var want [][]string
+			reads := 1
 			if c.wantArgs != nil {
 				want = [][]string{c.wantArgs}
+				reads = 2
 			}
 			if got := g.merges(); !reflect.DeepEqual(got, want) {
 				t.Errorf("merges = %q, want %q", got, want)
+			}
+			if n := len(g.views()); n != reads {
+				t.Errorf("PR reads = %d, want %d", n, reads)
 			}
 		})
 	}
 }
 
-// A press on a PR already merged, as one is once auto-merge has run, finds
-// the press's goal met: it answers ok after one PR read and merges nothing.
-func TestMergePressAlreadyMerged(t *testing.T) {
-	g := gh(pr("UNKNOWN").with(func(s *prState) { s.State = "MERGED" }))
-	res := Merger{Runner: g}.Merge(t.Context(), mergeURL, head)
-	if res.Result != inbox.ResultOK || res.Message != "Already merged." || len(g.views()) != 1 || len(g.merges()) != 0 {
-		t.Errorf("result = %+v, PR reads %d, merges %q", res, len(g.views()), g.merges())
-	}
-}
-
-// GitHub refusing the merge, as it does when the head moved after the read,
-// is the press's error.
-func TestMergeRefusedByGitHub(t *testing.T) {
+// A read after the merge that stalls ends while the press still has time.
+func TestMergeReadBackStalls(t *testing.T) {
+	old := readBack
+	readBack = 10 * time.Millisecond
+	t.Cleanup(func() { readBack = old })
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
 	g := gh(pr("CLEAN"))
-	g.mergeErr = errors.New("gh pr merge: exit status 1: Head branch was modified")
-	res := Merger{Runner: g}.Merge(t.Context(), mergeURL, head)
-	if res.Result != inbox.ResultError || !strings.Contains(res.Message, "GitHub refused the merge") || !strings.Contains(res.Message, "Head branch was modified") {
-		t.Errorf("result = %+v", res)
+	g.stall = true
+	res, err := Merger{Runner: g}.Merge(ctx, mergeURL, head)
+	if err != nil || res.State != inbox.MergeAccepted || ctx.Err() != nil {
+		t.Errorf("result = %+v, %v, press's context %v, want accepted with time left", res, err, ctx.Err())
 	}
 }
 
 // A press without a head merges nothing and reads nothing.
 func TestMergeNeedsHead(t *testing.T) {
 	g := gh(pr("CLEAN"))
-	if res := (Merger{Runner: g}).Merge(t.Context(), mergeURL, ""); res.Result != inbox.ResultError || len(g.calls) != 0 {
-		t.Errorf("result = %+v, calls %q", res, g.calls)
+	if res, err := (Merger{Runner: g}).Merge(t.Context(), mergeURL, ""); err != nil || res.State != inbox.MergeNone || len(g.calls) != 0 {
+		t.Errorf("result = %+v, %v, calls %q", res, err, g.calls)
 	}
 }
 
@@ -278,14 +317,13 @@ func settleFast(t *testing.T, window time.Duration) {
 	t.Cleanup(func() { settle, settlePoll = oldSettle, oldPoll })
 }
 
-// A press reads an indeterminate status again until it settles, and names the
-// base of the last read; a listing reads it once.
+// A press reads an indeterminate status again until it settles; a listing reads
+// it once.
 func TestMergeSettlesIndeterminate(t *testing.T) {
 	settleFast(t, time.Minute)
-	retargeted := pr("CLEAN").with(func(s *prState) { s.BaseRefName = "develop" })
-	g := gh(pr("UNKNOWN"), pr("UNKNOWN"), retargeted)
-	if res := (Merger{Runner: g}).Merge(t.Context(), mergeURL, head); res.Result != inbox.ResultOK || res.Message != "Merged into develop." || len(g.merges()) != 1 {
-		t.Errorf("result = %+v, merges %q", res, g.merges())
+	g := gh(pr("UNKNOWN"), pr("UNKNOWN"), pr("CLEAN"), merged(pr("CLEAN")))
+	if res, err := (Merger{Runner: g}).Merge(t.Context(), mergeURL, head); err != nil || res.State != inbox.MergeDone || len(g.merges()) != 1 {
+		t.Errorf("result = %+v, %v, merges %q", res, err, g.merges())
 	}
 
 	g = gh(pr("UNKNOWN"), pr("CLEAN"))
@@ -298,8 +336,8 @@ func TestMergeSettlesIndeterminate(t *testing.T) {
 func TestMergeIndeterminateGivesUp(t *testing.T) {
 	settleFast(t, 20*time.Millisecond)
 	g := gh(pr("UNKNOWN"))
-	res := Merger{Runner: g}.Merge(t.Context(), mergeURL, head)
-	if res.Result != inbox.ResultError || !strings.Contains(res.Message, "reason indeterminate") || len(g.merges()) != 0 {
-		t.Errorf("result = %+v, merges %q", res, g.merges())
+	res, err := Merger{Runner: g}.Merge(t.Context(), mergeURL, head)
+	if err != nil || res.State != inbox.MergeNone || !strings.Contains(res.Why, "reason indeterminate") || len(g.merges()) != 0 {
+		t.Errorf("result = %+v, %v, merges %q", res, err, g.merges())
 	}
 }

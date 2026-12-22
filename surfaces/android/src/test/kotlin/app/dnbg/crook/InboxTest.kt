@@ -351,7 +351,7 @@ class InboxTest {
     }
 
     @Test
-    fun `a press takes its card off from the touch until it comes to nothing or a list that reflects it still has the card, and Merge leaves it`() {
+    fun `a press takes its card off from the touch until it comes to nothing or a list that reflects it still has the card`() {
         val list = Examples.list("item-list.json")
         val item = list.item("turn")
         val ask = list.ask("90aecfa2")
@@ -367,13 +367,30 @@ class InboxTest {
         assertFalse(shownAfter(null, "reply", Outcome.Done(null)))
         assertFalse(shownAfter(null, "dismiss", Outcome.Done(null)))
         assertTrue("a list that reflects it still has it", shownAfter(null, "reply", Outcome.Done(null), settled = true))
-        assertTrue(shownAfter(ask, "merge", null))
-        assertTrue(shownAfter(ask, "merge", Outcome.Done("Merged.")))
-        val unnamed = ask.copy(actions = listOf(Action("merge-3f1c2a9", "Merge", "effect")))
-        assertTrue(shownAfter(unnamed, "merge-3f1c2a9", Outcome.Done("Merged.")))
+        assertFalse(shownAfter(ask, "merge", null))
+        assertFalse(shownAfter(ask, "merge", Outcome.Done("Merged into main.")))
+        assertTrue(shownAfter(ask, "merge", Outcome.Failed("Not merged: dirty")))
         assertTrue(shownAfter(null, "reply", Outcome.Stale))
         assertTrue(shownAfter(null, "reply", Outcome.Failed("x")))
         assertTrue(shownAfter(null, "reply", Outcome.Lost("timeout")))
+    }
+
+    @Test
+    fun `a merge that went through says so, keeps text typed for another ask, and one that failed brings its card back with the reason`() {
+        val list = Examples.list("item-list.json")
+        val item = list.item("turn")
+        val merge = list.ask("90aecfa2")
+        val press = Press(1, item, merge, merge.actions.first { it.id == "merge" })
+        val started = Machine("enoki", list, 1, Link.Reachable).fill(item, item.action("reply"), answers).start(press)
+        val merged = started.end(press, Outcome.Done("Merged into main."))
+        assertEquals(listOf(Said(1, item.id, agentTitle(item.agent), "Merged into main.")), merged.said)
+        assertEquals(listOf(given()), merged.read(list.copy(items = list.items - item), 2, setOf(1)).left.map { it.answers })
+        assertEquals("the next press on the card", emptyList<Said>(), merged.start(press.copy(number = 2)).said)
+        val failed = started.end(press, Outcome.Failed("Not merged: dirty"))
+        assertTrue(item in failed.shown(2))
+        assertEquals(emptyList<Said>(), failed.said)
+        assertEquals(listOf(null, "Not merged: dirty"), failed.unsent.map { it.reason })
+        assertEquals("no message", emptyList<Said>(), started.end(press, Outcome.Done(null)).said)
     }
 
     @Test
@@ -525,8 +542,8 @@ class InboxTest {
         inbox.fill("enoki", item, item.action("reply"), answers)
         val merge = item.asks.first { it.key == "90aecfa2" }
         inbox.press("enoki", item, merge, merge.actions.first { it.id == "merge" })
-        assertEquals(listOf("Drop it"), inbox.machines.value.card("turn").drafts.flatMap { it.answers }.map { it.text })
-        inbox.until { it.card("turn").enabled }
+        assertEquals(listOf("Drop it"), inbox.machines.value.single().drafts(item.id).flatMap { it.answers }.map { it.text })
+        inbox.until { it.cardOrNull("turn")?.enabled == true }
         inbox.press("enoki", item, null, item.action("reply"), Input(answers = answers))
         assertTrue(inbox.machines.value.single().unsent.isEmpty())
     }

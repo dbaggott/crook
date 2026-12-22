@@ -258,18 +258,17 @@ func (s *Server) readAgain(which func(inbox.SubjectRef) bool) {
 	wake(s.read)
 }
 
-// readMergeAgain has every card about a pull request that card itemID asks to
-// merge read again.
-func (s *Server) readMergeAgain(itemID string) {
+// merges returns the URLs of the pull requests that card itemID asks to merge.
+func (s *Server) merges(itemID string) map[string]bool {
 	urls := map[string]bool{}
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	for ref := range s.subjects {
 		if ref.ItemID == itemID && ref.Merge {
 			urls[ref.URL] = true
 		}
 	}
-	s.mu.Unlock()
-	s.readAgain(func(ref inbox.SubjectRef) bool { return urls[ref.URL] })
+	return urls
 }
 
 // list takes items as the cards, and has what is new about them read. What was
@@ -536,12 +535,14 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request) {
 	// A phone that loses signal must not stop a press halfway.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), pressTimeout)
 	defer cancel()
+	// Read before the press, which can take the card off the list.
+	merges := s.merges(p.ItemID)
 	start := s.now()
 	res := s.inbox.Act(ctx, p)
 	// Without what the operator typed, which is theirs.
 	s.log.Info("press", "card", p.ItemID, "action", p.ActionID, "ask", p.Ask, "result", res.Result, "message", res.Message, "took", s.now().Sub(start))
 	if p.Merges() {
-		s.readMergeAgain(p.ItemID)
+		s.readAgain(func(ref inbox.SubjectRef) bool { return merges[ref.URL] })
 	}
 	status := http.StatusOK
 	if res.Result == inbox.ResultError {

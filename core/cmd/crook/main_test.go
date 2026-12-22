@@ -61,10 +61,12 @@ func (s *stubHC) Run(_ context.Context, args ...string) ([]byte, error) {
 
 // stubGH answers `gh api` with repo and every other gh call with out, or
 // fails when the answer is empty. A `gh pr merge` answers {}. With hang set,
-// `gh api` answers only when its context ends.
+// `gh api` answers only when its context ends. Once a merge ran, a PR it
+// answers is merged.
 type stubGH struct {
 	out, repo string
 	hang      bool
+	merged    bool
 	calls     [][]string
 }
 
@@ -78,7 +80,10 @@ func (s *stubGH) Run(ctx context.Context, args ...string) ([]byte, error) {
 	case args[0] == "api":
 		answer = s.repo
 	case len(args) > 1 && args[0] == "pr" && args[1] == "merge":
+		s.merged = true
 		answer = "{}"
+	case s.merged:
+		answer = strings.Replace(answer, `"state":"OPEN"`, `"state":"MERGED"`, 1)
 	}
 	if answer == "" {
 		return nil, errors.New("gh pr: exit status 1: could not resolve host: api.github.com")
@@ -467,7 +472,7 @@ func TestLsComposeOutOfTime(t *testing.T) {
 }
 
 // A Merge press runs `gh pr merge` pinned to the ask's head when the merge
-// works now, and runs no merge when the head moved.
+// works now and tells the agent, and does neither when the head moved.
 func TestActMerge(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -476,10 +481,12 @@ func TestActMerge(t *testing.T) {
 		result string
 		has    string
 		merge  [][]string
+		sent   []string
 	}{
 		{"plain", mergeHead, 0, inbox.ResultOK, "Merged into main.",
-			[][]string{{"pr", "merge", "5", "--repo", "o/r", "--squash", "--match-head-commit", mergeHead}}},
-		{"head moved", "2222222222222222222222222222222222222222", 1, inbox.ResultError, "reason head-moved", nil},
+			[][]string{{"pr", "merge", "5", "--repo", "o/r", "--squash", "--match-head-commit", mergeHead}},
+			[]string{"I merged https://github.com/o/r/pull/5."}},
+		{"head moved", "2222222222222222222222222222222222222222", 1, inbox.ResultError, "reason head-moved", nil, nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -499,10 +506,14 @@ func TestActMerge(t *testing.T) {
 			if !reflect.DeepEqual(merges, c.merge) {
 				t.Errorf("merges = %q, want %q", merges, c.merge)
 			}
+			var sent []string
 			for _, call := range hc.calls {
-				if call[0] == "label" || call[0] == "send" {
-					t.Errorf("merge wrote %q to Herdr", call)
+				if call[0] == "send" {
+					sent = append(sent, call[len(call)-1])
 				}
+			}
+			if !slices.Equal(sent, c.sent) {
+				t.Errorf("sent %q, want %q", sent, c.sent)
 			}
 		})
 	}

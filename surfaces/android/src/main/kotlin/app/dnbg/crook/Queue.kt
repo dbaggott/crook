@@ -116,7 +116,7 @@ fun arrange(slots: List<Slot>, shown: List<Card>, away: List<Card>, taken: Set<K
 }
 
 /** Whether [card] is back after a press of the operator's that took it off the list: it is to be seen again. */
-fun cameBack(card: Card): Boolean = card.press?.let { it.outcome != null && !isMerge(it.action) } == true
+fun cameBack(card: Card): Boolean = card.press?.let { it.outcome != null } == true
 
 /** A card a snooze keeps out of the queue, and when the snooze, named by [snooze], ends. */
 data class Snoozed(val card: Card, val snooze: String, val until: Long)
