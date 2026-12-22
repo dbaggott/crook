@@ -628,7 +628,7 @@ func (s *Server) handshakeFailed(w http.ResponseWriter, step string, err error) 
 	case err == nil:
 		return false
 	case errors.Is(err, peer.ErrNoInvite), errors.Is(err, peer.ErrExpired), errors.Is(err, peer.ErrWrongSecret),
-		errors.Is(err, peer.ErrTaken), errors.Is(err, peer.ErrSignature):
+		errors.Is(err, peer.ErrTaken), errors.Is(err, peer.ErrSignature), errors.Is(err, peer.ErrRemoved):
 		s.log.Info("refused a peer's "+step, "error", err)
 		fail(w, http.StatusForbidden, err)
 	case errors.Is(err, peer.ErrInvalid):

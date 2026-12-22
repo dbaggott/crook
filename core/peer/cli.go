@@ -211,10 +211,10 @@ func Join(ctx context.Context, j Joiner, token Token, base string) (Peer, error)
 		return Peer{}, err
 	}
 	var ok inbox.ActResult
-	unanswered, err := j.post(ctx, base+ConfirmPath, inbox.PeerConfirmRequest{Secret: token.Secret, ID: j.Self.ID, Signature: sig}, &ok)
+	maybeTaken, err := j.post(ctx, base+ConfirmPath, inbox.PeerConfirmRequest{Secret: token.Secret, ID: j.Self.ID, Signature: sig}, &ok)
 	if err != nil {
 		err = fmt.Errorf("%s did not take the confirm: %w", token.Address, err)
-		if unanswered {
+		if maybeTaken {
 			err = oneSided(err, j.Self.ID)
 		}
 		return Peer{}, err
@@ -234,9 +234,9 @@ func oneSided(err error, self string) error {
 
 // post sends body to url and decodes the server's ok answer into answer,
 // trying again with growing pauses for j.Retry.For while it gets no answer,
-// or one that is not the server's own. It reports whether any try went
-// unanswered, so that the server may have taken it.
-func (j Joiner) post(ctx context.Context, url string, body, answer any) (unanswered bool, err error) {
+// or one that is not the server's own. It reports whether a try that failed
+// may still have been taken by the server.
+func (j Joiner) post(ctx context.Context, url string, body, answer any) (maybeTaken bool, err error) {
 	data, err := json.Marshal(body)
 	if err != nil {
 		return false, err
@@ -246,15 +246,15 @@ func (j Joiner) post(ctx context.Context, url string, body, answer any) (unanswe
 	for {
 		retry, err := j.try(ctx, url, data, answer)
 		if err == nil || !retry {
-			return unanswered, err
+			return maybeTaken, err
 		}
-		unanswered = true
+		maybeTaken = true
 		if time.Now().Add(pause).After(deadline) {
-			return unanswered, err
+			return maybeTaken, err
 		}
 		select {
 		case <-ctx.Done():
-			return unanswered, ctx.Err()
+			return maybeTaken, ctx.Err()
 		case <-time.After(pause):
 		}
 		pause *= 2

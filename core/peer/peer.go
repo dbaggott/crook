@@ -69,6 +69,7 @@ var (
 	ErrWrongSecret = errors.New("the invite's secret does not match this machine's open invite")
 	ErrTaken       = errors.New("the invite was taken by another machine; run crook peer invite again")
 	ErrSignature   = errors.New("the confirm's signature does not match the machine that introduced itself")
+	ErrRemoved     = errors.New("this invite's machine was kept and then removed here; run crook peer invite again")
 	// ErrInvalid is an introduction whose machine can't be kept. It leaves
 	// the invite as it was.
 	ErrInvalid = errors.New("the introduction can't be kept")
@@ -98,7 +99,19 @@ func (s *Store) List() ([]Peer, error) {
 
 // Get returns the peer with this id, and whether there is one.
 func (s *Store) Get(id string) (Peer, bool, error) {
-	peers, err := s.List()
+	var p Peer
+	var found bool
+	err := s.locked(func() error {
+		var err error
+		p, found, err = s.get(id)
+		return err
+	})
+	return p, found, err
+}
+
+// get is Get. The caller holds the lock.
+func (s *Store) get(id string) (Peer, bool, error) {
+	peers, err := s.read()
 	if err != nil {
 		return Peer{}, false, err
 	}
@@ -150,7 +163,8 @@ func (s *Store) Invite(self inbox.PeerIdentity, now time.Time) (string, error) {
 // Introduce binds the open invite to from, when secret is its own, it has not
 // expired, and it is bound to no other machine, and returns the address the
 // invite gave this machine. It keeps nothing as a peer: Confirm does. From
-// the machine it is bound to, it answers again.
+// the machine it is bound to, it answers again, taking a new address until
+// the confirm.
 func (s *Store) Introduce(secret string, from inbox.PeerIdentity, now time.Time) (string, error) {
 	if err := Check(from); err != nil {
 		return "", fmt.Errorf("%w: %w", ErrInvalid, err)
@@ -161,7 +175,7 @@ func (s *Store) Introduce(secret string, from inbox.PeerIdentity, now time.Time)
 			return false, ErrTaken
 		}
 		address = inv.Address
-		if inv.Bound != nil {
+		if inv.Committed || (inv.Bound != nil && inv.Bound.Address == from.Address) {
 			return false, nil
 		}
 		inv.Bound = &from
@@ -173,7 +187,8 @@ func (s *Store) Introduce(secret string, from inbox.PeerIdentity, now time.Time)
 // Confirm keeps the machine the open invite is bound to as a peer, at now,
 // when secret is the invite's, id is that machine's, and signature is its
 // key's over ConfirmMessage(self, id, secret), self being this machine's id.
-// After the commit it answers again and changes nothing.
+// After the commit it answers again and changes nothing, unless the machine
+// was removed here since, which it refuses: the invite completed once.
 func (s *Store) Confirm(secret, id string, signature []byte, self string, now time.Time) error {
 	return s.withInvite(secret, now, func(inv *openInvite) (bool, error) {
 		if inv.Bound == nil || inv.Bound.ID != id {
@@ -183,6 +198,9 @@ func (s *Store) Confirm(secret, id string, signature []byte, self string, now ti
 			return false, ErrSignature
 		}
 		if inv.Committed {
+			if _, kept, err := s.get(id); err != nil || !kept {
+				return false, errors.Join(err, ErrRemoved)
+			}
 			return false, nil
 		}
 		if err := s.add(Peer{PeerIdentity: *inv.Bound, AddedAt: now}); err != nil {

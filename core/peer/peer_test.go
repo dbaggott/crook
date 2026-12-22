@@ -179,6 +179,42 @@ func TestTheHandshakeKeepsAMachineOnlyOnceItConfirms(t *testing.T) {
 	if p, _, _ := s.Get(enoki.ID); !p.AddedAt.Equal(noon.Add(time.Minute)) {
 		t.Errorf("a repeated confirm changed the peer: %+v", p)
 	}
+	// Removed here after the commit, it is not kept again by a repeat.
+	if _, err := s.Remove(enoki.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Confirm(token.Secret, enoki.ID, sig, token.ID, noon); !errors.Is(err, ErrRemoved) {
+		t.Errorf("a repeated confirm after the peer was removed: %v", err)
+	}
+	if got := ids(t, s); len(got) != 0 {
+		t.Errorf("kept %v", got)
+	}
+}
+
+func TestARepeatedIntroduceTakesANewAddressUntilTheConfirm(t *testing.T) {
+	enoki, signer := signing(t, "wrong.host")
+	s := newStore(t)
+	token := invite(t, s, noon)
+	if _, err := s.Introduce(token.Secret, enoki, noon); err != nil {
+		t.Fatal(err)
+	}
+	enoki.Address = "enoki.example.ts.net"
+	if _, err := s.Introduce(token.Secret, enoki, noon); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Confirm(token.Secret, enoki.ID, sign(t, signer, token.ID, enoki.ID, token.Secret), token.ID, noon); err != nil {
+		t.Fatal(err)
+	}
+	if p, _, _ := s.Get(enoki.ID); p.Address != "enoki.example.ts.net" {
+		t.Errorf("kept the address %q", p.Address)
+	}
+	enoki.Address = "later.host"
+	if _, err := s.Introduce(token.Secret, enoki, noon); err != nil {
+		t.Fatal(err)
+	}
+	if p, _, _ := s.Get(enoki.ID); p.Address != "enoki.example.ts.net" {
+		t.Errorf("an introduce after the commit changed the peer's address to %q", p.Address)
+	}
 }
 
 func TestAnInviteRefusesOnceExpiredOrReplaced(t *testing.T) {
