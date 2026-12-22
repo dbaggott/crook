@@ -19,4 +19,4 @@ Both colours are in the palette.
 **Your move:** which do you prefer, red or blue?
 ```
 
-Give one action on the line itself, or several as a list beneath it, one item each. Say each so that it can be acted on without the rest of the message, with the full URL of any pull request it is about, and put a command the operator should run in a fenced block beneath its action. The closing line itself is never in a code block, and nothing follows it but its list or command.
+Give one action on the line itself, or several as a list beneath it, one item each: two pull requests to merge are two items. Say each so that it can be acted on without the rest of the message, with the full URL of any pull request it is about, and put a command the operator should run in a fenced block beneath its action. The closing line itself is never in a code block, and nothing follows it but its list or command.

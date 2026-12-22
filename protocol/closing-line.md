@@ -39,7 +39,8 @@ the same three. The other delimiter inside it is text.
 - **A lead with nothing after it**, on its line or beneath it, declares
   neither that something is owed nor that nothing is. The writer writes no
   label, so the turn stays as its start left it.
-- **Otherwise it is one action or several**, each one ask. The actions start on
+- **Otherwise it is one action or several**, each one ask, but for one that
+  asks for several merges ("Several merges in one action"). The actions start on
   the lead's own line, or, when that ends at the lead, on the next line that is
   not blank.
   - **A list**, when the actions start on a list item: `-`, `*`, `+`, or a
@@ -99,11 +100,20 @@ the same three. The other delimiter inside it is text.
   pull request. An ask needs none: [`contract.md`](contract.md) says what Merge
   does without one.
 
+**Several merges in one action** are one ask for each pull request, all with
+the action's `text` and `command`, and each with the `kind`, `subject`, `head`
+and `method` of its own merge. They are the pull requests that the `gh pr merge`
+calls name, in order, and then, when the text asks in words to merge several,
+those of them that no call names. Calls that leave open which pull request they
+merge are one ask with no subject at most. A commit the text names, for a pull
+request whose call names none, makes that ask a `check`, since it may be
+another's, and so does a commit or method of a call that could be for any of
+several.
+
 **A `gh pr merge` is read as a shell reads it**, by its quotes, backslashes and
 comments, up to the end of its line or an unquoted `;`, `&` or `|`. The value of
-a flag, such as `--body`, names no pull request. The first one counts,
-together with every later one for the same pull request: the ask's commit and
-method are what any of them names, and different ones are several. One with a
+a flag, such as `--body`, names no pull request. Those for the same pull request count together: the ask's commit
+and method are what any of them names, and different ones are several. One with a
 quote left open, or with more than one argument besides its flags, can't be
 read.
 
@@ -119,6 +129,12 @@ read.
   nothing before the clause ends or goes on, as in "ready to merge when you
   are", when the text names only one pull request, and before the word. Another
   object, as in "merge main into" or "merge conflicts", is no such ask.
+
+One "merge" can ask for several pull requests, each by its URL, link or number,
+joined by a comma, "and", "then", "&" or "+": "merge <url>, <url> and <url>".
+One that starts a clause of its own is not asked for, as in "merge <url>, and
+<url> is in review". A method named before the first or after the last is for
+each that has none of its own.
 
 A turn the harness ended at the account's usage limit has no closing line: its
 `limited` ask is the harness's own message.

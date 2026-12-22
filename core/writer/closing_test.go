@@ -264,13 +264,11 @@ func TestMergeMethod(t *testing.T) {
 		{"rebase and merge https://github.com/O/r/pull/5", "gh pr merge " + pr5, rebase},
 		{"merge it, either way:", "gh pr merge 5 -R o/r --squash\ngh pr merge 5 -R o/r --rebase", "?"},
 		{"merge it, or once its checks pass:", "gh pr merge 5 -R o/r --squash\ngh pr merge 5 -R O/r --auto", squash},
-		{"merge both:", "gh pr merge 5 -R o/r --squash\ngh pr merge 4 -R o/r --rebase", squash},
 		{"merge it, either way:", "gh pr merge " + pr5 + " --squash\ngh pr merge 5 -R o/r --rebase", "?"},
 		{"merge " + pr5 + ", either way:", "gh pr merge 5 --squash\ngh pr merge " + pr5 + " --rebase", "?"},
 		{"merge it, either way:", "gh pr merge 5 -R o/r --auto\ngh pr merge 5 -R o/r --squash\ngh pr merge 5 -R o/r --rebase", "?"},
 		{"merge it:", "gh pr merge 5 -R o/r\ngh pr merge 5 -R o/r --rebase", rebase},
 		{"merge it:", "gh pr merge 5 -R o/r --squash\ngh pr merge 5 -R o/r --match-head-commit abc1234", "?"},
-		{"merge " + pr5 + " and its sibling:", "gh pr merge 5 --squash\ngh pr merge 5 -R o/s --rebase", squash},
 		{"rebase and merge main into the branch, then run", "gh pr merge " + pr5, ""},
 		{"rebase and merge the PR for me:", "gh pr merge " + pr5, rebase},
 
@@ -311,7 +309,6 @@ func TestMergeMethod(t *testing.T) {
 		{"Merge " + pr5 + " as the rebase is done", "", ""},
 		{"Check the rebase and merge " + pr5, "", ""},
 		{"don't squash and merge " + pr4 + "; merge " + pr5, "", ""},
-		{"Merge " + pr5 + ", then rebase and merge " + pr4, "", ""},
 
 		{"Squash and merge " + pr5 + " with a rebase", "", "?"},
 		{"Merge " + pr5 + " with a squash or a rebase", "", "?"},
@@ -332,6 +329,65 @@ func TestMergeMethod(t *testing.T) {
 		}
 		if len(got) != 1 || !reflect.DeepEqual(got[0], want) {
 			t.Errorf("%s\n%s: got %+v, want %+v", c.text, c.command, got, want)
+		}
+	}
+}
+
+// An action that asks to merge several pull requests is an ask for each, with
+// its own commit and method.
+func TestSeveralMerges(t *testing.T) {
+	const pr4, pr5, pr6 = "https://github.com/o/r/pull/4", "https://github.com/o/r/pull/5", "https://github.com/o/s/pull/6"
+	const squash, merge, rebase = inbox.MethodSquash, inbox.MethodMerge, inbox.MethodRebase
+	other := strings.Repeat("0a", 20)
+	type ask struct{ kind, subject, head, method string }
+	of := func(subject, method string) ask { return ask{inbox.KindMerge, subject, "", method} }
+	unread := func(subject string) ask { return ask{kind: inbox.KindCheck, subject: subject} }
+	for _, c := range []struct {
+		text, command string
+		want          []ask
+	}{
+		{"merge both:", "gh pr merge 5 -R o/r --squash\ngh pr merge 4 -R o/r --rebase", []ask{of(pr5, squash), of(pr4, rebase)}},
+		{"merge " + pr5 + " and its sibling:", "gh pr merge 5 --squash\ngh pr merge 5 -R o/s --rebase", []ask{of(pr5, squash), of("https://github.com/o/s/pull/5", rebase)}},
+		{"merge both:", "gh pr merge 5 -R o/r --match-head-commit " + sha + " && gh pr merge 6 -R o/s --match-head-commit " + other,
+			[]ask{{inbox.KindMerge, pr5, sha, ""}, {inbox.KindMerge, pr6, other, ""}}},
+		{"run `gh pr merge 5 -R o/r`, then `gh pr merge 6 -R o/s -s`", "", []ask{of(pr5, ""), of(pr6, squash)}},
+		{"merge both:", "gh pr merge 5 -R o/r --match-head-commit abc1234\ngh pr merge 6 -R o/s", []ask{unread(pr5), of(pr6, "")}},
+		{"merge both:", "gh pr merge 5 -R o/r\ngh pr merge my-branch", []ask{of(pr5, ""), of("", "")}},
+		{"merge " + pr5 + " and " + pr6 + ":", "gh pr merge 5 -R o/r -s", []ask{of(pr5, squash), of(pr6, "")}},
+		{"merge " + pr5 + " and " + pr6 + ":", "gh pr merge 5 -R o/r -s\ngh pr merge my-branch -r", []ask{of(pr5, squash), of(pr6, rebase)}},
+		{"merge " + pr5 + " and " + pr6 + ":", "gh pr merge --squash", []ask{unread(pr5), unread(pr6)}},
+
+		{"merge " + pr5 + " and " + pr6 + ", with the commands below", "", []ask{of(pr5, ""), of(pr6, "")}},
+		{"merge " + pr4 + ", " + pr5 + ", and " + pr6 + " in either order.", "", []ask{of(pr4, ""), of(pr5, ""), of(pr6, "")}},
+		{"merge [PR 5](" + pr5 + ") and then [PR 6](" + pr6 + ")", "", []ask{of(pr5, ""), of(pr6, "")}},
+		{"merge PR 5 and PR 6: " + pr5 + " " + pr6, "", []ask{of(pr5, ""), of(pr6, "")}},
+		{"merge PR 4 " + pr4 + ", PR 5 (" + pr5 + ") and PR 6 " + pr6, "", []ask{of(pr4, ""), of(pr5, ""), of(pr6, "")}},
+		{"merge " + pr5 + " (follows " + pr4 + ") and " + pr6, "", []ask{of(pr5, ""), of(pr6, "")}},
+		{"Merge " + pr5 + ". Then merge " + pr6 + ".", "", []ask{of(pr5, ""), of(pr6, "")}},
+		{"merge " + pr5 + " and https://github.com/O/r/pull/5", "", []ask{of(pr5, "")}},
+
+		{"Merge " + pr5 + ", then rebase and merge " + pr4, "", []ask{of(pr5, ""), of(pr4, rebase)}},
+		{"squash-merge " + pr5 + " and " + pr6, "", []ask{of(pr5, squash), of(pr6, squash)}},
+		{"merge " + pr5 + " and " + pr6 + " with a merge commit", "", []ask{of(pr5, merge), of(pr6, merge)}},
+		{"merge " + pr5 + " (squash) and " + pr6 + " (rebase)", "", []ask{of(pr5, squash), of(pr6, rebase)}},
+		{"merge " + pr5 + " and " + pr6 + ", approved at " + sha, "", []ask{unread(pr5), unread(pr6)}},
+
+		// The second is no object of "merge".
+		{"merge " + pr5 + ", and " + pr6 + " is in review", "", []ask{of(pr5, "")}},
+		{"merge " + pr5 + ", then look at " + pr6, "", []ask{of(pr5, "")}},
+		{"merge " + pr5 + ", which follows " + pr6, "", []ask{of(pr5, "")}},
+		{"merge " + pr5 + ". Don't merge " + pr6 + " yet", "", []ask{of(pr5, "")}},
+	} {
+		message := "**Your move:** " + c.text
+		if c.command != "" {
+			message += "\n\n```\n" + c.command + "\n```"
+		}
+		var want []inbox.LabelAsk
+		for _, a := range c.want {
+			want = append(want, inbox.LabelAsk{Kind: a.kind, Text: c.text, Subject: a.subject, Command: c.command, Head: a.head, Method: a.method})
+		}
+		if got, _ := closingAsks(message); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s\n%s:\n got %+v\nwant %+v", c.text, c.command, got, want)
 		}
 	}
 }
