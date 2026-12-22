@@ -48,8 +48,12 @@ type fakeHC struct {
 	settle      time.Duration
 	// untold is Env's Instruct, the other way.
 	untold bool
+	// detached is Env's Detached for the harness's group.
+	detached bool
 	// fail is the hc command that fails.
 	fail string
+	// hang is the hc command that runs until it is stopped.
+	hang string
 	// wrote holds each label call's terminal and label.
 	wrote []string
 }
@@ -58,7 +62,11 @@ func newHC(label string) *fakeHC {
 	return &fakeHC{label: label, foreground: `{"pid":4242}`, addresses: []string{"t2", "t3", "m/t3"}}
 }
 
-func (f *fakeHC) Run(_ context.Context, args ...string) ([]byte, error) {
+func (f *fakeHC) Run(ctx context.Context, args ...string) ([]byte, error) {
+	if args[0] == f.hang {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	if args[0] == f.fail {
 		return nil, errors.New("hc failed")
 	}
@@ -110,7 +118,7 @@ func (f *fakeHC) runIn(t *testing.T, group int, harness, input string) string {
 	var out bytes.Buffer
 	Main(context.Background(), Env{
 		In: strings.NewReader(input), Out: &out, Err: io.Discard,
-		Herdr: herdr.Client{Runner: f}, Group: func(int) int { return group }, Settle: f.settle, Instruct: !f.untold, Now: func() time.Time { return time.UnixMilli(written) },
+		Herdr: herdr.Client{Runner: f}, Group: func(int) int { return group }, Detached: func(int) bool { return f.detached }, Settle: f.settle, Instruct: !f.untold, Now: func() time.Time { return time.UnixMilli(written) },
 	}, []string{harness, "1"})
 	return out.String()
 }
@@ -253,7 +261,8 @@ func drivers(t *testing.T) []driver {
 			end: func(t *testing.T, message string) string {
 				return with(t, read(t, "testdata/codex-stop.json"), map[string]any{"last_assistant_message": message})
 			},
-			dispatched: subagent, silentEnd: true, told: instruction, sources: true,
+			dispatched: subagent, silentEnd: true, sources: true,
+			told: asJSON(t, map[string]any{"hookSpecificOutput": map[string]any{"hookEventName": "SessionStart", "additionalContext": instruction}}),
 		},
 		{
 			name:  "agy",
@@ -385,13 +394,8 @@ func TestASessionsStart(t *testing.T) {
 		for _, source := range []string{"startup", "clear", "resume", "compact", "fork"} {
 			f := newHC(at(5, false))
 			out := f.run(t, d.name, d.session(source))
-			if d.name == "agy" {
-				var got, want any
-				if json.Unmarshal([]byte(out), &got) != nil || json.Unmarshal([]byte(d.told), &want) != nil || !reflect.DeepEqual(got, want) {
-					t.Errorf("%s printed %q, want %q", source, out, d.told)
-				}
-			} else if out != d.told {
-				t.Errorf("%s printed %q, want the instruction", source, out)
+			if !sameOutput(out, d.told) {
+				t.Errorf("%s printed %q, want %q", source, out, d.told)
 			}
 			if !d.sources || source != "startup" && source != "clear" {
 				f.wantNothing(t)
@@ -400,6 +404,15 @@ func TestASessionsStart(t *testing.T) {
 			wantLabel(t, f.written(t), inbox.Label{Version: 5, Writer: "crook", Time: written, Pid: group, Turn: 6, Ended: true, Asks: []inbox.LabelAsk{}})
 		}
 	})
+}
+
+// sameOutput reports whether a hook printed want, as JSON where it is JSON.
+func sameOutput(out, want string) bool {
+	var got, wanted any
+	if json.Unmarshal([]byte(want), &wanted) != nil {
+		return out == want
+	}
+	return json.Unmarshal([]byte(out), &got) == nil && reflect.DeepEqual(got, wanted)
 }
 
 // The instruction does not wait on Herdr: a session outside it gets it too.

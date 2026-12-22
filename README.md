@@ -55,7 +55,8 @@ a process group of its own. A subagent's hooks do nothing:
   cleared session's start, `/new` included, only when started with
   `codex --no-daemon`. By default Codex runs every session's hooks in one
   shared background daemon, in a process group of its own, so crook cannot
-  tell which terminal a hook's session is in, and writes nothing.
+  tell which terminal a hook's session is in, and writes nothing. A new
+  session in the daemon says so, with the fix, where Herdr has terminals.
   `daemon_auto_start = false` in Codex's config does not keep a session out of
   a daemon already running; `--no-daemon` does. Codex also runs a hook before it
   shows a question, `PreToolUse` on its question tool with the questions and

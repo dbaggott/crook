@@ -649,11 +649,14 @@ the definition by the app that the agent's status names.
   the card made from it, and the order of the steps that fill a prompt in.
 - **A writer's definition** (`core/writer/harness.go`) holds the harness's
   command, the hooks that run `crook hook`, how to read what each sends (which
-  moment of a turn or session it is, and whether it is a subagent's), and the
-  form in which a session-start hook hands the agent the instruction. Shared
-  code holds the turn numbers, the closing line's grammar, the terminal lookup
-  and the write. Where the harness takes its hooks from is setup's
-  (`core/setup/hooks.go`).
+  moment of a turn or session it is, and whether it is a subagent's), the
+  form in which a session-start hook hands the agent the instruction and the
+  operator a notice, and, for a harness that can run every session's hooks in
+  one process shared between them and in no terminal, how to start a session
+  that runs its own. Shared code holds the turn numbers, the closing line's
+  grammar, the terminal lookup, the write, and the notice that a new session
+  in such a shared process gets no cards. Where the harness takes its hooks
+  from is setup's (`core/setup/hooks.go`).
 - **OpenCode runs its hooks in no process of the agent's terminal**, so crook
   has a plugin in each of its windows (`core/setup/opencode/`) that runs `crook
   hook` for the root session the window shows. One function reads the session's
