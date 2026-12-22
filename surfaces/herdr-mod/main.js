@@ -150,9 +150,10 @@ export default class Inbox extends View {
       // The button waiting on the operator: { card, ask?, action, input? }, a
       // picker's option that takes text, with its box, or the card's Snooze.
       this.pending = null;
-      // The button being held down, { id, key, at, width, scrolled }: its
-      // block's key, when and at which scroll offset the hold began, and the
-      // button's width.
+      // The button being held down, { id, key, at, width, scrolled, drawn }:
+      // its block's key, when and at which scroll offset the hold began, the
+      // button's width, and whether the last render drew it enabled. Only a
+      // drawn button hears its release.
       this.hold = null;
       // The button just let go too soon, { id }, which says to hold it, or null.
       this.hinted = null;
@@ -514,10 +515,15 @@ export default class Inbox extends View {
     return { offset: this.scroll?.offset().y ?? 0, height: this.scroll?.viewport_size().height ?? 0 };
   }
 
+  // Whether the operator can see the list: Herdr is active and the panel open.
+  watched() {
+    return (window()?.active ?? false) && (this.part !== "panel" || panelState(layout()).open);
+  }
+
   // Takes out what a press said once the operator had it in view long enough.
   ageSaid(cx) {
     if (!this.said.length) return;
-    const watched = (window()?.active ?? false) && (this.part !== "panel" || panelState(layout()).open);
+    const watched = this.watched();
     const said = saidAt(this.said, (e) => watched && inView(this.places, saidKey(e), this.view()), Date.now());
     const changed = said.length !== this.said.length;
     this.said = said;
@@ -640,7 +646,8 @@ export default class Inbox extends View {
   // go of it. `about` is its tooltip.
   holdButton(id, key, label, about, onHeld, disabled) {
     const t = theme();
-    const held = this.hold?.id === id;
+    const held = !disabled && this.hold?.id === id;
+    if (held) this.hold.drawn = true;
     const hinted = this.hinted?.id === id;
     // The label keeps its place under the hint, so the button keeps its width.
     return this.button(id, div().relative().opacity(hinted ? 0 : 1).child(label), () => {}, disabled)
@@ -658,13 +665,13 @@ export default class Inbox extends View {
   startHold(cx, id, key, event, onHeld) {
     // The fill lies inside the button's border.
     const width = Math.max(0, (event.bounds?.width ?? 0) / settings().zoom - 2);
-    const hold = { id, key, at: Date.now(), width, scrolled: this.view().offset };
+    const hold = { id, key, at: Date.now(), width, scrolled: this.view().offset, drawn: true };
     this.hold = hold;
     this.hinted = null;
     cx.timer.after(PRESS_HOLD_MS, (cx) => {
       if (this.hold !== hold) return;
       this.endHold(cx);
-      if ((this.movedAt.get(key) ?? 0) < hold.at && this.view().offset === hold.scrolled) onHeld(cx);
+      if (hold.drawn && this.watched() && (this.movedAt.get(key) ?? 0) < hold.at && this.view().offset === hold.scrolled) onHeld(cx);
     });
     cx.notify();
   }
@@ -672,6 +679,12 @@ export default class Inbox extends View {
   endHold(cx) {
     this.hold = null;
     cx.notify();
+  }
+
+  // Lets go of a button the last render left out, before the next one draws.
+  keepHold() {
+    if (this.hold?.drawn) this.hold.drawn = false;
+    else this.hold = null;
   }
 
   // Has the button say for a moment that it is to be held.
@@ -917,9 +930,7 @@ export default class Inbox extends View {
       const a = actions.find((b) => b.id === id);
       if (a === send) return this.button(`${card.key}-${a.id}`, "Send", this.ifStill(sendKey(card), (_e, cx) => { cx.stop_propagation(); this.send(cx, card); }), this.busy(card) || !ready, "primary");
       if (needsHold(a)) {
-        return this.holdButton(`${card.key}-${a.id}`, sendKey(card), a.label, "Hold to end the agent and remove its terminal. This can't be undone.", (cx) => {
-          if (!this.busy(card) && this.listed.some((c) => c.key === card.key)) this.press(cx, card, undefined, a);
-        }, this.busy(card));
+        return this.holdButton(`${card.key}-${a.id}`, sendKey(card), a.label, "Hold to end the agent and remove its terminal. This can't be undone.", (cx) => this.press(cx, card, undefined, a), this.busy(card));
       }
       return this.button(`${card.key}-${a.id}`, a.label, this.ifStill(sendKey(card), (_e, cx) => { cx.stop_propagation(); this.press(cx, card, undefined, a); }), this.busy(card));
     };
@@ -1017,6 +1028,7 @@ export default class Inbox extends View {
   render(cx) {
     if (this.runs) this.check(cx);
     if (this.part === "button") return this.renderButton();
+    this.keepHold();
     const { cards: all, failures, notices, read, crook = {}, machines = { total: 0, unavailable: 0 }, version = null } = this.sync(cx);
     const cards = shown(all, read);
     this.slots = placeCards(this.slots, cards, this.holding() ? this.cardHeights : null);
