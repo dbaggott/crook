@@ -161,6 +161,9 @@ const IntroducePath = "/v2/peer/introduce"
 // Join introduces self to the machine that gave token, at url, and keeps that
 // machine as a peer once its answer shows the token's identity.
 func Join(ctx context.Context, c *http.Client, s *Store, token Token, self inbox.PeerIdentity, url string, now time.Time) (Peer, error) {
+	if token.ID == self.ID {
+		return Peer{}, errors.New("the invite is this machine's own; run crook peer add on the other machine")
+	}
 	body, err := json.Marshal(inbox.PeerIntroduceRequest{Secret: token.Secret, PeerIdentity: self})
 	if err != nil {
 		return Peer{}, err
@@ -170,21 +173,33 @@ func Join(ctx context.Context, c *http.Client, s *Store, token Token, self inbox
 		return Peer{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	// Past this point the inviter may have kept this machine and used up its
+	// invite, which a failure here can't tell, so the error says how to start
+	// over.
 	resp, err := c.Do(req)
 	if err != nil {
-		return Peer{}, fmt.Errorf("could not reach %s: %w", token.Address, err)
+		return Peer{}, startOver(token, self, fmt.Errorf("no answer from %s: %w", token.Address, err))
 	}
 	defer resp.Body.Close()
 	var res inbox.PeerIntroduceResult
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&res); err != nil {
-		return Peer{}, fmt.Errorf("%s answered %s, not as crook does", token.Address, resp.Status)
+		return Peer{}, startOver(token, self, fmt.Errorf("%s answered %s, not as crook does", token.Address, resp.Status))
 	}
 	if resp.StatusCode != http.StatusOK {
 		return Peer{}, fmt.Errorf("%s refused the introduction: %s", token.Address, res.Message)
 	}
 	if res.ID != token.ID || !slices.Equal(res.PublicKey, token.PublicKey) {
-		return Peer{}, fmt.Errorf("%s answered as another machine than the invite names; nothing was added", token.Address)
+		return Peer{}, startOver(token, self, fmt.Errorf("%s answered as another machine than the invite names, so this machine kept nothing", token.Address))
 	}
 	p := Peer{PeerIdentity: token.PeerIdentity, AddedAt: now}
-	return p, s.Add(p)
+	if err := s.Add(p); err != nil {
+		return Peer{}, startOver(token, self, err)
+	}
+	return p, nil
+}
+
+// startOver is err, from an introduction the inviter may have taken, with how
+// to start it over.
+func startOver(token Token, self inbox.PeerIdentity, err error) error {
+	return fmt.Errorf("%w. The other machine may have kept this one: if its crook peer ls lists %s, run crook peer remove %[2]s there, then crook peer invite again", err, self.ID)
 }

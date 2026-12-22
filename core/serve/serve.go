@@ -587,6 +587,10 @@ func (s *Server) introduce(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
+	if req.ID == s.identity.ID {
+		fail(w, http.StatusBadRequest, errors.New("a machine can't be its own peer"))
+		return
+	}
 	address, err := s.peers.Accept(req.Secret, req.PeerIdentity, s.now())
 	switch {
 	case errors.Is(err, peer.ErrNoInvite), errors.Is(err, peer.ErrExpired), errors.Is(err, peer.ErrWrongSecret):

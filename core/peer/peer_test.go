@@ -215,10 +215,14 @@ func TestJoinKeepsTheInviterOnlyWhenItAnswersAsTheInvite(t *testing.T) {
 		t.Errorf("kept %v", ids)
 	}
 
+	if _, err := Join(context.Background(), srv.Client(), newStore(t), token, cremini, srv.URL+IntroducePath, noon); err == nil || len(*got) != 1 {
+		t.Errorf("joined a machine to its own invite: %v, after %d requests", err, len(*got))
+	}
+
 	impostor, _ := inviter(t, machine(t, "cremini"))
 	s = newStore(t)
-	if _, err := Join(context.Background(), impostor.Client(), s, token, enoki, impostor.URL+IntroducePath, noon); err == nil {
-		t.Error("joined a machine that answered as another")
+	if _, err := Join(context.Background(), impostor.Client(), s, token, enoki, impostor.URL+IntroducePath, noon); err == nil || !strings.Contains(err.Error(), "crook peer remove "+enoki.ID) {
+		t.Errorf("joined a machine that answered as another, or did not say how to start over: %v", err)
 	}
 	if ids := ids(t, s); len(ids) != 0 {
 		t.Errorf("kept %v from another machine's answer", ids)

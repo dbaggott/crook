@@ -906,6 +906,16 @@ func TestAnIntroductionNeedsOnlyTheInvitesSecret(t *testing.T) {
 	enoki := inbox.PeerIdentity{ID: enokiID.ID, PublicKey: enokiID.PublicKey, Address: "enoki.example.ts.net"}
 	enokiPeers := peer.Open(filepath.Join(t.TempDir(), "peers.json"), filepath.Join(t.TempDir(), "invite.json"))
 
+	self, _ := json.Marshal(inbox.PeerIntroduceRequest{Secret: token.Secret, PeerIdentity: cremini})
+	resp, err := srv.Client().Post(srv.URL+peer.IntroducePath, "application/json", strings.NewReader(string(self)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if _, ok, _ := peers.Get(cremini.ID); resp.StatusCode != http.StatusBadRequest || ok {
+		t.Errorf("introduced the server to itself: %d, kept %v", resp.StatusCode, ok)
+	}
+
 	wrong := token
 	wrong.Secret = "wrong"
 	if _, err := peer.Join(t.Context(), srv.Client(), enokiPeers, wrong, enoki, srv.URL+peer.IntroducePath, time.Now()); err == nil {
@@ -922,7 +932,7 @@ func TestAnIntroductionNeedsOnlyTheInvitesSecret(t *testing.T) {
 	}
 
 	body, _ := json.Marshal(inbox.PeerIntroduceRequest{Secret: token.Secret, PeerIdentity: enoki})
-	resp, err := srv.Client().Post(srv.URL+peer.IntroducePath, "application/json", strings.NewReader(string(body)))
+	resp, err = srv.Client().Post(srv.URL+peer.IntroducePath, "application/json", strings.NewReader(string(body)))
 	if err != nil {
 		t.Fatal(err)
 	}
