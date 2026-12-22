@@ -265,6 +265,21 @@ func TestPlainQuestionIsNotWrapped(t *testing.T) {
 	}
 }
 
+// A list typed into the text box of a plain question is not its options.
+func TestTypedListIsNotOptions(t *testing.T) {
+	drawn := readScreen(t, "screen-claude-code-ask-draft.txt")
+	want, ok := ReadPicker("claude-code", drawn)
+	at := strings.Index(drawn, "\n  ❯ 3. ")
+	if !ok || at < 0 {
+		t.Fatal("the screen does not have a draft in option 3")
+	}
+	end := at + 1 + strings.Index(drawn[at+1:], "\n")
+	got, ok := ReadPicker("claude-code", drawn[:end]+"\n       1. capers\n       2. anchovies"+drawn[end:])
+	if !ok || !reflect.DeepEqual(got, want) {
+		t.Errorf("picker = %+v, %v, want %+v", got, ok, want)
+	}
+}
+
 // Only a harness whose definition fills in a prompt gets its card, and a
 // definition's answer alone decides which questions it fills in.
 func TestPromptCardByHarness(t *testing.T) {
@@ -595,6 +610,7 @@ func TestFormModel(t *testing.T) {
 		{"multi-only-box-ticked", toppingsOnly, []string{"2", "down", "down", "4"}},
 		{"multi-only-draft-left", toppingsOnly, []string{"2", "type:x", "up"}},
 		{"multi-only-submit", toppingsOnly, []string{"2", "type:x", "down"}},
+		{"multi-only-list", toppingsOnly, []string{"2", "type:Some extras:\n1. capers\n2. anchovies", "down"}},
 		{"multi-narrow-typing", toppingsFirst, []string{"4", "4", "down", "down", "down"}},
 		{"multi-narrow-draft", []PromptQuestion{checks, sizes}, []string{"1", "2", "type:and a smoke test\non staging"}},
 		{"multi-narrow-draft-left", []PromptQuestion{checks, sizes}, []string{"1", "2", "type:and a smoke test\non staging", "up"}},
@@ -867,6 +883,8 @@ func TestAnswerSeveral(t *testing.T) {
 		{Answer{Options: []string{"Basil", "Cheese"}}, "Cheese + Basil"},
 		{Answer{Text: "capers,\nmany"}, "capers,\nmany"},
 		{Answer{Options: []string{"Olives"}, Text: "capers"}, "Olives + capers"},
+		{Answer{Text: "1. capers\n2. anchovies"}, "1. capers\n2. anchovies"},
+		{Answer{Text: "\nMore:\n1. capers\n"}, "More:\n1. capers"},
 	}
 	prompts := []struct {
 		name   string
@@ -895,6 +913,7 @@ func TestAnswerSeveral(t *testing.T) {
 			"the first page": nil,
 			"ticked":         {"1", "3"},
 			"a draft":        {"1", "type:teal"},
+			"a list":         {"1", "type:Some:\n1. teal\n2. grey"},
 			"the button":     {"1", "type:teal", "down"},
 		}},
 	}

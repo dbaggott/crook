@@ -117,9 +117,7 @@ func promptAnswers(item Item, answers []Answer) ([]promptAnswer, error) {
 			}
 			given[i].options = append(given[i].options, o+1)
 		}
-		if strings.TrimSpace(a.Text) != "" {
-			given[i].text = a.Text
-		}
+		given[i].text = strings.TrimSpace(a.Text)
 	}
 	for i, a := range given {
 		if a.empty() {

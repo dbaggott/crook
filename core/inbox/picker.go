@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Picker is a single-select picker a harness draws on a blocked agent's
@@ -65,6 +66,10 @@ type pickerLayout struct {
 	countdown *regexp.Regexp
 	// cursor is the glyph that marks the selected option.
 	cursor string
+	// indent is how many characters at most the harness draws before an
+	// option's number. A number further in is an option's own text, such as a
+	// list typed into the text box. Zero means any.
+	indent int
 	// top reports whether a line is the top of the picker's question. A run
 	// of blank lines is a top too.
 	top func(line string) bool
@@ -281,6 +286,7 @@ func trimBlankEnd(lines []string) []string {
 // option parses an option line: its number and text, and whether the cursor
 // is on it.
 func (l pickerLayout) option(line string) (n int, text string, selected, ok bool) {
+	full := line
 	line = strings.TrimSpace(line)
 	if l.cursor != "" {
 		var rest string
@@ -289,7 +295,7 @@ func (l pickerLayout) option(line string) (n int, text string, selected, ok bool
 		}
 	}
 	m := optionLine.FindStringSubmatch(line)
-	if m == nil {
+	if m == nil || l.indent > 0 && utf8.RuneCountInString(full[:strings.Index(full, line)]) > l.indent {
 		return 0, "", false, false
 	}
 	n, err := strconv.Atoi(m[1])
@@ -337,6 +343,7 @@ var claudeCodePicker = pickerLayout{
 			`\d+(?::\d\d|\s?` + timeUnit + `(?:\s\d+\s?` + timeUnit + `)?)` +
 			strings.ReplaceAll(`(, to avoid holding up an unattended session\.?\s*)`, " ", `\s+`)),
 	cursor:   "❯",
+	indent:   4,
 	top:      isRule,
 	typed:    claudeCodeTyped,
 	leaves:   claudeCodeLeaves,
