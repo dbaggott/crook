@@ -266,8 +266,14 @@ func serveCards(ctx context.Context, in *inbox.Inbox, args []string, stderr io.W
 	if err != nil {
 		return failed(err)
 	}
-	pusher := newPusher(config.PhonesPath(os.Getenv, home), config.KeyPath(os.Getenv, home), c.Server.Host, log)
-	srv, err := serve.New(in, herdr.ExecRunner{}, c.Server, id, peerStore(home), pusher, version, time.Now, log)
+	signer, err := id.Signer()
+	if err != nil {
+		return failed(err)
+	}
+	peers := peerStore(home)
+	relay := peer.NewRelay(peers, id.ID, signer, &http.Client{Timeout: 10 * time.Second}, setup.HTTPSPort, log)
+	pusher := newPusher(config.PhonesPath(os.Getenv, home), config.KeyPath(os.Getenv, home), c.Server.Host, relay.Held, log)
+	srv, err := serve.New(in, herdr.ExecRunner{}, c.Server, id, peers, pusher, presence.IOReg(), relay, version, time.Now, log)
 	if err != nil {
 		return failed(err)
 	}
@@ -450,11 +456,10 @@ func peers(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}, args)
 }
 
-// newPusher returns the pusher of the machine host, which sends nothing
-// without a usable key: the app is useful without notifications. Where it
-// sends, it tells the phones whether someone is at the machine, where the
-// machine can say.
-func newPusher(phonesPath, keyPath, host string, log *slog.Logger) *push.Pusher {
+// newPusher returns the pusher of the machine host, whose cards carry the
+// peers' presence that held returns, and which sends nothing without a usable
+// key: the app is useful without notifications.
+func newPusher(phonesPath, keyPath, host string, held func() []inbox.PresenceEntry, log *slog.Logger) *push.Pusher {
 	phones, err := push.OpenPhones(phonesPath)
 	if err != nil {
 		log.Warn("could not read the registered phones; each registers again when the app is opened", "error", err)
@@ -466,7 +471,7 @@ func newPusher(phonesPath, keyPath, host string, log *slog.Logger) *push.Pusher 
 	case err != nil:
 		log.Warn("phones get no notifications", "error", err)
 	default:
-		return push.NewPusher(phones, push.NewFirebase(key), host, presence.IOReg(), log)
+		return push.NewPusher(phones, push.NewFirebase(key), host, held, log)
 	}
 	return push.NewPusher(phones, nil, host, nil, log)
 }

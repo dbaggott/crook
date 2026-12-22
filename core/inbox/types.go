@@ -318,6 +318,17 @@ type PeerConfirmRequest struct {
 	Signature []byte `json:"signature"`
 }
 
+// PeerPresenceRequest is a peer's presence report, signed with its key.
+type PeerPresenceRequest struct {
+	// From is the sending machine's id.
+	From string `json:"from"`
+	// Report is a PresenceEntry of the sending machine, with no machine or
+	// address, as the JSON that Signature covers.
+	Report json.RawMessage `json:"report"`
+	// Signature is the sending machine's key's over the report's message.
+	Signature []byte `json:"signature"`
+}
+
 // UnregisterRequest is a phone that no longer wants this machine's events.
 type UnregisterRequest struct {
 	Phone string `json:"phone"`
@@ -364,9 +375,9 @@ type Event struct {
 	PresentUntilMs int64 `json:"presentUntilMs,omitempty"`
 	LastInputAtMs  int64 `json:"lastInputAtMs,omitempty"`
 	Locked         bool  `json:"locked,omitempty"`
-	// Presence is, for EventCard, the latest presence report the server
-	// holds, which the phone applies before it decides whether the card
-	// sounds.
+	// Presence is, for EventCard, the latest presence reports the server
+	// holds, its own and its peers', which the phone applies before it
+	// decides whether the card sounds.
 	Presence []PresenceEntry `json:"presence,omitempty"`
 }
 
@@ -378,9 +389,11 @@ type PresenceEntry struct {
 	LastInputAtMs  int64 `json:"lastInputAtMs"`
 	Locked         bool  `json:"locked,omitempty"`
 	ObservedAtMs   int64 `json:"observedAtMs"`
-	// Machine is the crook id of the peer the report is of, and empty for
-	// the event's own machine.
+	// Machine is the crook id of the peer the report is of, and Address
+	// where the event's machine reaches that peer. Both are empty for the
+	// event's own machine.
 	Machine string `json:"machine,omitempty"`
+	Address string `json:"address,omitempty"`
 }
 
 // WriteJSON writes v as one line of JSON, as `ls --json` and `act` print it.

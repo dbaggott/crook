@@ -76,9 +76,16 @@ func start(t *testing.T, ph testPhone) harness {
 	return startReading(t, ph, nil)
 }
 
-// startReading is start with a pusher that reads whether someone is at the
-// machine with read.
+// startReading is start with a pusher that publishes what read says of
+// whether someone is at the machine, as the server has it publish.
 func startReading(t *testing.T, ph testPhone, read presence.Reader) harness {
+	t.Helper()
+	return startWith(t, ph, read, nil)
+}
+
+// startWith is startReading with a pusher whose cards carry the peers'
+// presence that held returns.
+func startWith(t *testing.T, ph testPhone, read presence.Reader, held func() []inbox.PresenceEntry) harness {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "state", "phones.json")
 	phones, err := OpenPhones(path)
@@ -86,13 +93,17 @@ func startReading(t *testing.T, ph testPhone, read presence.Reader) harness {
 		t.Fatal(err)
 	}
 	fcm := &fakeFirebase{}
-	p := NewPusher(phones, fcm, machine, read, slog.New(slog.DiscardHandler))
+	log := slog.New(slog.DiscardHandler)
+	p := NewPusher(phones, fcm, machine, held, log)
 	if err := p.Register(ph.RegisterRequest); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	var wg sync.WaitGroup
 	wg.Go(func() { p.Run(ctx) })
+	if read != nil {
+		wg.Go(func() { presence.Watch(ctx, read, func(r presence.Report) { p.Present(r.Entry()) }, log) })
+	}
 	t.Cleanup(func() { cancel(); wg.Wait() })
 	clock := int64(1_800_000_000_000)
 	return harness{p, fcm, path, ph, &clock}
@@ -326,18 +337,19 @@ func TestACardBeforeAnyReportCarriesNoPresence(t *testing.T) {
 	})
 }
 
-func TestNoKeyReadsNothing(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		read := func(context.Context) (presence.Reading, error) {
-			t.Error("read whether someone is at the machine")
-			return presence.Reading{}, nil
-		}
-		p := NewPusher(&Phones{}, nil, machine, read, slog.New(slog.DiscardHandler))
-		ctx, cancel := context.WithCancel(t.Context())
-		go p.Run(ctx)
-		synctest.Wait()
-		cancel()
-	})
+func TestNoKeyQueuesNoPresence(t *testing.T) {
+	phones, err := OpenPhones(filepath.Join(t.TempDir(), "phones.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := NewPusher(phones, nil, machine, nil, slog.New(slog.DiscardHandler))
+	if err := p.Register(newPhone(t, "p").RegisterRequest); err != nil {
+		t.Fatal(err)
+	}
+	p.Present(inbox.PresenceEntry{Present: true, PresentUntilMs: 2, LastInputAtMs: 1, ObservedAtMs: 1})
+	if len(p.queue) != 0 {
+		t.Errorf("queued %d sends", len(p.queue))
+	}
 }
 
 func TestAtTheStartCurrentNamesTheUnread(t *testing.T) {
