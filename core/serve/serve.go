@@ -22,6 +22,7 @@ import (
 	"github.com/dbaggott/crook/core/herdr"
 	"github.com/dbaggott/crook/core/identity"
 	"github.com/dbaggott/crook/core/inbox"
+	"github.com/dbaggott/crook/core/peer"
 	"github.com/dbaggott/crook/core/push"
 )
 
@@ -67,6 +68,8 @@ type Server struct {
 	access config.Server
 	// identity is this machine's, which a registration's answer carries.
 	identity *identity.Identity
+	// peers are the machines introduced to this one.
+	peers *peer.Store
 	// version is this crook's release version, which its lists name.
 	version string
 	now     func() time.Time
@@ -106,14 +109,15 @@ type press struct {
 }
 
 // New returns the server for in, which follows events and answers only the
-// requests access allows, as crook version on the machine id names. It
-// refuses an access with a part missing. Run runs pusher too.
-func New(in *inbox.Inbox, events herdr.Streamer, access config.Server, id *identity.Identity, pusher *push.Pusher, version string, now func() time.Time, log *slog.Logger) (*Server, error) {
+// requests access allows, as crook version on the machine id names, which
+// keeps its peers in peers. It refuses an access with a part missing. Run runs
+// pusher too.
+func New(in *inbox.Inbox, events herdr.Streamer, access config.Server, id *identity.Identity, peers *peer.Store, pusher *push.Pusher, version string, now func() time.Time, log *slog.Logger) (*Server, error) {
 	if access.Login == "" || access.Host == "" {
 		return nil, errors.New("no operator's Tailscale login and machine name are recorded; run crook setup --phone")
 	}
 	return &Server{
-		inbox: in, events: events, access: access, identity: id, pusher: pusher, version: version, now: now, log: log,
+		inbox: in, events: events, access: access, identity: id, peers: peers, pusher: pusher, version: version, now: now, log: log,
 		wake:     make(chan struct{}, 1),
 		read:     make(chan struct{}, 1),
 		readings: map[inbox.SubjectRef]inbox.Reading{},
@@ -405,10 +409,16 @@ func (s *Server) publish(time int64) {
 	}
 }
 
-// ServeHTTP answers a request from the operator's own app, and refuses any
-// other.
+// ServeHTTP answers a request from the operator's own app, and another
+// machine's introduction, and refuses any other.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Server", ServerName(s.version))
+	// Another machine has neither the operator's login nor this machine's
+	// name: the invite's secret alone authorizes it.
+	if r.Method == http.MethodPost && r.URL.Path == peer.IntroducePath {
+		s.introduce(w, r)
+		return
+	}
 	if err := s.allowed(r); err != nil {
 		s.log.Info("refused a request", "method", r.Method, "path", r.URL.Path, "error", err)
 		fail(w, http.StatusForbidden, err)
@@ -566,6 +576,34 @@ func (s *Server) unregister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer(w, http.StatusOK, ok())
+}
+
+// introduce keeps another machine as a peer when its request carries the
+// secret of this machine's open invite, and answers with this machine's
+// identity.
+func (s *Server) introduce(w http.ResponseWriter, r *http.Request) {
+	var req inbox.PeerIntroduceRequest
+	if err := readBody(w, r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	address, err := s.peers.Accept(req.Secret, req.PeerIdentity, s.now())
+	switch {
+	case errors.Is(err, peer.ErrNoInvite), errors.Is(err, peer.ErrExpired), errors.Is(err, peer.ErrWrongSecret):
+		s.log.Info("refused an introduction", "error", err)
+		fail(w, http.StatusForbidden, err)
+		return
+	case errors.Is(err, peer.ErrInvalid):
+		s.log.Info("refused an introduction, which used up its invite", "error", err)
+		fail(w, http.StatusBadRequest, err)
+		return
+	case err != nil:
+		s.log.Warn("could not keep an introduced machine", "error", err)
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.log.Info("introduced a peer", "peer", req.ID, "address", req.Address)
+	answer(w, http.StatusOK, inbox.PeerIntroduceResult{ActResult: ok(), PeerIdentity: inbox.PeerIdentity{ID: s.identity.ID, PublicKey: s.identity.PublicKey, Address: address}})
 }
 
 // failedSave answers a request whose change to the phones file could not be

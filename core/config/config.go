@@ -26,6 +26,13 @@ var PhonesFile = filepath.Join("crook", "phones.json")
 // directory.
 var IdentityFile = filepath.Join("crook", "identity.json")
 
+// PeersFile and InviteFile are the paths of this machine's peers and of its
+// open invite, under the user's state directory.
+var (
+	PeersFile  = filepath.Join("crook", "peers.json")
+	InviteFile = filepath.Join("crook", "invite.json")
+)
+
 // Config is the config file. A key nobody has recorded is empty.
 type Config struct {
 	// Server is who may use this machine's inbox server, and where.
@@ -76,6 +83,16 @@ func PhonesPath(getenv func(string) string, home string) string {
 // IdentityPath returns this machine's identity's path, beside the phones'.
 func IdentityPath(getenv func(string) string, home string) string {
 	return filepath.Join(base(getenv, "XDG_STATE_HOME", home, ".local", "state"), IdentityFile)
+}
+
+// PeersPath returns this machine's peers' path, beside its identity.
+func PeersPath(getenv func(string) string, home string) string {
+	return filepath.Join(base(getenv, "XDG_STATE_HOME", home, ".local", "state"), PeersFile)
+}
+
+// InvitePath returns this machine's open invite's path, beside its peers.
+func InvitePath(getenv func(string) string, home string) string {
+	return filepath.Join(base(getenv, "XDG_STATE_HOME", home, ".local", "state"), InviteFile)
 }
 
 // base returns the folder the variable names, or the one under home when it

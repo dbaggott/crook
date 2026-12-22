@@ -23,6 +23,7 @@ import (
 	"github.com/dbaggott/crook/core/herdr"
 	"github.com/dbaggott/crook/core/identity"
 	"github.com/dbaggott/crook/core/inbox"
+	"github.com/dbaggott/crook/core/peer"
 	"github.com/dbaggott/crook/core/push"
 )
 
@@ -158,8 +159,8 @@ func newServer(t *testing.T, hc *fakeHC, providers ...inbox.SubjectProvider) *Se
 	return s
 }
 
-// newServerOn is newServer, with the phones it keeps.
-func newServerOn(t *testing.T, hc *fakeHC, providers ...inbox.SubjectProvider) (*Server, *push.Phones) {
+// newServerOn is newServer, with the peers it keeps.
+func newServerOn(t *testing.T, hc *fakeHC, providers ...inbox.SubjectProvider) (*Server, *peer.Store) {
 	t.Helper()
 	in := inbox.New(herdr.Client{Runner: hc})
 	in.Providers = providers
@@ -173,11 +174,12 @@ func newServerOn(t *testing.T, hc *fakeHC, providers ...inbox.SubjectProvider) (
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(in, hc, config.Server{Login: login, Host: host}, id, push.NewPusher(phones, nil, host, nil, log), testVersion, time.Now, log)
+	peers := peer.Open(filepath.Join(state, "peers.json"), filepath.Join(state, "invite.json"))
+	s, err := New(in, hc, config.Server{Login: login, Host: host}, id, peers, push.NewPusher(phones, nil, host, nil, log), testVersion, time.Now, log)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return s, phones
+	return s, peers
 }
 
 // start runs s's list and event stream, without a listener, until the test's
@@ -690,7 +692,7 @@ func TestBadRequestsFailInTheActResultForm(t *testing.T) {
 
 func TestNeedsALoginAndAHost(t *testing.T) {
 	for _, access := range []config.Server{{}, {Login: login}, {Host: host}} {
-		if _, err := New(nil, nil, access, nil, nil, testVersion, time.Now, nil); err == nil || !strings.Contains(err.Error(), "crook setup --phone") {
+		if _, err := New(nil, nil, access, nil, nil, nil, testVersion, time.Now, nil); err == nil || !strings.Contains(err.Error(), "crook setup --phone") {
 			t.Errorf("%+v: err = %v, want one naming the installer", access, err)
 		}
 	}
@@ -881,4 +883,3 @@ func TestARefusalNamesTheServersVersion(t *testing.T) {
 		t.Errorf("answered %d from %q", w.Code, got)
 	}
 }
-

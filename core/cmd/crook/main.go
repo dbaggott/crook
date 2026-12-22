@@ -23,6 +23,7 @@ import (
 	"github.com/dbaggott/crook/core/identity"
 	"github.com/dbaggott/crook/core/inbox"
 	"github.com/dbaggott/crook/core/notify"
+	"github.com/dbaggott/crook/core/peer"
 	"github.com/dbaggott/crook/core/presence"
 	"github.com/dbaggott/crook/core/push"
 	"github.com/dbaggott/crook/core/selfupgrade"
@@ -42,6 +43,8 @@ const usage = `usage: crook <command>
                 and your coding agents, and runs the service your phone
                 connects to. See also: crook setup --help
   status        shows details of the current installation
+  peer          introduces this machine to your other machines, and lists
+                and removes them. See also: crook peer --help
   self-upgrade  upgrades crook and runs crook setup
   version       prints crook's version
 
@@ -73,7 +76,8 @@ Sets crook up on this machine, then prints crook status:
   Hooks   installs hooks in your coding agents, so that they tell crook what
           they need from you
   Phone   runs a server for crook's phone app and publishes it on your tailnet
-          with tailscale serve, where only your Tailscale login can use it.
+          with tailscale serve, where only your Tailscale login can use it,
+          apart from the one-time introduction of crook peer.
           Needs Tailscale, with HTTPS certificates enabled
 
 It asks about the hooks and the phone, and remembers your answers. Every run
@@ -138,6 +142,8 @@ func run(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.
 			return 1
 		}
 		return notify.Main(ctx, notify.Env{Getenv: os.Getenv, Self: []string{exe, "notify"}, Stdout: stdout, Stderr: stderr}, args[1:])
+	case "peer":
+		return peers(ctx, args[1:], stdout, stderr)
 	case "self-upgrade":
 		return selfUpgrade(ctx, args[1:], stdout, stderr)
 	case "version":
@@ -260,7 +266,7 @@ func serveCards(ctx context.Context, in *inbox.Inbox, args []string, stderr io.W
 		return failed(err)
 	}
 	pusher := newPusher(config.PhonesPath(os.Getenv, home), config.KeyPath(os.Getenv, home), c.Server.Host, log)
-	srv, err := serve.New(in, herdr.ExecRunner{}, c.Server, id, pusher, version, time.Now, log)
+	srv, err := serve.New(in, herdr.ExecRunner{}, c.Server, id, peerStore(home), pusher, version, time.Now, log)
 	if err != nil {
 		return failed(err)
 	}
@@ -404,6 +410,41 @@ func loginPath(ctx context.Context, r setup.Runner) (string, error) {
 func isTerminal(f *os.File) bool {
 	fi, err := f.Stat()
 	return err == nil && fi.Mode()&os.ModeCharDevice != 0
+}
+
+// peerStore returns this machine's peers and open invite.
+func peerStore(home string) *peer.Store {
+	return peer.Open(config.PeersPath(os.Getenv, home), config.InvitePath(os.Getenv, home))
+}
+
+// peers runs crook peer, as package peer says.
+func peers(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		fmt.Fprintf(stderr, "crook peer: %v\n", err)
+		return 1
+	}
+	c, err := config.Read(config.Path(os.Getenv, home))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		fmt.Fprintf(stderr, "crook peer: %v\n", err)
+		return 1
+	}
+	return peer.Main(ctx, peer.Env{
+		Store: peerStore(home),
+		Self: func() (inbox.PeerIdentity, error) {
+			id, err := identity.Open(config.IdentityPath(os.Getenv, home))
+			if err != nil {
+				return inbox.PeerIdentity{}, err
+			}
+			return inbox.PeerIdentity{ID: id.ID, PublicKey: id.PublicKey}, nil
+		},
+		Host:   c.Server.Host,
+		Port:   setup.HTTPSPort,
+		Client: &http.Client{Timeout: 30 * time.Second},
+		Now:    time.Now,
+		Stdout: stdout,
+		Stderr: stderr,
+	}, args)
 }
 
 // newPusher returns the pusher of the machine host, which sends nothing
