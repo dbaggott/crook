@@ -613,15 +613,16 @@ a project of your own:
 
 ```bash
 go vet ./... && go test ./...
-(cd surfaces/herdr-mod && node --test test/inbox.test.js && herdr-app check .)
+(cd surfaces/herdr-mod && node --test && herdr-app check .)
 surfaces/android/gradlew -p surfaces/android testDebugUnitTest lintDebug
 scripts/android-dev.sh
 ```
 
 The core's tests run against a fake `hc` and `gh` and validate the examples
 and `ls` output against the schemas; `crook setup`'s run in a temporary home
-against fakes of the commands it runs. The mod's tests run its item handling,
-which imports nothing from Herdr, against the same examples.
+against fakes of the commands it runs. The mod's tests run its item handling
+against the same examples, and draw its options and buttons with stand-ins for
+Herdr's modules.
 
 The Android app needs a JDK, and the Android SDK in the folder `ANDROID_HOME`
 names, or `sdk.dir` in `surfaces/android/local.properties`.
