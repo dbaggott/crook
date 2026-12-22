@@ -273,10 +273,17 @@ class QueueTest {
             assertEquals(null, working.snoozes.single().card)
             assertEquals(emptyList<Pair<Item, Snooze>>(), working.snoozed(0))
         }
-        // A status card of its agent neither ends it nor is hidden by it.
+        // A status card of its agent neither ends it nor is hidden by it, and the snooze holds no card while it shows.
         val blocked = cards.item("blocked-b8140e27").copy(agent = turn.agent)
-        assertEquals(1, repeated.heard(event(Event.CARD, 300, blocked)).snoozes.size)
+        val prompted = repeated.heard(event(Event.CARD, 300, blocked))
+        assertEquals(1, prompted.snoozes.size)
+        assertEquals(null, prompted.snoozes.single().card)
         assertFalse(repeated.snoozes.single().covers(blocked))
+        assertEquals(repeat(13).id, prompted.heard(event(Event.CARD, 400, repeat(13))).snoozes.single().card!!.id)
+        // A list says the same, and one without the agent says nothing of it.
+        val listed = repeated.snoozes.single().listed(cards.copy(items = listOf(blocked), observedAtMs = 300))
+        assertEquals(null, listed.card)
+        assertEquals(repeat(10).id, repeated.snoozes.single().listed(cards.copy(items = emptyList(), observedAtMs = 300)).card!!.id)
         assertEquals(0, repeated.heard(event(Event.CARD, 300, repeat(12, request = "t12:48810:w12"))).snoozes.size)
         assertEquals("an older card of another request", 1, repeated.heard(event(Event.CARD, 150, repeat(12, request = "t12:48810:w12"))).snoozes.size)
     }

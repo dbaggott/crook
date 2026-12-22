@@ -996,4 +996,20 @@ class NotificationsTest {
             assertTrue(sounds(showing().getValue("t1")))
         }
     }
+
+    @Test
+    fun `a snooze of a request whose time is up while its agent shows a status card posts nothing over it`() {
+        Store(inboxFile).save(Saved(listOf(SavedMachine(HOST))))
+        wired(FakeServer(Outcome.Done(null))) { inbox, _ ->
+            take(inbox, event(Event.CARD, card("w1", request = "w1")))
+            inbox.snooze(HOST, card("w1", request = "w1"), millis = 0, time = time)
+            notifications.remove(HOST, card("w1", request = "w1").id)
+            // The gone before it was replaced on the way, so the prompt's card comes alone.
+            take(inbox, event(Event.CARD, blocked("3")))
+            assertEquals(1, inbox.machines.value.single().snoozes.size)
+            delay(1)
+            snoozeUp(HOST, card("w1", request = "w1").id, inbox, notifications)
+            assertEquals(blocked("3").id, shown().card.id)
+        }
+    }
 }

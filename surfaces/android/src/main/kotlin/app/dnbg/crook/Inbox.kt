@@ -132,16 +132,26 @@ data class Snooze(
         else -> event.observedAtMs > time && event.kind == Event.CARD && endedBy(event.card!!)
     }
 
-    /** The snooze of a request holding its card in [list], if it has one, as a repeat brings it. */
-    fun listed(list: ItemList): Snooze =
-        if (request == null) this else list.items.find(::covers)?.let { copy(card = it, time = maxOf(time, list.observedAtMs)) } ?: this
+    /**
+     * The snooze of a request holding its agent's card as of [at]: [current]
+     * when it covers it, and otherwise none, since a status card is no card
+     * of the request.
+     */
+    private fun holding(current: Item?, at: Long): Snooze = copy(card = current?.takeIf(::covers), time = maxOf(time, at))
 
-    /** The snooze as [event], newer than it and not ending it, leaves it: holding the repeat of its request that the event brings, or no card once its agent has none. */
+    /** The snooze as [list] leaves it. A list without its agent says nothing of it, since a server leaves out a terminal it could not read. */
+    fun listed(list: ItemList): Snooze {
+        if (request == null) return this
+        val current = list.items.filter { it.agent.address == agent }
+        return if (current.isEmpty()) this else holding(current.find(::covers) ?: current.first(), list.observedAtMs)
+    }
+
+    /** The snooze as [event], newer than it and not ending it, leaves it, when the event says what its agent's card is. */
     fun heard(event: Event): Snooze = when {
         request == null || event.observedAtMs <= time -> this
-        event.kind == Event.CARD && event.card!!.agent.address == agent && covers(event.card) -> copy(card = event.card, time = event.observedAtMs)
+        event.kind == Event.CARD && event.card!!.agent.address == agent -> holding(event.card, event.observedAtMs)
         event.kind == Event.GONE && event.agent == agent || event.kind == Event.CURRENT && agent !in event.agents && agent !in event.unread ->
-            copy(card = null, time = event.observedAtMs)
+            holding(null, event.observedAtMs)
         else -> this
     }
 }
