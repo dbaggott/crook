@@ -72,6 +72,9 @@ class ScreenTest {
     private val wakes = mutableListOf<String>()
     private val replaced = mutableListOf<Pair<String, String>>()
 
+    /** Whether a snooze takes its card off, as the app's does, and a wake brings it back. */
+    private var snoozing = false
+
     /** What a pull to refresh does before it returns. */
     private var refreshing: () -> Unit = {}
 
@@ -79,11 +82,17 @@ class ScreenTest {
         press = { _, item, ask, action, input -> presses += listOf(item.id, ask?.key, action.id, input.text ?: input.answers.ifEmpty { null }) },
         draft = { _, _, _, action, text -> drafts += action.id to text },
         fill = { _, _, _, answers -> fills += answers },
-        snooze = { _, _, millis -> snoozes += millis },
+        snooze = { _, item, millis ->
+            snoozes += millis
+            if (snoozing) machines = machines.map { it.snooze(item, millis) }
+        },
         dismiss = { _, unsent -> machines = machines.map { it.copy(unsent = it.unsent - unsent) } },
         refresh = { refreshing(); machines },
         retry = { retries += it },
-        wake = { _, id -> wakes += id },
+        wake = { _, id ->
+            wakes += id
+            if (snoozing) machines = machines.map { m -> m.copy(snoozes = m.snoozes.filterNot { it.id == id }) }
+        },
     )
 
     /** Shows the card of an example whose id ends in [key], alone on its machine. */
@@ -931,6 +940,36 @@ class ScreenTest {
         screen.onNode(hasScrollAction()).performTouchInput { swipeUp() }
         screen.waitForIdle()
         assertEquals(0, spaces())
+    }
+
+    @Test
+    fun `a card whose press took nothing off leaves a space when it later leaves by itself`() {
+        val (first, _, third) = showOneLeft()
+        closeSpaces()
+        val second = another(first, 2)
+        list(first, second, third)
+        settle()
+        screen.onNodeWithContentDescription("Dismiss 2").performClick()
+        assertEquals(1, presses.size)
+        list(first, third)
+        assertEquals(1, spaces())
+    }
+
+    @Test
+    fun `Undo of a snooze swipe brings the card back in its place`() {
+        snoozing = true
+        val (first, second) = showTwo()
+        val third = another(first, 3)
+        list(first, second, third)
+        settle()
+        val y = screen.onNodeWithContentDescription("Dismiss 2").fetchSemanticsNode().boundsInRoot.center.y
+        screen.onRoot().performTouchInput { swipe(Offset(left + 40f, y), Offset(right - 40f, y)) }
+        screen.waitForIdle()
+        screen.onNodeWithContentDescription("Dismiss 2").assertDoesNotExist()
+        click("Undo")
+        screen.waitForIdle()
+        val at = places(1, 2, 3)
+        assertTrue(at.toString(), at[1]!! < at[2]!! && at[2]!! < at[3]!!)
     }
 
     @Test

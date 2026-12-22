@@ -235,7 +235,7 @@ fun InboxScreen(
     val latest by rememberUpdatedState(machines)
     val swipes = remember { Swipes(snackbar, scope) { key -> queue(latest, now()).find { it.key == key } } }
     val places = remember { Places() }
-    val acting = remember(on) { places.acting(on) { host, item -> latest.find { it.host == host }?.pressable(item) == true } }
+    val acting = remember(on) { places.acting(on) }
     val cards = queue(machines, now()).filterNot(swipes::hides)
     val listed = machines.flatMap { machine -> machine.items.map { Key(machine.host, it.id) } }.toSet()
     val arranged = places.arranged(machines, cards, swipes.offered.filter { it.key in listed })
@@ -943,6 +943,7 @@ private class Swipes(private val snackbar: SnackbarHostState, private val scope:
             swipe == Swipe.SNOOZE -> snooze(card, snooze, "Snoozed for ${lengthText(snooze)}", on)
             else -> {
                 held += card.key
+                offered += card
                 scope.launch {
                     try {
                         if (offer("Dismissed", card)) return@launch
@@ -964,13 +965,13 @@ private class Swipes(private val snackbar: SnackbarHostState, private val scope:
 
     /** Snoozes [card] for [millis], and says [text] with Undo, which wakes it. */
     private fun snooze(card: Card, millis: Long, text: String, on: Handlers) {
+        offered += card
         on.snooze(card.key.host, card.item, millis)
         scope.launch { if (offer(text, card)) on.wake(card.key.host, card.item.id) }
     }
 
-    /** Says [text] with Undo of [card], and returns whether the operator undid. */
+    /** Says [text] with Undo of [card], which the caller put among [offered] at the swipe, and returns whether the operator undid. */
     private suspend fun offer(text: String, card: Card): Boolean {
-        offered += card
         try {
             return snackbar.showSnackbar(text, "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed
         } finally {
@@ -1089,13 +1090,16 @@ private const val NOTHING = "nothing waiting"
 
 /**
  * The inbox's slots (`arrange`), kept above the tabs so that another tab does
- * not lose their order, with the cards' heights as drawn and the cards the
- * operator acted on here, which take their slots with them. A card that a
- * press made on a notification took off leaves its slot empty.
+ * not lose their order, with the cards' heights as drawn. A card the operator
+ * acted on here takes its slot with it: one a press of the app's takes off
+ * ([Press.takesCard]), or one snoozed here. A card that a press made on a
+ * notification took off leaves its slot empty.
  */
 private class Places {
     private var slots by mutableStateOf(emptyList<Slot>())
-    private val acted = mutableSetOf<Key>()
+
+    /** The cards snoozed here, which the snooze itself does not tell from one made on a notification. */
+    private val snoozedHere = mutableSetOf<Key>()
     private val heights = mutableMapOf<Key, Int>()
 
     /** A close asked for, to apply to the first slots arranged from machines it accepts. */
@@ -1105,8 +1109,9 @@ private class Places {
     data class Arranged(val slots: List<Slot>, val closed: Boolean)
 
     fun arranged(machines: List<Machine>, shown: List<Card>, away: List<Card>): Arranged {
+        val pressed = machines.flatMap { machine -> machine.presses.filterValues { it.takesCard }.keys.map { Key(machine.host, it) } }
         val keys = (shown + away).map { it.key }.toSet()
-        val next = arrange(slots, shown, away, acted - keys, heights)
+        val next = arrange(slots, shown, away, pressed.toSet() + (snoozedHere - keys), heights)
         return if (closing?.invoke(machines) == true) Arranged(closed(next), closed = true) else Arranged(next, closed = false)
     }
 
@@ -1115,8 +1120,8 @@ private class Places {
         slots = drawn.slots
         if (drawn.closed) closing = null
         val held = drawn.slots.mapNotNull { it.card?.key }.toSet()
-        // A card's act is over once its slot has gone with it.
-        acted.retainAll(held)
+        // A snooze's act is over once its slot has gone with it.
+        snoozedHere.retainAll(held)
         heights.keys.retainAll(held)
     }
 
@@ -1134,35 +1139,28 @@ private class Places {
         closing = once
     }
 
-    private fun closed(slots: List<Slot>) = slots.filter { it !is Slot.Empty }.map {
+    private fun closed(slots: List<Slot>) = slots.mapNotNull {
         when (it) {
             is Slot.Showing -> it.copy(height = 0)
             is Slot.Away -> it.copy(height = 0)
-            is Slot.Empty -> it
+            is Slot.Empty -> null
         }
     }
 
-    /**
-     * [on], with each act on a card here noted: a press, but Merge, which does
-     * not answer the agent, of a card [pressable] says takes it, and a snooze.
-     * A wake, as of an Undo, ends the snooze's.
-     */
-    fun acting(on: Handlers, pressable: (host: String, item: Item) -> Boolean) = Handlers(
-        press = { host, item, ask, action, input ->
-            if (!isMerge(action) && pressable(host, item)) acted += Key(host, item.id)
-            on.press(host, item, ask, action, input)
-        },
+    /** [on], with each snooze here noted, until a wake, as of an Undo, ends it. */
+    fun acting(on: Handlers) = Handlers(
+        press = on.press,
         draft = on.draft,
         fill = on.fill,
         snooze = { host, item, millis ->
-            acted += Key(host, item.id)
+            snoozedHere += Key(host, item.id)
             on.snooze(host, item, millis)
         },
         dismiss = on.dismiss,
         refresh = on.refresh,
         retry = on.retry,
         wake = { host, id ->
-            acted -= Key(host, id)
+            snoozedHere -= Key(host, id)
             on.wake(host, id)
         },
     )
