@@ -946,6 +946,7 @@ class NotificationsTest {
             inbox.touched(HOST, card("w1", request = "w1"))
             inbox.ended(NotificationPress(HOST, card("w1", request = "w1"), "m", Action("merge", "Merge", "effect"), "Merge"), Outcome.Done("Merged into main."))
             assertEquals(listOf("Merged into main."), inbox.machines.value.single().said.map { it.text })
+            assertEquals("saved at once", inbox.machines.value.single().said, Store(inboxFile).load().machines.single().said)
             take(inbox, event(Event.CARD, card("w2", request = "w1")))
             assertTrue(sounds(showing().getValue("t1")))
         }

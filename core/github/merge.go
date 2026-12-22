@@ -52,6 +52,10 @@ var (
 	settlePoll = 5 * time.Second
 )
 
+// readBack bounds the read after a merge, so that one that stalls leaves the
+// press the time to tell the agent.
+var readBack = 15 * time.Second
+
 // Compose returns the merge command for the PR at prURL as GitHub's state
 // stands now, pinned to head, or to the PR's own head when head is empty. It
 // reads the state once.
@@ -84,13 +88,15 @@ func (m Merger) Merge(ctx context.Context, prURL, head string) (inbox.MergeResul
 	}
 	_, mergeErr := m.Runner.Run(ctx, mg.args()...)
 	mergeErr = whyStopped(ctx, "gh pr merge", mergeErr)
-	pr, readErr := view(ctx, m.Runner, mg.url(), mergeFields)
+	readCtx, cancel := context.WithTimeout(ctx, readBack)
+	defer cancel()
+	pr, readErr := view(readCtx, m.Runner, mg.url(), mergeFields)
 	if readErr == nil {
 		mg.base = pr.BaseRefName
 	}
 	switch {
-	// Whatever gh said: it can fail after the merge, as when deleting the
-	// branch fails.
+	// Whatever gh said: it can fail after GitHub merged, as when the answer is
+	// lost.
 	case readErr == nil && pr.State == stateMerged:
 		return inbox.MergeResult{State: inbox.MergeDone, Base: mg.base}, nil
 	case mergeErr != nil && readErr != nil:

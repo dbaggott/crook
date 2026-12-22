@@ -37,8 +37,10 @@ type fakeHC struct {
 	hidden map[string]string
 	screen string
 	t2     string
-	lists  int
-	fail   error
+	// t1 is the same for t1.
+	t1    string
+	lists int
+	fail  error
 	// hold, when set, is received from by each call of the command holding
 	// names.
 	holding string
@@ -86,6 +88,9 @@ func (f *fakeHC) Run(ctx context.Context, args ...string) ([]byte, error) {
 			"t1": `{"kind":"check","text":"A","id":"a"},{"kind":"check","text":"B","id":"b"}`,
 			"t2": `{"kind":"check","text":"C","subject":"` + pr5 + `","id":"c"}`,
 		}[args[3]]
+		if args[3] == "t1" && f.t1 != "" {
+			asks = f.t1
+		}
 		if args[3] == "t2" && f.t2 != "" {
 			asks = f.t2
 		}
@@ -363,12 +368,13 @@ func TestRestartsAnEndedStream(t *testing.T) {
 
 // fakePRs claims pr5, and reads its facts as the number of times it was asked
 // for them. Each read waits for hold when it is set. As a Merger it
-// composes nothing, and answers a merge with merge.
+// composes nothing, and answers a merge with merge once during, if set, has run.
 type fakePRs struct {
-	merge inbox.MergeResult
-	mu    sync.Mutex
-	reads int
-	hold  chan struct{}
+	merge  inbox.MergeResult
+	during func()
+	mu     sync.Mutex
+	reads  int
+	hold   chan struct{}
 }
 
 func (p *fakePRs) Claim(url string) (string, []inbox.Action, bool) {
@@ -393,6 +399,9 @@ func (*fakePRs) Compose(context.Context, string, string) (inbox.MergeCommand, er
 	return inbox.MergeCommand{Form: inbox.FormNone, Reason: "head-moved"}, nil
 }
 func (p *fakePRs) Merge(context.Context, string, string) (inbox.MergeResult, error) {
+	if p.during != nil {
+		p.during()
+	}
 	return p.merge, nil
 }
 
@@ -464,6 +473,29 @@ func TestAMergePressReadsThePullRequestAgain(t *testing.T) {
 		do(s, request("POST", "/v2/act", pressBody(card1, "dismiss")))
 		synctest.Wait()
 		wantFacts(t, s, "after another press", "read=2 merge=nothing to merge: head-moved")
+	})
+}
+
+// The press can take its own card off the list before it ends, and the other
+// cards about the pull request are still read again.
+func TestAMergePressReadsOtherCardsOfThePullRequestAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		hc := newHC()
+		hc.t1 = `{"kind":"check","text":"A","subject":"` + pr5 + `","id":"a"}`
+		hc.t2 = `{"kind":"merge","text":"Merge it","subject":"` + pr5 + `","head":"1111111111111111111111111111111111111111","id":"m"}`
+		prs := &fakePRs{merge: inbox.MergeResult{State: inbox.MergeDone, Base: "main"}}
+		s := newServer(t, hc, prs)
+		s.inbox.Merger = prs
+		start(t, s)
+		prs.during = func() {
+			hc.set(func() { hc.t2 = " " })
+			hc.lines <- event("labels")
+			synctest.Wait()
+			wantFacts(t, s, "its card has left, during the merge", "read=1")
+		}
+		do(s, request("POST", "/v2/act", askPressBody(card2, "m", "merge")))
+		synctest.Wait()
+		wantFacts(t, s, "after Merge", "read=2")
 	})
 }
 

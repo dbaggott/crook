@@ -53,15 +53,21 @@ type mergeGH struct {
 	prs      []prState
 	mergeErr error
 	afterErr error
-	calls    [][]string
+	// stall has that read answer only when its context ends.
+	stall bool
+	calls [][]string
 }
 
-func (g *mergeGH) Run(_ context.Context, args ...string) ([]byte, error) {
+func (g *mergeGH) Run(ctx context.Context, args ...string) ([]byte, error) {
 	g.calls = append(g.calls, args)
 	switch {
 	case args[0] == "api":
 		return []byte(g.repo), nil
 	case args[0] == "pr" && args[1] == "view":
+		if g.stall && len(g.merges()) > 0 {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
 		if g.afterErr != nil && len(g.merges()) > 0 {
 			return nil, g.afterErr
 		}
@@ -278,6 +284,21 @@ func TestMergePress(t *testing.T) {
 				t.Errorf("PR reads = %d, want %d", n, reads)
 			}
 		})
+	}
+}
+
+// A read after the merge that stalls ends while the press still has time.
+func TestMergeReadBackStalls(t *testing.T) {
+	old := readBack
+	readBack = 10 * time.Millisecond
+	t.Cleanup(func() { readBack = old })
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	g := gh(pr("CLEAN"))
+	g.stall = true
+	res, err := Merger{Runner: g}.Merge(ctx, mergeURL, head)
+	if err != nil || res.State != inbox.MergeAccepted || ctx.Err() != nil {
+		t.Errorf("result = %+v, %v, press's context %v, want accepted with time left", res, err, ctx.Err())
 	}
 }
 

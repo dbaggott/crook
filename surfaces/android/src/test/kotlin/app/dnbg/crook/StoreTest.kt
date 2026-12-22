@@ -28,7 +28,7 @@ class StoreTest {
     }
 
     @Test
-    fun `snoozes, what was not sent, presence and what the operator knows of outlive the app`() {
+    fun `snoozes, what was not sent, what presses said, presence and what the operator knows of outlive the app`() {
         val store = Store(folder.root.resolve("inbox.json"))
         val saved = Saved(
             listOf(
@@ -42,6 +42,7 @@ class StoreTest {
                     ),
                     presence = Presence(present = false, until = 0, time = 3, input = 2, locked = true),
                     aware = mapOf("t3" to "t3:2:w3"),
+                    said = listOf(Said(1, "t1:2:w3:turn", "plugins", "Merged into main.")),
                 ),
             ),
         )
