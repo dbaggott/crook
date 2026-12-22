@@ -161,6 +161,7 @@ func TestEachReportGoesToEveryPeerSignedAndAFailedOneUntilANewerReplacesIt(t *te
 		running(t, enoki.Relay)
 
 		enoki.Share(report(1000))
+		synctest.Wait()
 		enoki.Share(report(2000))
 		synctest.Wait()
 		for _, host := range []string{"cremini", "shiitake"} {
