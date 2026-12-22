@@ -103,11 +103,12 @@ the same three. The other delimiter inside it is text.
 **Several merges in one action** are one ask for each pull request, all with
 the action's `text` and `command`, and each with the `kind`, `subject`, `head`
 and `method` of its own merge. They are the pull requests that the `gh pr merge`
-calls name, in order, and then, when the text asks in words to merge several,
-those of them that no call names. Calls that leave open which pull request they
-merge are one ask with no subject at most. A commit the text names, for a pull
-request whose call names none, makes that ask a `check`, since it may be
-another's, and so does a commit or method of a call that could be for any of
+calls in the command name, in order, and then, when the text asks in words to
+merge several, those of them that no call names. In code spans, only the first
+call's pull request counts. Calls that leave open which pull request they merge
+are one ask with no subject at most. An ask is a `check` when the text names a
+commit and no call names one for its pull request, since the commit may be
+another's, and when a call names a commit or method that could be for any of
 several.
 
 **A `gh pr merge` is read as a shell reads it**, by its quotes, backslashes and
@@ -132,9 +133,12 @@ read.
 
 One "merge" can ask for several pull requests, each by its URL, link or number,
 joined by a comma, "and", "then", "&" or "+": "merge <url>, <url> and <url>".
-One that starts a clause of its own is not asked for, as in "merge <url>, and
-<url> is in review". A method named before the first or after the last is for
-each that has none of its own.
+When the last of them starts a clause of its own, as in "merge <url>, and <url>
+is in review", only the first is asked for. A method named before the first or
+after the last is for each that has none of its own. Only the first such
+"merge" in the text counts: a later one may be a fallback, or the agent's own to
+do. An agent that asks for more puts each in a list item, or its call in the
+command.
 
 A turn the harness ended at the account's usage limit has no closing line: its
 `limited` ask is the harness's own message.
