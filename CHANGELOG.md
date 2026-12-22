@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 4.1.0 — 2026-12-22
+
+- A new Codex session whose hooks run in Codex's shared daemon now tells you, at its first message, that it will get no inbox cards and that starting Codex with `codex --no-daemon` gets them. It says nothing when Codex runs without the daemon, or when Herdr has no terminals on the machine.
+
 ## 4.0.0 — 2026-12-22
 
 - An agent that asks the same things again after its own background work, such as a task it started finishing, no longer alerts you again: the phone shows its new card silently and the Herdr mod posts no banner, unless you acted on the earlier card. A snooze holds over such repeats until its time is up, and a dismissal while the asks stay the same. The label contract and the protocol are version 5: update crook on every machine, the Herdr mod and the Android app together with this release. The `crook` label gains `request` and `open`, cards gain `request` and `digest`, and crook writes a new `crook.refused` label when it refuses a press as stale.
