@@ -30,12 +30,13 @@ const PRKind = inbox.SubjectGitHubPR
 var prURL = regexp.MustCompile(`^https://github\.com/([A-Za-z0-9_-]+/[A-Za-z0-9._-]+)/pull/([1-9][0-9]*)$`)
 
 // viewFields are the fields of `gh pr view --json` the facts come from.
-const viewFields = "title,state,reviewDecision,statusCheckRollup,mergeable,mergeStateStatus,additions,deletions,closingIssuesReferences"
+const viewFields = "title,state,baseRefName,reviewDecision,statusCheckRollup,mergeable,mergeStateStatus,additions,deletions,closingIssuesReferences"
 
 // Fact names.
 const (
 	FactTitle     = "title"
 	FactState     = "state"
+	FactBase      = "base"
 	FactReview    = "review"
 	FactChecks    = "checks"
 	FactMergeable = "mergeable"
@@ -188,6 +189,7 @@ func (pr prView) facts() []inbox.Fact {
 	return []inbox.Fact{
 		{Name: FactTitle, Value: pr.Title},
 		{Name: FactState, Value: words(pr.State)},
+		{Name: FactBase, Value: pr.BaseRefName},
 		{Name: FactReview, Value: words(pr.ReviewDecision)},
 		{Name: FactChecks, Value: pr.checks()},
 		{Name: FactMergeable, Value: mergeable},

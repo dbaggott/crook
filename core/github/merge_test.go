@@ -89,8 +89,8 @@ func (g *mergeGH) callsOf(sub string) [][]string {
 func gh(prs ...prState) *mergeGH { return &mergeGH{repo: repoJSON, prs: prs} }
 
 const (
-	plainCmd = "gh pr merge 5 --repo o/r --squash --match-head-commit " + head + " --delete-branch"
-	autoCmd  = "gh pr merge 5 --repo o/r --squash --match-head-commit " + head + " --auto --delete-branch"
+	plainCmd = "gh pr merge 5 --repo o/r --squash --match-head-commit " + head
+	autoCmd  = "gh pr merge 5 --repo o/r --squash --match-head-commit " + head + " --auto"
 )
 
 func TestCompose(t *testing.T) {
@@ -125,11 +125,10 @@ func TestCompose(t *testing.T) {
 		{"behind", repoJSON, pr("BEHIND"), head, inbox.MergeCommand{Form: "none", Reason: "behind"}},
 		{"draft", repoJSON, pr("DRAFT"), head, inbox.MergeCommand{Form: "none", Reason: "unrecognised"}},
 		{"indeterminate", repoJSON, pr("UNKNOWN"), head, inbox.MergeCommand{Form: "none", Reason: "indeterminate"}},
-		{"waits on base", repoJSON, pr("CLEAN").with(func(s *prState) { s.BaseRefName = "feature" }), head,
-			inbox.MergeCommand{Form: "none", Reason: "waits-on-base"}},
+		{"into a branch other than the default", repoJSON, pr("CLEAN").with(func(s *prState) { s.BaseRefName = "develop" }), head,
+			inbox.MergeCommand{Form: "plain", Command: plainCmd}},
 		{"head moved, ahead of every other reason", repoJSON, pr("DIRTY").with(func(s *prState) {
 			s.HeadRefOid = otherSHA
-			s.BaseRefName = "feature"
 		}), head, inbox.MergeCommand{Form: "none", Reason: "head-moved"}},
 		{"merged", repoJSON, pr("UNKNOWN").with(func(s *prState) { s.State = "MERGED" }), head,
 			inbox.MergeCommand{Form: "none", Reason: "merged"}},
@@ -141,9 +140,9 @@ func TestCompose(t *testing.T) {
 		}), head, inbox.MergeCommand{Form: "none", Reason: "merged"}},
 		{"no head: the PR's own", repoJSON, pr("CLEAN"), "", inbox.MergeCommand{Form: "plain", Command: plainCmd}},
 		{"repo deletes branches itself", strings.Replace(repoJSON, `"delete_branch_on_merge":false`, `"delete_branch_on_merge":true`, 1), pr("CLEAN"), head,
-			inbox.MergeCommand{Form: "plain", Command: "gh pr merge 5 --repo o/r --squash --match-head-commit " + head}},
+			inbox.MergeCommand{Form: "plain", Command: plainCmd}},
 		{"first allowed method", strings.Replace(repoJSON, `"allow_squash_merge":true`, `"allow_squash_merge":false`, 1), pr("CLEAN"), head,
-			inbox.MergeCommand{Form: "plain", Command: "gh pr merge 5 --repo o/r --merge --match-head-commit " + head + " --delete-branch"}},
+			inbox.MergeCommand{Form: "plain", Command: "gh pr merge 5 --repo o/r --merge --match-head-commit " + head}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -207,7 +206,8 @@ func TestMergePress(t *testing.T) {
 		wantArgs []string
 		wantMsg  string
 	}{
-		{"plain", pr("CLEAN"), strings.Fields(plainCmd)[1:], "Merged."},
+		{"plain", pr("CLEAN"), strings.Fields(plainCmd)[1:], "Merged into main."},
+		{"into a branch other than the default", pr("CLEAN").with(func(s *prState) { s.BaseRefName = "develop" }), strings.Fields(plainCmd)[1:], "Merged into develop."},
 		{"auto", pr("BLOCKED"), strings.Fields(autoCmd)[1:], "Auto-merge is on: GitHub merges the PR once its required checks pass."},
 		{"after checks", pr("BLOCKED"), nil, "Not merged (form after-checks, reason none)."},
 		{"not mergeable", pr("DIRTY"), nil, "Not merged (form none, reason dirty)."},
@@ -278,12 +278,13 @@ func settleFast(t *testing.T, window time.Duration) {
 	t.Cleanup(func() { settle, settlePoll = oldSettle, oldPoll })
 }
 
-// A press reads an indeterminate status again until it settles; a listing
-// reads it once.
+// A press reads an indeterminate status again until it settles, and names the
+// base of the last read; a listing reads it once.
 func TestMergeSettlesIndeterminate(t *testing.T) {
 	settleFast(t, time.Minute)
-	g := gh(pr("UNKNOWN"), pr("UNKNOWN"), pr("CLEAN"))
-	if res := (Merger{Runner: g}).Merge(t.Context(), mergeURL, head); res.Result != inbox.ResultOK || len(g.merges()) != 1 {
+	retargeted := pr("CLEAN").with(func(s *prState) { s.BaseRefName = "develop" })
+	g := gh(pr("UNKNOWN"), pr("UNKNOWN"), retargeted)
+	if res := (Merger{Runner: g}).Merge(t.Context(), mergeURL, head); res.Result != inbox.ResultOK || res.Message != "Merged into develop." || len(g.merges()) != 1 {
 		t.Errorf("result = %+v, merges %q", res, g.merges())
 	}
 

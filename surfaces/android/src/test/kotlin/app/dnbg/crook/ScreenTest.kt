@@ -186,7 +186,7 @@ class ScreenTest {
         show("item-list.merge.json", "w12:turn")
         for (text in listOf(
             "plugins", "tab 2 · ● enoki", "Cache the session lookup", "acme/api #572 · closes #569",
-            "gh pr merge 572 --repo acme/api --squash --match-head-commit 3f1c2a9e8b7d6c5f4e3d2c1b0a9f8e7d6c5b4a39 --auto --delete-branch", "approved", "+48 -12",
+            "gh pr merge 572 --repo acme/api --squash --match-head-commit 3f1c2a9e8b7d6c5f4e3d2c1b0a9f8e7d6c5b4a39 --auto", "approved", "+48 -12",
         )) screen.onNodeWithText(text).assertIsDisplayed()
         screen.onNodeWithText("merge https://github.com/acme/api/pull/572", substring = true).assertIsDisplayed()
     }

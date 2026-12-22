@@ -603,17 +603,19 @@ ask's `head`. The core decides how.
 - **The form** comes from one read of the repo's merge settings and one of the
   PR, in this order: `none` with the PR's state, `merged` or `closed`, as the
   reason when it is no longer open, since that is final whatever its head;
-  `none` with `head-moved` when the PR's head is not the commit; `none` with `waits-on-base` when its base is not the default
-  branch; `plain` when GitHub says it is clean, has hooks or is unstable;
+  `none` with `head-moved` when the PR's head is not the commit; `plain` when
+  GitHub says it is clean, has hooks or is unstable;
   `auto`, or `after-checks` where the repo has no auto-merge, when it is
   blocked only on checks running or not yet reported; and otherwise `none`,
   with the block's cause or GitHub's status as the reason. A repo read missing
   a merge setting, as it is for a caller without push access, is a failed
   read.
+- **The base** is the one the PR names, whichever branch that is: a `base`
+  fact shows it, and the result of a merge that went through names it.
 - **The command** is `gh pr merge` with the first method the repo allows, of
-  squash, merge and rebase, `--match-head-commit` and the commit, `--auto`
-  for `auto`, and `--delete-branch` when the repo does not delete branches on
-  merge itself. A merge ask shows it, composed when `ls` runs, in place of the
+  squash, merge and rebase, `--match-head-commit` and the commit, and
+  `--auto` for `auto`. Whether the merged branch is deleted is the repo's
+  setting alone. A merge ask shows it, composed when `ls` runs, in place of the
   ask's own `command`. A `none` form shows its reason as a `merge` fact, with
   no command, and so does a composition that fails or runs out of time, with
   its error.

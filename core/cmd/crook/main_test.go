@@ -301,13 +301,13 @@ func checkedItem(t *testing.T, out string) inbox.Item {
 }
 
 func TestLsGitHubPRFacts(t *testing.T) {
-	gh := &stubGH{out: `{"title":"Add it","state":"OPEN","reviewDecision":"APPROVED","statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS"}],"mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","additions":3,"deletions":1,"closingIssuesReferences":[{"url":"https://github.com/o/r/issues/2"}]}`}
+	gh := &stubGH{out: `{"title":"Add it","state":"OPEN","baseRefName":"main","reviewDecision":"APPROVED","statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS"}],"mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","additions":3,"deletions":1,"closingIssuesReferences":[{"url":"https://github.com/o/r/issues/2"}]}`}
 	it := lsPRItem(t, gh)
 	var names []string
 	for _, f := range it.Asks[0].Subject.Facts {
 		names = append(names, f.Name)
 	}
-	want := []string{github.FactTitle, github.FactState, github.FactReview, github.FactChecks, github.FactMergeable, github.FactDiff, github.FactCloses}
+	want := []string{github.FactTitle, github.FactState, github.FactBase, github.FactReview, github.FactChecks, github.FactMergeable, github.FactDiff, github.FactCloses}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Errorf("fact names = %v, want %v", names, want)
 	}
@@ -410,7 +410,7 @@ func TestLsComposesTheMergeCommand(t *testing.T) {
 		command string
 		fact    string
 	}{
-		{"plain", mergeGH(mergeHead), "gh pr merge 5 --repo o/r --squash --match-head-commit " + mergeHead + " --delete-branch", ""},
+		{"plain", mergeGH(mergeHead), "gh pr merge 5 --repo o/r --squash --match-head-commit " + mergeHead, ""},
 		{"head moved", mergeGH(moved), "", "nothing to merge: head-moved"},
 		{"merged", &stubGH{out: strings.Replace(mergePR(mergeHead), `"state":"OPEN"`, `"state":"MERGED"`, 1), repo: mergeRepo}, "", "nothing to merge: merged"},
 		{"repo unreadable", &stubGH{out: mergePR(mergeHead)}, "", "could not compose the merge command: could not read the repo's merge settings: gh pr: exit status 1: could not resolve host: api.github.com"},
@@ -438,12 +438,12 @@ func TestLsComposesTheMergeCommand(t *testing.T) {
 // own head. A press merges that commit, and nothing once the head has moved.
 func TestMergeWithNoHeadOnTheAsk(t *testing.T) {
 	const moved = "2222222222222222222222222222222222222222"
-	want := "gh pr merge 5 --repo o/r --squash --match-head-commit " + mergeHead + " --delete-branch"
+	want := "gh pr merge 5 --repo o/r --squash --match-head-commit " + mergeHead
 	action := "merge-" + mergeHead
 	if it := lsMerge(t, noHeadLabel, mergeGH(mergeHead), 0); !hasAction(it, action) || it.Asks[0].Command != want {
 		t.Errorf("actions %+v, command %q, want %s and %q", it.Asks[0].Actions, it.Asks[0].Command, action, want)
 	}
-	for head, result := range map[string]string{mergeHead: "Merged.", moved: "reason head-moved"} {
+	for head, result := range map[string]string{mergeHead: "Merged into main.", moved: "reason head-moved"} {
 		gh := mergeGH(head)
 		_, out, _ := runWith(t, &stubHC{label: noHeadLabel}, gh, "act", "t1:4242:w4:turn", action, "--ask", "m")
 		merged := slices.ContainsFunc(gh.calls, func(c []string) bool { return "gh "+strings.Join(c, " ") == want })
@@ -477,8 +477,8 @@ func TestActMerge(t *testing.T) {
 		has    string
 		merge  [][]string
 	}{
-		{"plain", mergeHead, 0, inbox.ResultOK, "Merged.",
-			[][]string{{"pr", "merge", "5", "--repo", "o/r", "--squash", "--match-head-commit", mergeHead, "--delete-branch"}}},
+		{"plain", mergeHead, 0, inbox.ResultOK, "Merged into main.",
+			[][]string{{"pr", "merge", "5", "--repo", "o/r", "--squash", "--match-head-commit", mergeHead}}},
 		{"head moved", "2222222222222222222222222222222222222222", 1, inbox.ResultError, "reason head-moved", nil},
 	}
 	for _, c := range cases {

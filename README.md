@@ -333,7 +333,7 @@ terminal, Send stops, says which questions it answered, and does not submit.
 A prompt with a question that takes several answers or shows previews still
 shows one question at a time.
 
-A card whose subject is a GitHub pull request shows the PR's title, state,
+A card whose subject is a GitHub pull request shows the PR's title, state, base,
 review decision, checks, mergeable state, diff size and the issues it closes,
 read with your own `gh` login, and its reference opens it in the browser. A
 second press of a picker option before the agent redraws its screen types the
@@ -348,7 +348,9 @@ judged ready, when it names one with `--match-head-commit`, and otherwise the
 pull request's latest when the card was read, which the card then says.
 Pressing Merge reads GitHub again and, under your own `gh` login, merges that
 commit only when it is still the latest and the merge works now; otherwise it
-merges nothing, and the result says why. The merge uses the first method the repository allows, of squash, merge and
+merges nothing, and the result says why. It merges into the base the pull
+request names, whichever branch that is, and leaves deleting the merged branch
+to the repository's "Automatically delete head branches" setting. The merge uses the first method the repository allows, of squash, merge and
 rebase, so a repository with a merge convention enforces it in GitHub's
 allowed merge methods. How the merge is chosen is in
 [`ARCHITECTURE.md`](ARCHITECTURE.md), "The merge".

@@ -33,8 +33,7 @@ const (
 // Reasons for inbox.FormNone that are crook's own rather than GitHub's merge
 // status.
 const (
-	reasonHeadMoved   = "head-moved"
-	reasonWaitsOnBase = "waits-on-base"
+	reasonHeadMoved = "head-moved"
 	// reasonMerged is the reason choose gives a PR whose state is MERGED.
 	reasonMerged = "merged"
 )
@@ -85,15 +84,16 @@ func (m Merger) Merge(ctx context.Context, prURL, head string) inbox.ActResult {
 	if mg.form == formAuto {
 		return ok("Auto-merge is on: GitHub merges the PR once its required checks pass.")
 	}
-	return ok("Merged.")
+	return ok(fmt.Sprintf("Merged into %s.", mg.base))
 }
 
 // merge is the merge of one PR, chosen from GitHub's state.
 type merge struct {
 	repo, number, head string
-	form, reason       string
-	method             string
-	deleteBranch       bool
+	// base is the branch the PR merges into.
+	base         string
+	form, reason string
+	method       string
 }
 
 // read reads the PR's repo and state and chooses its merge. On a press, an
@@ -120,7 +120,7 @@ func (m Merger) read(ctx context.Context, pull, head string, press bool) (merge,
 			return merge{}, fmt.Errorf("GitHub gave no head commit for %s", url)
 		}
 	}
-	mg := merge{repo: parts[1], number: parts[2], head: head, method: repo.method, deleteBranch: !repo.deletesBranch}
+	mg := merge{repo: parts[1], number: parts[2], head: head, method: repo.method}
 	mg.form, mg.reason = choose(repo, pr, head)
 	for deadline := time.Now().Add(settle); press && mg.reason == statusIndeterminate && time.Now().Before(deadline); {
 		select {
@@ -133,6 +133,7 @@ func (m Merger) read(ctx context.Context, pull, head string, press bool) (merge,
 		}
 		mg.form, mg.reason = choose(repo, pr, head)
 	}
+	mg.base = pr.BaseRefName
 	return mg, nil
 }
 
@@ -140,7 +141,6 @@ func (m Merger) read(ctx context.Context, pull, head string, press bool) (merge,
 //
 //	the PR is not open                      none, its state: merged, closed
 //	head is not the PR's head               none, head-moved
-//	the base is not the default branch      none, waits-on-base
 //	clean, unstable                         plain
 //	blocked on checks running or expected   auto where the repo allows
 //	                                        auto-merge, else after-checks
@@ -152,9 +152,6 @@ func choose(repo repoSettings, pr prView, head string) (form, reason string) {
 	}
 	if pr.HeadRefOid != head {
 		return inbox.FormNone, reasonHeadMoved
-	}
-	if pr.BaseRefName != repo.defaultBranch {
-		return inbox.FormNone, reasonWaitsOnBase
 	}
 	status, cause := pr.mergeStatus()
 	switch {
@@ -211,9 +208,6 @@ func (mg merge) args() []string {
 	if mg.form == formAuto {
 		args = append(args, "--auto")
 	}
-	if mg.deleteBranch {
-		args = append(args, "--delete-branch")
-	}
 	return args
 }
 
@@ -227,10 +221,9 @@ func (mg merge) command() inbox.MergeCommand {
 
 // repoSettings are a repo's settings the merge uses.
 type repoSettings struct {
-	defaultBranch string
 	// method is the first of squash, merge and rebase the repo allows.
-	method                   string
-	autoMerge, deletesBranch bool
+	method    string
+	autoMerge bool
 }
 
 // readRepo reads a repo's merge settings with `gh api`. GitHub leaves them
@@ -242,12 +235,10 @@ func (m Merger) readRepo(ctx context.Context, repo string) (repoSettings, error)
 		return repoSettings{}, fmt.Errorf("could not read the repo's merge settings: %w", whyStopped(ctx, "gh api", err))
 	}
 	var wire struct {
-		DefaultBranch string `json:"default_branch"`
-		Squash        *bool  `json:"allow_squash_merge"`
-		Merge         *bool  `json:"allow_merge_commit"`
-		Rebase        *bool  `json:"allow_rebase_merge"`
-		AutoMerge     *bool  `json:"allow_auto_merge"`
-		DeletesBranch *bool  `json:"delete_branch_on_merge"`
+		Squash    *bool `json:"allow_squash_merge"`
+		Merge     *bool `json:"allow_merge_commit"`
+		Rebase    *bool `json:"allow_rebase_merge"`
+		AutoMerge *bool `json:"allow_auto_merge"`
 	}
 	if err := json.Unmarshal(out, &wire); err != nil {
 		return repoSettings{}, fmt.Errorf("gh api printed something other than a repo: %w", err)
@@ -257,16 +248,13 @@ func (m Merger) readRepo(ctx context.Context, repo string) (repoSettings, error)
 		v    *bool
 	}{
 		{"allow_squash_merge", wire.Squash}, {"allow_merge_commit", wire.Merge}, {"allow_rebase_merge", wire.Rebase},
-		{"allow_auto_merge", wire.AutoMerge}, {"delete_branch_on_merge", wire.DeletesBranch},
+		{"allow_auto_merge", wire.AutoMerge},
 	} {
 		if f.v == nil {
 			return repoSettings{}, fmt.Errorf("GitHub gave no %s for %s, as it does for a caller without push access", f.name, repo)
 		}
 	}
-	if wire.DefaultBranch == "" {
-		return repoSettings{}, fmt.Errorf("GitHub gave no default branch for %s", repo)
-	}
-	r := repoSettings{defaultBranch: wire.DefaultBranch, autoMerge: *wire.AutoMerge, deletesBranch: *wire.DeletesBranch}
+	r := repoSettings{autoMerge: *wire.AutoMerge}
 	switch {
 	case *wire.Squash:
 		r.method = "squash"

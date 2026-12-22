@@ -10,13 +10,14 @@
           "key": "92cb8ccc",
           "kind": "merge",
           "text": "merge https://github.com/acme/api/pull/572, with the command below or from the browser. I'm watching for the merge.",
-          "command": "gh pr merge 572 --repo acme/api --squash --match-head-commit 3f1c2a9e8b7d6c5f4e3d2c1b0a9f8e7d6c5b4a39 --auto --delete-branch",
+          "command": "gh pr merge 572 --repo acme/api --squash --match-head-commit 3f1c2a9e8b7d6c5f4e3d2c1b0a9f8e7d6c5b4a39 --auto",
           "subject": {
             "url": "https://github.com/acme/api/pull/572",
             "kind": "github-pr",
             "facts": [
               { "name": "title", "value": "Cache the session lookup" },
               { "name": "state", "value": "open" },
+              { "name": "base", "value": "main" },
               { "name": "review", "value": "approved" },
               { "name": "checks", "value": "4 passing, 0 failing, 1 pending" },
               { "name": "mergeable", "value": "mergeable (blocked)" },
@@ -51,6 +52,7 @@
             "facts": [
               { "name": "title", "value": "Retry the webhook delivery" },
               { "name": "state", "value": "open" },
+              { "name": "base", "value": "main" },
               { "name": "review", "value": "review required" },
               { "name": "checks", "value": "5 passing, 0 failing, 0 pending" },
               { "name": "mergeable", "value": "mergeable (blocked)" },
@@ -80,13 +82,14 @@
           "key": "5d0c71fe",
           "kind": "merge",
           "text": "review and merge https://github.com/acme/web/pull/90.",
-          "command": "gh pr merge 90 --repo acme/web --squash --match-head-commit 7b1e4d0c2f9a8e6d5c3b1a0f9e8d7c6b5a493827 --delete-branch",
+          "command": "gh pr merge 90 --repo acme/web --squash --match-head-commit 7b1e4d0c2f9a8e6d5c3b1a0f9e8d7c6b5a493827",
           "subject": {
             "url": "https://github.com/acme/web/pull/90",
             "kind": "github-pr",
             "facts": [
               { "name": "title", "value": "Shorten the login page" },
               { "name": "state", "value": "open" },
+              { "name": "base", "value": "main" },
               { "name": "review", "value": "none" },
               { "name": "checks", "value": "3 passing, 0 failing, 0 pending" },
               { "name": "mergeable", "value": "mergeable (clean)" },
