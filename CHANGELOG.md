@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 4.0.0 — 2026-12-22
+
+- An agent that asks the same things again after its own background work, such as a task it started finishing, no longer alerts you again: the phone shows its new card silently and the Herdr mod posts no banner, unless you acted on the earlier card. A snooze holds over such repeats until its time is up, and a dismissal while the asks stay the same. The label contract and the protocol are version 5: update crook on every machine, the Herdr mod and the Android app together with this release. The `crook` label gains `request` and `open`, cards gain `request` and `digest`, and crook writes a new `crook.refused` label when it refuses a press as stale.
+
 ## 3.10.0 — 2026-12-22
 
 - The Android app's cards stay in place as others come and go, so another card is never under your thumb: a new card goes at the bottom, a card that goes by itself leaves a space until you scroll, pull to refresh or come back to the Inbox, and a card you answer, dismiss or snooze goes at the tap. One that comes back because the answer did not get through arrives at the bottom, and a notice over the list says so while it is out of view.
