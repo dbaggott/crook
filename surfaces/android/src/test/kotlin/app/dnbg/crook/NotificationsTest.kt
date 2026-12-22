@@ -414,7 +414,6 @@ class NotificationsTest {
         override suspend fun press(request: ActRequest) = outcome.also { presses += request }
         override suspend fun register(request: RegisterRequest): Identity? = null
         override suspend fun unregister(request: UnregisterRequest) = Unit
-        override suspend fun roster(request: RosterRequest) = Unit
     }
 
     private val inboxFile by lazy { folder.root.resolve("inbox.json") }

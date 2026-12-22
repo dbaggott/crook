@@ -54,9 +54,6 @@ interface Server {
 
     /** Ends them. Throws [IOException] unless the server took it. */
     suspend fun unregister(request: UnregisterRequest)
-
-    /** Replaces the phone's roster. Throws [IOException] unless the server took it, or is too old to know rosters. */
-    suspend fun roster(request: RosterRequest)
 }
 
 /** The port `crook setup --serve` publishes the server at. */
@@ -142,12 +139,6 @@ class HttpServer(private val base: HttpUrl, client: OkHttpClient = OkHttpClient(
     // A server too old to know the request never had the phone.
     override suspend fun unregister(request: UnregisterRequest) {
         val (status, body) = post("v2/unregister", wire.encodeToString(UnregisterRequest.serializer(), request))
-        if (status != 200 && status != 404) throw IOException(errorMessage(status, body))
-    }
-
-    // A server too old to know the request has no peers to tell.
-    override suspend fun roster(request: RosterRequest) {
-        val (status, body) = post("v2/roster", wire.encodeToString(RosterRequest.serializer(), request))
         if (status != 200 && status != 404) throw IOException(errorMessage(status, body))
     }
 

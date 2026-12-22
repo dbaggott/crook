@@ -97,22 +97,6 @@ class ServerTest {
     }
 
     @Test
-    fun `a roster is sent as the examples are, and needs the server's ok or an older server's 404`() = runBlocking {
-        val roster = wire.decodeFromString(RosterRequest.serializer(), Examples.text("roster-request.json"))
-        web.enqueue(answer(200, Examples.text("act-result.json")))
-        server.roster(roster)
-        val sent = web.takeRequest()
-        assertEquals("POST /v2/roster", "${sent.method} ${sent.url.encodedPath}")
-        assertEquals(Json.parseToJsonElement(Examples.text("roster-request.json")), Json.parseToJsonElement(sent.body!!.utf8()))
-        web.enqueue(answer(404, Examples.text("act-result.error.json")))
-        server.roster(roster)
-        web.takeRequest()
-        web.enqueue(answer(400, Examples.text("act-result.error.json")))
-        assertThrows(IOException::class.java) { runBlocking { server.roster(roster) } }
-        Unit
-    }
-
-    @Test
     fun `each act result is its outcome`() = runBlocking {
         web.enqueue(answer(200, Examples.text("act-result.stale.json")))
         assertEquals(Outcome.Stale, server.press(request))

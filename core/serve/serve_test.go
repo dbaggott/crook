@@ -635,7 +635,7 @@ func TestRefusals(t *testing.T) {
 		{"localhost", func(r *http.Request) { r.Host = "127.0.0.1:8737" }, "name"},
 		{"no app header", func(r *http.Request) { r.Header.Del(ClientHeader) }, ClientHeader},
 	}
-	for _, req := range [][2]string{{"GET", "/v2/cards"}, {"POST", "/v2/act"}, {"POST", "/v2/register"}, {"POST", "/v2/unregister"}, {"POST", "/v2/roster"}} {
+	for _, req := range [][2]string{{"GET", "/v2/cards"}, {"POST", "/v2/act"}, {"POST", "/v2/register"}, {"POST", "/v2/unregister"}} {
 		for _, c := range cases {
 			t.Run(req[1]+" "+c.name, func(t *testing.T) {
 				hc := newHC()
@@ -882,36 +882,3 @@ func TestARefusalNamesTheServersVersion(t *testing.T) {
 	}
 }
 
-func TestARosterIsKeptFromARegisteredPhone(t *testing.T) {
-	s, phones := newServerOn(t, newHC())
-	roster, err := os.ReadFile("../../protocol/examples/roster-request.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantFailure(t, do(s, request("POST", "/v2/roster", string(roster))), http.StatusBadRequest, "not registered")
-	if len(phones.Peers(s.identity.ID)) != 0 {
-		t.Error("kept the roster of an unknown phone")
-	}
-
-	registration, err := os.ReadFile("../../protocol/examples/register-request.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if w := do(s, request("POST", "/v2/register", string(registration))); w.Code != http.StatusOK {
-		t.Fatalf("register: %d %s", w.Code, w.Body)
-	}
-	if w := do(s, request("POST", "/v2/roster", string(roster))); w.Code != http.StatusOK {
-		t.Errorf("roster: %d %s", w.Code, w.Body)
-	}
-	var want inbox.RosterRequest
-	if err := json.Unmarshal(roster, &want); err != nil {
-		t.Fatal(err)
-	}
-	if got := phones.Peers(s.identity.ID); !reflect.DeepEqual(got, want.Peers) {
-		t.Errorf("the peers are %+v, want %+v", got, want.Peers)
-	}
-	wantFailure(t, do(s, request("POST", "/v2/roster", `{"phone":"5b0f2c1e-8d0a-4a39-9a51-7f5a3c3d1e42","peers":[{"id":"c","publicKey":"AAAA","address":"cremini"}]}`)), http.StatusBadRequest, "public key")
-	if got := phones.Peers(s.identity.ID); !reflect.DeepEqual(got, want.Peers) {
-		t.Errorf("a refused roster changed the peers to %+v", got)
-	}
-}

@@ -196,14 +196,6 @@ data class Identity(val id: String, val publicKey: String)
 @Serializable
 data class UnregisterRequest(val phone: String)
 
-/** The operator's other machines that a server's peers are, as this phone knows them. */
-@Serializable
-data class RosterRequest(val phone: String, val peers: List<Peer>)
-
-/** Another machine, with its identity and its host as [address]. */
-@Serializable
-data class Peer(val id: String, val publicKey: String, val address: String)
-
 fun parseEvent(json: String): Event = parseVersioned(json)
 
 fun parseItemList(json: String): ItemList = parseVersioned(json)

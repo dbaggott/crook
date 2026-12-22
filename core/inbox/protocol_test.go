@@ -71,7 +71,6 @@ func TestExamples(t *testing.T) {
 		"register-request":   func() any { return &RegisterRequest{} },
 		"unregister-request": func() any { return &UnregisterRequest{} },
 		"register-result":    func() any { return &RegisterResult{} },
-		"roster-request":     func() any { return &RosterRequest{} },
 	}
 	files, err := filepath.Glob(filepath.Join(protocolDir, "examples", "*.json"))
 	if err != nil || len(files) == 0 {

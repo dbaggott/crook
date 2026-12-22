@@ -82,9 +82,6 @@ func (p *Pusher) Register(r inbox.RegisterRequest) error { return p.phones.Regis
 // Unregister drops a phone.
 func (p *Pusher) Unregister(id string) error { return p.phones.Unregister(id) }
 
-// Roster keeps a phone's roster, which arrived at at.
-func (p *Pusher) Roster(r inbox.RosterRequest, at time.Time) error { return p.phones.SetRoster(r, at) }
-
 // Listed publishes what changed from the cards last published to items, as of
 // time: an agent missing from items is gone, so items keeps the cards of the
 // agents that could not be read. The first call publishes every card and then

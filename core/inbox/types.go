@@ -286,22 +286,6 @@ type RegisterResult struct {
 	PublicKey []byte `json:"publicKey"`
 }
 
-// RosterRequest is a phone naming the operator's other machines it knows. It
-// replaces the phone's earlier roster.
-type RosterRequest struct {
-	Phone string `json:"phone"`
-	Peers []Peer `json:"peers"`
-}
-
-// Peer is another of the operator's machines, as a phone knows it.
-type Peer struct {
-	ID string `json:"id"`
-	// PublicKey verifies what the machine signs, a Tink public keyset.
-	PublicKey []byte `json:"publicKey"`
-	// Address is the machine's tailnet name, as the phone reaches it.
-	Address string `json:"address"`
-}
-
 // UnregisterRequest is a phone that no longer wants this machine's events.
 type UnregisterRequest struct {
 	Phone string `json:"phone"`

@@ -429,8 +429,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.register(w, r)
 	case "POST /v2/unregister":
 		s.unregister(w, r)
-	case "POST /v2/roster":
-		s.roster(w, r)
 	default:
 		fail(w, http.StatusNotFound, fmt.Errorf("no request %s %s", r.Method, r.URL.Path))
 	}
@@ -568,27 +566,6 @@ func (s *Server) unregister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer(w, http.StatusOK, ok())
-}
-
-// roster keeps a registered phone's roster.
-func (s *Server) roster(w http.ResponseWriter, r *http.Request) {
-	var req inbox.RosterRequest
-	err := readBody(w, r, &req)
-	if err == nil {
-		err = push.CheckRoster(req)
-	}
-	if err != nil {
-		fail(w, http.StatusBadRequest, err)
-		return
-	}
-	switch err := s.pusher.Roster(req, s.now()); {
-	case errors.Is(err, push.ErrUnknownPhone):
-		fail(w, http.StatusBadRequest, err)
-	case err != nil:
-		s.failedSave(w, err)
-	default:
-		answer(w, http.StatusOK, ok())
-	}
 }
 
 // failedSave answers a request whose change to the phones file could not be
