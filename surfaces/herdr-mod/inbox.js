@@ -94,7 +94,7 @@ function naturalCompare(a, b) {
 // machines' cores can both have a `t2`.
 export function toCards(results) {
   const cards = results.flatMap(({ machine, items }) => items.map((item) => (
-    { key: qualify(machine, item.id), agentKey: qualify(machine, item.agent.address), machine, item })));
+    { key: qualify(machine, item.id), agentKey: qualify(machine, item.agent.address), request: item.request ? qualify(machine, item.request) : null, machine, item })));
   const byMachine = (a, b) => (a.machine !== null) - (b.machine !== null) || naturalCompare(a.machine ?? "", b.machine ?? "");
   return cards.sort((a, b) => byMachine(a, b) || naturalCompare(a.item.agent.address, b.item.agent.address));
 }
@@ -126,21 +126,28 @@ const isBlocked = (card) => card.item.asks[0].kind === "blocked";
 
 export const SNOOZE_LENGTHS = { "15m": 15 * 60000, "1h": 60 * 60000, "4h": 240 * 60000 };
 
-// A card's snooze, for length, one of SNOOZE_LENGTHS.
+// A card's snooze, for length, one of SNOOZE_LENGTHS. A snooze of a card made
+// from a turn's asks is of their request, and holds over its repeats.
 export function snoozeFor(card, length, now) {
-  return { key: card.key, agentKey: card.agentKey, blocked: isBlocked(card), until: now + SNOOZE_LENGTHS[length] };
+  return { key: card.key, agentKey: card.agentKey, request: card.request, blocked: isBlocked(card), until: now + SNOOZE_LENGTHS[length] };
 }
 
-// Whether a snooze keeps a card away: its own, and, for a blocked card's, one
-// whose screen could not be read, since that may be the snoozed prompt.
-const covers = (snooze, card) => card.key === snooze.key
+// Whether a snooze keeps a card away: a card of its request, or its own card,
+// and, for a blocked card's, one whose screen could not be read, since that may
+// be the snoozed prompt.
+const covers = (snooze, card) => (snooze.request ? card.request === snooze.request : card.key === snooze.key)
   || (snooze.blocked && card.item.unread === true && card.agentKey === snooze.agentKey);
 
+// Whether a card ends a snooze of its agent that does not cover it: any card
+// ends a status card's, and only a card of a turn's asks ends a request's.
+const ends = (snooze, card) => card.agentKey === snooze.agentKey && !covers(snooze, card) && (!snooze.request || card.request !== null);
+
 // The snoozes that go on: those whose time is not up and whose agent has no
-// other card. A card that is only missing ends none, because the core leaves
-// out a terminal it could not read.
+// card that ends them. A card that is only missing ends none, because the
+// core leaves out a terminal it could not read, and the agent of a request
+// has none while its own turn runs.
 export function liveSnoozes(snoozes, cards, now) {
-  return snoozes.filter((s) => s.until > now && !cards.some((c) => c.agentKey === s.agentKey && !covers(s, c)));
+  return snoozes.filter((s) => s.until > now && !cards.some((c) => ends(s, c)));
 }
 
 // The cards no snooze keeps away.
@@ -437,24 +444,46 @@ export function bannerMachines(delivered) {
 }
 
 // Which banners to post and which to remove. `delivered` is the inbox's
-// banners showing; `seen` is the card keys already accounted for; `keys` are
-// the cards shown now; `answered` is the machines whose answers those cards
-// come from; `known` is the machines Herdr has; `seed` is the cards of
-// machines answering for the first time since the mod started, or since they
-// last had no agent; `active` is whether Herdr is the active app. A card new
-// to `seen` gets a banner only while Herdr is not active and its machine is
-// not seeding: the operator saw it arrive, or it was there before the mod
-// could see it. A banner whose card is not shown is removed when its
-// machine answered, or when Herdr no longer has its machine, those from an
-// earlier run included; a machine not yet answered says nothing about its
-// cards. `seen` comes back as `keys`, so a card that leaves and returns is new
-// again.
-export function bannerPlan({ delivered, seen, keys, answered, known, seed, active }) {
-  const now = new Set(keys), has = new Set(known);
-  const post = active ? [] : keys.filter((k) => !seen.has(k) && !seed.has(k));
+// banners showing; `seen` is the card keys already accounted for; `cards` are
+// the cards shown now, each { key, agentKey, request }; `aware` is, by
+// agentKey, the request the operator knows waits on them; `pressing` is the
+// requests with a press running; `answered` is the machines whose answers
+// those cards come from; `known` is the machines Herdr has; `seed` is the
+// cards of machines answering for the first time since the mod started, or
+// since they last had no agent; `active` is whether Herdr is the active app.
+//
+// A card of a turn's asks gets a banner unless the operator knows its request
+// waits on them, or a press of the request runs, and then they know: from the
+// banner, or because they saw it arrive, Herdr being active, or because it was
+// there before the mod could see it, its machine seeding. Any other card gets
+// one when it is new to `seen`, under the same conditions, and leaves `aware`
+// as it is. A banner whose card is not shown is removed when its machine
+// answered, or when Herdr no longer has its machine, those from an earlier run
+// included; a machine not yet answered says nothing about its cards. `seen`
+// comes back as the keys shown, so a card that leaves and returns is new
+// again, and `aware` with what the operator now knows.
+export function bannerPlan({ delivered, seen, cards, aware, pressing, answered, known, seed, active }) {
+  const now = new Set(cards.map((c) => c.key)), has = new Set(known);
+  const post = [], knows = { ...aware };
+  for (const { key, agentKey, request } of cards) {
+    const alerts = request ? !pressing.has(request) && knows[agentKey] !== request : !seen.has(key);
+    if (!alerts) continue;
+    if (!active && !seed.has(key)) post.push(key);
+    if (request) knows[agentKey] = request;
+  }
   const gone = (machine) => answered.has(machine) || !herdrHas(has, machine);
   const remove = [...delivered].filter((g) => !now.has(bannerKey(g)) && gone(machineOf(bannerKey(g))));
-  return { post, remove, seen: now };
+  return { post, remove, seen: now, aware: knows };
+}
+
+// `aware` with the agent of `card` no longer known to wait on the operator:
+// they acted on it, with a snooze or a press of `action`, so a card of its
+// request alerts again unless they deal with it. Merge leaves it as it is,
+// since the agent has not been answered.
+export function unaware(aware, card, action = null) {
+  if (action && isMerge(action)) return aware;
+  const { [card.agentKey]: _, ...rest } = aware;
+  return rest;
 }
 
 // terminal-notifier reads each value as a property list, so a value whose

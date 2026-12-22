@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   aboveKey, actArgs, actionWeight, actOutcome, agentMachines, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, debugInfo, categoryColor, categoryOf, confirms, dismissUnsent, filledIn, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
-  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, pressEnded, pressStarted, pruneMarks, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, settles, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, takesChoices, textMarkdown, toCards, TURN_DELAY_MS, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
+  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, pressEnded, pressStarted, pruneMarks, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, settles, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, takesChoices, textMarkdown, toCards, TURN_DELAY_MS, unaware, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
 } from "../inbox.js";
 
 const examples = fileURLToPath(new URL("../../../protocol/examples/", import.meta.url));
@@ -88,10 +88,16 @@ test("a list of another protocol version says which side to update", () => {
   assert.throws(() => parseItemList("not json"));
 });
 
-// A card of agent t1: turn is its id's turn and key, blocked or unread as given.
-const cardOf = (turn, { blocked = false, unread, agent = "t1" } = {}) => toCards([{ machine: null, items: [{
+// A card of agent t1: turn is its id's turn and key, blocked or unread as given,
+// and of the request of turn `request` of the agent when one is given.
+const cardOf = (turn, { blocked = false, unread, agent = "t1", request } = {}) => toCards([{ machine: null, items: [{
   id: `${agent}:7:${turn}`, agent: { address: agent }, asks: [{ key: "k", kind: blocked ? "blocked" : "question", text: "?" }], actions: [], ...(unread && { unread }),
+  ...(request && { request: `${agent}:7:${request}`, digest: "d" }),
 }] }])[0];
+
+// bannerPlan's arguments for a fetch of this computer, with Herdr in the
+// background and nothing known, pressed or shown before.
+const quiet = { delivered: new Set(), seen: new Set(), aware: {}, pressing: new Set(), answered: new Set([null]), known: [null], seed: new Set(), active: false };
 const keys = (cards) => cards.map((c) => c.key);
 
 const slotsOf = (slots) => slots.map((s) => [s.agentKey, s.card?.key ?? null, s.least]);
@@ -161,10 +167,10 @@ test("a blocked card's snooze outlasts and hides an unread card of its agent alo
 
 test("a snoozed card loses its banner and gets one when the snooze ends", () => {
   const card = cardOf("w1:turn"), s = [snoozeFor(card, "15m", 0)];
-  const p = bannerPlan({ delivered: new Set([bannerGroup(card.key)]), seen: new Set([card.key]), keys: keys(awake([card], s)), answered: new Set([null]), known: [null], seed: new Set(), active: false });
+  const p = bannerPlan({ ...quiet, delivered: new Set([bannerGroup(card.key)]), seen: new Set([card.key]), cards: awake([card], s) });
   assert.deepEqual(p.remove, [bannerGroup(card.key)]);
   const ended = liveSnoozes(s, [card], SNOOZE_LENGTHS["15m"]);
-  assert.deepEqual(bannerPlan({ delivered: new Set(), seen: p.seen, keys: keys(awake([card], ended)), answered: new Set([null]), known: [null], seed: new Set(), active: false }).post, [card.key]);
+  assert.deepEqual(bannerPlan({ ...quiet, seen: p.seen, cards: awake([card], ended) }).post, [card.key]);
 });
 
 test("an answer box stays through a change of the list for as long as its ask is there", () => {
@@ -256,9 +262,9 @@ test("a settled card asks for one fetch, once that can reflect the press", () =>
 
 test("a card that returns after it was settled gets a banner", () => {
   const c = cardOf("w1:turn"), s = [settledBy(c, 0)];
-  const off = bannerPlan({ delivered: new Set(), seen: new Set([c.key]), keys: keys(unsettled([c], s, {})), answered: new Set([null]), known: [null], seed: new Set(), active: false });
-  const back = keys(unsettled([c], s, { "": TURN_DELAY_MS }));
-  assert.deepEqual(bannerPlan({ delivered: new Set(), seen: off.seen, keys: back, answered: new Set([null]), known: [null], seed: new Set(), active: false }).post, [c.key]);
+  const off = bannerPlan({ ...quiet, seen: new Set([c.key]), cards: unsettled([c], s, {}) });
+  const back = unsettled([c], s, { "": TURN_DELAY_MS });
+  assert.deepEqual(bannerPlan({ ...quiet, seen: off.seen, cards: back }).post, [c.key]);
 });
 
 test("machines are those with an agent, by address", () => {
@@ -383,7 +389,10 @@ test("only Close terminal asks the operator before it is pressed", () => {
 });
 
 const plan = (delivered, seen, keys, active, seed = [], { answered = [null], known = [null, "vps"] } = {}) =>
-  bannerPlan({ delivered: new Set(delivered.map(bannerGroup)), seen: new Set(seen), keys, answered: new Set(answered), known, seed: new Set(seed), active });
+  bannerPlan({
+    delivered: new Set(delivered.map(bannerGroup)), seen: new Set(seen), cards: keys.map((key) => ({ key, agentKey: key, request: null })),
+    aware: {}, pressing: new Set(), answered: new Set(answered), known, seed: new Set(seed), active,
+  });
 
 test("a card new while Herdr is not active gets a banner", () => {
   const p = plan([], ["a"], ["a", "b"], false);
@@ -857,4 +866,112 @@ test("a card's info says when the label is another agent's, refused, or missing,
   assert.deepEqual(none.lines, ["Terminal pid 7, Herdr turn 3, done", "The agent has reported nothing"]);
   assert.equal(none.label, null);
   assert.equal(debugInfo(item(undefined), {}, 0), null);
+});
+
+// A fetch's plan for the cards shown, after one that left `before`: its
+// `seen` and `aware`, which the mod keeps between fetches.
+const next = (before, cards, more = {}) => bannerPlan({ ...quiet, seen: before.seen, aware: before.aware, cards, ...more });
+const start = { seen: new Set(), aware: {} };
+
+test("a repeat of a request already alerted for gets no banner, whatever came between", () => {
+  const first = next(start, [cardOf("w1:turn", { request: "w1" })]);
+  assert.deepEqual(first.post, ["t1:7:w1:turn"]);
+  // Its own turn runs: no card.
+  const working = next(first, []);
+  assert.deepEqual(next(working, [cardOf("w2:turn", { request: "w1" })]).post, []);
+  // A card of the request the mod never saw, and a prompt between.
+  const prompt = next(first, [cardOf("w2:blocked-a", { blocked: true })]);
+  assert.deepEqual(prompt.post, ["t1:7:w2:blocked-a"]);
+  assert.deepEqual(next(prompt, [cardOf("w4:turn", { request: "w1" })]).post, []);
+});
+
+test("a request never alerted for alerts, also when its first card was missed", () => {
+  const first = next(start, [cardOf("w1:turn", { request: "w1" })]);
+  assert.deepEqual(next(first, [cardOf("w3:turn", { request: "w3" })]).post, ["t1:7:w3:turn"]);
+  assert.deepEqual(next(start, [cardOf("w4:turn", { request: "w3" })]).post, ["t1:7:w4:turn"]);
+});
+
+test("a request the operator acted on alerts when it is back", () => {
+  const card = cardOf("w1:turn", { request: "w1" });
+  const alerted = next(start, [card]);
+  // A press that was stale, failed or got no answer, with the card still there.
+  const pressed = { ...alerted, aware: unaware(alerted.aware, card) };
+  assert.deepEqual(next(pressed, [card], { pressing: new Set([card.request]) }).post, []);
+  assert.deepEqual(next(pressed, [card]).post, [card.key]);
+  // Or a repeat of it, after the press.
+  assert.deepEqual(next(pressed, [cardOf("w2:turn", { request: "w1" })]).post, ["t1:7:w2:turn"]);
+  // A dismissed card back in other words is a new request.
+  assert.deepEqual(next(pressed, [cardOf("w2:turn", { request: "w2" })]).post, ["t1:7:w2:turn"]);
+});
+
+test("no banner while a press of the request runs, also for a repeat that arrives then", () => {
+  const card = cardOf("w1:turn", { request: "w1" });
+  const pressed = { ...next(start, [card]), aware: {} };
+  const during = next(pressed, [cardOf("w2:turn", { request: "w1" })], { pressing: new Set([card.request]) });
+  assert.deepEqual(during.post, []);
+  assert.deepEqual(next(during, [cardOf("w2:turn", { request: "w1" })]).post, ["t1:7:w2:turn"]);
+});
+
+test("any press but Merge, and a snooze, take the agent out of what the operator knows", () => {
+  const card = cardOf("w1:turn", { request: "w1" }), other = cardOf("w1:turn", { agent: "t2", request: "w1" });
+  const known = next(start, [card, other]).aware;
+  assert.deepEqual(unaware(known, card, { id: "merge" }), known);
+  assert.deepEqual(unaware(known, card, { id: "merge-0123456789abcdef0123456789abcdef01234567" }), known);
+  for (const action of [{ id: "reply" }, { id: "dismiss" }, { id: "close" }, null]) {
+    assert.deepEqual(unaware(known, card, action), { [other.agentKey]: other.request });
+  }
+});
+
+test("a request the operator sees arrive, or that was there before the mod could see it, counts as known", () => {
+  const card = cardOf("w1:turn", { request: "w1" });
+  const looking = next(start, [card], { active: true });
+  assert.deepEqual(looking.post, []);
+  assert.deepEqual(next(looking, [cardOf("w2:turn", { request: "w1" })]).post, []);
+  const seeded = next(start, [card], { seed: new Set([card.key]) });
+  assert.deepEqual(seeded.post, []);
+  assert.deepEqual(next(seeded, [cardOf("w2:turn", { request: "w1" })]).post, []);
+});
+
+test("a snooze of a request holds over its repeats, until its time is up or another request", () => {
+  const card = cardOf("w1:turn", { request: "w1" }), s = [snoozeFor(card, "1h", 0)];
+  const repeat = cardOf("w2:turn", { request: "w1" });
+  assert.deepEqual(awake([repeat], s), []);
+  assert.deepEqual(liveSnoozes(s, [repeat], 1), s);
+  assert.equal(liveSnoozes(s, [repeat], 1)[0].until, SNOOZE_LENGTHS["1h"]);
+  // No card, or a status card, ends none, and the status card shows.
+  const prompt = cardOf("w2:blocked-a", { blocked: true });
+  assert.deepEqual(liveSnoozes(s, [], 1), s);
+  assert.deepEqual(liveSnoozes(s, [prompt], 1), s);
+  assert.deepEqual(keys(awake([prompt], s)), [prompt.key]);
+  // A card of another request ends it.
+  assert.deepEqual(liveSnoozes(s, [cardOf("w3:turn", { request: "w3" })], 1), []);
+  assert.deepEqual(liveSnoozes(s, [repeat], SNOOZE_LENGTHS["1h"]), []);
+});
+
+test("a snoozed request alerts when its snooze ends, with its card there or at its next card", () => {
+  const card = cardOf("w1:turn", { request: "w1" });
+  const alerted = next(start, [card]);
+  const snoozed = { ...next(alerted, []), aware: unaware(alerted.aware, card) };
+  assert.deepEqual(next(snoozed, [card]).post, [card.key]);
+  assert.deepEqual(next(snoozed, [cardOf("w2:turn", { request: "w1" })]).post, ["t1:7:w2:turn"]);
+});
+
+test("a card snoozed over a restart alerts when its snooze ends", () => {
+  const card = cardOf("w1:turn", { request: "w1" });
+  // At the restart's first answer, the snoozed card is not shown, so not seeded.
+  const restarted = next({ seen: new Set(), aware: {} }, [], { seed: new Set() });
+  assert.deepEqual(next(restarted, [card]).post, [card.key]);
+});
+
+test("a status card leaves what the operator knows as it is", () => {
+  const first = next(start, [cardOf("w1:turn", { request: "w1" })]);
+  const error = next(first, [cardOf("3:error-a")]);
+  assert.deepEqual(error.post, ["t1:7:3:error-a"]);
+  assert.deepEqual(error.aware, first.aware);
+});
+
+test("a card's request is qualified by its machine, as its key is", () => {
+  const [c] = toCards([{ machine: "vps", items: [{ id: "t1:7:w2:turn", agent: { address: "t1" }, asks: [], actions: [], request: "t1:7:w1" }] }]);
+  assert.equal(c.request, "vps/t1:7:w1");
+  assert.equal(cardOf("3:error-a").request, null);
 });
