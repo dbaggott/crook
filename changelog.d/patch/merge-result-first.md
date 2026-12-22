@@ -1,1 +1,0 @@
-- In the Herdr mod, Merge says what came of it as soon as GitHub answers, instead of after the agent has been told, which waits while the agent's terminal holds an unfinished draft. A merge that worked no longer shows as `crook took longer than 30 s and was stopped`. If the agent could not be told, the card comes back and says so.
