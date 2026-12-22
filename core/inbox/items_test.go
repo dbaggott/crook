@@ -166,7 +166,7 @@ func TestStatusCards(t *testing.T) {
 			agent("t1", StateDone, 3, nil),
 			agent("t2", StateDone, 3, map[string]string{LabelKey: labelJSON(t, otherPid)}),
 			agent("t3", StateDone, 3, map[string]string{LabelKey: writerLabel(t, 3, false)}),
-			agent("t4", StateDone, 3, map[string]string{LabelKey: `{"version":4,"writer":"w","time":1766246400000,"pid":100,"turn":3,"asks":[]}`}),
+			agent("t4", StateDone, 3, map[string]string{LabelKey: `{"version":5,"writer":"w","time":1766246400000,"pid":100,"turn":3,"asks":[]}`}),
 		))
 		const waiting = "The agent is waiting for a prompt. It hasn't reported any next steps."
 		const stopped = "The agent stopped without declaring its next steps."
@@ -184,8 +184,8 @@ func TestStatusCards(t *testing.T) {
 	// A newer label has fields an older crook does not know, and an older one
 	// may lack this one's: either way the card says which side to update.
 	t.Run("the fallback card says which side to update for a label of another version", func(t *testing.T) {
-		older := `{"version":3,"writer":"crook","pid":100,"turn":3,"ended":true,"asks":[]}`
-		newer := `{"version":5,"writer":"crook","time":1,"pid":100,"turn":3,"ended":true,"asks":[],"since":2}`
+		older := `{"version":4,"writer":"crook","pid":100,"turn":3,"ended":true,"asks":[]}`
+		newer := `{"version":6,"writer":"crook","time":1,"pid":100,"turn":3,"ended":true,"asks":[],"since":2}`
 		got := items(t, newFakeHC(
 			agent("t1", StateDone, 3, map[string]string{LabelKey: older}),
 			agent("t2", StateDone, 3, map[string]string{LabelKey: newer}),
@@ -206,7 +206,7 @@ func TestStatusCards(t *testing.T) {
 // made of its label, the label as written even when it is refused or is
 // another pid's.
 func TestReport(t *testing.T) {
-	refused := `{"version":4,"writer":"w","time":1766246400000,"pid":100,"turn":3,"asks":[]}`
+	refused := `{"version":5,"writer":"w","time":1766246400000,"pid":100,"turn":3,"asks":[]}`
 	other := labelJSON(t, Label{Version: LabelVersion, Writer: "w", Pid: agentPid + 1, Turn: 3, Ended: true, Asks: []LabelAsk{{Kind: KindCheck, Text: "t"}}})
 	failed := agent("t1", StateError, 4, nil)
 	failed.Status.Msg = "API Error: overloaded"
@@ -426,20 +426,24 @@ func TestDismiss(t *testing.T) {
 		return newFakeHC(agent("t1", StateDone, turn, map[string]string{LabelKey: writerLabel(t, turn, true)}))
 	}
 
-	t.Run("a dismissal hides its card for its turn, and the next turn's shows", func(t *testing.T) {
+	t.Run("a dismissal hides its card for its request, and the next request's shows", func(t *testing.T) {
 		f := asking(t, 7)
+		it := items(t, f)[0]
 		card := id("t1", "w7", askCardKey)
 		if res := dismiss(t, f, card); res.Result != ResultOK {
 			t.Fatalf("dismiss = %+v", res)
 		}
-		if got := f.terms["t1"].Labels[HiddenKey]; got != card {
-			t.Errorf("%s = %q, want the card's id", HiddenKey, got)
+		if got, want := f.terms["t1"].Labels[HiddenKey], RequestID("t1", agentPid, 7)+":"+it.Digest; got != want {
+			t.Errorf("%s = %q, want the card's request and digest, %q", HiddenKey, got, want)
 		}
 		if got := items(t, f); len(got) != 0 {
 			t.Errorf("ids = %v, want none", ids(got))
 		}
-		if res := dismiss(t, f, card); res.Result != ResultStale {
-			t.Errorf("dismissing it again = %+v, want stale", res)
+		// A second Dismiss of a dismissed card, as from a surface that has not
+		// read the list since, is no new word from the operator.
+		written := len(f.writes())
+		if res := dismiss(t, f, card); res.Result != ResultStale || len(f.writes()) != written {
+			t.Errorf("dismissing it again = %+v, writes %q, want stale and nothing more", res, f.writes()[written:])
 		}
 		f.terms["t1"].Labels[LabelKey] = writerLabel(t, 8, true)
 		if got, want := ids(items(t, f)), []string{id("t1", "w8", askCardKey)}; !reflect.DeepEqual(got, want) {

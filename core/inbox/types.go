@@ -12,11 +12,11 @@ import (
 
 // ProtocolVersion is the version of the JSON shapes in protocol/
 // that the core and its surfaces exchange.
-const ProtocolVersion = 4
+const ProtocolVersion = 5
 
 // LabelVersion is the version of the `crook` label, which is the contract's
 // version: a change to any part of the label changes it.
-const LabelVersion = 4
+const LabelVersion = 5
 
 // ItemList is what `crook ls --json` prints and the server answers.
 type ItemList struct {
@@ -49,6 +49,12 @@ type Item struct {
 	Unread bool `json:"unread,omitempty"`
 	// Report is what the core made of the agent's `crook` label.
 	Report *Report `json:"report,omitempty"`
+	// Request, on a card made from a turn's asks, names the request its asks
+	// belong to, which their repeats keep: "<address>:<pid>:w<turn>", the
+	// turn being the one that first raised them. Digest is a short hash of
+	// its asks.
+	Request string `json:"request,omitempty"`
+	Digest  string `json:"digest,omitempty"`
 
 	// picker is the picker whose options are the ask's actions, if any.
 	picker *Picker
@@ -191,6 +197,27 @@ type Label struct {
 	Asks  []LabelAsk `json:"asks"`
 	// Prompt is the prompt the agent's harness showed in turn Turn, if any.
 	Prompt *Prompt `json:"prompt,omitempty"`
+	// Request, on an ended label with asks, is the turn that first raised
+	// them. Nil means Turn.
+	Request *uint64 `json:"request,omitempty"`
+	// Open, on a started label, is the asks the operator has not answered,
+	// carried from the ended label before it, for the writer alone.
+	Open *Open `json:"open,omitempty"`
+}
+
+// RequestTurn is the turn that first raised the asks of an ended label.
+func (l Label) RequestTurn() uint64 {
+	if l.Request != nil {
+		return *l.Request
+	}
+	return l.Turn
+}
+
+// Open is the asks of an earlier turn that the operator has not answered, and
+// the turn that first raised them.
+type Open struct {
+	Request uint64     `json:"request"`
+	Asks    []LabelAsk `json:"asks"`
 }
 
 // LabelAsk is one ask in a `crook` label.

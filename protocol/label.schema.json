@@ -7,7 +7,7 @@
   "required": ["version", "writer", "time", "pid", "turn", "ended", "asks"],
   "additionalProperties": false,
   "properties": {
-    "version": { "description": "The contract's version, which changes with any part of it.", "const": 4 },
+    "version": { "description": "The contract's version, which changes with any part of it.", "const": 5 },
     "writer": { "description": "The workflow that wrote the label, such as crook.", "type": "string", "minLength": 1 },
     "time": { "description": "When the writer wrote the label, in Unix milliseconds. crook shows it to the operator, and decides nothing by it.", "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
     "pid": { "description": "The terminal's foreground pid when the label was written, as Herdr reports it (`hc get --json`, `.foreground.pid`): the agent's process. A label with another pid is another agent's.", "type": "integer", "minimum": 1, "maximum": 2147483647 },
@@ -16,19 +16,17 @@
     "asks": {
       "description": "One entry per thing owed to the operator; empty when nothing is.",
       "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["kind", "text"],
-        "additionalProperties": false,
-        "properties": {
-          "kind": { "enum": ["question", "check", "merge", "done", "limited"] },
-          "text": { "type": "string", "minLength": 1 },
-          "options": { "type": "array", "items": { "type": "string" } },
-          "subject": { "description": "The URL the ask is about.", "type": "string", "pattern": "^https?://[^/]" },
-          "command": { "description": "Shown to the operator, never run.", "type": "string" },
-          "head": { "description": "On a merge ask whose subject is a GitHub pull request: the 40-character hex SHA of the PR head the writer judged ready to merge. When it is given, Merge merges that commit only.", "type": "string", "pattern": "^[0-9a-f]{40}$" },
-          "id": { "description": "The writer's own key for the ask, which should be shared with no other ask of the label. It holds no `:`, which separates the parts of a card's id.", "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" }
-        }
+      "items": { "$ref": "#/$defs/ask" }
+    },
+    "request": { "description": "On an ended label with asks: the turn that first raised them, an earlier one when they repeat its asks with no word from the operator in between. Without it, `turn`.", "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+    "open": {
+      "description": "On a started label: the asks of an earlier turn that the operator has not answered, carried from the ended label before it, and the turn that first raised them. Only the writer reads it, at the turn's end.",
+      "type": "object",
+      "required": ["request", "asks"],
+      "additionalProperties": false,
+      "properties": {
+        "request": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+        "asks": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/ask" } }
       }
     },
     "prompt": {
@@ -55,6 +53,26 @@
             }
           }
         }
+      }
+    }
+  },
+  "dependentSchemas": {
+    "request": { "properties": { "ended": { "const": true }, "asks": { "minItems": 1 } } },
+    "open": { "properties": { "ended": { "const": false } } }
+  },
+  "$defs": {
+    "ask": {
+      "type": "object",
+      "required": ["kind", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["question", "check", "merge", "done", "limited"] },
+        "text": { "type": "string", "minLength": 1 },
+        "options": { "type": "array", "items": { "type": "string" } },
+        "subject": { "description": "The URL the ask is about.", "type": "string", "pattern": "^https?://[^/]" },
+        "command": { "description": "Shown to the operator, never run.", "type": "string" },
+        "head": { "description": "On a merge ask whose subject is a GitHub pull request: the 40-character hex SHA of the PR head the writer judged ready to merge. When it is given, Merge merges that commit only.", "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "id": { "description": "The writer's own key for the ask, which should be shared with no other ask of the label. It holds no `:`, which separates the parts of a card's id.", "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" }
       }
     }
   }

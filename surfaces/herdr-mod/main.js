@@ -10,7 +10,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, confirms, debugInfo, dismissUnsent, filledIn, HOLD_MS, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, movedBlocks, navigation, nextAsk, notifierFor, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, pressEnded, pressStarted, pruneMarks, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, settles, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectLine, subjectRef, takesChoices, textMarkdown, toCards, unavailableText, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, confirms, debugInfo, dismissUnsent, filledIn, HOLD_MS, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, movedBlocks, navigation, nextAsk, notifierFor, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, pressEnded, pressStarted, pruneMarks, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, settles, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectLine, subjectRef, takesChoices, textMarkdown, toCards, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -49,8 +49,19 @@ const SNOOZES_KEY = "crook.snoozes";
 // The cards a press settled, as settledBy makes them, kept as the snoozes are.
 const SETTLED_KEY = "crook.settled";
 
+// The request each agent's card belongs to that the operator knows waits on
+// them, by agentKey, as bannerPlan keeps it: the running copy adds what it
+// alerts for, and the copy that takes a press or a snooze takes its agent out.
+const AWARE_KEY = "crook.aware";
+
+// The presses running on cards of a turn's asks, each { key, request }, which
+// keep their request from alerting until they end.
+const PRESSING_KEY = "crook.pressing";
+
 const snoozes = () => shared(SNOOZES_KEY) ?? [];
 const settled = () => shared(SETTLED_KEY) ?? [];
+const aware = () => shared(AWARE_KEY) ?? {};
+const pressing = () => shared(PRESSING_KEY) ?? [];
 
 // The cards to show and count.
 const shown = (cards, read) => awake(unsettled(cards, settled(), read), snoozes());
@@ -125,7 +136,7 @@ export default class Inbox extends View {
 
   startRunning(cx) {
     // Shared values persist; a state left by an earlier run is stale.
-    if (!checking()) { setShared(STATE_KEY, null); setShared(SETTLED_KEY, []); }
+    if (!checking()) { setShared(STATE_KEY, null); setShared(SETTLED_KEY, []); setShared(PRESSING_KEY, []); }
     this.published = null;
     this.requested = shared(REFRESH_KEY) ?? 0;
     // Each machine's last good answer, kept while a fetch of it fails.
@@ -194,12 +205,12 @@ export default class Inbox extends View {
   checkAway(cx) {
     if (this.away === null) return;
     this.endAway();
-    if (JSON.stringify([snoozes(), settled()]) !== this.away) this.announce(cx, new Set());
+    if (JSON.stringify([snoozes(), settled(), pressing()]) !== this.away) this.announce(cx, new Set());
   }
 
   // Sets the badge and the banners to the cards shown.
   announce(cx, seeding) {
-    this.away = JSON.stringify([snoozes(), settled()]);
+    this.away = JSON.stringify([snoozes(), settled(), pressing()]);
     const cards = shown(this.cards, this.read);
     const badge = badgeText(cards.length);
     if (badge !== this.badge) { this.badge = badge; setBadge(badge); }
@@ -270,8 +281,10 @@ export default class Inbox extends View {
           const r = await this.runNotifier(this.notifier.list);
           if (r) this.delivered = parseBannerList(r.stdout);
         }
-        const plan = bannerPlan({ delivered: this.delivered ?? new Set(), seen: this.bannerSeen, keys: [...byKey.keys()], answered, known, seed, active });
+        const before = aware();
+        const plan = bannerPlan({ delivered: this.delivered ?? new Set(), seen: this.bannerSeen, cards, aware: before, pressing: new Set(pressing().map((p) => p.request)), answered, known, seed, active });
         this.bannerSeen = plan.seen;
+        if (JSON.stringify(plan.aware) !== JSON.stringify(before)) setShared(AWARE_KEY, plan.aware);
         for (const group of plan.remove) {
           if (await this.runNotifier(this.notifier.remove(group))) this.delivered.delete(group);
         }
@@ -387,6 +400,7 @@ export default class Inbox extends View {
 
   snooze(cx, card, length) {
     this.cancel();
+    setShared(AWARE_KEY, unaware(aware(), card));
     setShared(SNOOZES_KEY, [...snoozes().filter((s) => s.agentKey !== card.agentKey), snoozeFor(card, length, Date.now())]);
     cx.notify();
   }
@@ -507,6 +521,9 @@ export default class Inbox extends View {
   act(cx, card, press) {
     this.marks.set(card.key, { ask: press.ask, action: press.action.id, pressing: true });
     this.unsent = pressStarted(this.unsent, card, press);
+    // At the touch, whatever comes of the press.
+    setShared(AWARE_KEY, unaware(aware(), card, press.action));
+    if (card.request) setShared(PRESSING_KEY, [...pressing(), { key: card.key, request: card.request }]);
     cx.notify();
     cx.spawn(async (cx) => {
       let outcome;
@@ -515,6 +532,7 @@ export default class Inbox extends View {
       } catch (e) {
         outcome = { result: "error", refetch: false, message: String(e?.message ?? e) };
       }
+      if (card.request) setShared(PRESSING_KEY, pressing().filter((p) => p.key !== card.key));
       if (outcome.result === "ok" && settles(press.action)) {
         this.marks.delete(card.key);
         this.empty(card, press.answers ?? []);

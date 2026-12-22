@@ -42,7 +42,7 @@ class InboxTest {
                 return press
             }
             reads += request.url.encodedQuery.orEmpty()
-            val list = list ?: return MockResponse.Builder().code(503).body("""{"protocolVersion":4,"result":"error","message":"could not reach Herdr"}""").build()
+            val list = list ?: return MockResponse.Builder().code(503).body("""{"protocolVersion":5,"result":"error","message":"could not reach Herdr"}""").build()
             return MockResponse.Builder().body(wire.encodeToString(ItemList.serializer(), list)).build()
         }
     }
@@ -407,6 +407,16 @@ class InboxTest {
         assertEquals(UNTIL_CHANGED, inbox.snooze("enoki", item, UNTIL_CHANGED))
         clock += 365L * 24 * 60 * 60_000
         assertEquals(null, inbox.machines.value.cardOrNull("turn"))
+    }
+
+    @Test
+    fun `the operator knows of a request that a snooze took away, once they wake it`() = following("enoki") { inbox ->
+        val item = inbox.read().card("turn").item
+        assertTrue(inbox.knows("enoki", item))
+        inbox.snooze("enoki", item, 60_000)
+        assertFalse(inbox.knows("enoki", item))
+        inbox.wake("enoki", item.id)
+        assertTrue(inbox.knows("enoki", item))
     }
 
     private fun FakeMachine.drop(key: String) {

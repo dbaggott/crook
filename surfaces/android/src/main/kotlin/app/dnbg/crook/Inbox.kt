@@ -95,20 +95,65 @@ data class Unsent(
 
 /**
  * A snooze of the card [id] until [until], in Unix milliseconds. [blocked] is
- * whether that card is a blocked one. [card] is the card as the app had it,
- * from an event or a list, and [time] the time of that event or list: what is
- * newer can end the snooze.
+ * whether that card is a blocked one. A snooze of a card of a turn's asks is of
+ * their [request], and holds over its repeats: of the same asks, by [digest],
+ * when its time is never up. [card] is the newest card it holds away, as the
+ * app had it, from an event or a list, and [time] the time of that event or
+ * list: what is newer can end the snooze. A snooze of a request holds no card
+ * while its agent has none.
  */
 @Serializable
-data class Snooze(val id: String, val agent: String, val blocked: Boolean, val until: Long, val card: Item? = null, val time: Long = 0) {
-    /** Whether it keeps [item] away: one that may be its card. */
-    fun covers(item: Item) = item.mayBe(id, agent, blocked)
+data class Snooze(
+    val id: String,
+    val agent: String,
+    val blocked: Boolean,
+    val until: Long,
+    val card: Item? = null,
+    val time: Long = 0,
+    val request: String? = null,
+    val digest: String? = null,
+) {
+    /** Whether it keeps [item] away: a card of its request, or one that may be its card. */
+    fun covers(item: Item) = if (request != null) {
+        item.request == request && (digest == null || item.digest == digest)
+    } else {
+        item.mayBe(id, agent, blocked)
+    }
 
-    /** Whether it goes on at [now] beside [items]: its time is not up and its agent has no other card. A card that is only missing ends none, since a server leaves out a terminal it could not read. */
-    fun liveAt(now: Long, items: List<Item>) = until > now && items.none { it.agent.address == agent && !covers(it) }
+    /** Whether [item] ends it: a card of its agent that it does not cover, and for a request's, one of a turn's asks. */
+    fun endedBy(item: Item) = item.agent.address == agent && !covers(item) && (request == null || item.request != null)
 
-    /** Whether [event], from its machine, says that the agent moved on: it ends the snooze for good. */
-    fun endedBy(event: Event): Boolean = event.movesOnFrom(id, agent, blocked, time)
+    /** Whether it goes on at [now] beside [items]: its time is not up and its agent has no card that ends it. A card that is only missing ends none, since a server leaves out a terminal it could not read. */
+    fun liveAt(now: Long, items: List<Item>) = until > now && items.none { endedBy(it) }
+
+    /** Whether [event], from its machine, says that the agent moved on: it ends the snooze for good. A request's is ended only by a card of another request, since its agent has no card while its own turn runs. */
+    fun endedBy(event: Event): Boolean = when {
+        request == null -> event.movesOnFrom(id, agent, blocked, time)
+        else -> event.observedAtMs > time && event.kind == Event.CARD && endedBy(event.card!!)
+    }
+
+    /**
+     * The snooze of a request holding its agent's card as of [at]: [current]
+     * when it covers it, and otherwise none, since a status card is no card
+     * of the request.
+     */
+    private fun holding(current: Item?, at: Long): Snooze = copy(card = current?.takeIf(::covers), time = maxOf(time, at))
+
+    /** The snooze as [list] leaves it. A list without its agent says nothing of it, since a server leaves out a terminal it could not read. */
+    fun listed(list: ItemList): Snooze {
+        if (request == null) return this
+        val current = list.items.filter { it.agent.address == agent }
+        return if (current.isEmpty()) this else holding(current.find(::covers) ?: current.first(), list.observedAtMs)
+    }
+
+    /** The snooze as [event], newer than it and not ending it, leaves it, when the event says what its agent's card is. */
+    fun heard(event: Event): Snooze = when {
+        request == null || event.observedAtMs <= time -> this
+        event.kind == Event.CARD && event.card!!.agent.address == agent -> holding(event.card, event.observedAtMs)
+        event.kind == Event.GONE && event.agent == agent || event.kind == Event.CURRENT && agent !in event.agents && agent !in event.unread ->
+            holding(null, event.observedAtMs)
+        else -> this
+    }
 }
 
 /**
@@ -202,6 +247,8 @@ data class Machine(
     val identity: Identity? = null,
     /** What its cards said of peers the phone has no machine for. */
     val relayed: List<Relayed> = emptyList(),
+    /** The request of each agent's card that the operator knows waits on them, by agent: they were alerted for it, or saw it arrive, and have not acted on it since. */
+    val aware: Map<String, String> = emptyMap(),
 ) {
     val items: List<Item> get() = list?.items.orEmpty()
 
@@ -244,8 +291,21 @@ data class Machine(
         answeredLast = true,
         heardCardAt = heardCardAt?.takeIf { it > list.observedAtMs },
         presses = presses.mapValues { (_, p) -> if (p.number in ended && p.item.id !in list.pressed) p.copy(settled = true) else p },
-        snoozes = snoozes.filter { it.liveAt(at, list.items) },
-    ).listing(list)
+        snoozes = snoozes.filter { it.liveAt(at, list.items) }.map { it.listed(list) },
+    ).listing(list).seen(at)
+
+    /** The machine with the requests of the cards shown at [now] known to the operator, who sees them in the app. */
+    private fun seen(now: Long): Machine = copy(aware = aware + shown(now).mapNotNull { c -> c.request?.let { c.agent.address to it } })
+
+    /** Whether the operator knows that [card]'s request waits on them, or a press of it runs here. A status card has none. */
+    fun knows(card: Item): Boolean = card.request != null &&
+        (aware[card.agent.address] == card.request || presses.values.any { it.outcome == null && it.item.request == card.request })
+
+    /** The machine with [card]'s request known to the operator. */
+    fun know(card: Item): Machine = card.request?.let { copy(aware = aware + (card.agent.address to it)) } ?: this
+
+    /** The machine with [agent] acted on, so that a card of its request alerts again unless the operator deals with it. */
+    fun unaware(agent: String): Machine = copy(aware = aware - agent)
 
     /**
      * The machine with [list] in place of its last one, whether read or
@@ -282,10 +342,11 @@ data class Machine(
     fun fill(item: Item, action: Action, answers: List<Answer>): Machine =
         if (answers.isEmpty()) forget(item, null, action) else keep(item, null, action, null, given(item, answers), reason = null)
 
-    /** The machine with [item], as of [time], snoozed until [until]. */
+    /** The machine with [item], as of [time], snoozed until [until], which the operator acted on. One whose time is never up holds only the same asks. */
     fun snooze(item: Item, until: Long, time: Long = 0): Machine = copy(
-        snoozes = snoozes.filterNot { it.id == item.id } + Snooze(item.id, item.agent.address, item.isBlocked, until, item, time),
-    )
+        snoozes = snoozes.filterNot { it.id == item.id } +
+            Snooze(item.id, item.agent.address, item.isBlocked, until, item, time, item.request, item.digest.takeIf { until == UNTIL_CHANGED && item.request != null }),
+    ).unaware(item.agent.address)
 
     /**
      * The machine without the cards and snoozes that [event] says their agents
@@ -297,7 +358,7 @@ data class Machine(
     fun heard(event: Event): Machine {
         val newest = maxOf(list?.observedAtMs ?: 0, heardCardAt ?: 0)
         val heard = copy(
-            snoozes = snoozes.filterNot { it.endedBy(event) },
+            snoozes = snoozes.filterNot { it.endedBy(event) }.map { it.heard(event) },
             presence = newer(presence, Presence.of(event)),
             heardCardAt = if (event.kind == Event.CARD && event.observedAtMs > newest) event.observedAtMs else heardCardAt,
         )
@@ -418,11 +479,14 @@ class Inbox(
 
     private val connections = java.util.concurrent.ConcurrentHashMap<String, Connection>()
     private val saved = store.load()
-    private val state = MutableStateFlow(saved.machines.map { Machine(it.host, it.list, it.readAt, unsent = it.unsent, snoozes = it.snoozes, presence = it.presence, heardCardAt = it.heardCardAt, identity = it.identity, relayed = it.relayed) })
+    private val state = MutableStateFlow(saved.machines.map { Machine(it.host, it.list, it.readAt, unsent = it.unsent, snoozes = it.snoozes, presence = it.presence, heardCardAt = it.heardCardAt, identity = it.identity, relayed = it.relayed, aware = it.aware) })
     private val removed = MutableStateFlow(saved.removed)
     private val front = MutableStateFlow(Front())
 
     private var pressed = 0L
+
+    /** The requests with a press made on a notification running, each as "<host> <request>". */
+    private val pressing = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     val machines: StateFlow<List<Machine>> = state.asStateFlow()
 
@@ -623,7 +687,7 @@ class Inbox(
     fun press(host: String, item: Item, ask: Ask?, action: Action, input: Input = Input()) {
         if (machine(host)?.pressable(item) != true) return
         val press = Press(++pressed, item, ask, action, input)
-        change(host) { it.start(press) }
+        change(host) { m -> m.start(press).let { if (isMerge(action)) it else it.unaware(item.agent.address) } }
         val connection = connection(host)
         scope.launch {
             val outcome = connection.server.press(actRequest(item, ask, action, input))
@@ -631,6 +695,31 @@ class Inbox(
             connection.pressed = true
             connection.wake.trySend(Unit)
         }
+    }
+
+    /**
+     * Whether the operator knows that [card] of [host] waits on them: its
+     * request has alerted or they saw it arrive, and they have not acted on it
+     * since, or a press of it runs.
+     */
+    fun knows(host: String, card: Item): Boolean =
+        machine(host)?.knows(card) == true || card.request != null && "$host ${card.request}" in pressing
+
+    /** Keeps that the operator knows [card] of [host] waits on them. */
+    fun know(host: String, card: Item) = change(host) { it.know(card) }
+
+    /**
+     * The operator pressed [action] on [card] of [host]'s notification: unless
+     * it is Merge, which does not answer the agent, a card of its request
+     * alerts again unless they deal with it.
+     */
+    fun touched(host: String, card: Item, action: Action) {
+        if (!isMerge(action)) change(host) { it.unaware(card.agent.address) }
+    }
+
+    /** A press made on [card] of [host]'s notification runs, until [ended] keeps what came of it: no card of its request alerts meanwhile. */
+    fun running(host: String, card: Item) {
+        card.request?.let { pressing += "$host $it" }
     }
 
     /** Sends [press], made on a notification, once, whatever the app last read of its machine. */
@@ -646,6 +735,7 @@ class Inbox(
 
     /** Keeps what came of [press], made on a notification, and saves it at once: Android may end the app when its job is done. */
     suspend fun ended(press: NotificationPress, outcome: Outcome) {
+        press.card.request?.let { pressing -= "${press.host} $it" }
         change(press.host) { it.ended(press, outcome) }
         withContext(io) {
             try {
@@ -676,7 +766,10 @@ class Inbox(
 
     /** Ends the snooze of the card [id] of [host] now, which puts its card back in the queue. */
     fun wake(host: String, id: String) {
-        change(host) { m -> m.copy(snoozes = m.snoozes.filterNot { it.id == id }) }
+        change(host) { m ->
+            val woken = m.snoozes.find { it.id == id }?.card
+            m.copy(snoozes = m.snoozes.filterNot { it.id == id }).let { if (woken != null) it.know(woken) else it }
+        }
     }
 
     /** The snooze of the card [id] of [host] whose time is up, which it takes away, or null when none is. */
@@ -696,7 +789,7 @@ class Inbox(
     private fun machine(host: String) = state.value.find { it.host == host }
 
     private fun saved(machines: List<Machine>, removed: Set<String>) =
-        Saved(machines.map { SavedMachine(it.host, it.list, it.readAt, it.unsent, it.snoozes, it.presence, it.heardCardAt, it.identity, it.relayed) }, removed)
+        Saved(machines.map { SavedMachine(it.host, it.list, it.readAt, it.unsent, it.snoozes, it.presence, it.heardCardAt, it.identity, it.relayed, it.aware) }, removed)
 
     private fun connection(host: String) = connections.getOrPut(host) { Connection(server(host)) }
 

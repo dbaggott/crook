@@ -138,6 +138,10 @@ type card struct {
 	// finished marks the card of an agent with nothing left to do, which
 	// offers Close terminal while the agent is stopped.
 	finished bool
+	// request is the turn that first raised the asks of a card made from a
+	// turn's asks, and digest a digest of them; a status card has neither.
+	request uint64
+	digest  string
 }
 
 // TerminalItem is the card decision in ARCHITECTURE.md, "The card decision",
@@ -207,24 +211,17 @@ func hasAsk(asks []LabelAsk, kind string) bool {
 const askCardKey = "turn"
 
 // askCard returns the card of an ended label: its distinct asks, in the
-// label's order. Asks identical in what they ask are one ask, whatever their
-// ids. An ask's key is its id, or a digest of what it asks. An id an earlier
-// ask took gives way to the digest, so a writer that repeats an id loses no
-// ask. Its command is without control characters, since the operator copies it
-// into a terminal.
+// label's order. An ask's key is its id, or a digest of what it asks. An id an
+// earlier ask took gives way to the digest, so a writer that repeats an id
+// loses no ask. Its command is without control characters, since the operator
+// copies it into a terminal.
 func askCard(l Label) card {
-	c := card{source: SourceLabel, key: askCardKey}
-	sameAsk := map[string]bool{}
+	c := card{source: SourceLabel, key: askCardKey, request: l.RequestTurn(), digest: AsksDigest(l.Asks)}
 	taken := map[string]bool{}
-	for _, a := range l.Asks {
-		content := digest(a.Kind, a.Subject, a.Text, a.Command, a.Head)
-		if sameAsk[content] {
-			continue
-		}
-		sameAsk[content] = true
+	for _, a := range DistinctAsks(l.Asks) {
 		key := a.ID
 		if key == "" || taken[key] {
-			key = content
+			key = askDigest(a)
 		}
 		taken[key] = true
 		ask := Ask{Key: key, Kind: a.Kind, Text: a.Text, Options: a.Options, Command: quotable(a.Command), head: a.Head}
@@ -235,6 +232,41 @@ func askCard(l Label) card {
 	}
 	return c
 }
+
+// askDigest is a digest of what a asks.
+func askDigest(a LabelAsk) string { return digest(a.Kind, a.Subject, a.Text, a.Command, a.Head) }
+
+// DistinctAsks are asks with each ask that is identical to an earlier one in
+// what it asks left out, whatever their ids: the asks of the card they make.
+func DistinctAsks(asks []LabelAsk) []LabelAsk {
+	seen := map[string]bool{}
+	var out []LabelAsk
+	for _, a := range asks {
+		if d := askDigest(a); !seen[d] {
+			seen[d] = true
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// AsksDigest is the digest of the card that asks make: of its distinct asks,
+// each with its every run of whitespace as one space, so that the same asks
+// laid out again have the same one.
+func AsksDigest(asks []LabelAsk) string {
+	var parts []string
+	for _, a := range DistinctAsks(asks) {
+		parts = append(parts, a.Kind, a.Subject, spaced(a.Text), spaced(a.Command), a.Head, strconv.Itoa(len(a.Options)))
+		for _, o := range a.Options {
+			parts = append(parts, spaced(o))
+		}
+	}
+	return digest(parts...)
+}
+
+// spaced is s with its every run of whitespace as one space, and none at
+// either end.
+func spaced(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // statusCard is a card made from Herdr's status, with one ask. Its key, and
 // its ask's, is its kind and a digest of what it shows, so a status card of
@@ -346,7 +378,7 @@ func (in *Inbox) item(t herdr.Terminal, turn string, c card) Item {
 			}
 		}
 	}
-	return Item{
+	it := Item{
 		ID: ItemID(t.Address, t.Pid(), turn, c.key),
 		Agent: Agent{
 			Address: t.Address,
@@ -365,6 +397,10 @@ func (in *Inbox) item(t herdr.Terminal, turn string, c card) Item {
 		picker:  c.picker,
 		prompt:  c.prompt,
 	}
+	if c.digest != "" {
+		it.Request, it.Digest = RequestID(t.Address, t.Pid(), c.request), c.digest
+	}
+	return it
 }
 
 // Action ids.
@@ -477,6 +513,12 @@ func WriterTurn(n uint64) string { return "w" + strconv.FormatUint(n, 10) }
 // turn key and its card's key.
 func ItemID(address string, pid int, turn, key string) string {
 	return address + ":" + strconv.Itoa(pid) + ":" + turn + ":" + key
+}
+
+// RequestID names the request of the agent at address with pid that turn
+// first raised: "<address>:<pid>:w<turn>".
+func RequestID(address string, pid int, turn uint64) string {
+	return address + ":" + strconv.Itoa(pid) + ":" + WriterTurn(turn)
 }
 
 // itemTurn matches a turn key: Herdr's turn, or a writer's after its w.

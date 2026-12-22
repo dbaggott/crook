@@ -38,6 +38,8 @@ const (
 type fakeHC struct {
 	// label is t3's crook label, and foreground its foreground as JSON.
 	label, foreground string
+	// others are t3's other labels.
+	others map[string]string
 	// addresses are the terminals ls lists.
 	addresses []string
 	// late is how many times ls runs before foreground is known, and lists
@@ -76,8 +78,15 @@ func (f *fakeHC) Run(_ context.Context, args ...string) ([]byte, error) {
 			if f.lists <= f.late {
 				t["foreground"] = nil
 			}
+			labels := map[string]string{}
+			for k, v := range f.others {
+				labels[k] = v
+			}
 			if f.label != "" {
-				t["labels"] = map[string]string{"crook": f.label}
+				labels["crook"] = f.label
+			}
+			if len(labels) > 0 {
+				t["labels"] = labels
 			}
 		case "m/t3":
 			t["foreground"] = json.RawMessage(`{"pid":4242}`)
@@ -198,7 +207,7 @@ func with(t *testing.T, input string, fields map[string]any) string {
 }
 
 func at(turn int, ended bool) string {
-	return fmt.Sprintf(`{"version":4,"writer":"w","time":1766246400000,"pid":4242,"turn":%d,"ended":%t,"asks":[]}`, turn, ended)
+	return fmt.Sprintf(`{"version":5,"writer":"w","time":1766246400000,"pid":4242,"turn":%d,"ended":%t,"asks":[]}`, turn, ended)
 }
 
 // driver sends one harness's events as the harness does.
@@ -226,7 +235,7 @@ func drivers(t *testing.T) []driver {
 	return []driver{
 		{
 			name:  "claude",
-			start: `{"hook_event_name":"UserPromptSubmit","session_id":"s1","prompt":"<task-notification>done</task-notification>"}`,
+			start: `{"hook_event_name":"UserPromptSubmit","session_id":"s1","prompt":"go on"}`,
 			session: func(source string) string {
 				return `{"hook_event_name":"SessionStart","session_id":"s1","source":"` + source + `"}`
 			},
@@ -332,7 +341,7 @@ func TestATurnsStartIsTheNextTurnWithNoAsks(t *testing.T) {
 			if out := f.run(t, d.name, d.start); out != "" {
 				t.Errorf("printed %q", out)
 			}
-			wantLabel(t, f.written(t), inbox.Label{Version: 4, Writer: "crook", Time: written, Pid: group, Turn: turn, Asks: []inbox.LabelAsk{}})
+			wantLabel(t, f.written(t), inbox.Label{Version: 5, Writer: "crook", Time: written, Pid: group, Turn: turn, Asks: []inbox.LabelAsk{}})
 		}
 	})
 }
@@ -343,7 +352,7 @@ func TestATurnsEndHasItsMessagesAsks(t *testing.T) {
 		if out := f.run(t, d.name, d.end(t, "Ran it.\n**Your move:** answer whether to continue?")); out != "" {
 			t.Errorf("printed %q", out)
 		}
-		wantLabel(t, f.written(t), inbox.Label{Version: 4, Writer: "crook", Time: written, Pid: group, Turn: 5, Ended: true,
+		wantLabel(t, f.written(t), inbox.Label{Version: 5, Writer: "crook", Time: written, Pid: group, Turn: 5, Ended: true,
 			Asks: []inbox.LabelAsk{{Kind: "question", Text: "answer whether to continue?"}}})
 	})
 }
@@ -388,7 +397,7 @@ func TestASessionsStart(t *testing.T) {
 				f.wantNothing(t)
 				continue
 			}
-			wantLabel(t, f.written(t), inbox.Label{Version: 4, Writer: "crook", Time: written, Pid: group, Turn: 6, Ended: true, Asks: []inbox.LabelAsk{}})
+			wantLabel(t, f.written(t), inbox.Label{Version: 5, Writer: "crook", Time: written, Pid: group, Turn: 6, Ended: true, Asks: []inbox.LabelAsk{}})
 		}
 	})
 }
@@ -611,7 +620,7 @@ func TestATurnsEndIsTheTurnItsLabelStartedOrElseTheNext(t *testing.T) {
 		// Another agent's turn is not this one's to end.
 		{strings.Replace(at(4, false), "4242", "99", 1), 5},
 		// A label that is not valid starts the count again.
-		{`{"version":4,"writer":"w","time":1766246400000,"turn":7,"asks":[]}`, 1},
+		{`{"version":5,"writer":"w","time":1766246400000,"turn":7,"asks":[]}`, 1},
 		{`{`, 1}, {`5`, 1}, {`[]`, 1}, {`"x"`, 1},
 		{strings.Replace(at(2, true), `"turn":2`, `"turn":2.5`, 1), 1},
 		{`{"version":1,"writer":"w","turn":4,"ended":true,"asks":[]}`, 1},
@@ -733,7 +742,7 @@ func TestThePromptLeavesTheRestOfTheAgentsOwnLabel(t *testing.T) {
 }
 
 func TestThePromptOnAnotherLabelStartsATurn(t *testing.T) {
-	another := `{"version":4,"writer":"w","time":1766246400000,"pid":99,"turn":4,"ended":false,"asks":[{"kind":"check","text":"t"}]}`
+	another := `{"version":5,"writer":"w","time":1766246400000,"pid":99,"turn":4,"ended":false,"asks":[{"kind":"check","text":"t"}]}`
 	want := label(t, "testdata/prompt-label.json")
 	for last, turn := range map[string]uint64{another: 5, `{`: 1, `{"version":1,"writer":"w","pid":4242,"turn":4,"ended":false,"asks":[]}`: 1} {
 		want.Turn = turn

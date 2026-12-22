@@ -124,6 +124,7 @@ class ScreenTest {
     private fun another(item: Item, n: Int, text: String = item.asks.last().text) = item.copy(
         id = "many-$n:1:1:turn",
         agent = item.agent.copy(address = "many-$n"),
+        request = item.request?.let { "many-$n:1:w1" },
         asks = item.asks.dropLast(1) + item.asks.last().copy(text = text),
         actions = item.actions.map { if (it.id == "dismiss") it.copy(label = "Dismiss $n") else it },
     )

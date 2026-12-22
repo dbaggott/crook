@@ -8,22 +8,28 @@ import (
 	"github.com/dbaggott/crook/core/herdr"
 )
 
+// A stale press writes nothing, except that one on a turn's card, Merge
+// aside, leaves the card's id in RefusedKey: the operator's word on its
+// request, which the writer reads.
 func TestActStale(t *testing.T) {
 	cases := []struct {
 		name  string
 		press Press
+		marks bool
 	}{
-		{"turn moved on", Press{ItemID: id("t1", "w6", askCardKey), ActionID: ActDismiss}},
-		{"no such card", Press{ItemID: id("t1", "w7", "zz"), ActionID: ActDismiss}},
-		{"another agent in the terminal", Press{ItemID: ItemID("t1", agentPid+1, "w7", askCardKey), ActionID: ActDismiss}},
-		{"no such action", Press{ItemID: id("t1", "w7", askCardKey), ActionID: "nope"}},
-		{"an ask's action pressed on the card", Press{ItemID: id("t1", "w7", askCardKey), ActionID: ActMerge}},
-		{"the card's action pressed on an ask", Press{ItemID: id("t1", "w7", askCardKey), Ask: "m", ActionID: ActDismiss}},
-		{"no such ask", Press{ItemID: id("t1", "w7", askCardKey), Ask: "gone", ActionID: ActMerge}},
-		{"an answer to an ask that is gone", Press{ItemID: id("t1", "w7", askCardKey), ActionID: ActReply, Answers: []Answer{{Ask: "q", Text: "a"}, {Ask: "gone", Text: "b"}}}},
-		{"agent working now", Press{ItemID: id("t2", "7", "stopped-00000000"), ActionID: ActDismiss}},
-		{"terminal not an agent", Press{ItemID: id("t3", "7", "stopped-00000000"), ActionID: ActDismiss}},
-		{"terminal gone", Press{ItemID: id("t9", "7", "stopped-00000000"), ActionID: ActDismiss}},
+		{"turn moved on", Press{ItemID: id("t1", "w6", askCardKey), ActionID: ActDismiss}, true},
+		{"no such card", Press{ItemID: id("t1", "w7", "zz"), ActionID: ActDismiss}, false},
+		{"another agent in the terminal", Press{ItemID: ItemID("t1", agentPid+1, "w7", askCardKey), ActionID: ActDismiss}, true},
+		{"no such action", Press{ItemID: id("t1", "w7", askCardKey), ActionID: "nope"}, true},
+		{"an ask's action pressed on the card", Press{ItemID: id("t1", "w7", askCardKey), ActionID: ActMerge}, false},
+		{"the card's action pressed on an ask", Press{ItemID: id("t1", "w7", askCardKey), Ask: "m", ActionID: ActDismiss}, true},
+		{"no such ask", Press{ItemID: id("t1", "w7", askCardKey), Ask: "gone", ActionID: ActMerge}, false},
+		{"merge of an earlier turn", Press{ItemID: id("t1", "w6", askCardKey), Ask: "m", ActionID: ActMerge}, false},
+		{"an answer to an ask that is gone", Press{ItemID: id("t1", "w7", askCardKey), ActionID: ActReply, Answers: []Answer{{Ask: "q", Text: "a"}, {Ask: "gone", Text: "b"}}}, true},
+		{"a reply to an earlier turn", Press{ItemID: id("t1", "w6", askCardKey), ActionID: ActReply, Answers: []Answer{{Ask: "q", Text: "a"}}}, true},
+		{"agent working now", Press{ItemID: id("t2", "7", "stopped-00000000"), ActionID: ActDismiss}, false},
+		{"terminal not an agent", Press{ItemID: id("t3", "7", "stopped-00000000"), ActionID: ActDismiss}, false},
+		{"terminal gone", Press{ItemID: id("t9", "7", "stopped-00000000"), ActionID: ActDismiss}, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -38,8 +44,12 @@ func TestActStale(t *testing.T) {
 			if res.Result != ResultStale {
 				t.Errorf("result = %+v, want stale", res)
 			}
-			if w := f.writes(); len(w) != 0 {
-				t.Errorf("stale press wrote %q", w)
+			var want [][]string
+			if c.marks {
+				want = [][]string{{"label", "--json", "--", "t1", RefusedKey + "=" + c.press.ItemID}}
+			}
+			if w := f.writes(); !reflect.DeepEqual(w, want) {
+				t.Errorf("stale press wrote %q, want %q", w, want)
 			}
 		})
 	}
@@ -139,19 +149,21 @@ func TestReplyToTheFallbackCard(t *testing.T) {
 }
 
 // A blocked agent's dialog would take a reply as its answer, so one pressed as
-// the agent blocks is stale, and Send, which only Reply uses, leaves hc to
-// refuse one that still reaches it.
+// the agent blocks is stale, sending nothing, and Send, which only Reply uses,
+// leaves hc to refuse one that still reaches it.
 func TestReplyToABlockedAgent(t *testing.T) {
 	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: labelJSON(t, twoAsks(7))}))
 	f.terms["t1"].Status.State = StateBlocked
-	res := f.inbox().Act(t.Context(), Press{ItemID: id("t1", "w7", askCardKey), ActionID: ActReply, Answers: []Answer{{Ask: "q", Text: "go ahead"}}})
-	if res.Result != ResultStale || len(f.writes()) != 0 {
-		t.Errorf("reply = %+v, writes %q, want stale and none", res, f.writes())
+	card := id("t1", "w7", askCardKey)
+	res := f.inbox().Act(t.Context(), Press{ItemID: card, ActionID: ActReply, Answers: []Answer{{Ask: "q", Text: "go ahead"}}})
+	refused := []string{"label", "--json", "--", "t1", RefusedKey + "=" + card}
+	if want := [][]string{refused}; res.Result != ResultStale || !reflect.DeepEqual(f.writes(), want) {
+		t.Errorf("reply = %+v, writes %q, want stale and %q", res, f.writes(), want)
 	}
 	if err := f.inbox().Herdr.Send(t.Context(), "t1", "go ahead"); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := f.writes(), [][]string{{"send", "--json", "--", "t1", "go ahead"}}; !reflect.DeepEqual(got, want) {
+	if got, want := f.writes(), [][]string{refused, {"send", "--json", "--", "t1", "go ahead"}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("writes = %q, want %q", got, want)
 	}
 }
@@ -243,8 +255,13 @@ func TestClose(t *testing.T) {
 			f := newFakeHC(c.term)
 			it := items(t, f)[0]
 			res := f.inbox().Act(t.Context(), Press{ItemID: it.ID, ActionID: ActClose})
-			if res.Result != ResultStale || len(f.writes()) != 0 {
-				t.Errorf("close = %+v, writes %q, want stale and none", res, f.writes())
+			// A refused press on a turn's card is the operator's word on it.
+			var want [][]string
+			if strings.HasSuffix(it.ID, ":"+askCardKey) {
+				want = [][]string{{"label", "--json", "--", "t1", RefusedKey + "=" + it.ID}}
+			}
+			if res.Result != ResultStale || !reflect.DeepEqual(f.writes(), want) {
+				t.Errorf("close = %+v, writes %q, want stale and %q", res, f.writes(), want)
 			}
 		})
 	}

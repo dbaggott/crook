@@ -35,8 +35,11 @@ turn.
 
 - **At each turn start**, write the next turn number, `ended: false`, no asks
   and no `prompt`. This includes a turn that something other than the operator
-  started, such as a background task's notification.
-- **At each turn end**, write `ended: true`, the turn's asks and no `prompt`.
+  started, such as a background task's notification. Such a turn also writes
+  `open` (see "Requests") when the label it replaces is the writer's own and
+  has asks the operator has not answered.
+- **At each turn end**, write `ended: true`, the turn's asks, their `request`
+  when it is an earlier turn's (see "Requests"), and no `prompt`.
   When the label says turn `N` started, and has the writer's own `pid`, the end
   is turn `N`. When it says a turn has already ended, has another `pid`, or
   there is no valid label, no start was seen: write the next number.
@@ -56,7 +59,8 @@ turn.
   whose harness shows no such prompt never writes one.
 
 A prompt so lasts until its turn ends, and a later turn never holds an earlier
-turn's prompt.
+turn's prompt. No write but a turn start's carries `open`, and no write but a
+turn end's, or a prompt's write over it, carries `request`.
 
 A write of the prompt reads the label and writes it back whole. That is safe
 because **one agent's writes to its terminal never run at once**, which the
@@ -102,6 +106,43 @@ its next.
   `-`, and should be shared with no other ask of the label: crook keys a
   later ask that repeats an `id` on its content instead.
 - **Asks identical in kind, subject, text, command and head are one ask.**
+
+## Requests
+
+A *request* is asks an agent repeats with no word from the operator in between,
+named by the turn that first raised them. crook alerts the operator once for a
+request, a snooze holds over its repeats, and a dismissal over those whose asks
+are identical. A writer that never writes these fields gets a request per turn.
+
+- **`request`**, on an ended label with asks, is the number of the turn that
+  first raised them. Absent, it is the label's own `turn`.
+- **`open`**, on a started label, is `{request, asks}`: the asks the operator has
+  not answered, carried from the label before, with their request. Only the
+  writer reads it, at the turn's end.
+
+**At a turn end**, the turn keeps `open`'s `request` when its asks repeat
+`open`'s and the operator said nothing in between; otherwise its request is
+its own turn. Asks repeat others when the distinct asks of both, in order, pair
+up with equal kind, subject, head and options, equal command except on a
+`merge` ask, whose command crook composes itself, and similar texts: twice the
+length of the longest common subsequence of their words, over the count of
+words in both, is at least 0.8.
+
+**The operator said something** when they started a turn or typed a message
+while the agent's own turn ran, which a writer marks by writing no `open` at
+that turn start, or by dropping it, and when crook's terminal labels say so:
+
+- **`crook.hidden`** holds what names the card the operator dismissed. For a
+  card of a turn's asks it is `<request>:<digest>`, the card's request,
+  `<address>:<pid>:w<turn>`, and a digest of its asks. When that request is
+  `open`'s, only asks with that digest keep it.
+- **`crook.refused`** holds the id of a turn's card, `<address>:<pid>:w<turn>:turn`,
+  on which crook refused a press other than Merge as stale. When its pid is the
+  agent's and its turn is `open`'s request or later, the turn's asks start a
+  new request.
+
+Doubt starts a new request too: a turn whose start was not seen, a new or
+cleared session, and a label that is not valid or is another pid's.
 
 ## The prompt
 

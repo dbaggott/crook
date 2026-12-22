@@ -86,9 +86,11 @@ class QueueTest {
         val after = snoozed.read(cards.copy(items = cards.items.map { if (it == blocked) unread.copy(id = it.id.replace("22", "23")) else it }), 60, emptySet())
         assertEquals(1, after.snoozes.size)
         assertEquals(2, after.shown(60).size)
+        // A snooze of a request neither hides a status card of its agent nor ends at one.
         val turn = cards.item("turn")
         val notBlocked = machine("m", cards).snooze(turn, until = 100).read(cards.copy(items = cards.items - turn + unread.copy(agent = turn.agent)), 60, emptySet())
-        assertEquals(emptyList<Snooze>(), notBlocked.snoozes)
+        assertEquals(listOf(turn.id), notBlocked.snoozes.map { it.id })
+        assertTrue(notBlocked.shown(60).any { it.unread && it.agent == turn.agent })
     }
 
     @Test
@@ -124,8 +126,8 @@ class QueueTest {
     }
 
     @Test
-    fun `a snooze ends for good only at a newer event that says its agent moved on`() {
-        val turn = cards.item("turn")
+    fun `a snooze of a status card ends for good only at a newer event that says its agent moved on`() {
+        val turn = cards.item("turn").copy(request = null, digest = null)
         val snoozed = machine("m", cards).snooze(turn, until = 1_000, time = 100)
         fun after(kind: String, at: Long, card: Item? = null, agent: String? = null, agents: List<String> = emptyList()) =
             snoozed.heard(Event(PROTOCOL_VERSION, "m", at, kind, card, agent, agents)).snoozes.size
@@ -247,5 +249,71 @@ class QueueTest {
         assertEquals(listOf("-", "b"), arranged(start, listOf(b)).shape())
         assertEquals(emptyList<String>(), arranged(arranged(start, listOf(b)), emptyList()).shape())
         assertEquals("a put-away card stays", listOf("~b"), arranged(start, emptyList(), away = listOf(b)).shape())
+    }
+
+    /** The example's turn card again, as its turn [turn], of the request [request], with the asks [digest] names. */
+    private fun repeat(turn: Int, request: String = "t12:48810:w7", digest: String = "5d1e7c42") =
+        cards.item("turn").copy(id = "t12:48810:w$turn:turn", request = request, digest = digest)
+
+    private fun event(kind: String, at: Long, card: Item? = null, agent: String? = null, agents: List<String> = emptyList()) =
+        Event(PROTOCOL_VERSION, "m", at, kind, card, agent, agents)
+
+    @Test
+    fun `a snooze of a request holds over its repeats, and a card of another request ends it`() {
+        val turn = cards.item("turn")
+        val snoozed = machine("m", cards).snooze(turn, until = 1_000, time = 100)
+        val repeated = snoozed.heard(event(Event.CARD, 200, repeat(10)))
+        assertEquals(listOf(1_000L), repeated.snoozes.map { it.until })
+        assertEquals(repeat(10).id, repeated.snoozes.single().card!!.id)
+        assertTrue(repeated.snoozes.single().covers(repeat(11)))
+        // Its own turn runs: the card goes, and the snooze stays without it.
+        for (gone in listOf(event(Event.GONE, 300, agent = turn.agent.address), event(Event.CURRENT, 300))) {
+            val working = repeated.heard(gone)
+            assertEquals(1, working.snoozes.size)
+            assertEquals(null, working.snoozes.single().card)
+            assertEquals(emptyList<Pair<Item, Snooze>>(), working.snoozed(0))
+        }
+        // A status card of its agent neither ends it nor is hidden by it, and the snooze holds no card while it shows.
+        val blocked = cards.item("blocked-b8140e27").copy(agent = turn.agent)
+        val prompted = repeated.heard(event(Event.CARD, 300, blocked))
+        assertEquals(1, prompted.snoozes.size)
+        assertEquals(null, prompted.snoozes.single().card)
+        assertFalse(repeated.snoozes.single().covers(blocked))
+        assertEquals(repeat(13).id, prompted.heard(event(Event.CARD, 400, repeat(13))).snoozes.single().card!!.id)
+        // A list says the same, and one without the agent says nothing of it.
+        val listed = repeated.snoozes.single().listed(cards.copy(items = listOf(blocked), observedAtMs = 300))
+        assertEquals(null, listed.card)
+        assertEquals(repeat(10).id, repeated.snoozes.single().listed(cards.copy(items = emptyList(), observedAtMs = 300)).card!!.id)
+        assertEquals(0, repeated.heard(event(Event.CARD, 300, repeat(12, request = "t12:48810:w12"))).snoozes.size)
+        assertEquals("an older card of another request", 1, repeated.heard(event(Event.CARD, 150, repeat(12, request = "t12:48810:w12"))).snoozes.size)
+    }
+
+    @Test
+    fun `a snooze with no time limit holds only the same asks`() {
+        val turn = cards.item("turn")
+        val snoozed = machine("m", cards).snooze(turn, until = UNTIL_CHANGED).snoozes.single()
+        assertTrue(snoozed.covers(repeat(10)))
+        assertFalse(snoozed.covers(repeat(10, digest = "0000beef")))
+        // One with a time limit holds its request in other words too.
+        assertTrue(machine("m", cards).snooze(turn, until = 1_000).snoozes.single().covers(repeat(10, digest = "0000beef")))
+    }
+
+    @Test
+    fun `the operator knows of the requests of the cards a read shows, until they act on one`() {
+        val turn = cards.item("turn")
+        val read = Machine("m").read(cards, 60, emptySet())
+        assertTrue(read.knows(turn))
+        assertTrue(read.knows(repeat(10)))
+        assertFalse(read.knows(repeat(10, request = "t12:48810:w10")))
+        assertFalse("a status card has no request", read.knows(cards.item("blocked-b8140e27")))
+        assertFalse(read.snooze(turn, until = 1_000).knows(turn))
+        assertFalse(read.unaware(turn.agent.address).knows(turn))
+        // A snoozed card is not shown, so a read does not make it known.
+        val snoozed = Machine("m").snooze(turn, until = 1_000).read(cards, 60, emptySet())
+        assertFalse(snoozed.knows(turn))
+        // A press of the request that runs.
+        val pressing = Machine("m").start(Press(1, turn, null, Action("reply", "Reply", "effect", "answers")))
+        assertTrue(pressing.knows(repeat(10)))
+        assertFalse(pressing.end(pressing.presses.values.single(), Outcome.Stale).knows(repeat(10)))
     }
 }

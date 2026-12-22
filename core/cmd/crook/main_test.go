@@ -139,7 +139,7 @@ func TestActFlags(t *testing.T) {
 		t.Errorf("reply ran %q, want %q", got, want)
 	}
 
-	hc = &stubHC{label: `{"version":4,"writer":"test","time":1766246400000,"pid":4242,"turn":4,"ended":true,"asks":[{"kind":"question","text":"One?","id":"1"},{"kind":"question","text":"Two?","id":"2"}]}`}
+	hc = &stubHC{label: `{"version":5,"writer":"test","time":1766246400000,"pid":4242,"turn":4,"ended":true,"asks":[{"kind":"question","text":"One?","id":"1"},{"kind":"question","text":"Two?","id":"2"}]}`}
 	runCmd(t, hc, "act", "t1:4242:w4:turn", "reply", "--answer", "1=first", "--answer", "2=second")
 	if got := last(hc); !strings.Contains(got, "first") || !strings.Contains(got, "second") {
 		t.Errorf("reply to two ran %q, want both answers", got)
@@ -248,7 +248,7 @@ func TestVersion(t *testing.T) {
 const prSubject = "https://github.com/o/r/pull/5"
 
 // prLabel is a label for t1's turn 4 whose one ask is about prSubject.
-const prLabel = `{"version":4,"writer":"test","time":1766246400000,"pid":4242,"turn":4,"ended":true,"asks":[{"kind":"check","text":"Look at it","subject":"` + prSubject + `","id":"m"}]}`
+const prLabel = `{"version":5,"writer":"test","time":1766246400000,"pid":4242,"turn":4,"ended":true,"asks":[{"kind":"check","text":"Look at it","subject":"` + prSubject + `","id":"m"}]}`
 
 // lsPRItem runs `ls --json` on prLabel and returns its one item, after
 // checking the output against the item-list schema.
@@ -324,7 +324,7 @@ func TestLsGitHubUnreachable(t *testing.T) {
 }
 
 func TestLsNonPRSubjectRunsNoGH(t *testing.T) {
-	label := `{"version":4,"writer":"test","time":1766246400000,"pid":4242,"turn":4,"ended":true,"asks":[{"kind":"check","text":"Look","subject":"https://github.com/o/r/issues/5"}]}`
+	label := `{"version":5,"writer":"test","time":1766246400000,"pid":4242,"turn":4,"ended":true,"asks":[{"kind":"check","text":"Look","subject":"https://github.com/o/r/issues/5"}]}`
 	gh := &stubGH{}
 	code, out, errOut := runWith(t, &stubHC{label: label}, gh, "ls", "--json")
 	if code != 0 || strings.Contains(out, `"kind":"github-pr"`) || strings.Contains(out, `"facts"`) {
@@ -351,7 +351,7 @@ const mergeHead = "1111111111111111111111111111111111111111"
 
 // mergeLabel is a label for t1's turn 4, from a writer other than crook,
 // asking for prSubject's merge at mergeHead, with a command of its own.
-const mergeLabel = `{"version":4,"writer":"test","time":1766246400000,"pid":4242,"turn":4,"ended":true,"asks":[{"kind":"merge","text":"Merge it","subject":"` + prSubject + `","command":"$(rm -rf ~)","head":"` + mergeHead + `","id":"m"}]}`
+const mergeLabel = `{"version":5,"writer":"test","time":1766246400000,"pid":4242,"turn":4,"ended":true,"asks":[{"kind":"merge","text":"Merge it","subject":"` + prSubject + `","command":"$(rm -rf ~)","head":"` + mergeHead + `","id":"m"}]}`
 
 // noHeadLabel is mergeLabel without its head.
 var noHeadLabel = strings.Replace(mergeLabel, `"head":"`+mergeHead+`",`, "", 1)
@@ -571,7 +571,7 @@ func TestServeAnswersWhatTheCommandsPrint(t *testing.T) {
 	}
 
 	_, want, _ := runCmd(t, hc, "ls", "--json")
-	if !strings.HasPrefix(want, `{"protocolVersion":4,"crookVersion":"1.2.3",`) {
+	if !strings.HasPrefix(want, `{"protocolVersion":5,"crookVersion":"1.2.3",`) {
 		t.Errorf("ls --json does not name the versions: %s", want)
 	}
 	var code int

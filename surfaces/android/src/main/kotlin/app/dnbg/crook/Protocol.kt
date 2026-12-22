@@ -7,7 +7,7 @@ import kotlinx.serialization.json.Json
 
 // The server's messages, as protocol/ describes them.
 
-const val PROTOCOL_VERSION = 4
+const val PROTOCOL_VERSION = 5
 
 @OptIn(ExperimentalSerializationApi::class)
 val wire = Json {
@@ -39,6 +39,9 @@ data class Item(
     val unread: Boolean = false,
     /** What the core made of the agent's `crook` label to decide the card, from a crook that sends it. */
     val report: Report? = null,
+    /** On a card of a turn's asks, the request they belong to, which their repeats keep, and a digest of them. */
+    val request: String? = null,
+    val digest: String? = null,
 )
 
 /** What the core made of an agent's `crook` label to decide its card, for the operator to look into. Nothing decides by it. */

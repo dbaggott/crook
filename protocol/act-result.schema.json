@@ -7,7 +7,7 @@
   "required": ["protocolVersion", "result"],
   "additionalProperties": false,
   "properties": {
-    "protocolVersion": { "const": 4 },
+    "protocolVersion": { "const": 5 },
     "result": { "enum": ["ok", "stale", "error"] },
     "message": { "type": "string" }
   }

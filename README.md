@@ -365,7 +365,7 @@ terminal, after you confirm it.
 Jump, Snooze and Dismiss beside the agent's name, then each ask with its own
 buttons and answer box, then Close terminal, when the card offers it, and Send.
 Each card's stripe is the color of its category, as in the Android app. A snooze keeps the card away on this Mac
-until its time is up or the agent moves on. Jump focuses the agent's pane, or, for an agent with none,
+until its time is up or the agent asks something else. Jump focuses the agent's pane, or, for an agent with none,
 such as a sub-agent, peeks at it, where Keep gives it a tab. It runs
 `crook ls --json` on every machine that has an agent, or still has cards in
 the list and is among Herdr's machines, and each machine's core reports only its own agents, leaving out
@@ -384,7 +384,11 @@ a macOS banner on a Mac and a desktop notification on Linux: the agent, where
 it runs, and the card's first line. Clicking it shows the agent in Herdr, and
 the banner is closed when its card leaves the inbox. Cards that arrive while
 Herdr is in front get no banner, and neither do cards already there when the
-mod starts or when a machine's agents first come into view.
+mod starts or when a machine's agents first come into view. When an agent asks
+the same things again after its own background work, such as a build it
+started finishing, its new card gets no banner unless you acted on the earlier
+one: answered it, dismissed it or snoozed it. A dismissal of a card stays over
+such repeats while the asks are the same, and a snooze until its time is up.
 
 [`crook setup`](#the-core-and-the-mod) links the mod into Herdr's mods folder,
 docks it and sets up banners; the rest of this section says what those steps
@@ -503,7 +507,10 @@ three of the card's buttons, which ask you to unlock the phone. A card with one
 question has a reply box. One with several has none, and tapping it opens the
 card. A question with more choices than fit has none of them as buttons. Snooze
 lasts the length set in Settings, and the notification comes back with a sound when it is up,
-unless the agent has moved on. Tapping the notification opens the app. It goes
+unless the agent has asked something else. An agent that asks the same things
+again after its own background work makes no second sound: its notification
+shows the new card silently, unless you acted on the earlier one, or a press
+you made on it did not go through. Tapping the notification opens the app. It goes
 away when the card is settled anywhere. While the app is in front, a card gets
 none, unless the app cannot read its machine's list. A reply typed on a
 notification that got no answer is kept in the app, which warns that it may
