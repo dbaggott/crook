@@ -18,11 +18,13 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -30,6 +32,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -93,6 +96,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -172,8 +177,8 @@ class Handlers(
     val snooze: (host: String, item: Item, millis: Long) -> Unit,
     /** Dismisses what was not sent. */
     val dismiss: (host: String, unsent: Unsent) -> Unit,
-    /** Reads every machine's list again, and returns once those reads have ended. */
-    val refresh: suspend () -> Unit = {},
+    /** Reads every machine's list again, and returns the machines once those reads have ended. */
+    val refresh: suspend () -> List<Machine> = { emptyList() },
     /** Reads one machine's list again now. */
     val retry: (host: String) -> Unit = {},
     /** Ends the snooze [id] of [host] now. */
@@ -229,8 +234,18 @@ fun InboxScreen(
     val scope = rememberCoroutineScope()
     val latest by rememberUpdatedState(machines)
     val swipes = remember { Swipes(snackbar, scope) { key -> queue(latest, now()).find { it.key == key } } }
+    val places = remember { Places() }
+    val acting = remember(on) { places.acting(on) { host, item -> latest.find { it.host == host }?.pressable(item) == true } }
     val cards = queue(machines, now()).filterNot(swipes::hides)
+    val listed = machines.flatMap { machine -> machine.items.map { Key(machine.host, it.id) } }.toSet()
+    val arranged = places.arranged(machines, cards, swipes.offered.filter { it.key in listed })
+    SideEffect { places.keep(arranged) }
+    val slots = arranged.slots
     val asleep = snoozed(machines, now())
+    // Cards seen in view since they came back, kept beside the slots so that another tab does not forget them.
+    val seen = rememberSaveable { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(tab) { if (tab == Tab.INBOX) places.close() }
+    LaunchedEffect(front.connecting) { if (!front.connecting) places.close(once = readSince(front.since)) }
     BackHandler(enabled = chosen != Tab.INBOX) { chosen = Tab.INBOX }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -282,10 +297,12 @@ fun InboxScreen(
         Box(Modifier.padding(insets).consumeWindowInsets(insets).imePadding().fillMaxSize()) {
             when (tab) {
                 Tab.INBOX -> {
-                    Pulled(on.refresh) { QueueList(machines, cards, asleep, on, notifying, settings.settings) { card, swipe -> swipes.run(card, swipe, settings.settings.snooze, on) } }
+                    Pulled({ places.close(once = readAfter(acting.refresh())) }) {
+                        QueueList(machines, slots, asleep, acting, notifying, settings.settings, seen, places) { card, swipe -> swipes.run(card, swipe, settings.settings.snooze, acting) }
+                    }
                     if (covered) ConnectingCover(machines, now, uncover)
                 }
-                Tab.MACHINES -> Pulled(on.refresh) { MachineList(machines, onAdd, onReplace, onRemove, on.retry, onVpn, now, settings.settings.awayAfter) }
+                Tab.MACHINES -> Pulled({ on.refresh() }) { MachineList(machines, onAdd, onReplace, onRemove, on.retry, onVpn, now, settings.settings.awayAfter) }
                 Tab.SETTINGS -> SettingsList(machines, settings, notifying)
             }
         }
@@ -294,6 +311,9 @@ fun InboxScreen(
 
 /** The test tag of a machine's card on the Machines tab while its list is read. */
 const val SYNCING = "syncing"
+
+/** The test tag of an empty slot, the space a card left. */
+const val SPACE = "space"
 
 /** The test tag of the overlay that covers the inbox while the app connects. */
 const val CONNECTING = "connecting"
@@ -751,18 +771,37 @@ private fun Pulled(refresh: suspend () -> Unit, content: @Composable () -> Unit)
 }
 
 @Composable
-private fun QueueList(machines: List<Machine>, cards: List<Card>, asleep: List<Snoozed>, on: Handlers, notifying: Boolean, settings: Settings, onSwipe: (Card, Swipe) -> Unit) {
+private fun QueueList(
+    machines: List<Machine>,
+    slots: List<Slot>,
+    asleep: List<Snoozed>,
+    on: Handlers,
+    notifying: Boolean,
+    settings: Settings,
+    seen: MutableState<List<String>>,
+    places: Places,
+    onSwipe: (Card, Swipe) -> Unit,
+) {
     val list = rememberLazyListState()
     // How each machine is doing is on the Machines tab, and counted on the tab itself.
     val unsent = machines.flatMap { machine -> machine.left.map { machine.host to it } }
+    val cards = slots.mapNotNull { (it as? Slot.Showing)?.card }
     var asleepOpen by rememberSaveable { mutableStateOf(false) }
-    val keys = unsent.map(::unsentKey) + cards.map(::itemKey) + listOf(SNOOZED).filter { asleep.isNotEmpty() } + asleep.filter { asleepOpen }.map(::snoozedKey)
+    val empty = cards.isEmpty() && unsent.isEmpty()
+    // Every item's key, in the list's order.
+    val keys = listOf(NOTIFYING).filter { !notifying } + unsent.map(::unsentKey) + listOf(NOTHING).filter { empty } +
+        slots.mapNotNull(::slotKey) + listOf(SNOOZED).filter { asleep.isNotEmpty() } + asleep.filter { asleepOpen }.map(::snoozedKey)
     val moves = rememberMoves(list, keys.toSet())
     StayAtTop(list, keys.firstOrNull())
-    val unseen = rememberUnseen(list, unsent.map(::unsentKey))
+    val back = cards.filter(::cameBack).map(::itemKey)
+    val unseen = rememberUnseen(list, unsent.map(::unsentKey) + back, seen)
     val atTop by remember(list) { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 } }
-    val noticing = unseen.isNotEmpty() && !atTop
+    // What was not sent is at the top, so it is in view there; a card that came back can be anywhere.
+    val noticing = unseen.any { it in back } || unseen.isNotEmpty() && !atTop
     LaunchedEffect(noticing) { if (noticing) moves.moved(listOf(UNSENT_NOTICE)) }
+    // Only the operator's own drag closes the spaces: the list also scrolls itself, above the keyboard and to what the notice names.
+    LaunchedEffect(list) { list.interactionSource.interactions.collect { if (it is DragInteraction.Start) places.close() } }
+    val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -772,7 +811,7 @@ private fun QueueList(machines: List<Machine>, cards: List<Card>, asleep: List<S
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (!notifying) {
-                item(key = "notifying") {
+                item(key = NOTIFYING) {
                     Text(
                         "Notifications are off, so no card is shown while the app is closed. Allow them in Android's settings for this app.",
                         Modifier.padding(horizontal = 8.dp),
@@ -785,15 +824,25 @@ private fun QueueList(machines: List<Machine>, cards: List<Card>, asleep: List<S
                 val (host, what) = of
                 UnsentLine(host, what, rememberButtonMoves(moves, unsentKey(of), setOf("dismiss"))) { on.dismiss(host, what) }
             }
-            if (cards.isEmpty() && unsent.isEmpty()) {
-                item {
+            if (empty) {
+                item(key = NOTHING) {
                     // Snoozed cards below it stay in sight.
                     Box(Modifier.fillParentMaxWidth().fillParentMaxHeight(if (asleep.isEmpty()) 1f else 0.6f), contentAlignment = Alignment.Center) { NothingWaiting(machines.count { it.health != Health.UP }, machines.size) }
                 }
             }
-            items(cards, key = ::itemKey) { card ->
-                Swiped(card, moves, settings, onSwipe) {
-                    AgentCard(card, machines.first { it.host == card.key.host }, moves, on)
+            for (slot in slots) {
+                val key = slotKey(slot) ?: continue
+                item(key = key) {
+                    val least = with(density) { slot.height.toDp() }
+                    when (slot) {
+                        is Slot.Showing -> Box(Modifier.heightIn(min = least).onSizeChanged { places.measured(slot.card.key, it.height) }) {
+                            Swiped(slot.card, moves, settings, onSwipe) {
+                                AgentCard(slot.card, machines.first { it.host == slot.card.key.host }, moves, on)
+                            }
+                        }
+                        is Slot.Empty -> Spacer(Modifier.fillMaxWidth().height(least).testTag(SPACE))
+                        is Slot.Away -> {}
+                    }
                 }
             }
             if (asleep.isNotEmpty()) {
@@ -815,7 +864,8 @@ private fun QueueList(machines: List<Machine>, cards: List<Card>, asleep: List<S
         // Laid over the list, so no card moves when it comes or goes.
         if (noticing) {
             UnsentNotice(unseen.size, rememberButtonMoves(moves, UNSENT_NOTICE, setOf("show")), Modifier.align(Alignment.TopCenter).padding(top = 8.dp)) {
-                scope.launch { list.animateScrollToItem(0) }
+                val first = keys.indexOf(unseen.first())
+                if (first >= 0) scope.launch { list.animateScrollToItem(first) }
             }
         }
     }
@@ -877,12 +927,11 @@ private fun Swiped(card: Card, moves: Moves, settings: Settings, onSwipe: (Card,
 private class Swipes(private val snackbar: SnackbarHostState, private val scope: CoroutineScope, private val current: (Key) -> Card?) {
     private val held = mutableStateListOf<Key>()
 
-    // A held dismiss, once pressed, stays off while its press runs, rather than come back to say so.
-    private val sent = mutableStateListOf<Key>()
+    /** The cards swiped away whose Undo is on offer, as they were swiped. */
+    val offered = mutableStateListOf<Card>()
 
-    /** Whether [card] is kept off the list: its dismiss is held, or runs. */
-    fun hides(card: Card): Boolean =
-        card.key in held || card.key in sent && card.press?.let { it.action.id == "dismiss" && it.outcome == null } == true
+    /** Whether [card] is kept off the list: its dismiss is held. */
+    fun hides(card: Card): Boolean = card.key in held
 
     /** Runs [swipe] on [card] with [on]'s handlers, snoozing for [snooze] milliseconds, and offers to undo it. */
     fun run(card: Card, swipe: Swipe, snooze: Long, on: Handlers) {
@@ -896,14 +945,13 @@ private class Swipes(private val snackbar: SnackbarHostState, private val scope:
                 held += card.key
                 scope.launch {
                     try {
-                        if (offer("Dismissed")) return@launch
+                        if (offer("Dismissed", card)) return@launch
                         // The card may have changed while it was held: what was dismissable may be stuck now.
                         val now = current(card.key) ?: return@launch
                         val dismiss = dismissOf(now)
                         if (dismiss == null) {
                             snooze(now, UNTIL_CHANGED, "Couldn't be dismissed, so snoozed until it changes", on)
                         } else {
-                            sent += now.key
                             on.press(now.key.host, now.item, null, dismiss, Input())
                         }
                     } finally {
@@ -917,12 +965,18 @@ private class Swipes(private val snackbar: SnackbarHostState, private val scope:
     /** Snoozes [card] for [millis], and says [text] with Undo, which wakes it. */
     private fun snooze(card: Card, millis: Long, text: String, on: Handlers) {
         on.snooze(card.key.host, card.item, millis)
-        scope.launch { if (offer(text)) on.wake(card.key.host, card.item.id) }
+        scope.launch { if (offer(text, card)) on.wake(card.key.host, card.item.id) }
     }
 
-    /** Says [text] with Undo, and returns whether the operator undid. */
-    private suspend fun offer(text: String): Boolean =
-        snackbar.showSnackbar(text, "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed
+    /** Says [text] with Undo of [card], and returns whether the operator undid. */
+    private suspend fun offer(text: String, card: Card): Boolean {
+        offered += card
+        try {
+            return snackbar.showSnackbar(text, "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed
+        } finally {
+            offered -= card
+        }
+    }
 }
 
 private const val SNOOZED = "snoozed"
@@ -985,10 +1039,10 @@ private fun unsentKey(of: Pair<String, Unsent>) = "unsent ${of.first} ${of.secon
 /** The key under which the notice of unsent lines moves. It is not an item of the list. */
 private const val UNSENT_NOTICE = "unsent notice"
 
-/** Those of [lines], keys of items of [list], whose top has not been in its view. */
+/** Those of [lines], keys of items of [list], whose top has not been in its view, as [seen] keeps them. */
 @Composable
-private fun rememberUnseen(list: LazyListState, lines: List<String>): List<String> {
-    var seen by rememberSaveable { mutableStateOf(emptyList<String>()) }
+private fun rememberUnseen(list: LazyListState, lines: List<String>, seen: MutableState<List<String>>): List<String> {
+    var seen by seen
     val current = rememberUpdatedState(lines)
     LaunchedEffect(list) {
         snapshotFlow {
@@ -1001,16 +1055,118 @@ private fun rememberUnseen(list: LazyListState, lines: List<String>): List<Strin
     return lines.filter { it !in seen }
 }
 
-/** Says how many unsent lines are above the part of the list in view, and brings them into view when pressed. */
+/** Says how many unsent lines, and cards back after a press, are out of view and not yet seen, and brings the first into view when pressed. */
 @Composable
 private fun UnsentNotice(count: Int, moves: ButtonMoves, modifier: Modifier, onClick: () -> Unit) {
     Button(
         onClick,
         modifier.then(moves.itself).then(moves.button("show")),
         colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError),
-    ) { Text("Not sent: $count") }
+    ) { Text("Needs another look: $count") }
 }
+
 private fun itemKey(card: Card) = "card ${card.key}"
+
+/** A slot's item key: its card's, so that a card taking another's place counts as having appeared, or its own for an empty one. A put-away slot is no item. */
+private fun slotKey(slot: Slot): String? = when (slot) {
+    is Slot.Showing -> itemKey(slot.card)
+    is Slot.Empty -> "space ${slot.agent}"
+    is Slot.Away -> null
+}
+
+/** Whether machines are as new as [ended], each with as many reads begun: those reads' cards are in them. */
+private fun readAfter(ended: List<Machine>): (List<Machine>) -> Boolean = { all ->
+    all.all { machine -> machine.reads >= (ended.find { it.host == machine.host }?.reads ?: 0) }
+}
+
+/** Whether each machine with cards has been read, or shown failing, since [since], when the app came to the front. */
+private fun readSince(since: Long): (List<Machine>) -> Boolean = { all ->
+    all.all { !it.inPlay || it.link is Link.Failed || (it.readAt ?: 0) >= since }
+}
+
+private const val NOTIFYING = "notifying"
+private const val NOTHING = "nothing waiting"
+
+/**
+ * The inbox's slots (`arrange`), kept above the tabs so that another tab does
+ * not lose their order, with the cards' heights as drawn and the cards the
+ * operator acted on here, which take their slots with them. A card that a
+ * press made on a notification took off leaves its slot empty.
+ */
+private class Places {
+    private var slots by mutableStateOf(emptyList<Slot>())
+    private val acted = mutableSetOf<Key>()
+    private val heights = mutableMapOf<Key, Int>()
+
+    /** A close asked for, to apply to the first slots arranged from machines it accepts. */
+    private var closing by mutableStateOf<((List<Machine>) -> Boolean)?>(null)
+
+    /** The slots, from [machines], drawn with the cards [shown] and those [away] while their Undo is on offer, and whether a close applied: to [keep] once drawn. */
+    data class Arranged(val slots: List<Slot>, val closed: Boolean)
+
+    fun arranged(machines: List<Machine>, shown: List<Card>, away: List<Card>): Arranged {
+        val keys = (shown + away).map { it.key }.toSet()
+        val next = arrange(slots, shown, away, acted - keys, heights)
+        return if (closing?.invoke(machines) == true) Arranged(closed(next), closed = true) else Arranged(next, closed = false)
+    }
+
+    /** Keeps [drawn], the slots the list now shows. */
+    fun keep(drawn: Arranged) {
+        slots = drawn.slots
+        if (drawn.closed) closing = null
+        val held = drawn.slots.mapNotNull { it.card?.key }.toSet()
+        // A card's act is over once its slot has gone with it.
+        acted.retainAll(held)
+        heights.keys.retainAll(held)
+    }
+
+    fun measured(card: Key, height: Int) {
+        heights[card] = height
+    }
+
+    /**
+     * Closes the empty slots and drops the heights kept for shorter cards,
+     * once the machines drawn are those [once] accepts: a close at the end of
+     * reads waits for the cards they took away to have left, so that those
+     * leave no space.
+     */
+    fun close(once: (List<Machine>) -> Boolean = { true }) {
+        closing = once
+    }
+
+    private fun closed(slots: List<Slot>) = slots.filter { it !is Slot.Empty }.map {
+        when (it) {
+            is Slot.Showing -> it.copy(height = 0)
+            is Slot.Away -> it.copy(height = 0)
+            is Slot.Empty -> it
+        }
+    }
+
+    /**
+     * [on], with each act on a card here noted: a press, but Merge, which does
+     * not answer the agent, of a card [pressable] says takes it, and a snooze.
+     * A wake, as of an Undo, ends the snooze's.
+     */
+    fun acting(on: Handlers, pressable: (host: String, item: Item) -> Boolean) = Handlers(
+        press = { host, item, ask, action, input ->
+            if (!isMerge(action) && pressable(host, item)) acted += Key(host, item.id)
+            on.press(host, item, ask, action, input)
+        },
+        draft = on.draft,
+        fill = on.fill,
+        snooze = { host, item, millis ->
+            acted += Key(host, item.id)
+            on.snooze(host, item, millis)
+        },
+        dismiss = on.dismiss,
+        refresh = on.refresh,
+        retry = on.retry,
+        wake = { host, id ->
+            acted -= Key(host, id)
+            on.wake(host, id)
+        },
+    )
+}
 
 /** The warning on text whose press got no answer. */
 private const val MAY_HAVE_ARRIVED = ", so it may already have reached the agent"

@@ -21,6 +21,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -298,10 +299,9 @@ class InboxTest {
         )) {
             server("enoki").press = MockResponse.Builder().body(Examples.text(answer)).build()
             inbox.reply()
-            val running = inbox.machines.value.card("turn")
-            assertNotNull(running.press)
-            assertEquals(null, running.press!!.outcome)
-            assertFalse(running.enabled)
+            val running = inbox.machines.value.single().presses.values.single()
+            assertEquals(null, running.outcome)
+            assertNull("off the list from the touch", inbox.machines.value.cardOrNull("turn"))
             inbox.until { it.cardOrNull("turn")?.press?.outcome == outcome }
             inbox.until { it.card("turn").enabled }
         }
@@ -351,16 +351,23 @@ class InboxTest {
     }
 
     @Test
-    fun `a press that answered the agent takes its card off at once, and Merge and one that failed do not`() {
+    fun `a press takes its card off from the touch until it comes to nothing or a list that reflects it still has the card, and Merge leaves it`() {
         val list = Examples.list("item-list.json")
         val item = list.item("turn")
         val ask = list.ask("90aecfa2")
-        fun shownAfter(ask: Ask?, action: String, outcome: Outcome): Boolean {
+        fun shownAfter(ask: Ask?, action: String, outcome: Outcome?, settled: Boolean = false): Boolean {
             val press = Press(1, item, ask, (ask?.actions ?: item.actions).first { it.id == action })
-            return item in Machine("enoki", list, 1, Link.Reachable).start(press).end(press, outcome).shown(2)
+            val started = Machine("enoki", list, 1, Link.Reachable).start(press)
+            val ended = outcome?.let { started.end(press, it) } ?: started
+            val after = if (settled) ended.read(list, 2, ended = setOf(1)) else ended
+            return item in after.shown(2)
         }
+        assertFalse(shownAfter(null, "reply", null))
+        assertFalse(shownAfter(null, "dismiss", null))
         assertFalse(shownAfter(null, "reply", Outcome.Done(null)))
         assertFalse(shownAfter(null, "dismiss", Outcome.Done(null)))
+        assertTrue("a list that reflects it still has it", shownAfter(null, "reply", Outcome.Done(null), settled = true))
+        assertTrue(shownAfter(ask, "merge", null))
         assertTrue(shownAfter(ask, "merge", Outcome.Done("Merged.")))
         val unnamed = ask.copy(actions = listOf(Action("merge-3f1c2a9", "Merge", "effect")))
         assertTrue(shownAfter(unnamed, "merge-3f1c2a9", Outcome.Done("Merged.")))
@@ -412,7 +419,7 @@ class InboxTest {
         server("enoki").press = MockResponse.Builder().body(Examples.text(answer)).build()
         val agent = agentTitle(inbox.read().card("turn").item.agent)
         inbox.reply()
-        inbox.until { it.card("turn").enabled }
+        inbox.until { it.cardOrNull("turn")?.enabled == true }
         assertEquals("while the card stays", emptyList<Unsent>(), inbox.machines.value.single().left)
         server("enoki").drop("turn")
         inbox.refresh()

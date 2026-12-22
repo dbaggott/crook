@@ -232,6 +232,14 @@ that writes the contract gets the same cards.
   stays, empty and at its height, for that agent's next card alone. The slots
   close once the pointer leaves or has rested for 10 seconds, or no card is
   left.
+  The app keeps its cards in place with the same slots (`arrange` in
+  `Queue.kt`), and an agent's next card shorter than its slot keeps the slot's
+  height. A card the operator acts on in the app takes its slot with it at the
+  touch, and one that comes back after that arrives at the end, announced over
+  the list until it has been in view. A swiped card's slot stays, taking no
+  room, while its Undo is on offer. The slots close when the operator drags
+  the list, when the reads that a pull or coming to the front asked for have
+  ended, when the Inbox tab is chosen, or when no card is left.
   The Herdr mod reaches the laptop, a Mac or a Linux computer, inside the
   `crook` binary, which embeds the files Herdr loads
   (`surfaces/herdr-mod/mod.go`): `crook setup` (`core/setup/`) writes them
@@ -480,10 +488,12 @@ crook serve
   the press ended has succeeded. The second after a Reply or a picker option
   counts as part of the press, since the agent takes a moment to start its
   turn. A surface keeps those cards' buttons disabled.
-- **A press that settles its card takes it off the surface it was made on**
-  once the press is known to have gone through, without waiting for the next
-  list. Reply, Answer, a picker option, Dismiss and Close terminal settle the
-  card; Merge does not, since the agent has not been answered. The card stays off until a list
+- **A press that settles its card takes it off the surface it was made on.**
+  Reply, Answer, a picker option, Dismiss and Close terminal settle the card;
+  Merge does not, since the agent has not been answered. The app takes the
+  card off at the touch, so that nothing moves after it, and the mod once the
+  press is known to have gone through, without waiting for the next list. The
+  card stays off until a list
   that reflects the press, and that list decides, also when it still has the
   card, since a prompt named by a digest has the same id when it is asked
   again. An older list does not bring the card back, since its buttons would
@@ -492,7 +502,8 @@ crook serve
   the mod, which has no `pressed`, it is a fetch begun after the press ended
   and after the second the server also allows the agent to start its turn,
   which the mod asks for itself. A press that was stale or failed leaves the
-  card, with the reason and what was filled in.
+  card, or in the app brings it back, as one that got no reply does, with the
+  reason and what was filled in.
 - **A swipe in the app is its card's button.** A swiped Dismiss is pressed
   only once its offer to undo ends, so that an undo sends nothing, and the card
   stays off while it is held and while its press runs. A held dismiss whose
