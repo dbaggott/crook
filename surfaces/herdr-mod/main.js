@@ -10,7 +10,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, debugInfo, dismissSaid, dismissUnsent, filledIn, HOLD_MS, inView, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, movedBlocks, navigation, needsHold, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, saidAt, sayDone, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectLine, subjectRef, takesChoices, tellArgs, textMarkdown, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, debugInfo, dismissSaid, dismissUnsent, filledIn, HOLD_MS, leftUnsent, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, navigation, needsHold, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, saidAt, sayDone, ScrollArea, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, takesChoices, tellArgs, textMarkdown, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -29,6 +29,9 @@ const BLOCK_GAP = 14;
 const CARD_PAD = 10;
 // What a card's box adds to the height of its blocks: its padding and borders.
 const CARD_BOX = 2 * CARD_PAD + 2;
+// What the list and the strip draw above and beneath their blocks.
+const LIST_PAD = { above: 0, beneath: 10 };
+const STRIP_PAD = { above: 8, beneath: 8 };
 // Herdr started from the Dock runs programs with the login shell's PATH, not
 // an interactive shell's.
 const NOT_STARTED_HINT = "If crook is not installed there, install it there with brew or the curl installer, as crook's README says.";
@@ -67,6 +70,9 @@ const settled = () => shared(SETTLED_KEY) ?? [];
 const aware = () => shared(AWARE_KEY) ?? {};
 const pressing = () => shared(PRESSING_KEY) ?? [];
 
+// Window pixels as the lengths that elements take.
+const unzoomed = (px) => px / settings().zoom;
+
 // The cards to show and count.
 const shown = (cards, read) => awake(unsettled(cards, settled(), read), snoozes());
 
@@ -80,7 +86,7 @@ const infoKey = (card) => `${card.key}-info`;
 // The block of the line of what a press said.
 const saidKey = (entry) => `said-${entry.number}`;
 // The block of a slot whose card left.
-const emptyKey = (slot) => `${slot.agentKey}-empty`;
+const emptyKey = (slot) => `${slot.key}-empty`;
 
 // Whether a card's footer, as footer() gives it, has anything to show.
 const footerShown = (footer) => footer.info || footer.messages.length > 0;
@@ -157,20 +163,27 @@ export default class Inbox extends View {
       this.hold = null;
       // The button just let go too soon, { id }, which says to hold it, or null.
       this.hinted = null;
-      // The list's blocks, each status line and each card's header, asks and
-      // Send row, as listPlaces takes them, the measured heights, the places
-      // those give, and when a button of each block last moved.
-      this.blocks = [];
-      this.heights = new Map();
-      this.places = listPlaces([], this.heights);
+      // The card list and, beneath it, the strip of notices: their blocks, a
+      // card's header, asks and Send row in the one and each notice in the
+      // other, and when a button of each block last moved.
       this.movedAt = new Map();
-      this.scroll = checking() ? null : ScrollHandle.new();
-      // The list's slots, as placeCards keeps them, when the pointer last held
-      // them, and the height of each card drawn, by agentKey.
+      // The list's and the pane's heights in window pixels, which a zoom leaves as they are.
+      this.listSize = 0;
+      this.paneSize = 0;
+      const handle = () => (checking() ? null : ScrollHandle.new());
+      this.list = new ScrollArea(handle(), LIST_PAD, () => ({ viewport: unzoomed(this.listSize), edge: 0 }));
+      // Its bottom is fixed, so it starts higher the taller it is.
+      this.strip = new ScrollArea(handle(), STRIP_PAD, (height) => {
+        const viewport = Math.min(height, this.stripCap());
+        return { viewport, edge: unzoomed(this.paneSize) - viewport };
+      });
+      // The slots of the list and of the strip, as placeSlots keeps them, when
+      // the pointer last held them, and the height of each card drawn, by agentKey.
       this.slots = [];
+      this.noticeSlots = [];
       this.heldAt = 0;
       this.cardHeights = new Map();
-      if (!checking()) cx.timer.every(1000, (cx) => { if (!this.holding() && this.slots.some((s) => s.least > 0)) cx.notify(); });
+      if (!checking()) cx.timer.every(1000, (cx) => { if (!this.holding() && [...this.slots, ...this.noticeSlots].some((s) => s.least > 0)) cx.notify(); });
       if (!checking()) cx.timer.every(1000, (cx) => this.ageSaid(cx));
       // The published cards, and the published state the marks were last brought in line with.
       this.listed = [];
@@ -292,7 +305,7 @@ export default class Inbox extends View {
         if (version) this.crookHere = await version;
         for (const m of this.answered.keys()) if (!machines.includes(m)) this.answered.delete(m);
         // In the order they arrived, which a pane opened later starts from.
-        this.cards = placeCards(this.cards.map((card) => ({ agentKey: card.agentKey, card, least: 0 })), toCards(answers), null).map((s) => s.card);
+        this.cards = placeCards(this.cards.map((card) => ({ key: card.agentKey, shown: card, least: 0 })), toCards(answers), null).map((s) => s.shown);
         this.cardsFrom = new Set(this.answered.keys());
         const failed = answers.filter((a) => a.error);
         this.failures = failed.map(({ machine, error }) => ({ machine, error }));
@@ -492,27 +505,21 @@ export default class Inbox extends View {
     this.act(cx, card, { action: sendOf(card), answers });
   }
 
-  // Notes which blocks' buttons moved now that the list's blocks or their heights changed.
-  place() {
-    const places = listPlaces(this.blocks, this.heights);
-    if (places === null) return;
+  // Notes that the buttons of these blocks moved.
+  moved(keys) {
     const now = Date.now();
-    for (const key of movedBlocks(this.places, places, this.view())) this.movedAt.set(key, now);
-    for (const key of this.movedAt.keys()) if (!this.blocks.some((b) => b.key === key)) this.movedAt.delete(key);
-    this.places = places;
+    for (const key of keys) this.movedAt.set(key, now);
   }
 
-  // The blocks render is about to draw.
-  setBlocks(blocks) {
-    this.blocks = blocks;
-    const drawn = new Set(blocks.flatMap(({ key }) => [key, aboveKey(key)]));
-    for (const key of this.heights.keys()) if (!drawn.has(key)) this.heights.delete(key);
-    this.place();
+  // The blocks render is about to draw in the list and in the strip.
+  setBlocks(cards, notices) {
+    this.moved([...this.list.draw(cards), ...this.strip.draw(notices)]);
+    const drawn = new Set([...cards, ...notices].map((b) => b.key));
+    for (const key of this.movedAt.keys()) if (!drawn.has(key)) this.movedAt.delete(key);
   }
 
-  // The scroll area's offset and height.
-  view() {
-    return { offset: this.scroll?.offset().y ?? 0, height: this.scroll?.viewport_size().height ?? 0 };
+  stripCap() {
+    return Math.floor(unzoomed(this.paneSize) * STRIP_SHARE);
   }
 
   // Whether the operator can see the list: Herdr is active and the panel open.
@@ -524,7 +531,7 @@ export default class Inbox extends View {
   ageSaid(cx) {
     if (!this.said.length) return;
     const watched = this.watched();
-    const said = saidAt(this.said, (e) => watched && inView(this.places, saidKey(e), this.view()), Date.now());
+    const said = saidAt(this.said, (e) => watched && this.strip.shows(saidKey(e)), Date.now());
     const changed = said.length !== this.said.length;
     this.said = said;
     if (changed) cx.notify();
@@ -537,16 +544,12 @@ export default class Inbox extends View {
   // Calls `keep` with an element's height, at first and when it changes, in
   // the pixels the gaps and the scroll area's place are in.
   onHeight(el, keep) {
-    return el.on_size_change((size) => keep(size.height / settings().zoom));
+    return el.on_size_change((size) => keep(unzoomed(size.height)));
   }
 
-  // Keeps the height of a block, or of its part above the buttons, current.
-  measured(el, key) {
-    return this.onHeight(el, (height) => {
-      if (this.heights.get(key) === height) return;
-      this.heights.set(key, height);
-      this.place();
-    });
+  // Keeps the height of a block of `area`, or of its part above the buttons, current.
+  measured(el, key, area = this.list) {
+    return this.onHeight(el, (height) => this.moved(area.keepHeight(key, height)));
   }
 
   // A click handler that ignores a press just after a button of its block
@@ -665,13 +668,13 @@ export default class Inbox extends View {
   startHold(cx, id, key, event, onHeld) {
     // The fill lies inside the button's border.
     const width = Math.max(0, (event.bounds?.width ?? 0) / settings().zoom - 2);
-    const hold = { id, key, at: Date.now(), width, scrolled: this.view().offset, drawn: true };
+    const hold = { id, key, at: Date.now(), width, scrolled: this.list.view().offset, drawn: true };
     this.hold = hold;
     this.hinted = null;
     cx.timer.after(PRESS_HOLD_MS, (cx) => {
       if (this.hold !== hold) return;
       this.endHold(cx);
-      if (hold.drawn && this.watched() && (this.movedAt.get(key) ?? 0) < hold.at && this.view().offset === hold.scrolled) onHeld(cx);
+      if (hold.drawn && this.watched() && (this.movedAt.get(key) ?? 0) < hold.at && this.list.view().offset === hold.scrolled) onHeld(cx);
     });
     cx.notify();
   }
@@ -794,7 +797,7 @@ export default class Inbox extends View {
   // `parts` beneath them, and Dismiss, which `dismiss` runs.
   leftLine(entry, key, color, parts, dismiss) {
     const t = theme();
-    return this.measured(h_flex().id(key), key).gap(8).items_start().px(10).py(8).rounded(8).border_1().border_color(color).bg(t.popover)
+    return h_flex().gap(8).items_start().px(10).py(8).rounded(8).border_1().border_color(color).bg(t.popover)
       .child(v_flex().flex_1().min_w_0().gap(6)
         .child(div().text_size(12.5).font_semibold().text_color(t.foreground).child(`${entry.agent} · ${entry.machine ?? "this computer"}`))
         .children(parts))
@@ -905,7 +908,7 @@ export default class Inbox extends View {
   // the corner row; what it asks; the bottom row, with Send for all the
   // answers given; and its footer, what crook read and what its presses said.
   // read and crook are the published state's; least is its slot's.
-  card({ card, least }, read, crook, failing) {
+  card({ shown: card, least }, read, crook, failing) {
     const t = theme();
     const { agent, asks, actions } = card.item;
     const layout = cardLayout(card.item);
@@ -1031,25 +1034,29 @@ export default class Inbox extends View {
     this.keepHold();
     const { cards: all, failures, notices, read, crook = {}, machines = { total: 0, unavailable: 0 }, version = null } = this.sync(cx);
     const cards = shown(all, read);
-    this.slots = placeCards(this.slots, cards, this.holding() ? this.cardHeights : null);
-    const slotted = new Set(this.slots.map((s) => s.agentKey));
+    const held = this.holding();
+    this.slots = placeCards(this.slots, cards, held ? this.cardHeights : null);
+    const slotted = new Set(this.slots.map((s) => s.key));
     for (const key of this.cardHeights.keys()) if (!slotted.has(key)) this.cardHeights.delete(key);
     const left = leftUnsent(this.unsent);
     const failing = new Set(failures.map((f) => machineKey(f.machine)));
-    const unsentKey = (e) => `unsent-${e.number}`;
     const t = theme();
     const where = (m) => m ?? "this computer";
     const count = cards.length;
-    const lines = [
-      ...failures.map((f) => ({ key: `failure-${f.machine ?? ""}`, text: `${where(f.machine)}: ${f.error}` })),
-      ...notices.map((text) => ({ key: `notice-${text}`, text })),
+    const line = (key, text) => ({ key, draw: () => div().text_size(11.5).text_color(t.blocked).child(text) });
+    const notes = [
+      ...left.map((e) => ({ key: `unsent-${e.number}`, draw: () => this.unsentLine(e, `unsent-${e.number}`) })),
+      ...this.said.map((e) => ({ key: saidKey(e), draw: () => this.saidLine(e, saidKey(e)) })),
+      ...failures.map((f) => line(`failure-${f.machine ?? ""}`, `${where(f.machine)}: ${f.error}`)),
+      ...notices.map((text) => line(`notice-${text}`, text)),
     ];
-    this.setBlocks([
-      ...left.map((e) => ({ key: unsentKey(e), gap: CARD_GAP })),
-      ...this.said.map((e) => ({ key: saidKey(e), gap: CARD_GAP })),
-      ...lines.map(({ key }) => ({ key, gap: CARD_GAP })),
-      ...this.slots.flatMap((slot) => {
-        const c = slot.card;
+    // New ones go on top, where the strip grows, and move none of the others.
+    this.noticeSlots = placeSlots(this.noticeSlots, notes.reverse(), held ? this.strip.heights : null);
+    const strip = [...this.noticeSlots].reverse();
+    const slotBlock = (slot) => (slot.shown ? slot.key : emptyKey(slot));
+    this.setBlocks(
+      this.slots.flatMap((slot) => {
+        const c = slot.shown;
         if (c === null) return [{ key: emptyKey(slot), gap: CARD_GAP, least: 0 }];
         const layout = cardLayout(c.item);
         return [
@@ -1060,11 +1067,21 @@ export default class Inbox extends View {
           ...(footerShown(this.footer(c, layout)) ? [{ key: footerKey(c), gap: BLOCK_GAP }] : []),
         ];
       }),
-    ]);
+      strip.map((slot) => ({ key: slotBlock(slot), gap: CARD_GAP })),
+    );
     // Bare, as Herdr's panels are in its main layout: no fill of its own and a
     // 32 pt header, the count where Files shows its folder.
     const bare = props()?.bare === true;
-    return v_flex().id("crook").size_full()
+    const pane = v_flex().id("crook").on_size_change((size, cx) => {
+      this.paneSize = size.height;
+      this.moved(this.strip.place());
+      cx.notify();
+    });
+    const list = v_flex().id("crook-list").on_size_change((size) => {
+      this.listSize = size.height;
+      this.moved(this.list.place());
+    });
+    return pane.size_full()
       .on_hover((hovered, cx) => { this.heldAt = hovered ? Date.now() : 0; cx.notify(); })
       .on_mouse_move(() => { this.heldAt = Date.now(); })
       .when(!bare, (el) => el.bg(t.chrome))
@@ -1075,12 +1092,13 @@ export default class Inbox extends View {
         : h_flex().px(12).py(10).gap(6).items_center()
           .child(div().text_size(13).font_semibold().text_color(t.foreground).child("Crook"))
           .when(count > 0, (el) => el.child(div().text_size(12).text_color(t.muted).child(String(count)))))
-      .child(v_flex().id("crook-list").flex_1().min_h(0).px(bare ? 14 : 10).pb(10).gap(CARD_GAP).overflow_y_scrollbar().when(this.scroll !== null, (el) => el.track_scroll(this.scroll))
-        .children(left.map((e) => this.unsentLine(e, unsentKey(e))))
-        .children(this.said.map((e) => this.saidLine(e, saidKey(e))))
-        .children(lines.map(({ key, text }) => this.measured(div().id(key), key).text_size(11.5).text_color(t.blocked).child(text)))
-        .children(this.slots.map((s) => (s.card ? this.card(s, read, crook, failing) : this.measured(div().id(emptyKey(s)), emptyKey(s)).h(s.least).flex_none())))
-        .when(!cards.length && !left.length && !this.said.length, (el) => el.child(this.emptyState(machines))))
+      .child(list.flex_1().min_h(0).px(bare ? 14 : 10).pb(LIST_PAD.beneath).gap(CARD_GAP).overflow_y_scrollbar().when(this.list.scroll !== null, (el) => el.track_scroll(this.list.scroll))
+        .children(this.slots.map((s) => (s.shown ? this.card(s, read, crook, failing) : this.measured(div().id(emptyKey(s)), emptyKey(s)).h(s.least).flex_none())))
+        .when(!cards.length, (el) => el.child(this.emptyState(machines))))
+      .when(strip.length > 0, (el) => el.child(v_flex().id("crook-notices").flex_none().max_h(this.stripCap()).px(bare ? 14 : 10).pt(STRIP_PAD.above).pb(STRIP_PAD.beneath).gap(CARD_GAP)
+        .overflow_y_scroll().when(this.strip.scroll !== null, (el) => el.track_scroll(this.strip.scroll))
+        .children(strip.map((s) => this.measured(v_flex().id(slotBlock(s)), slotBlock(s), this.strip).flex_none().w_full().min_h(s.least)
+          .when(s.shown !== null, (el) => el.child(s.shown.draw()))))))
       .when(Boolean(version), (el) => el.child(h_flex().id("crook-version").flex_none().justify_end().px(bare ? 14 : 10).pt(4).pb(7)
         .text_size(10.5).text_color(t.dim).child(version)));
   }
@@ -1110,7 +1128,8 @@ export default class Inbox extends View {
     if (this.draws) {
       this.cancel();
       for (const box of this.boxes.values()) box.release();
-      this.scroll?.release();
+      this.list.scroll?.release();
+      this.strip.scroll?.release();
     }
     if (this.runs) {
       setBadge(null);

@@ -357,7 +357,8 @@ Pressing Merge reads GitHub again and, under your own `gh` login, merges that
 commit only when it is still the latest and the merge works now; otherwise it
 merges nothing, and the result says why. Once the merge has gone through, crook
 tells the agent in its terminal, as a Reply does, so the agent goes on and the
-card goes, with any other asks on it. A line at the top of the list says for a
+card goes, with any other asks on it. A line, at the top of the app's list and
+beneath the cards in the Herdr inbox, says for a
 few seconds what came of it: merged, or only accepted by GitHub, as with
 auto-merge or a merge queue, whose later landing crook does not follow. If the
 agent could not be told, the card comes back and says so, and pressing Merge

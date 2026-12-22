@@ -8,9 +8,10 @@ import { parseItemList, toCards } from "../inbox.js";
 // given to draw and its event handlers, and ignores its styling.
 const HOST = `
   const element = (column) => {
-    const el = { column, drawn: [], on: {} };
+    const el = { column, drawn: [], on: {}, name: null };
     const proxy = new Proxy(el, { get: (_, name) => {
       if (name in el) return el[name];
+      if (name === "id") return (id) => { el.name = id; return proxy; };
       if (name === "child") return (c) => { el.drawn.push(c); return proxy; };
       if (name === "children") return (cs) => { el.drawn.push(...cs); return proxy; };
       if (name === "when") return (on, draw) => (on ? draw(proxy) : proxy);
@@ -21,10 +22,10 @@ const HOST = `
   export class View {}
   export const div = () => element(false), h_flex = div, v_flex = () => element(true);
   export const theme = () => ({});
-  export const image = null, svg = null, InputState = null, Input = null, ScrollHandle = null, TextView = null;
+  export const image = div, svg = div, InputState = null, Input = null, ScrollHandle = null, TextView = { markdown: () => element(false) };
   export const appHome = null, exec = (...args) => globalThis.host.exec(...args), readTextFile = null, run = null, panes = null, machines = null,
-    terminals = null, setBadge = null, checking = null, home = null, window = () => globalThis.host.window, props = null, layout = null,
-    shared = (key) => globalThis.host.shared.get(key), setShared = (key, value) => globalThis.host.shared.set(key, value), settings = () => ({ zoom: 1 });
+    terminals = null, setBadge = null, checking = () => true, home = null, window = () => globalThis.host.window, props = () => ({ part: "panel" }), layout = null,
+    shared = (key) => globalThis.host.shared.get(key), setShared = (key, value) => globalThis.host.shared.set(key, value), settings = () => ({ zoom: globalThis.host.zoom ?? 1 });
 `;
 const hostUrl = `data:text/javascript,${encodeURIComponent(HOST)}`;
 registerHooks({
@@ -112,7 +113,7 @@ test("a merge still tells its agent when the panel closes while it runs", async 
 
 // A hold button's drawing, its timers, run by `pass`, and how often it ran.
 const holding = () => {
-  const view = Object.assign(inbox(), { hold: null, hinted: null, heldAt: 0, movedAt: new Map(), scroll: null });
+  const view = Object.assign(inbox(), { hold: null, hinted: null, heldAt: 0, movedAt: new Map(), list: { view: () => ({ offset: 0, height: 0 }) } });
   globalThis.host = { window: { active: true } };
   const timers = [];
   const cx = { notify() {}, stop_propagation() {}, timer: { after: (ms, run) => timers.push({ ms, run }) } };
@@ -164,7 +165,7 @@ test("sliding off a held button lets go of it, and sliding back does not take it
 test("a held button that moves, scrolls away, is no longer drawn or is out of sight runs nothing", () => {
   for (const away of [
     (view) => view.keepHold(), (view) => { view.keepHold(); view.keepHold(); }, () => { globalThis.host.window = { active: false }; },
-    (view) => view.movedAt.set("row", Date.now()), (view) => { view.view = () => ({ offset: 40, height: 0 }); },
+    (view) => view.movedAt.set("row", Date.now()), (view) => { view.list.view = () => ({ offset: 40, height: 0 }); },
   ]) {
     const button = holding();
     button.send("on_mouse_down");
@@ -172,4 +173,49 @@ test("a held button that moves, scrolls away, is no longer drawn or is out of si
     button.pass();
     assert.equal(button.ran, 0);
   }
+});
+
+// The panel, drawn with `state` published, and a way to draw it again.
+const panel = (state) => {
+  const published = (more) => ({ cards: [], failures: [], notices: [], asked: 0, read: {}, crook: {}, machines: { total: 1, unavailable: 0 }, version: null, ...more });
+  globalThis.host = { window: { active: true }, shared: new Map([["crook.state", published(state)]]) };
+  const cx = { notify() {} };
+  const view = new Inbox();
+  view.init({}, cx);
+  const find = (el, name) => (typeof el === "string" ? undefined : el.name === name ? el : el.drawn.map((c) => find(c, name)).find(Boolean));
+  const drawnAs = (el) => ({ strip: find(el, "crook-notices"), list: find(el, "crook-list"), empty: find(el, "crook-empty") });
+  return { view, cx, draw: (more = state) => { globalThis.host.shared.set("crook.state", published(more)); return drawnAs(view.render(cx)); } };
+};
+const measure = (strip) => { for (const el of strip.drawn) el.on.on_size_change({ height: 40 }, { notify() {} }); };
+
+test("notices are drawn in the strip, newest kind on top, and none in the list", () => {
+  const { view, draw } = panel({ failures: [{ machine: "mac", error: "no answer" }], notices: ["Run crook setup."] });
+  view.said = [{ number: 1, agent: "plugins", machine: null, text: "Merged into main.", since: null }];
+  view.unsent = [{ number: 1, on: null, reason: "nothing was done", agent: "plugins", machine: null, label: "Reply", text: "Yes", answers: [] }];
+  const { strip, list, empty } = draw();
+  assert.deepEqual(strip.drawn.map((el) => el.name), ["unsent-1", "said-1", "failure-mac", "notice-Run crook setup."]);
+  assert.deepEqual(list.drawn.map((el) => el.name), ["crook-empty"]);
+  assert.ok(empty);
+});
+
+test("with nothing to say there is no strip", () => {
+  assert.equal(panel({}).draw().strip, undefined);
+});
+
+test("while the pointer holds, a notice that goes leaves its space, and the strip closes after", () => {
+  const { view, draw } = panel({ notices: ["Run crook setup."] });
+  measure(draw().strip);
+  view.heldAt = Date.now();
+  assert.deepEqual(draw({}).strip.drawn.map((el) => [el.name, texts(el)]), [["notice-Run crook setup.-empty", []]]);
+  view.heldAt = 0;
+  assert.equal(draw({}).strip, undefined);
+});
+
+test("the strip's cap is 40% of the pane at any zoom", () => {
+  const { view, draw } = panel({ notices: ["Run crook setup."] });
+  view.paneSize = 800;
+  assert.equal(view.stripCap(), 320);
+  globalThis.host.zoom = 2;
+  assert.equal(view.stripCap(), 160);
+  assert.ok(draw().strip);
 });
