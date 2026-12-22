@@ -52,6 +52,8 @@ type fakeHC struct {
 	detached bool
 	// fail is the hc command that fails.
 	fail string
+	// hang is the hc command that runs until it is stopped.
+	hang string
 	// wrote holds each label call's terminal and label.
 	wrote []string
 }
@@ -60,7 +62,11 @@ func newHC(label string) *fakeHC {
 	return &fakeHC{label: label, foreground: `{"pid":4242}`, addresses: []string{"t2", "t3", "m/t3"}}
 }
 
-func (f *fakeHC) Run(_ context.Context, args ...string) ([]byte, error) {
+func (f *fakeHC) Run(ctx context.Context, args ...string) ([]byte, error) {
+	if args[0] == f.hang {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	if args[0] == f.fail {
 		return nil, errors.New("hc failed")
 	}

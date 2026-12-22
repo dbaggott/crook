@@ -79,7 +79,15 @@ func TestOnlyANewSessionInASharedProcessIsNoticed(t *testing.T) {
 		}
 		f.wantNothing(t)
 	}
+	// The instruction goes out without the notice when Herdr does not answer.
 	f := newHC(at(5, false))
+	f.detached, f.hang = true, "ls"
+	defer func(within time.Duration) { herdrAnswersWithin = within }(herdrAnswersWithin)
+	herdrAnswersWithin = 10 * time.Millisecond
+	if out := f.run(t, "codex", d.session("startup")); !sameOutput(out, d.told) {
+		t.Errorf("Herdr hangs: printed %q", out)
+	}
+	f = newHC(at(5, false))
 	f.detached = true
 	if out := f.run(t, "codex", d.dispatched(t, d.session("startup"))); out != "" {
 		t.Errorf("a subagent's start printed %q", out)

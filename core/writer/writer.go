@@ -94,11 +94,16 @@ func Detached(group int) bool {
 	return err == nil && foreground != group
 }
 
-// sharedNotice tells the operator that a session whose hooks run in a process
-// shared between sessions gets no cards, and how to start one that does.
+// sharedNotice tells the operator that a session whose hooks run outside any
+// terminal gets no cards, and how to start one that does. It claims no more
+// than Detached tells, which is also true of a session that no terminal ran.
 const sharedNotice = "crook can't tell which terminal this session is in, because its hooks run " +
-	"in a process shared between sessions, so the inbox will show no cards for it. " +
-	"Start it with `%s` for its cards."
+	"outside any terminal, so the inbox will show no cards for it. " +
+	"For its cards, start it in a terminal with `%s`."
+
+// herdrAnswersWithin is how long the notice waits on Herdr, which holds back
+// the instruction it is printed with.
+var herdrAnswersWithin = 2 * time.Second
 
 // Main runs one hook of the harness args names, by its name and its pid. It has no exit code to
 // return, and no panic leaves it: to a harness, a hook's failure can mean that
@@ -167,6 +172,8 @@ func say(env Env, h Harness, out sessionOutput) error {
 // herdrHasTerminals reports whether Herdr answers with a terminal on this
 // machine: without one, crook is not in use here.
 func herdrHasTerminals(ctx context.Context, hc herdr.Client) bool {
+	ctx, cancel := context.WithTimeout(ctx, herdrAnswersWithin)
+	defer cancel()
 	addresses, err := hc.List(ctx)
 	return err == nil && len(addresses) > 0
 }
