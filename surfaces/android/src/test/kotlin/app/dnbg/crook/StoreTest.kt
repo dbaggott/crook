@@ -16,8 +16,8 @@ class StoreTest {
             """
             {"machines": [
               {"host": "enoki", "cards": "{\"version\": 1, \"items\": []}", "readAt": 1},
-              {"host": "cremini", "cards": "{\"protocolVersion\": 5, \"crookVersion\": \"dev\", \"items\": [{\"id\": \"t1\"}]}", "readAt": 1},
-              {"host": "morel", "cards": "{\"protocolVersion\": 5, \"crookVersion\": \"dev\", \"items\": []}", "readAt": 1}
+              {"host": "cremini", "cards": "{\"protocolVersion\": 6, \"crookVersion\": \"dev\", \"items\": [{\"id\": \"t1\"}]}", "readAt": 1},
+              {"host": "morel", "cards": "{\"protocolVersion\": 6, \"crookVersion\": \"dev\", \"items\": []}", "readAt": 1}
             ]}
             """,
         )
@@ -34,7 +34,7 @@ class StoreTest {
             listOf(
                 SavedMachine(
                     "enoki",
-                    unsent = listOf(Unsent(1, "plugins", null, "answer", "Answer", answers = listOf(Given("k", "Which size?", option = "Large")), reason = "stale")),
+                    unsent = listOf(Unsent(1, "plugins", null, "answer", "Answer", answers = listOf(Given("k", "Which size?", options = listOf("Large"))), reason = "stale")),
                     snoozes = listOf(
                         Snooze("t1:2:w3:turn", "t1", blocked = false, until = 5),
                         Snooze("t2:2:w3:turn", "t2", blocked = false, until = 5, card = Examples.list("item-list.json").items.first(), time = 4),

@@ -34,7 +34,7 @@ data class NotificationPress(
     /** What the press sends. */
     val input: Input
         get() = when (action.input) {
-            "answers", "choices" -> Input(answers = listOf(Answer(ask!!, text?.takeIf { option == null }, option)))
+            "answers", "choices" -> Input(answers = listOf(Answer(ask!!, text?.takeIf { option == null }, listOfNotNull(option))))
             else -> Input(text = text)
         }
 }

@@ -7,7 +7,7 @@
   "required": ["protocolVersion", "machine", "observedAtMs", "kind"],
   "additionalProperties": false,
   "properties": {
-    "protocolVersion": { "const": 5 },
+    "protocolVersion": { "const": 6 },
     "machine": {
       "description": "The machine's tailnet name.",
       "type": "string",

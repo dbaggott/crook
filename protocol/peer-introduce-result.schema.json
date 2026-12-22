@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dbaggott/crook/protocol/peer-introduce-result.schema.json",
   "title": "crook peer introduce result",
-  "description": "What `crook serve` answers to a POST /v2/peer/introduce it took: an ok act result with its own identity, at the address its invite gave. The joining machine goes on to the confirm only when the id and key are the invite's. A step refused or failed is answered with an act result: 403 for no open invite, an expired one, a wrong secret, an invite bound to another machine, or a confirm whose signature does not verify; 400 for a body that can't be kept, or one under the server's own id.",
+  "description": "What `crook serve` answers to a POST /v3/peer/introduce it took: an ok act result with its own identity, at the address its invite gave. The joining machine goes on to the confirm only when the id and key are the invite's. A step refused or failed is answered with an act result: 403 for no open invite, an expired one, a wrong secret, an invite bound to another machine, or a confirm whose signature does not verify; 400 for a body that can't be kept, or one under the server's own id.",
   "type": "object",
   "required": [
     "protocolVersion",
@@ -14,7 +14,7 @@
   "additionalProperties": false,
   "properties": {
     "protocolVersion": {
-      "const": 5
+      "const": 6
     },
     "result": {
       "const": "ok"

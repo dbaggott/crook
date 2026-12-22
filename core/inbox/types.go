@@ -12,11 +12,11 @@ import (
 
 // ProtocolVersion is the version of the JSON shapes in protocol/
 // that the core and its surfaces exchange.
-const ProtocolVersion = 5
+const ProtocolVersion = 6
 
 // LabelVersion is the version of the `crook` label, which is the contract's
 // version: a change to any part of the label changes it.
-const LabelVersion = 6
+const LabelVersion = 7
 
 // ItemList is what `crook ls --json` prints and the server answers.
 type ItemList struct {
@@ -118,7 +118,10 @@ type Ask struct {
 	Key     string   `json:"key"`
 	Kind    string   `json:"kind"`
 	Text    string   `json:"text"`
-	Options []string `json:"options,omitempty"`
+	Options []Option `json:"options,omitempty"`
+	// MultiSelect is whether an answer can be several of Options, and a text
+	// with them.
+	MultiSelect bool `json:"multiSelect,omitempty"`
 	// Command is shown to the operator, never run.
 	Command string   `json:"command,omitempty"`
 	Subject *Subject `json:"subject,omitempty"`
@@ -126,6 +129,13 @@ type Ask struct {
 	Actions []Action `json:"actions"`
 	// pin is what the label names of its merge, which Merge keeps to.
 	pin MergePin
+}
+
+// Option is one of the answers to choose from.
+type Option struct {
+	Label string `json:"label"`
+	// Description is what its author says of it, if anything.
+	Description string `json:"description,omitempty"`
 }
 
 // SubjectGitHubPR is the subject kind of a GitHub pull request.
@@ -160,7 +170,8 @@ const (
 	// as --answer.
 	InputAnswers = "answers"
 	// InputChoices is an answer to every ask, one of its options, passed to
-	// `act` as --choose, or a text, passed as --answer.
+	// `act` as --choose, or a text, passed as --answer, and for an ask with
+	// MultiSelect one or more of either together.
 	InputChoices = "choices"
 )
 
@@ -168,7 +179,9 @@ const (
 type Action struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
-	Kind  string `json:"kind"`
+	// Description is what the author of a prompt says of the option this is.
+	Description string `json:"description,omitempty"`
+	Kind        string `json:"kind"`
 	// Input names what the press needs from the operator, if anything.
 	Input string `json:"input,omitempty"`
 	// Target is where a navigate action goes.
@@ -262,12 +275,10 @@ type PromptQuestion struct {
 	Text string `json:"text"`
 	// Header is the short name the harness draws for the question.
 	Header string `json:"header"`
-	// Options are the labels of the options its author gave.
-	Options []string `json:"options"`
+	// Options are the options its author gave.
+	Options []Option `json:"options"`
 	// MultiSelect is whether it takes several answers.
 	MultiSelect bool `json:"multiSelect"`
-	// Preview is whether any of its options has a preview beside it.
-	Preview bool `json:"preview"`
 }
 
 // Results of `act`.
@@ -292,12 +303,14 @@ type ActRequest struct {
 }
 
 // Answer is the operator's answer to one ask of a card: a text or, where the
-// input is InputChoices, one of the ask's options.
+// input is InputChoices, one of the ask's options, or both and several where
+// the ask has MultiSelect.
 type Answer struct {
 	// Ask is the ask's key.
-	Ask    string `json:"ask"`
-	Text   string `json:"text,omitempty"`
-	Option string `json:"option,omitempty"`
+	Ask  string `json:"ask"`
+	Text string `json:"text,omitempty"`
+	// Options are the labels of the options chosen.
+	Options []string `json:"options,omitempty"`
 }
 
 // ActResult is what `crook act` prints and the server answers a press

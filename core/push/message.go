@@ -96,7 +96,7 @@ func (s sealer) cutCard(e inbox.Event, it inbox.Item) inbox.Event {
 
 // eventCard returns what the notification of it needs: its asks at most limit
 // characters long together, and, if buttons is set, its buttons that take
-// effect and its asks' options. A command, a subject and its facts are left
+// effect and its asks' options. A command, a description, a subject and its facts are left
 // out: the app's card shows them, and Merge needs none of them (D26).
 func eventCard(it inbox.Item, buttons bool, limit int) *inbox.Item {
 	c := &inbox.Item{
@@ -119,9 +119,13 @@ func eventCard(it inbox.Item, buttons bool, limit int) *inbox.Item {
 		text := cut(strings.TrimSpace(a.Text), limit)
 		limit -= len([]rune(text))
 		ask := inbox.Ask{Key: a.Key, Kind: a.Kind, Text: text, Actions: effects(a.Actions, buttons)}
-		// A prompt's options are what its answer names, so they go whole.
+		// A prompt's options are what its answer names, so their labels go
+		// whole.
 		if buttons {
-			ask.Options = a.Options
+			ask.MultiSelect = a.MultiSelect
+			for _, o := range a.Options {
+				ask.Options = append(ask.Options, inbox.Option{Label: o.Label})
+			}
 		}
 		c.Asks = append(c.Asks, ask)
 	}
@@ -134,7 +138,7 @@ func effects(actions []inbox.Action, keep bool) []inbox.Action {
 	out := []inbox.Action{}
 	for _, a := range actions {
 		if keep && a.Kind == inbox.ActionEffect {
-			a.Label = cut(a.Label, maxLabel)
+			a.Label, a.Description = cut(a.Label, maxLabel), ""
 			out = append(out, a)
 		}
 	}

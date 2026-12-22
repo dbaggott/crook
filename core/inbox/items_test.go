@@ -166,7 +166,7 @@ func TestStatusCards(t *testing.T) {
 			agent("t1", StateDone, 3, nil),
 			agent("t2", StateDone, 3, map[string]string{LabelKey: labelJSON(t, otherPid)}),
 			agent("t3", StateDone, 3, map[string]string{LabelKey: writerLabel(t, 3, false)}),
-			agent("t4", StateDone, 3, map[string]string{LabelKey: `{"version":6,"writer":"w","time":1766246400000,"pid":100,"turn":3,"asks":[]}`}),
+			agent("t4", StateDone, 3, map[string]string{LabelKey: `{"version":7,"writer":"w","time":1766246400000,"pid":100,"turn":3,"asks":[]}`}),
 		))
 		const waiting = "The agent is waiting for a prompt. It hasn't reported any next steps."
 		const stopped = "The agent stopped without declaring its next steps."
@@ -184,8 +184,8 @@ func TestStatusCards(t *testing.T) {
 	// A newer label has fields an older crook does not know, and an older one
 	// may lack this one's: either way the card says which side to update.
 	t.Run("the fallback card says which side to update for a label of another version", func(t *testing.T) {
-		older := `{"version":5,"writer":"crook","time":1,"pid":100,"turn":3,"ended":true,"asks":[]}`
-		newer := `{"version":7,"writer":"crook","time":1,"pid":100,"turn":3,"ended":true,"asks":[],"since":2}`
+		older := `{"version":6,"writer":"crook","time":1,"pid":100,"turn":3,"ended":true,"asks":[]}`
+		newer := `{"version":8,"writer":"crook","time":1,"pid":100,"turn":3,"ended":true,"asks":[],"since":2}`
 		got := items(t, newFakeHC(
 			agent("t1", StateDone, 3, map[string]string{LabelKey: older}),
 			agent("t2", StateDone, 3, map[string]string{LabelKey: newer}),
@@ -206,7 +206,7 @@ func TestStatusCards(t *testing.T) {
 // made of its label, the label as written even when it is refused or is
 // another pid's.
 func TestReport(t *testing.T) {
-	refused := `{"version":6,"writer":"w","time":1766246400000,"pid":100,"turn":3,"asks":[]}`
+	refused := `{"version":7,"writer":"w","time":1766246400000,"pid":100,"turn":3,"asks":[]}`
 	other := labelJSON(t, Label{Version: LabelVersion, Writer: "w", Pid: agentPid + 1, Turn: 3, Ended: true, Asks: []LabelAsk{{Kind: KindCheck, Text: "t"}}})
 	failed := agent("t1", StateError, 4, nil)
 	failed.Status.Msg = "API Error: overloaded"
@@ -299,7 +299,7 @@ func TestAskCard(t *testing.T) {
 	it := its[0]
 	want := []Ask{
 		{Key: "m", Kind: KindMerge, Text: "Merge it", Command: "gh pr merge 1", Subject: &Subject{URL: "https://github.com/o/r/pull/1"}, Actions: []Action{}, pin: pin1},
-		{Key: "q", Kind: KindQuestion, Text: "Which?", Options: []string{"a", "b"}, Actions: []Action{}},
+		{Key: "q", Kind: KindQuestion, Text: "Which?", Options: named("a", "b"), Actions: []Action{}},
 	}
 	if !reflect.DeepEqual(it.Asks, want) || it.Source != SourceLabel {
 		t.Errorf("source %s, asks = %+v, want %+v", it.Source, it.Asks, want)

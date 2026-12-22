@@ -17,7 +17,7 @@ import (
 func replyText(asks []Ask, answers []Answer) (string, error) {
 	given := map[string]string{}
 	for _, a := range answers {
-		if a.Option != "" {
+		if len(a.Options) > 0 {
 			return "", errors.New("Reply takes a text for each ask, not an option")
 		}
 		if strings.TrimSpace(a.Text) == "" {

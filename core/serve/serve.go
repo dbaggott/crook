@@ -455,18 +455,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	s.log.Debug("request", "method", r.Method, "path", r.URL.Path)
 	switch r.Method + " " + r.URL.Path {
-	case "GET /v2/cards":
+	case "GET /v3/cards":
 		// The answer is what is known now. The client's next request has what
 		// this one had read.
 		if r.URL.Query().Has(FreshParam) {
 			s.readAgain(func(inbox.SubjectRef) bool { return true })
 		}
 		s.cards(w)
-	case "POST /v2/act":
+	case "POST /v3/act":
 		s.act(w, r)
-	case "POST /v2/register":
+	case "POST /v3/register":
 		s.register(w, r)
-	case "POST /v2/unregister":
+	case "POST /v3/unregister":
 		s.unregister(w, r)
 	default:
 		fail(w, http.StatusNotFound, fmt.Errorf("no request %s %s", r.Method, r.URL.Path))

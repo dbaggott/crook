@@ -1,5 +1,5 @@
 {
-  "protocolVersion": 5,
+  "protocolVersion": 6,
   "crookVersion": "3.0.0",
   "items": [
     {
@@ -10,7 +10,7 @@
           "key": "old-flag",
           "kind": "question",
           "text": "Keep the old flag?",
-          "options": ["Keep it", "Drop it"],
+          "options": [{ "label": "Keep it" }, { "label": "Drop it" }],
           "actions": []
         }
       ],

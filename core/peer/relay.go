@@ -17,7 +17,7 @@ import (
 )
 
 // PresencePath is the path on a server of a peer's presence report.
-const PresencePath = "/v2/peer/presence"
+const PresencePath = "/v3/peer/presence"
 
 const (
 	// firstPause and maxPause bound the waits between the tries of a send.

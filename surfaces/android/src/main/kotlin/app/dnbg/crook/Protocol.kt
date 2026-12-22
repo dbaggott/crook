@@ -7,7 +7,7 @@ import kotlinx.serialization.json.Json
 
 // The server's messages, as protocol/ describes them.
 
-const val PROTOCOL_VERSION = 5
+const val PROTOCOL_VERSION = 6
 
 @OptIn(ExperimentalSerializationApi::class)
 val wire = Json {
@@ -76,12 +76,18 @@ data class Ask(
     val key: String,
     val kind: String,
     val text: String,
-    val options: List<String> = emptyList(),
+    val options: List<Option> = emptyList(),
+    /** Whether an answer can be several of [options], and a text with them. */
+    val multiSelect: Boolean = false,
     val command: String? = null,
     val subject: Subject? = null,
     /** The buttons of this ask alone. */
     val actions: List<Action>,
 )
+
+/** One of the answers to choose from, with what its author says of it. */
+@Serializable
+data class Option(val label: String, val description: String? = null)
 
 @Serializable
 data class Subject(
@@ -100,14 +106,16 @@ data class Action(
     val kind: String,
     val input: String? = null,
     val target: Target? = null,
+    /** What the author of a prompt says of the option this button is. */
+    val description: String? = null,
 )
 
 @Serializable
 data class Target(val terminal: String? = null, val url: String? = null)
 
-/** The answer to one ask: a text, or one of its options. */
+/** The answer to one ask: a text, or the labels of the [options] chosen, or both where the ask takes several answers. */
 @Serializable
-data class Answer(val ask: String, val text: String? = null, val option: String? = null)
+data class Answer(val ask: String, val text: String? = null, val options: List<String> = emptyList())
 
 @Serializable
 data class ActRequest(

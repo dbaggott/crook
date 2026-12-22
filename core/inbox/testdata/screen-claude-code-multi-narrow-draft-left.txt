@@ -1,0 +1,18 @@
+────────────────────────────────────────────
+  Ask  Checks ✔   Size   Submit
+
+  │ Which checks should run before every
+  │ push to the main branch?
+    1. [✔] Unit tests and the linter, on
+           every package
+           About two minutes, and it
+           catches most of what breaks
+    2. [✔] [x] Type checks
+           Fast
+  ❯ 3. [ ] The end-to-end suite
+           Slow: it needs a browser
+    4. [✔] and a smoke test
+           on staging
+       Next
+
+  space to toggle · esc to cancel

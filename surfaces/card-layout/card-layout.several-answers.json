@@ -1,0 +1,23 @@
+[
+  {
+    "item": "t12:48810:w10:blocked-toolu_01Vb7hYw2cQm9sKx4LrTnE5d",
+    "layout": {
+      "header": ["title", "where", "machine"],
+      "corner": ["jump", "snooze"],
+      "asks": [
+        {
+          "key": "95ec7498",
+          "number": 1,
+          "parts": ["text", "choices", "box"]
+        },
+        {
+          "key": "be2a26fe",
+          "number": 2,
+          "parts": ["text", "choices", "box"]
+        }
+      ],
+      "bottom": ["answer"],
+      "footer": ["message"]
+    }
+  }
+]

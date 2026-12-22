@@ -563,7 +563,7 @@ func serverAnswers(ctx context.Context, client *http.Client) bool {
 func runningServer(ctx context.Context, client *http.Client) (name string, ok bool) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:"+strconv.Itoa(serve.Port)+"/v2/cards", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:"+strconv.Itoa(serve.Port)+"/v3/cards", nil)
 	if err != nil {
 		return "", false
 	}

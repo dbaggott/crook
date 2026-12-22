@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "writer": "crook",
   "time": 1766246400000,
   "pid": 48810,
@@ -13,21 +13,29 @@
         "text": "Which colour should the new settings page header have, given that the rest of the application is mostly grey?",
         "header": "Colour",
         "options": [
-          "Red",
-          "A quiet green that stays readable on a dark background and in print"
+          {
+            "label": "Red",
+            "description": "Warm"
+          },
+          {
+            "label": "A quiet green that stays readable on a dark background and in print",
+            "description": "Calm"
+          }
         ],
-        "multiSelect": false,
-        "preview": false
+        "multiSelect": false
       },
       {
         "text": "Which size?",
         "header": "Size",
         "options": [
-          "Small",
-          "Large"
+          {
+            "label": "Small"
+          },
+          {
+            "label": "Large"
+          }
         ],
-        "multiSelect": false,
-        "preview": false
+        "multiSelect": false
       }
     ]
   }

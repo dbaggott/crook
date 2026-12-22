@@ -138,15 +138,26 @@ fun takesChoices(item: Item): Boolean = sendOf(item)?.input == "choices"
 fun canSend(item: Item, answers: List<Answer>): Boolean =
     answers.size >= (if (takesChoices(item)) item.asks.size else 1)
 
-/** What is filled in on [item], an answer for each ask that has one, from the options [chosen] and the [texts] typed, by ask key. */
-fun filledIn(item: Item, chosen: Map<String, String>, texts: Map<String, String>): List<Answer> = item.asks.mapNotNull { ask ->
-    val option = chosen[ask.key]
-    val text = texts[ask.key].orEmpty()
-    when {
-        option != null -> Answer(ask.key, option = option)
-        text.isNotBlank() -> Answer(ask.key, text = text)
-        else -> null
-    }
+/**
+ * What is filled in on [item], an answer for each ask that has one, from the
+ * labels of the options [chosen] and the [texts] typed, by ask key. An ask that
+ * takes one answer has its choice before its text.
+ */
+fun filledIn(item: Item, chosen: Map<String, List<String>>, texts: Map<String, String>): List<Answer> = item.asks.mapNotNull { ask ->
+    val options = chosen[ask.key].orEmpty()
+    val text = texts[ask.key]?.takeIf { it.isNotBlank() && (ask.multiSelect || options.isEmpty()) }
+    if (options.isEmpty() && text == null) null else Answer(ask.key, text, options)
+}
+
+/**
+ * The options [chosen] for [ask], by label, once the option [label] is pressed:
+ * it is taken back when it was chosen, and otherwise chosen, beside the others,
+ * in the ask's order, where the ask takes several, or in their place.
+ */
+fun chooseOption(ask: Ask, chosen: List<String>, label: String): List<String> = when {
+    label in chosen -> chosen - label
+    !ask.multiSelect -> listOf(label)
+    else -> ask.options.map { it.label }.filter { it == label || it in chosen }
 }
 
 enum class Weight { PRIMARY, PLAIN }

@@ -1,0 +1,14 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Toppings   Layout   Submit
+
+  Which toppings?
+  ❯ 1. [ ] Cheese
+           Melted
+    2. [ ] Olives
+           Green
+    3. [ ] Basil
+           Fresh
+    4. [ ] Type something else
+       Next
+
+  ↑/↓ to navigate · ←/→ to switch · space to toggle · esc to cancel

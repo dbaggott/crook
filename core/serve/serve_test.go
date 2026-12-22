@@ -98,7 +98,7 @@ func (f *fakeHC) Run(ctx context.Context, args ...string) ([]byte, error) {
 			"address": args[3], "turn": 1, "foreground": map[string]int{"pid": 7},
 			"status": map[string]string{"app": "codex", "state": "idle"},
 			"labels": map[string]string{
-				"crook":        `{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":1,"ended":true,"asks":[` + asks + `]}`,
+				"crook":        `{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":1,"ended":true,"asks":[` + asks + `]}`,
 				"crook.hidden": f.hidden[args[3]],
 			},
 		})
@@ -240,7 +240,7 @@ const testVersion = "9.8.7"
 
 func cards(t *testing.T, s *Server) (ids, pressed []string) {
 	t.Helper()
-	w := do(s, request("GET", "/v2/cards", ""))
+	w := do(s, request("GET", "/v3/cards", ""))
 	var l inbox.ItemList
 	if err := json.Unmarshal(w.Body.Bytes(), &l); err != nil || w.Code != http.StatusOK {
 		t.Fatalf("cards: %d %s (%v)", w.Code, w.Body, err)
@@ -258,7 +258,7 @@ func cards(t *testing.T, s *Server) (ids, pressed []string) {
 func option(t *testing.T, s *Server, label string) (card, ask, action string) {
 	t.Helper()
 	var l inbox.ItemList
-	if err := json.Unmarshal(do(s, request("GET", "/v2/cards", "")).Body.Bytes(), &l); err != nil {
+	if err := json.Unmarshal(do(s, request("GET", "/v3/cards", "")).Body.Bytes(), &l); err != nil {
 		t.Fatal(err)
 	}
 	for _, a := range l.Items[0].Asks[0].Actions {
@@ -409,7 +409,7 @@ func (p *fakePRs) Merge(context.Context, string, inbox.MergePin) (inbox.MergeRes
 // first ask.
 func facts(t *testing.T, s *Server, query string) string {
 	t.Helper()
-	w := do(s, request("GET", "/v2/cards"+query, ""))
+	w := do(s, request("GET", "/v3/cards"+query, ""))
 	var l inbox.ItemList
 	if err := json.Unmarshal(w.Body.Bytes(), &l); err != nil || w.Code != http.StatusOK || len(l.Items) == 0 {
 		t.Fatalf("cards: %d %s (%v)", w.Code, w.Body, err)
@@ -467,10 +467,10 @@ func TestAMergePressReadsThePullRequestAgain(t *testing.T) {
 		s.inbox.Merger = prs
 		start(t, s)
 		wantFacts(t, s, "a card appears", "read=1 merge=nothing to merge: head-moved")
-		wantFailure(t, do(s, request("POST", "/v2/act", askPressBody(card2, "m", "merge"))), http.StatusInternalServerError, "Not merged")
+		wantFailure(t, do(s, request("POST", "/v3/act", askPressBody(card2, "m", "merge"))), http.StatusInternalServerError, "Not merged")
 		synctest.Wait()
 		wantFacts(t, s, "after Merge", "read=2 merge=nothing to merge: head-moved")
-		do(s, request("POST", "/v2/act", pressBody(card1, "dismiss")))
+		do(s, request("POST", "/v3/act", pressBody(card1, "dismiss")))
 		synctest.Wait()
 		wantFacts(t, s, "after another press", "read=2 merge=nothing to merge: head-moved")
 	})
@@ -493,7 +493,7 @@ func TestAMergePressReadsOtherCardsOfThePullRequestAgain(t *testing.T) {
 			synctest.Wait()
 			wantFacts(t, s, "its card has left, during the merge", "read=1")
 		}
-		do(s, request("POST", "/v2/act", askPressBody(card2, "m", "merge")))
+		do(s, request("POST", "/v3/act", askPressBody(card2, "m", "merge")))
 		synctest.Wait()
 		wantFacts(t, s, "after Merge", "read=2")
 	})
@@ -536,7 +536,7 @@ func TestPressedUntilTheListReflectsThePress(t *testing.T) {
 
 		label, ls := make(chan struct{}), make(chan struct{})
 		hc.set(func() { hc.holding, hc.hold = "label", label })
-		go do(s, request("POST", "/v2/act", pressBody(card1, "dismiss")))
+		go do(s, request("POST", "/v3/act", pressBody(card1, "dismiss")))
 		synctest.Wait()
 		wantCards(t, s, all, []string{card1})
 
@@ -575,12 +575,12 @@ func TestAFailedRecomputeKeepsThePress(t *testing.T) {
 		start(t, s)
 		ls := make(chan struct{})
 		hc.set(func() { hc.holding, hc.hold = "ls", ls })
-		do(s, request("POST", "/v2/act", pressBody(card1, "dismiss")))
+		do(s, request("POST", "/v3/act", pressBody(card1, "dismiss")))
 		synctest.Wait()
 		// Out of time, the recompute fails.
 		time.Sleep(listTimeout)
 		synctest.Wait()
-		wantFailure(t, do(s, request("GET", "/v2/cards", "")), http.StatusServiceUnavailable, "deadline")
+		wantFailure(t, do(s, request("GET", "/v3/cards", "")), http.StatusServiceUnavailable, "deadline")
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if got := s.pressed(); !reflect.DeepEqual(got, []string{card1}) {
@@ -595,7 +595,7 @@ func TestAHungPressEnds(t *testing.T) {
 		hc.holding, hc.hold = "label", make(chan struct{})
 		s := newServer(t, hc)
 		began := time.Now()
-		wantFailure(t, do(s, request("POST", "/v2/act", pressBody(card1, "dismiss"))), http.StatusInternalServerError, "deadline")
+		wantFailure(t, do(s, request("POST", "/v3/act", pressBody(card1, "dismiss"))), http.StatusInternalServerError, "deadline")
 		if d := time.Since(began); d != pressTimeout {
 			t.Errorf("the press ended after %s, want %s", d, pressTimeout)
 		}
@@ -631,7 +631,7 @@ func TestAPressThatTypesWaitsForTheAgentToStart(t *testing.T) {
 					card, ask, action = option(t, s, "Banana")
 					body = askPressBody(card, ask, action)
 				}
-				do(s, request("POST", "/v2/act", body))
+				do(s, request("POST", "/v3/act", body))
 				synctest.Wait()
 				if got := hc.effects(); got != c.effect {
 					t.Fatalf("effects = %q, want %s", got, c.effect)
@@ -663,13 +663,13 @@ func TestCardsWithoutAList(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		hc := newHC()
 		s := newServer(t, hc)
-		wantFailure(t, do(s, request("GET", "/v2/cards", "")), http.StatusServiceUnavailable, "not ready")
+		wantFailure(t, do(s, request("GET", "/v3/cards", "")), http.StatusServiceUnavailable, "not ready")
 		start(t, s)
 		wantCards(t, s, []string{card1, card2}, nil)
 		hc.set(func() { hc.fail = errors.New("no Herdr") })
 		hc.lines <- event("labels")
 		synctest.Wait()
-		wantFailure(t, do(s, request("GET", "/v2/cards", "")), http.StatusServiceUnavailable, "no Herdr")
+		wantFailure(t, do(s, request("GET", "/v3/cards", "")), http.StatusServiceUnavailable, "no Herdr")
 
 		hc.set(func() { hc.fail = nil })
 		time.Sleep(retryDelay)
@@ -690,7 +690,7 @@ func TestRefusals(t *testing.T) {
 		{"localhost", func(r *http.Request) { r.Host = "127.0.0.1:8737" }, "name"},
 		{"no app header", func(r *http.Request) { r.Header.Del(ClientHeader) }, ClientHeader},
 	}
-	for _, req := range [][2]string{{"GET", "/v2/cards"}, {"POST", "/v2/act"}, {"POST", "/v2/register"}, {"POST", "/v2/unregister"}} {
+	for _, req := range [][2]string{{"GET", "/v3/cards"}, {"POST", "/v3/act"}, {"POST", "/v3/register"}, {"POST", "/v3/unregister"}} {
 		for _, c := range cases {
 			t.Run(req[1]+" "+c.name, func(t *testing.T) {
 				hc := newHC()
@@ -706,7 +706,7 @@ func TestRefusals(t *testing.T) {
 }
 
 func TestPreflightIsGrantedNothing(t *testing.T) {
-	for _, path := range []string{"/v2/cards", "/v2/act"} {
+	for _, path := range []string{"/v3/cards", "/v3/act"} {
 		r := request("OPTIONS", path, "")
 		r.Header.Del(ClientHeader)
 		r.Header.Set("Origin", "https://evil.example.com")
@@ -728,15 +728,15 @@ func TestBadRequestsFailInTheActResultForm(t *testing.T) {
 		code               int
 		has                string
 	}{
-		{"POST", "/v2/act", `{`, 400, "not valid"},
-		{"POST", "/v2/act", `{"item":"` + card1 + `","action":"dismiss"} {}`, 400, "more than one"},
-		{"POST", "/v2/act", `{"item":"` + card1 + `","action":"dismiss","more":1}`, 400, "more"},
-		{"POST", "/v2/act", `{"item":"a","action":"dismiss"}`, 400, "item id"},
-		{"POST", "/v2/act", `{"item":"` + card1 + `"}`, 400, "no action"},
-		{"POST", "/v2/act", `{"item":"` + card1 + `","action":"dismiss","for":"1h"}`, 400, "for"},
-		{"POST", "/v2/act", `{"item":"` + card1 + `","action":"reply","text":"` + strings.Repeat("x", maxBody) + `"}`, 400, "too large"},
-		{"POST", "/v2/act", pressBody(card1, "jump"), 500, "navigate"},
-		{"DELETE", "/v2/cards", "", 404, "no request"},
+		{"POST", "/v3/act", `{`, 400, "not valid"},
+		{"POST", "/v3/act", `{"item":"` + card1 + `","action":"dismiss"} {}`, 400, "more than one"},
+		{"POST", "/v3/act", `{"item":"` + card1 + `","action":"dismiss","more":1}`, 400, "more"},
+		{"POST", "/v3/act", `{"item":"a","action":"dismiss"}`, 400, "item id"},
+		{"POST", "/v3/act", `{"item":"` + card1 + `"}`, 400, "no action"},
+		{"POST", "/v3/act", `{"item":"` + card1 + `","action":"dismiss","for":"1h"}`, 400, "for"},
+		{"POST", "/v3/act", `{"item":"` + card1 + `","action":"reply","text":"` + strings.Repeat("x", maxBody) + `"}`, 400, "too large"},
+		{"POST", "/v3/act", pressBody(card1, "jump"), 500, "navigate"},
+		{"DELETE", "/v3/cards", "", 404, "no request"},
 		{"GET", "/v1/cards", "", 404, "no request"},
 	} {
 		wantFailure(t, do(newServer(t, newHC()), request(c.method, c.path, c.body)), c.code, c.has)
@@ -780,7 +780,7 @@ func heldPress(t *testing.T, client context.Context) (hc *fakeHC, stop func(), s
 	done := make(chan error, 1)
 	go func() { done <- s.Run(ctx, l) }()
 
-	r := request("POST", "http://"+l.Addr().String()+"/v2/act", pressBody(card1, "dismiss")).WithContext(client)
+	r := request("POST", "http://"+l.Addr().String()+"/v3/act", pressBody(card1, "dismiss")).WithContext(client)
 	r.RequestURI = ""
 	got := make(chan string, 1)
 	go func() {
@@ -849,7 +849,7 @@ func TestAStoppingServerTakesNoPress(t *testing.T) {
 	hc := newHC()
 	s := newServer(t, hc)
 	s.stopping = true
-	wantFailure(t, do(s, request("POST", "/v2/act", pressBody(card1, "dismiss"))), http.StatusServiceUnavailable, "stopping")
+	wantFailure(t, do(s, request("POST", "/v3/act", pressBody(card1, "dismiss"))), http.StatusServiceUnavailable, "stopping")
 	if got := hc.effects(); got != "" {
 		t.Errorf("a stopping server ran %s", got)
 	}
@@ -895,7 +895,7 @@ func TestRegistering(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := do(s, request("POST", "/v2/register", string(key)))
+	w := do(s, request("POST", "/v3/register", string(key)))
 	var res inbox.RegisterResult
 	dec := json.NewDecoder(w.Body)
 	dec.DisallowUnknownFields()
@@ -905,8 +905,8 @@ func TestRegistering(t *testing.T) {
 	if res.ID != s.identity.ID || !slices.Equal(res.PublicKey, s.identity.PublicKey) || res.ID == "" {
 		t.Errorf("the answer's identity is %s, not the server's %s", res.ID, s.identity.ID)
 	}
-	wantFailure(t, do(s, request("POST", "/v2/register", `{"phone":"p","token":"t","public_key":"AAAA"}`)), http.StatusBadRequest, "")
-	if w := do(s, request("POST", "/v2/unregister", `{"phone":"5b0f2c1e-8d0a-4a39-9a51-7f5a3c3d1e42"}`)); w.Code != http.StatusOK {
+	wantFailure(t, do(s, request("POST", "/v3/register", `{"phone":"p","token":"t","public_key":"AAAA"}`)), http.StatusBadRequest, "")
+	if w := do(s, request("POST", "/v3/unregister", `{"phone":"5b0f2c1e-8d0a-4a39-9a51-7f5a3c3d1e42"}`)); w.Code != http.StatusOK {
 		t.Errorf("unregister: %d %s", w.Code, w.Body)
 	}
 }
@@ -929,7 +929,7 @@ func TestRefusedLabelIsLoggedOnce(t *testing.T) {
 
 // Setup asks without a login, so the refusal names the version too.
 func TestARefusalNamesTheServersVersion(t *testing.T) {
-	r := request(http.MethodGet, "/v2/cards", "")
+	r := request(http.MethodGet, "/v3/cards", "")
 	r.Header.Del(LoginHeader)
 	w := do(newServer(t, newHC()), r)
 	if got := w.Header().Get("Server"); w.Code != http.StatusForbidden || got != "crook/"+testVersion {
@@ -1103,9 +1103,9 @@ func TestOnlyThePeerRouteTakesARequestWithoutTheLogin(t *testing.T) {
 	if held := cremini.relay.Held(); len(held) != 1 || held[0].ObservedAtMs != 1800000000000 {
 		t.Errorf("holds %+v", held)
 	}
-	for _, path := range []string{"/v2/cards", "/v2/act", "/v2/register", "/v2/unregister"} {
+	for _, path := range []string{"/v3/cards", "/v3/act", "/v3/register", "/v3/unregister"} {
 		method := "POST"
-		if path == "/v2/cards" {
+		if path == "/v3/cards" {
 			method = "GET"
 		}
 		r := httptest.NewRequest(method, path, strings.NewReader("{}"))

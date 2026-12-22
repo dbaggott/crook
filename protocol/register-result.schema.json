@@ -2,12 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dbaggott/crook/protocol/register-result.schema.json",
   "title": "crook register result",
-  "description": "What `crook serve` answers to a POST /v2/register it took: an ok act result with the machine's identity. A registration it refuses or fails is answered with an act result. An older server answers a bare act result, without the identity.",
+  "description": "What `crook serve` answers to a POST /v3/register it took: an ok act result with the machine's identity. A registration it refuses or fails is answered with an act result. An older server answers a bare act result, without the identity.",
   "type": "object",
   "required": ["protocolVersion", "result", "id", "publicKey"],
   "additionalProperties": false,
   "properties": {
-    "protocolVersion": { "const": 5 },
+    "protocolVersion": { "const": 6 },
     "result": { "const": "ok" },
     "message": { "type": "string" },
     "id": {

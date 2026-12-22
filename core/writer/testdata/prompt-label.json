@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "writer": "crook",
   "time": 1766246400000,
   "pid": 4242,
@@ -13,31 +13,46 @@
         "text": "Which colour?",
         "header": "Colour",
         "options": [
-          "Red",
-          "Green"
+          {
+            "label": "Red",
+            "description": "Warm"
+          },
+          {
+            "label": "Green",
+            "description": "Calm"
+          }
         ],
-        "multiSelect": false,
-        "preview": false
+        "multiSelect": false
       },
       {
         "text": "Which layout?",
         "header": "Layout",
         "options": [
-          "Rows",
-          "Columns"
+          {
+            "label": "Rows",
+            "description": "One below the other: +--+ / +--+"
+          },
+          {
+            "label": "Columns",
+            "description": "Side by side: +-+-+"
+          }
         ],
-        "multiSelect": false,
-        "preview": false
+        "multiSelect": false
       },
       {
         "text": "Which extras?",
         "header": "Extras",
         "options": [
-          "Search",
-          "Filters"
+          {
+            "label": "Search",
+            "description": "Find"
+          },
+          {
+            "label": "Filters",
+            "description": "Narrow"
+          }
         ],
-        "multiSelect": true,
-        "preview": false
+        "multiSelect": true
       }
     ]
   }

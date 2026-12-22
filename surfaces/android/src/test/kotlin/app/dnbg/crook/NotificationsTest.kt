@@ -365,14 +365,15 @@ class NotificationsTest {
         assertEquals(listOf("Option 1", "Option 2", "Something else"), labelsOf(picker(option(1), option(2), option(3, typed = true).copy(label = "Something else"))))
         assertEquals(listOf("Snooze 1 hour"), labelsOf(picker(option(1), option(2), option(3), option(4))))
         val answer = Action("answer", "Answer", "effect", "choices")
-        val prompt = card("w1", asks = listOf(Ask("q", "blocked", "Fruit?", listOf("Apple", "Banana"), actions = emptyList())), actions = listOf(answer))
+        val prompt = card("w1", asks = listOf(Ask("q", "blocked", "Fruit?", listOf(Option("Apple"), Option("Banana")), actions = emptyList())), actions = listOf(answer))
         assertEquals(listOf("Apple", "Banana", "Reply"), labelsOf(prompt))
+        assertEquals(listOf("Reply", "Snooze 1 hour"), labelsOf(prompt.copy(asks = prompt.asks.map { it.copy(multiSelect = true) })))
         for (id in listOf("merge", "merge-3f1c2a9")) {
             val merge = Action(id, "Merge", "effect")
             val several = card("w1", asks = listOf(Ask("a", "question", "One?", actions = emptyList()), Ask("m", "merge", "Merge it", actions = listOf(merge))))
             assertEquals(listOf("Merge", "Dismiss", "Snooze 1 hour"), labelsOf(several))
         }
-        val questions = prompt.copy(asks = prompt.asks + Ask("r", "blocked", "Size?", listOf("S", "M"), actions = emptyList()))
+        val questions = prompt.copy(asks = prompt.asks + Ask("r", "blocked", "Size?", listOf(Option("S"), Option("M")), actions = emptyList()))
         assertEquals(listOf("Snooze 1 hour"), labelsOf(questions))
     }
 

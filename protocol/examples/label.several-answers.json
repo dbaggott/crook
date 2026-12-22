@@ -1,0 +1,48 @@
+{
+  "version": 7,
+  "writer": "crook",
+  "time": 1766246400000,
+  "pid": 48810,
+  "turn": 10,
+  "ended": false,
+  "asks": [],
+  "prompt": {
+    "id": "toolu_01Vb7hYw2cQm9sKx4LrTnE5d",
+    "questions": [
+      {
+        "text": "Which toppings?",
+        "header": "Toppings",
+        "options": [
+          {
+            "label": "Cheese",
+            "description": "Melted"
+          },
+          {
+            "label": "Olives",
+            "description": "Green"
+          },
+          {
+            "label": "Basil",
+            "description": "Fresh"
+          }
+        ],
+        "multiSelect": true
+      },
+      {
+        "text": "Which layout?",
+        "header": "Layout",
+        "options": [
+          {
+            "label": "Side by side",
+            "description": "Two columns"
+          },
+          {
+            "label": "Stacked",
+            "description": "One column"
+          }
+        ],
+        "multiSelect": false
+      }
+    ]
+  }
+}

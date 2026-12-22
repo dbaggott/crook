@@ -17,10 +17,30 @@ var colourAndSize = []PromptQuestion{
 	{
 		Text:    "Which colour should the new settings page header have, given that the rest of the application is mostly grey?",
 		Header:  "Colour",
-		Options: []string{"Red", "A quiet green that stays readable on a dark background and in print"},
+		Options: []Option{{"Red", "Warm"}, {"A quiet green that stays readable on a dark background and in print", "Calm"}},
 	},
-	{Text: "Which size?", Header: "Size", Options: []string{"Small", "Large"}},
+	{Text: "Which size?", Header: "Size", Options: named("Small", "Large")},
 }
+
+// The prompts that the screen-claude-code-multi-*.txt pages were recorded
+// from, with Claude Code 2.1.355.
+var (
+	toppings = PromptQuestion{Text: "Which toppings?", Header: "Toppings", MultiSelect: true, Options: []Option{{"Cheese", "Melted"}, {"Olives", "Green"}, {"Basil", "Fresh"}}}
+	layout   = PromptQuestion{Text: "Which layout?", Header: "Layout", Options: []Option{{"Side by side", "Two columns"}, {"Stacked", "One column"}}}
+	checks   = PromptQuestion{Text: "Which checks should run before every push to the main branch?", Header: "Checks", MultiSelect: true, Options: []Option{
+		{"Unit tests and the linter, on every package", "About two minutes, and it catches most of what breaks"},
+		{"[x] Type checks", "Fast"},
+		{"The end-to-end suite", "Slow: it needs a browser"},
+	}}
+	sizes = PromptQuestion{Text: "Which size?", Header: "Size", MultiSelect: true, Options: []Option{{"Small", "Fits"}, {"Large", "Roomy"}}}
+
+	toppingsFirst  = []PromptQuestion{toppings, layout}
+	toppingsSecond = []PromptQuestion{layout, toppings}
+	toppingsOnly   = []PromptQuestion{toppings}
+)
+
+// named are options with these labels and no description.
+func named(labels ...string) []Option { return asOptions(labels) }
 
 // promptCall is the id of the call that shows the prompt in a test.
 const promptCall = "toolu_01"
@@ -81,7 +101,7 @@ func TestPromptCard(t *testing.T) {
 		t.Fatalf("card = %+v, want a blocked one with two asks", first)
 	}
 	for i, q := range colourAndSize {
-		if a := first.Asks[i]; a.Kind != KindBlocked || a.Text != q.Text || !slices.Equal(a.Options, q.Options) || len(a.Actions) != 0 {
+		if a := first.Asks[i]; a.Kind != KindBlocked || a.Text != q.Text || !slices.Equal(a.Options, q.Options) || a.MultiSelect || len(a.Actions) != 0 {
 			t.Errorf("ask %d = %+v, want %+v with no buttons", i, a, q)
 		}
 	}
@@ -101,13 +121,13 @@ func TestPromptCard(t *testing.T) {
 // The label's id names the card of a prompt with one question too, the card
 // that the screen makes, whatever the cursor and a draft do.
 func TestPromptIDNamesTheScreensCard(t *testing.T) {
-	colour := []PromptQuestion{{Text: "Which colour?", Header: "Colour", Options: []string{"Red", "Green"}}}
-	fruit := []PromptQuestion{{Text: "Which fruit do you prefer?", Header: "Fruit", Options: []string{"Apple", "Banana", "Cherry"}}}
+	colour := []PromptQuestion{{Text: "Which colour?", Header: "Colour", Options: named("Red", "Green")}}
+	fruit := []PromptQuestion{{Text: "Which fruit do you prefer?", Header: "Fruit", Options: named("Apple", "Banana", "Cherry")}}
 	for screen, qs := range map[string][]PromptQuestion{
 		"ask": fruit, "ask-typing": colour, "ask-draft": colour, "ask-barred": {{
 			Text:    "The inbox picker fix is a draft at https://github.com/dbaggott/dnbg-plugins/pull/298. Should I send it to review now?",
 			Header:  "Review",
-			Options: []string{"Send to review, and start the reviewer (Recommended)", "Send to review, you start the reviewer", "Not yet"},
+			Options: named("Send to review, and start the reviewer (Recommended)", "Send to review, you start the reviewer", "Not yet"),
 		}},
 	} {
 		t.Run(screen, func(t *testing.T) {
@@ -131,10 +151,10 @@ func TestPromptIDNamesTheScreensCard(t *testing.T) {
 // markdown, which Claude Code draws as it is.
 func TestPromptCardWithWrappedTabs(t *testing.T) {
 	qs := []PromptQuestion{
-		{Text: "Use `go test ./...` or **bold**?\n\nSecond paragraph with a_b_c and 1. a number.", Header: "First long h", Options: []string{"`code` option", "**Bold** option"}},
-		{Text: "Two?", Header: "Second one x", Options: []string{"A", "B"}},
-		{Text: "Three?", Header: "Third header", Options: []string{"A", "B"}},
-		{Text: "Four?", Header: "Fourth heads", Options: []string{"C", "D"}},
+		{Text: "Use `go test ./...` or **bold**?\n\nSecond paragraph with a_b_c and 1. a number.", Header: "First long h", Options: named("`code` option", "**Bold** option")},
+		{Text: "Two?", Header: "Second one x", Options: named("A", "B")},
+		{Text: "Three?", Header: "Third header", Options: named("A", "B")},
+		{Text: "Four?", Header: "Fourth heads", Options: named("C", "D")},
 	}
 	for _, page := range []string{"narrow-tabs", "narrow-tabs-submit"} {
 		its := items(t, promptOn(t, qs, readScreen(t, "screen-claude-code-prompt-"+page+".txt")))
@@ -147,8 +167,8 @@ func TestPromptCardWithWrappedTabs(t *testing.T) {
 // Claude Code before 2.1.345 draws other tabs, and a "Chat about this".
 func TestPromptCardOnAnOlderClaudeCode(t *testing.T) {
 	qs := []PromptQuestion{
-		{Text: "Which color?", Header: "Color", Options: []string{"Red", "Green"}},
-		{Text: "Which toppings?", Header: "Toppings", Options: []string{"Nuts", "Sprinkles", "Cream"}},
+		{Text: "Which color?", Header: "Color", Options: named("Red", "Green")},
+		{Text: "Which toppings?", Header: "Toppings", Options: named("Nuts", "Sprinkles", "Cream")},
 	}
 	its := items(t, promptOn(t, qs, readScreen(t, "screen-claude-code-form-first.txt")))
 	if len(its[0].Asks) != 2 {
@@ -180,19 +200,16 @@ func TestPromptCardFromTheScreen(t *testing.T) {
 	}
 	for name, change := range map[string]func(qs []PromptQuestion){
 		"an earlier prompt, by its text":    func(qs []PromptQuestion) { qs[0].Text = "Which colour?" },
-		"an earlier prompt, by its options": func(qs []PromptQuestion) { qs[0].Options[1] = "Blue" },
+		"an earlier prompt, by its options": func(qs []PromptQuestion) { qs[0].Options[1].Label = "Blue" },
 		"an earlier prompt, by its length":  func(qs []PromptQuestion) { qs[0].Options = qs[0].Options[:1] },
 		"an earlier prompt, by its headers": func(qs []PromptQuestion) { qs[1].Header = "Weight" },
 	} {
 		notThisPrompt[name] = promptLabel(t, agentPid, changed(change))
 	}
 	for name, change := range map[string]func(qs []PromptQuestion){
-		"several answers":        func(qs []PromptQuestion) { qs[0].MultiSelect = true },
-		"several answers, later": func(qs []PromptQuestion) { qs[1].MultiSelect = true },
-		"a preview":              func(qs []PromptQuestion) { qs[0].Preview = true },
-		"a preview, later":       func(qs []PromptQuestion) { qs[1].Preview = true },
+		"several answers, where the screen has no check boxes": func(qs []PromptQuestion) { qs[0].MultiSelect = true },
 	} {
-		thisPrompt[name] = promptLabel(t, agentPid, changed(change))
+		notThisPrompt[name] = promptLabel(t, agentPid, changed(change))
 	}
 	for named, labels := range map[bool]map[string]string{false: notThisPrompt, true: thisPrompt} {
 		for name, label := range labels {
@@ -208,6 +225,12 @@ func TestPromptCardFromTheScreen(t *testing.T) {
 					key = KindBlocked + "-" + promptCall
 				}
 				want.ID = id("t1", turn, key)
+				if named {
+					// The label alone says what an option's author wrote of it.
+					want.Asks = slices.Clone(want.Asks)
+					want.Asks[0].Actions = slices.Clone(want.Asks[0].Actions)
+					want.Asks[0].Actions[0].Description, want.Asks[0].Actions[1].Description = "Warm", "Calm"
+				}
 				got.Report, want.Report = nil, nil
 				if !reflect.DeepEqual(got, want) {
 					t.Errorf("card = %+v, want %+v", got, want)
@@ -270,9 +293,14 @@ func (noLongQuestions) fills(q PromptQuestion) bool { return len(q.Text) < 20 }
 type formModel struct {
 	qs []PromptQuestion
 	// at is the page, len(qs) the submit page, and gone is after it.
+	// The cursor is past the typed option on the button of a question that
+	// takes several answers.
 	at, cursor int
 	gone       bool
-	// choice is each question's answered option, the typed one's included, or
+	// ticks are the ticked options of each question that takes several answers,
+	// the typed one's last.
+	ticks [][]bool
+	// choice is each other question's answered option, the typed one's included, or
 	// 0, and drafts what each text box holds.
 	choice []int
 	drafts []string
@@ -281,7 +309,25 @@ type formModel struct {
 }
 
 func newForm(qs []PromptQuestion) *formModel {
-	return &formModel{qs: qs, cursor: 1, choice: make([]int, len(qs)), drafts: make([]string, len(qs))}
+	m := &formModel{qs: qs, cursor: 1, choice: make([]int, len(qs)), drafts: make([]string, len(qs)), ticks: make([][]bool, len(qs))}
+	for i, q := range qs {
+		m.ticks[i] = make([]bool, len(q.Options)+1)
+	}
+	return m
+}
+
+// answered reports whether question i has an answer.
+func (m *formModel) answered(i int) bool {
+	return m.choice[i] > 0 || slices.Contains(m.ticks[i], true)
+}
+
+// confirm goes on from the page's button.
+func (m *formModel) confirm() {
+	if len(m.qs) == 1 {
+		m.gone = true
+		return
+	}
+	m.open(m.at + 1)
 }
 
 func (m *formModel) typed() int { return len(m.qs[m.at].Options) + 1 }
@@ -299,6 +345,11 @@ func (m *formModel) take(cmd, input string) string {
 	case cmd == "send":
 		if m.at < len(m.qs) && m.cursor == m.typed() {
 			m.drafts[m.at] += input
+			if m.qs[m.at].MultiSelect {
+				m.ticks[m.at][m.typed()-1] = true
+				m.cursor++
+				break
+			}
 			m.choice[m.at] = m.typed()
 			m.open(m.at + 1)
 		}
@@ -321,11 +372,20 @@ func (m *formModel) key(key string) {
 	}
 	inBox := m.cursor == m.typed()
 	draft := &m.drafts[m.at]
+	several := m.qs[m.at].MultiSelect
+	last := m.typed()
+	if several {
+		last++
+	}
 	switch {
+	case m.cursor > m.typed() && key != "up":
+		if key == "enter" {
+			m.confirm()
+		}
 	case key == "up":
 		m.cursor = max(1, m.cursor-1)
 	case key == "down":
-		m.cursor = min(m.typed(), m.cursor+1)
+		m.cursor = min(last, m.cursor+1)
 	case inBox && key == "ctrl+u":
 		// It takes a line's text, then the line break before it.
 		if i := strings.LastIndex(*draft, "\n"); i == len(*draft)-1 && i >= 0 {
@@ -336,11 +396,16 @@ func (m *formModel) key(key string) {
 		if *draft == "" && m.choice[m.at] == m.typed() {
 			m.choice[m.at] = 0
 		}
+		if *draft == "" {
+			m.ticks[m.at][m.typed()-1] = false
+		}
 	case inBox && err == nil:
 		*draft += key
 	case inBox:
 	case key == "left":
 		m.open(max(0, m.at-1))
+	case several && err == nil && n <= m.typed():
+		m.ticks[m.at][n-1] = !m.ticks[m.at][n-1]
 	case err == nil && n < m.typed(), err == nil && n == m.typed() && *draft != "":
 		m.choice[m.at] = n
 		m.open(m.at + 1)
@@ -353,13 +418,26 @@ func (m *formModel) key(key string) {
 func (m *formModel) answers() []string {
 	var out []string
 	for i, q := range m.qs {
+		if q.MultiSelect {
+			var ticked []string
+			for o, on := range m.ticks[i] {
+				switch {
+				case on && o < len(q.Options):
+					ticked = append(ticked, q.Options[o].Label)
+				case on:
+					ticked = append(ticked, m.drafts[i])
+				}
+			}
+			out = append(out, strings.Join(ticked, " + "))
+			continue
+		}
 		switch c := m.choice[i]; {
 		case c == 0:
 			out = append(out, "")
 		case c <= len(q.Options) && m.drafts[i] != "":
-			out = append(out, q.Options[c-1]+" note: "+m.drafts[i])
+			out = append(out, q.Options[c-1].Label+" note: "+m.drafts[i])
 		case c <= len(q.Options):
-			out = append(out, q.Options[c-1])
+			out = append(out, q.Options[c-1].Label)
 		default:
 			out = append(out, m.drafts[i])
 		}
@@ -373,6 +451,9 @@ func (m *formModel) draw() string {
 	}
 	var b strings.Builder
 	b.WriteString(strings.Repeat("─", 200) + "\n  Ask ")
+	if len(m.qs) == 1 {
+		b.WriteString("· ")
+	}
 	mark := func(on bool) string {
 		if on {
 			return " ✔"
@@ -380,9 +461,12 @@ func (m *formModel) draw() string {
 		return ""
 	}
 	for i, q := range m.qs {
-		b.WriteString(" " + q.Header + mark(m.choice[i] > 0) + "  ")
+		b.WriteString(" " + q.Header + mark(len(m.qs) > 1 && m.answered(i)) + "  ")
 	}
-	b.WriteString(" Submit\n\n")
+	if len(m.qs) > 1 {
+		b.WriteString(" Submit")
+	}
+	b.WriteString("\n\n")
 	line := func(n int, label string) {
 		cursor := "  "
 		if n == m.cursor {
@@ -405,25 +489,51 @@ func (m *formModel) draw() string {
 		q := m.qs[m.at]
 		b.WriteString("  " + q.Text + "\n")
 		for i, o := range q.Options {
-			line(i+1, o+mark(m.choice[m.at] == i+1))
-			b.WriteString("       description\n")
+			line(i+1, m.box(i+1)+o.Label+mark(m.choice[m.at] == i+1))
+			b.WriteString("       " + o.Description + "\n")
 		}
 		draft := m.drafts[m.at]
 		if draft == "" {
 			draft = "Type something else"
 		}
 		own, rest, more := strings.Cut(draft, "\n")
-		line(m.typed(), own+mark(m.choice[m.at] == m.typed()))
+		line(m.typed(), m.box(m.typed())+own+mark(m.choice[m.at] == m.typed()))
 		if more {
 			b.WriteString("       " + strings.ReplaceAll(rest, "\n", "\n       ") + "\n")
 		}
+		if q.MultiSelect {
+			button := "   Next"
+			if len(m.qs) == 1 {
+				button = "   Submit"
+			}
+			if m.cursor > m.typed() {
+				button = "❯" + button[1:]
+			}
+			b.WriteString("  " + button + "\n")
+		}
 	}
 	footer := "enter to select"
-	if m.at < len(m.qs) && m.cursor == m.typed() {
+	switch several := m.at < len(m.qs) && m.qs[m.at].MultiSelect; {
+	case several && m.cursor >= m.typed():
+		footer = "enter to confirm"
+	case several:
+		footer = "space to toggle"
+	case m.at < len(m.qs) && m.cursor == m.typed():
 		footer = "enter to submit"
 	}
 	b.WriteString("\n  ↑/↓ to navigate · " + footer + " · esc to cancel\n")
 	return b.String()
+}
+
+// box is the check box of option n of the page, if it has one.
+func (m *formModel) box(n int) string {
+	switch {
+	case !m.qs[m.at].MultiSelect:
+		return ""
+	case m.ticks[m.at][n-1]:
+		return "[✔] "
+	}
+	return "[ ] "
 }
 
 // after is the prompt after inputs, each a key, or "type:" and what is typed
@@ -433,6 +543,7 @@ func (m *formModel) after(inputs ...string) *formModel {
 		if text, ok := strings.CutPrefix(in, "type:"); ok {
 			m.drafts[m.at] = text
 			m.cursor = m.typed()
+			m.ticks[m.at][m.cursor-1] = m.qs[m.at].MultiSelect
 		} else {
 			m.key(in)
 		}
@@ -444,25 +555,44 @@ func (m *formModel) after(inputs ...string) *formModel {
 func TestFormModel(t *testing.T) {
 	cases := []struct {
 		page string
+		qs   []PromptQuestion
 		keys []string
 	}{
-		{"first", nil},
-		{"typing", []string{"3"}},
-		{"draft", []string{"type:teal"}},
-		{"draft-left", []string{"type:teal", "up"}},
-		{"second", []string{"1"}},
-		{"answered", []string{"type:teal", "up", "1", "2", "left", "left"}},
-		{"submit", []string{"type:teal", "up", "1", "2"}},
+		{"prompt-first", colourAndSize, nil},
+		{"prompt-typing", colourAndSize, []string{"3"}},
+		{"prompt-draft", colourAndSize, []string{"type:teal"}},
+		{"prompt-draft-left", colourAndSize, []string{"type:teal", "up"}},
+		{"prompt-second", colourAndSize, []string{"1"}},
+		{"prompt-answered", colourAndSize, []string{"type:teal", "up", "1", "2", "left", "left"}},
+		{"prompt-submit", colourAndSize, []string{"type:teal", "up", "1", "2"}},
+		{"multi-first", toppingsFirst, nil},
+		{"multi-ticked", toppingsFirst, []string{"1", "3"}},
+		{"multi-draft", toppingsFirst, []string{"1", "3", "type:capers"}},
+		{"multi-draft-left", toppingsFirst, []string{"1", "3", "type:capers", "up"}},
+		{"multi-next", toppingsFirst, []string{"1", "3", "type:capers", "down"}},
+		{"multi-second", toppingsSecond, []string{"2", "2"}},
+		{"multi-submit", toppingsSecond, []string{"2", "1", "down", "down", "down", "down", "enter"}},
+		{"multi-only", toppingsOnly, nil},
+		{"multi-only-box-ticked", toppingsOnly, []string{"2", "down", "down", "4"}},
+		{"multi-only-draft-left", toppingsOnly, []string{"2", "type:x", "up"}},
+		{"multi-only-submit", toppingsOnly, []string{"2", "type:x", "down"}},
+		{"multi-narrow-typing", toppingsFirst, []string{"4", "4", "down", "down", "down"}},
+		{"multi-narrow-draft", []PromptQuestion{checks, sizes}, []string{"1", "2", "type:and a smoke test\non staging"}},
+		{"multi-narrow-draft-left", []PromptQuestion{checks, sizes}, []string{"1", "2", "type:and a smoke test\non staging", "up"}},
 	}
 	for _, c := range cases {
 		t.Run(c.page, func(t *testing.T) {
-			m := newForm(colourAndSize).after(c.keys...)
-			got, ok := claudeCode{}.page(m.draw(), colourAndSize)
-			want, recorded := claudeCode{}.page(readScreen(t, "screen-claude-code-prompt-"+c.page+".txt"), colourAndSize)
+			m := newForm(c.qs).after(c.keys...)
+			got, ok := claudeCode{}.page(m.draw(), c.qs)
+			want, recorded := claudeCode{}.page(readScreen(t, "screen-claude-code-"+c.page+".txt"), c.qs)
 			if !ok || !recorded {
 				t.Fatalf("read the model's page: %v, the recorded one: %v", ok, recorded)
 			}
 			got.question, got.drawn, want.question, want.drawn = nil, nil, nil, nil
+			if len(want.labels) == len(got.labels) && strings.Contains(c.page, "narrow") {
+				// The narrow terminal wraps a label, and a description below it.
+				got.labels, want.labels = nil, nil
+			}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("the model draws %+v, and Claude Code %+v", got, want)
 			}
@@ -478,8 +608,8 @@ func answerPrompt(t *testing.T, f *fakeHC, answers ...string) ActResult {
 	p := Press{ItemID: it.ID, ActionID: ActAnswer}
 	for i, a := range answers {
 		answer := Answer{Ask: it.Asks[i].Key}
-		if slices.Contains(it.Asks[i].Options, a) {
-			answer.Option = a
+		if slices.ContainsFunc(it.Asks[i].Options, func(o Option) bool { return o.Label == a }) {
+			answer.Options = []string{a}
 		} else {
 			answer.Text = a
 		}
@@ -527,13 +657,14 @@ func TestAnswerPromptRefused(t *testing.T) {
 		err     string
 	}{
 		"none":                 {nil, "question 1 has no answer"},
-		"one missing":          {[]Answer{{Ask: first, Option: "Red"}}, "question 2 has no answer"},
-		"one blank":            {[]Answer{{Ask: first, Text: " \n"}, {Ask: second, Option: "Small"}}, "question 1 has no answer"},
-		"an option and a text": {[]Answer{{Ask: first, Option: "Red", Text: "ish"}, {Ask: second, Option: "Small"}}, "both"},
-		"two to one question":  {[]Answer{{Ask: first, Option: "Red"}, {Ask: first, Text: "ish"}, {Ask: second, Option: "Small"}}, "two answers"},
-		"an option it has not": {[]Answer{{Ask: first, Option: "Blue"}, {Ask: second, Option: "Small"}}, "no option"},
-		"another's option":     {[]Answer{{Ask: first, Option: "Small"}, {Ask: second, Option: "Small"}}, "no option"},
-		"an ask that is stale": {[]Answer{{Ask: "gone", Option: "Red"}, {Ask: second, Option: "Small"}}, ""},
+		"one missing":          {[]Answer{{Ask: first, Options: []string{"Red"}}}, "question 2 has no answer"},
+		"one blank":            {[]Answer{{Ask: first, Text: " \n"}, {Ask: second, Options: []string{"Small"}}}, "question 1 has no answer"},
+		"an option and a text": {[]Answer{{Ask: first, Options: []string{"Red"}, Text: "ish"}, {Ask: second, Options: []string{"Small"}}}, "both"},
+		"two options to a question that takes one": {[]Answer{{Ask: first, Options: []string{"Red", "A quiet green that stays readable on a dark background and in print"}}, {Ask: second, Options: []string{"Small"}}}, "takes one option"},
+		"two to one question":                      {[]Answer{{Ask: first, Options: []string{"Red"}}, {Ask: first, Text: "ish"}, {Ask: second, Options: []string{"Small"}}}, "two answers"},
+		"an option it has not":                     {[]Answer{{Ask: first, Options: []string{"Blue"}}, {Ask: second, Options: []string{"Small"}}}, "no option"},
+		"another's option":                         {[]Answer{{Ask: first, Options: []string{"Small"}}, {Ask: second, Options: []string{"Small"}}}, "no option"},
+		"an ask that is stale":                     {[]Answer{{Ask: "gone", Options: []string{"Red"}}, {Ask: second, Options: []string{"Small"}}}, ""},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -630,5 +761,193 @@ func TestPromptIsClaudeCodes(t *testing.T) {
 	f.terms["t1"].Status = &herdr.Status{App: "codex", State: StateBlocked}
 	if it := items(t, f)[0]; it.prompt != nil {
 		t.Errorf("card = %+v, want none of the label's questions", it)
+	}
+}
+
+// A prompt with a question that takes several answers has one card, the same on
+// each page, also when that is its only question.
+func TestPromptCardWithSeveralAnswers(t *testing.T) {
+	for _, c := range []struct {
+		qs    []PromptQuestion
+		pages []string
+	}{
+		{toppingsFirst, []string{"first", "ticked", "draft", "draft-left", "next", "narrow-typing"}},
+		{toppingsSecond, []string{"second", "submit"}},
+		{toppingsOnly, []string{"only", "only-box-ticked", "only-draft-left", "only-submit"}},
+		{[]PromptQuestion{checks, sizes}, []string{"narrow-draft", "narrow-draft-left"}},
+	} {
+		var first Item
+		for _, page := range c.pages {
+			it := items(t, promptOn(t, c.qs, readScreen(t, "screen-claude-code-multi-"+page+".txt")))[0]
+			if first.ID == "" {
+				first = it
+			}
+			if !reflect.DeepEqual(it, first) {
+				t.Errorf("%s: card = %+v, want the one of the first page, %+v", page, it, first)
+			}
+		}
+		if len(first.Asks) != len(c.qs) || !slices.Equal(actionIDs(first.Actions), []string{ActAnswer, ActJump}) {
+			t.Fatalf("card = %+v, want an ask for each of %+v and one Answer", first, c.qs)
+		}
+		for i, q := range c.qs {
+			if a := first.Asks[i]; a.Text != q.Text || !slices.Equal(a.Options, q.Options) || a.MultiSelect != q.MultiSelect || len(a.Actions) != 0 {
+				t.Errorf("ask %d = %+v, want %+v with no buttons", i, a, q)
+			}
+		}
+	}
+}
+
+// A page with check boxes that no label describes has no option buttons, and a
+// prompt of a Claude Code whose buttons were not seen to work has no card of
+// its own from its first page on.
+func TestSeveralAnswersWithoutACard(t *testing.T) {
+	if it := items(t, blockedOn(readScreen(t, "screen-claude-code-multi-first.txt")))[0]; len(it.Asks) != 1 || len(it.Asks[0].Actions) != 0 {
+		t.Errorf("without a label: card = %+v, want no options", it)
+	}
+	color := PromptQuestion{Text: "Which color?", Header: "Color", Options: named("Red", "Green")}
+	older := PromptQuestion{Text: "Which toppings?", Header: "Toppings", MultiSelect: true, Options: named("Nuts", "Sprinkles", "Cream")}
+	for _, page := range []string{"form-first", "form-multi-select", "form-submit"} {
+		if it := items(t, promptOn(t, []PromptQuestion{color, older}, readScreen(t, "screen-claude-code-"+page+".txt")))[0]; it.prompt != nil {
+			t.Errorf("%s of an older Claude Code: card = %+v, want the screen's", page, it)
+		}
+	}
+}
+
+// Two prompts whose options differ in their descriptions alone are two cards,
+// and a press on the first is stale at the second.
+func TestPromptPressIsStaleAtAnotherCall(t *testing.T) {
+	m := newForm(toppingsOnly)
+	f := promptOn(t, toppingsOnly, m.draw())
+	it := items(t, f)[0]
+	other := toppings
+	other.Options = []Option{{"Cheese", "Blue"}, {"Olives", "Black"}, {"Basil", "Dried"}}
+	f.terms["t1"].Labels[LabelKey] = promptLabelOf(t, agentPid, "toolu_02", []PromptQuestion{other})
+	f.screens["t1"] = newForm([]PromptQuestion{other}).draw()
+	res := f.inbox().Act(t.Context(), Press{ItemID: it.ID, ActionID: ActAnswer, Answers: []Answer{{Ask: it.Asks[0].Key, Options: []string{"Cheese"}}}})
+	if res.Result != ResultStale || len(f.writes()) != 0 {
+		t.Errorf("press = %+v, wrote %q, want a stale one that presses nothing", res, f.writes())
+	}
+}
+
+// pressAnswer presses Answer on t1's card with answers, one for each ask.
+func pressAnswer(t *testing.T, f *fakeHC, answers ...Answer) ActResult {
+	t.Helper()
+	it := items(t, f)[0]
+	for i := range answers {
+		answers[i].Ask = it.Asks[i].Key
+	}
+	return f.inbox().Act(t.Context(), Press{ItemID: it.ID, ActionID: ActAnswer, Answers: answers})
+}
+
+func TestAnswerSeveral(t *testing.T) {
+	several := []struct {
+		answer Answer
+		want   string
+	}{
+		{Answer{Options: []string{"Olives"}}, "Olives"},
+		{Answer{Options: []string{"Basil", "Cheese"}}, "Cheese + Basil"},
+		{Answer{Text: "capers,\nmany"}, "capers,\nmany"},
+		{Answer{Options: []string{"Olives"}, Text: "capers"}, "Olives + capers"},
+	}
+	prompts := []struct {
+		name   string
+		qs     []PromptQuestion
+		starts map[string][]string
+	}{
+		{"first", toppingsFirst, map[string][]string{
+			"the first page":               nil,
+			"ticked":                       {"1", "3"},
+			"every option ticked":          {"1", "2", "3", "4"},
+			"a draft of two lines":         {"1", "type:teal\nor so"},
+			"a draft left":                 {"2", "type:teal", "up"},
+			"the button":                   {"1", "type:teal", "down"},
+			"the button, with no draft":    {"1", "down", "down", "down", "down"},
+			"the next page":                {"1", "type:teal", "down", "enter"},
+			"the next page's box, a draft": {"down", "down", "down", "down", "enter", "type:wide"},
+			"the submit page":              {"1", "3", "down", "down", "down", "down", "enter", "1"},
+		}},
+		{"second", toppingsSecond, map[string][]string{
+			"the first page":  nil,
+			"ticked":          {"2", "1", "3"},
+			"the button":      {"2", "1", "type:teal", "down"},
+			"the submit page": {"2", "1", "type:teal", "down", "enter"},
+		}},
+		{"only", toppingsOnly, map[string][]string{
+			"the first page": nil,
+			"ticked":         {"1", "3"},
+			"a draft":        {"1", "type:teal"},
+			"the button":     {"1", "type:teal", "down"},
+		}},
+	}
+	for _, p := range prompts {
+		for start, keys := range p.starts {
+			for _, c := range several {
+				t.Run(p.name+", "+start+", "+c.want, func(t *testing.T) {
+					m := newForm(p.qs).after(keys...)
+					f := promptOn(t, p.qs, m.draw())
+					f.react = m.take
+					var answers []Answer
+					var want []string
+					for _, q := range p.qs {
+						if q.MultiSelect {
+							answers, want = append(answers, c.answer), append(want, c.want)
+						} else {
+							answers, want = append(answers, Answer{Options: []string{"Stacked"}}), append(want, "Stacked")
+						}
+					}
+					if res := pressAnswer(t, f, answers...); res.Result != ResultOK {
+						t.Fatalf("press = %+v, wrote %q", res, f.writes())
+					}
+					if !m.gone || !slices.Equal(m.answers(), want) {
+						t.Errorf("submitted %v with %q, want %q; wrote %q", m.gone, m.answers(), want, f.writes())
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestAnswerSeveralRefused(t *testing.T) {
+	f := promptOn(t, toppingsFirst, newForm(toppingsFirst).draw())
+	stacked := Answer{Options: []string{"Stacked"}}
+	for err, answers := range map[string][]Answer{
+		"question 1 has no answer":           {{Text: " "}, stacked},
+		`question 1 has no option "Stacked"`: {{Options: []string{"Cheese", "Stacked"}}, stacked},
+		"question 2 takes one option, not 2": {{Options: []string{"Cheese"}}, {Options: []string{"Stacked", "Side by side"}}},
+	} {
+		if res := pressAnswer(t, f, answers...); res.Result != ResultError || !strings.Contains(res.Message, err) {
+			t.Errorf("press = %+v, want %q", res, err)
+		}
+	}
+	if w := f.writes(); len(w) != 0 {
+		t.Errorf("writes = %q, want none", w)
+	}
+}
+
+func TestAnswerSeveralStops(t *testing.T) {
+	for stuck, c := range map[string]struct {
+		writes [][]string
+		err    string
+	}{
+		"2":     {[][]string{keyPress("1"), keyPress("2")}, "Answered: none. "},
+		"down":  {[][]string{keyPress("1"), keyPress("2"), keyPress("down")}, "Answered: none. "},
+		"enter": {[][]string{keyPress("1"), keyPress("2"), keyPress("down"), keyPress("down"), keyPress("down"), keyPress("down"), keyPress("enter")}, "Not answered: 1 (Which toppings?), 2 (Which layout?)"},
+	} {
+		t.Run(stuck, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Cheese is ticked and not chosen, and Olives the other way round.
+				m := newForm(toppingsFirst).after("1")
+				m.stuck = stuck
+				f := promptOn(t, toppingsFirst, m.draw())
+				f.react = m.take
+				res := pressAnswer(t, f, Answer{Options: []string{"Olives"}}, Answer{Options: []string{"Stacked"}})
+				if res.Result != ResultError || !strings.Contains(res.Message, "not submitted") || !strings.Contains(res.Message, c.err) {
+					t.Errorf("press = %+v, want an error with %q", res, c.err)
+				}
+				if got := f.writes(); !reflect.DeepEqual(got, c.writes) {
+					t.Errorf("writes = %q, want %q", got, c.writes)
+				}
+			})
+		})
 	}
 }

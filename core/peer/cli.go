@@ -167,8 +167,8 @@ func BaseURL(address string, port int) string {
 
 // The handshake's paths on a server.
 const (
-	IntroducePath = "/v2/peer/introduce"
-	ConfirmPath   = "/v2/peer/confirm"
+	IntroducePath = "/v3/peer/introduce"
+	ConfirmPath   = "/v3/peer/confirm"
 )
 
 // Retry is how long a step of the handshake is tried again when it gets no

@@ -202,7 +202,7 @@ func (f *fixture) Run(_ context.Context, path string, args ...string) (Result, e
 // RoundTrip answers a request to the server on localhost as a running server
 // refuses one without a login.
 func (f *fixture) RoundTrip(r *http.Request) (*http.Response, error) {
-	if !f.loaded || r.URL.String() != "http://127.0.0.1:8737/v2/cards" {
+	if !f.loaded || r.URL.String() != "http://127.0.0.1:8737/v3/cards" {
 		return nil, errors.New("connection refused")
 	}
 	return &http.Response{

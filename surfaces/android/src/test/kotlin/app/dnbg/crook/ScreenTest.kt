@@ -16,6 +16,8 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -260,10 +262,37 @@ class ScreenTest {
         box(0).performTextInput("Teal")
         screen.onNodeWithText("Red").assertIsNotSelected()
         click("Send")
-        assertEquals(listOf(listOf(item.id, null, "answer", listOf(Answer(colour, "Teal"), Answer(size, option = "Large")))), presses)
+        assertEquals(listOf(listOf(item.id, null, "answer", listOf(Answer(colour, "Teal"), Answer(size, options = listOf("Large"))))), presses)
         click("Small")
         box(1).performTextInput("Huge")
         screen.onNodeWithText("Small").assertIsNotSelected()
+    }
+
+    @Test
+    fun `a question that takes several answers keeps each option chosen, and the text beside them`() {
+        val item = show("item-list.several-answers.json", "blocked-toolu_01Vb7hYw2cQm9sKx4LrTnE5d")
+        val (toppings, layout) = item.asks.map { it.key }
+        for (text in listOf("Melted", "Two columns")) screen.onNodeWithText(text, substring = true).assertExists()
+        click("Basil")
+        click("Cheese")
+        click("Olives")
+        click("Olives")
+        box(0).performTextInput("Capers")
+        for (on in listOf("Cheese", "Basil")) screen.onNodeWithText(on).assertIsOn()
+        screen.onNodeWithText("Olives").assertIsOff()
+        click("Side by side")
+        click("Stacked")
+        screen.onNodeWithText("Side by side").assertIsNotSelected()
+        click("Send")
+        assertEquals(listOf(listOf(item.id, null, "answer", listOf(Answer(toppings, "Capers", listOf("Cheese", "Basil")), Answer(layout, options = listOf("Stacked"))))), presses)
+    }
+
+    @Test
+    fun `a picker option's button shows what its author says of it`() {
+        val picker = show("item-list.picker.json", "blocked-82893dd6")
+        list(picker.copy(asks = picker.asks.map { a -> a.copy(actions = a.actions.map { if (it.label == "Apple") it.copy(description = "Crisp") else it }) }))
+        settle()
+        screen.onNodeWithText("Crisp", substring = true).assertExists()
     }
 
     @Test
@@ -748,7 +777,7 @@ class ScreenTest {
     fun `a card ignores a press just after the card above changed height or its space closed, and not after a card left or arrived below`() {
         val (first, second) = showTwo()
         assertEquals("not moved", listOf(true, true), pressesOfSecond())
-        list(first.copy(asks = first.asks.map { it.copy(options = it.options + "Ask again later") }), second)
+        list(first.copy(asks = first.asks.map { it.copy(options = it.options + Option("Ask again later")) }), second)
         assertEquals("changed height", listOf(false, true), pressesOfSecond())
         list(second)
         assertEquals("left, leaving a space", listOf(true, true), pressesOfSecond())

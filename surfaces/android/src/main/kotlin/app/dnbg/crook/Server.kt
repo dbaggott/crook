@@ -91,7 +91,7 @@ class HttpServer(private val base: HttpUrl, client: OkHttpClient = OkHttpClient(
     override suspend fun cards(fresh: Boolean): ItemList {
         val connected = Connected()
         val (status, body) = try {
-            listClient.newCall(request("v2/cards", fresh).tag(Connected::class.java, connected).build()).answer()
+            listClient.newCall(request("v3/cards", fresh).tag(Connected::class.java, connected).build()).answer()
         } catch (e: InterruptedIOException) {
             // A dead connection the call reused is closed by its failed ping, so the read after it connects anew.
             if (connected.connected) throw NotServing("no answer in time: ${e.text()}", Fault.STUCK, e)
@@ -108,7 +108,7 @@ class HttpServer(private val base: HttpUrl, client: OkHttpClient = OkHttpClient(
     override suspend fun press(request: ActRequest): Outcome {
         val body = OnceBody(wire.encodeToString(ActRequest.serializer(), request))
         val (status, answer) = try {
-            pressClient.newCall(request("v2/act").post(body).build()).answer()
+            pressClient.newCall(request("v3/act").post(body).build()).answer()
         } catch (e: IOException) {
             return Outcome.Lost(e.text())
         }
@@ -127,7 +127,7 @@ class HttpServer(private val base: HttpUrl, client: OkHttpClient = OkHttpClient(
     }
 
     override suspend fun register(request: RegisterRequest): Identity? {
-        val (status, body) = post("v2/register", wire.encodeToString(RegisterRequest.serializer(), request))
+        val (status, body) = post("v3/register", wire.encodeToString(RegisterRequest.serializer(), request))
         if (status != 200) throw IOException(errorMessage(status, body))
         return try {
             parseRegisterResult(body).identity
@@ -138,7 +138,7 @@ class HttpServer(private val base: HttpUrl, client: OkHttpClient = OkHttpClient(
 
     // A server too old to know the request never had the phone.
     override suspend fun unregister(request: UnregisterRequest) {
-        val (status, body) = post("v2/unregister", wire.encodeToString(UnregisterRequest.serializer(), request))
+        val (status, body) = post("v3/unregister", wire.encodeToString(UnregisterRequest.serializer(), request))
         if (status != 200 && status != 404) throw IOException(errorMessage(status, body))
     }
 

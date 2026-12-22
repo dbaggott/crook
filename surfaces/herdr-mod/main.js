@@ -10,7 +10,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, confirms, debugInfo, dismissSaid, dismissUnsent, filledIn, HOLD_MS, inView, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, movedBlocks, navigation, nextAsk, notifierFor, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, pressEnded, pressStarted, pruneMarks, saidAt, sayDone, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectLine, subjectRef, takesChoices, textMarkdown, toCards, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, confirms, debugInfo, dismissSaid, dismissUnsent, filledIn, HOLD_MS, inView, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, movedBlocks, navigation, nextAsk, notifierFor, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, pressEnded, pressStarted, pruneMarks, saidAt, sayDone, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectLine, subjectRef, takesChoices, textMarkdown, toCards, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -106,7 +106,7 @@ export default class Inbox extends View {
       // The answer boxes' text states, by askKey, kept for as long as the ask
       // is in the list.
       this.boxes = new Map();
-      // The option chosen for an ask, by askKey, kept as long as its box.
+      // The labels of the options chosen for an ask, by askKey, kept as long as its box.
       this.choices = new Map();
       // The keys of the cards whose info is open.
       this.info = new Set();
@@ -416,7 +416,7 @@ export default class Inbox extends View {
     for (const { key, card, ask } of make) {
       const box = InputState.new({ placeholder: "Answer" });
       box.on("submit", (_e, cx) => this.enter(cx, card.key, ask.key));
-      box.on("change", (_e, cx) => { if (box.value().trim()) this.choices.delete(key); cx.notify(); });
+      box.on("change", (_e, cx) => { if (box.value().trim() && !ask.multiSelect) this.choices.delete(key); cx.notify(); });
       this.boxes.set(key, box);
     }
     cx.notify();
@@ -429,11 +429,12 @@ export default class Inbox extends View {
   }
 
   // Chooses an option of an ask, or takes the choice back, instead of what is
-  // typed for it.
+  // typed for it where the ask takes one answer.
   choose(cx, card, ask, option) {
     const key = askKey(card, ask);
-    if (this.choices.get(key) === option) this.choices.delete(key);
-    else { this.choices.set(key, option); this.boxes.get(key)?.set_value(""); }
+    const chosen = chooseOption(ask, this.choices.get(key) ?? [], option);
+    this.choices.set(key, chosen);
+    if (chosen.length > 0 && !ask.multiSelect) this.boxes.get(key)?.set_value("");
     cx.notify();
   }
 
@@ -579,9 +580,9 @@ export default class Inbox extends View {
   // Takes the answers that were sent off a card, since the same prompt asked
   // again is the same card.
   empty(card, answers) {
-    for (const { ask, text, option } of answers) {
+    for (const { ask, text, options } of answers) {
       const key = askKey(card, { key: ask }), box = this.boxes.get(key);
-      if (option !== undefined && this.choices.get(key) === option) this.choices.delete(key);
+      if (options !== undefined && String(this.choices.get(key)) === String(options)) this.choices.delete(key);
       if (text !== undefined && box?.value() === text) box.set_value("");
     }
   }
@@ -589,7 +590,8 @@ export default class Inbox extends View {
   // A primary button is solid, a quiet one bare until
   // hovered, a plain one a tint, so it stands out from the card that holds it.
   // A label wider than the row, such as a long picker option, wraps within it.
-  button(id, label, onClick, disabled, weight = "plain") {
+  // `description` is a line of its own beneath the label.
+  button(id, label, onClick, disabled, weight = "plain", description = undefined) {
     const t = theme();
     const primary = weight === "primary" && !disabled;
     const plain = weight === "plain" || (weight === "primary" && disabled);
@@ -599,7 +601,8 @@ export default class Inbox extends View {
       .text_color(disabled ? t.dim : primary ? t.solid_foreground : weight === "quiet" ? t.muted : t.foreground)
       .when(!disabled, (el) => el.cursor_pointer()
         .hover((s) => primary ? s.opacity(0.85) : s.bg(t.selected).text_color(t.foreground)).on_click(onClick))
-      .child(div().min_w_0().child(label));
+      .child(description === undefined ? div().min_w_0().child(label)
+        : v_flex().min_w_0().child(div().child(label)).child(div().text_size(11).text_color(disabled ? t.dim : t.muted).child(description)));
   }
 
   // Whether a card's buttons wait on a press of one of them.
@@ -613,7 +616,7 @@ export default class Inbox extends View {
   buttons(key, card, ask, actions) {
     return h_flex().gap(6).flex_wrap().items_center()
       .children(orderActions(actions).map((a) => this.button(`${key}-${a.id}`, a.label,
-        this.ifStill(key, (_e, cx) => { cx.stop_propagation(); this.press(cx, card, ask, a); }), this.busy(card), actionWeight(a))));
+        this.ifStill(key, (_e, cx) => { cx.stop_propagation(); this.press(cx, card, ask, a); }), this.busy(card), actionWeight(a), a.description)));
   }
 
   // Copies an ask's command, and shows a check in place of the icon for a moment.
@@ -736,7 +739,7 @@ export default class Inbox extends View {
       ...(entry.text !== null ? [selectable("text", entry.text)] : []),
       ...entry.answers.map((a, i) => v_flex().gap(2)
         .child(div().text_size(11.5).text_color(t.muted).child(a.question))
-        .child(selectable(`answer-${i}`, a.option ?? a.text))),
+        .child(selectable(`answer-${i}`, answerText(a)))),
     ], () => { this.unsent = dismissUnsent(this.unsent, entry.number); });
   }
 
@@ -763,7 +766,7 @@ export default class Inbox extends View {
       text: () => v_flex().children(lines(ask.text)).text_size(title ? 12.5 : 13).text_color(title ? t.muted : t.foreground),
       numbered: () => v_flex().gap(2).text_size(12).text_color(t.muted)
         .children(ask.options.map((o, i) => h_flex().gap(6)
-          .child(div().flex_none().text_color(t.dim).child(`${i + 1}.`)).child(div().min_w_0().child(o)))),
+          .child(div().flex_none().text_color(t.dim).child(`${i + 1}.`)).child(div().min_w_0().child(o.label)))),
       choices: () => this.options(key, card, ask),
       command: () => h_flex().gap(6).items_start().pl(8).pr(4).py(4).rounded(5).bg(t.canvas)
         .child(div().flex_1().min_w_0().py(2).font_family(settings().font_family ?? "JetBrains Mono").text_size(11.5).text_color(t.muted).child(ask.command))
@@ -795,18 +798,21 @@ export default class Inbox extends View {
       .children(below.filter((el) => el !== null));
   }
 
-  // The options of a prompt's question to choose from, the chosen one marked.
+  // The options of a prompt's question to choose from, each over its
+  // description, the chosen ones marked: with a square mark where the question
+  // takes several, and a round one where it takes one.
   options(key, card, ask) {
     const t = theme();
     const busy = this.busy(card);
-    return v_flex().gap(2).children((ask.options ?? []).map((o, i) => {
-      const chosen = this.choices.get(key) === o;
+    return v_flex().gap(2).children((ask.options ?? []).map(({ label, description }, i) => {
+      const chosen = (this.choices.get(key) ?? []).includes(label);
       return h_flex().id(`${key}-option-${i}`).gap(8).px(8).py(4).items_start().rounded(6).text_size(12)
-        .accessibility_label(o).text_color(busy ? t.dim : t.foreground).when(chosen, (el) => el.bg(t.selected))
+        .accessibility_label(label).text_color(busy ? t.dim : t.foreground).when(chosen, (el) => el.bg(t.selected))
         .when(!busy, (el) => el.cursor_pointer().hover((s) => s.bg(t.selected))
-          .on_click(this.ifStill(key, (_e, cx) => { cx.stop_propagation(); this.choose(cx, card, ask, o); })))
-        .child(div().size(12).mt(2).flex_none().rounded(6).border_1().border_color(chosen ? t.accent : t.muted).when(chosen, (el) => el.bg(t.accent)))
-        .child(div().flex_1().min_w_0().child(o));
+          .on_click(this.ifStill(key, (_e, cx) => { cx.stop_propagation(); this.choose(cx, card, ask, label); })))
+        .child(div().size(12).mt(2).flex_none().rounded(ask.multiSelect ? 3 : 6).border_1().border_color(chosen ? t.accent : t.muted).when(chosen, (el) => el.bg(t.accent)))
+        .child(v_flex().flex_1().min_w_0().child(div().child(label))
+          .when(description !== undefined, (el) => el.child(div().text_size(11.5).text_color(busy ? t.dim : t.muted).child(description))));
     }));
   }
 

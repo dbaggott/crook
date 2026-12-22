@@ -215,7 +215,7 @@ func with(t *testing.T, input string, fields map[string]any) string {
 }
 
 func at(turn int, ended bool) string {
-	return fmt.Sprintf(`{"version":6,"writer":"w","time":1766246400000,"pid":4242,"turn":%d,"ended":%t,"asks":[]}`, turn, ended)
+	return fmt.Sprintf(`{"version":7,"writer":"w","time":1766246400000,"pid":4242,"turn":%d,"ended":%t,"asks":[]}`, turn, ended)
 }
 
 // driver sends one harness's events as the harness does.
@@ -350,7 +350,7 @@ func TestATurnsStartIsTheNextTurnWithNoAsks(t *testing.T) {
 			if out := f.run(t, d.name, d.start); out != "" {
 				t.Errorf("printed %q", out)
 			}
-			wantLabel(t, f.written(t), inbox.Label{Version: 6, Writer: "crook", Time: written, Pid: group, Turn: turn, Asks: []inbox.LabelAsk{}})
+			wantLabel(t, f.written(t), inbox.Label{Version: 7, Writer: "crook", Time: written, Pid: group, Turn: turn, Asks: []inbox.LabelAsk{}})
 		}
 	})
 }
@@ -361,7 +361,7 @@ func TestATurnsEndHasItsMessagesAsks(t *testing.T) {
 		if out := f.run(t, d.name, d.end(t, "Ran it.\n**Your move:** answer whether to continue?")); out != "" {
 			t.Errorf("printed %q", out)
 		}
-		wantLabel(t, f.written(t), inbox.Label{Version: 6, Writer: "crook", Time: written, Pid: group, Turn: 5, Ended: true,
+		wantLabel(t, f.written(t), inbox.Label{Version: 7, Writer: "crook", Time: written, Pid: group, Turn: 5, Ended: true,
 			Asks: []inbox.LabelAsk{{Kind: "question", Text: "answer whether to continue?"}}})
 	})
 }
@@ -401,7 +401,7 @@ func TestASessionsStart(t *testing.T) {
 				f.wantNothing(t)
 				continue
 			}
-			wantLabel(t, f.written(t), inbox.Label{Version: 6, Writer: "crook", Time: written, Pid: group, Turn: 6, Ended: true, Asks: []inbox.LabelAsk{}})
+			wantLabel(t, f.written(t), inbox.Label{Version: 7, Writer: "crook", Time: written, Pid: group, Turn: 6, Ended: true, Asks: []inbox.LabelAsk{}})
 		}
 	})
 }
@@ -633,7 +633,7 @@ func TestATurnsEndIsTheTurnItsLabelStartedOrElseTheNext(t *testing.T) {
 		// Another agent's turn is not this one's to end.
 		{strings.Replace(at(4, false), "4242", "99", 1), 5},
 		// A label that is not valid starts the count again.
-		{`{"version":6,"writer":"w","time":1766246400000,"turn":7,"asks":[]}`, 1},
+		{`{"version":7,"writer":"w","time":1766246400000,"turn":7,"asks":[]}`, 1},
 		{`{`, 1}, {`5`, 1}, {`[]`, 1}, {`"x"`, 1},
 		{strings.Replace(at(2, true), `"turn":2`, `"turn":2.5`, 1), 1},
 		{`{"version":1,"writer":"w","turn":4,"ended":true,"asks":[]}`, 1},
@@ -733,12 +733,9 @@ func TestThePromptIsWrittenBeforeItIsShown(t *testing.T) {
 		t.Errorf("wrote %+v", one.Prompt)
 	}
 
-	previews := ask(t, "", func(in map[string]any) {
+	ask(t, "", func(in map[string]any) {
 		questions(in)[1].(map[string]any)["options"].([]any)[1].(map[string]any)["preview"] = "+-+-+"
-	}).written(t).Prompt.Questions
-	if previews[0].Preview || !previews[1].Preview || previews[2].Preview {
-		t.Errorf("previews %+v, want the second's alone", previews)
-	}
+	}).wantNothing(t)
 }
 
 func TestThePromptLeavesTheRestOfTheAgentsOwnLabel(t *testing.T) {
@@ -755,7 +752,7 @@ func TestThePromptLeavesTheRestOfTheAgentsOwnLabel(t *testing.T) {
 }
 
 func TestThePromptOnAnotherLabelStartsATurn(t *testing.T) {
-	another := `{"version":6,"writer":"w","time":1766246400000,"pid":99,"turn":4,"ended":false,"asks":[{"kind":"check","text":"t"}]}`
+	another := `{"version":7,"writer":"w","time":1766246400000,"pid":99,"turn":4,"ended":false,"asks":[{"kind":"check","text":"t"}]}`
 	want := label(t, "testdata/prompt-label.json")
 	for last, turn := range map[string]uint64{another: 5, `{`: 1, `{"version":1,"writer":"w","pid":4242,"turn":4,"ended":false,"asks":[]}`: 1} {
 		want.Turn = turn

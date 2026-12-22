@@ -58,7 +58,9 @@ data class Button(val label: String, val action: Action, val ask: String? = null
  * Dismiss, then Snooze. A card with several asks has none that answer, but
  * keeps Merge when exactly one of them offers it. A picker whose plain options
  * do not all fit gets none, since a part of the answers misleads. One that
- * types an answer gets a button only in a place left over.
+ * types an answer gets a button only in a place left over. A question that
+ * takes several answers has no button for an option, which would be all of the
+ * answer.
  */
 fun notificationButtons(card: Item, snooze: Long): List<Button> {
     val answers = mutableListOf<Button>()
@@ -68,7 +70,7 @@ fun notificationButtons(card: Item, snooze: Long): List<Button> {
         val answer = card.actions.find { it.id == "answer" }
         val (typed, plain) = ask.actions.filter { it.id.startsWith("option-") }.partition { it.input == "text" }
         val options = plain.map { Button(it.label, it, ask.key) } +
-            (answer?.let { a -> ask.options.map { Button(it, a, ask.key, option = it) } } ?: emptyList())
+            (answer?.takeIf { !ask.multiSelect }?.let { a -> ask.options.map { Button(it.label, a, ask.key, option = it.label) } } ?: emptyList())
         if (options.size <= MAX_BUTTONS) {
             answers += merges + options
             if (answers.size < MAX_BUTTONS) answers += typed.map { Button(it.label, it, ask.key, typed = true) }
