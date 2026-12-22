@@ -74,7 +74,8 @@ the same three. The other delimiter inside it is text.
 - **`subject`** is, on a `merge` ask, the pull request that the `gh pr merge`
   in the command, or else in the text's code span, names by its URL, or by its
   number and `--repo` or `-R`. A number alone means the pull request URL in the
-  text that ends in it. When it names neither, as with a branch, it is the one
+  text that ends in it, and when several do, the one of them that the text asks
+  in words to merge. When it names neither, as with a branch, it is the one
   the text asks in words to merge. An ask that leaves open which one has no
   subject. On any other ask, it is the first pull request URL in the text. Such
   a URL is `https://<host>/<owner>/<repo>/pull/<number>`.
@@ -133,8 +134,11 @@ read.
 
 One "merge" can ask for several pull requests, each by its URL, link or number,
 joined by a comma, "and", "then", "&" or "+": "merge <url>, <url> and <url>".
-When the last of them starts a clause of its own, as in "merge <url>, and <url>
-is in review", only the first is asked for. A method named before the first or
+Only the first is asked for when any later one goes on in words that may make it
+the subject of a clause of its own, as in "merge <url>, and <url> is in review".
+That is any word but those that crook knows to go on from a merge: a
+conjunction, a preposition such as "with", "from", "for" or "to", or "too",
+"first", "together" and the like. A method named before the first or
 after the last is for each that has none of its own. Only the first such
 "merge" in the text counts: a later one may be a fallback, or the agent's own to
 do. An agent that asks for more puts each in a list item, or its call in the

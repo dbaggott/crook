@@ -381,6 +381,13 @@ func TestSeveralMerges(t *testing.T) {
 		{"merge " + pr5 + " using the squash method and " + pr6 + " (its docs)", "", []ask{of(pr5, squash), of(pr6, "")}},
 		{"merge PR 5 " + pr5 + " and PR 5 " + sibling, "", []ask{of(pr5, ""), of(sibling, "")}},
 
+		{"merge " + pr5 + " (follows " + sibling + ")", "gh pr merge 5 -s --match-head-commit " + sha, []ask{{inbox.KindMerge, pr5, sha, squash}}},
+		{"merge " + pr5 + " (follows " + sibling + ")", "gh pr merge 5 -s --match-head-commit abc1234", []ask{unread(pr5)}},
+		{"merge " + pr5 + " and " + pr6 + " (follows " + sibling + ")", "gh pr merge 5 -s", []ask{of(pr5, squash), of(pr6, "")}},
+		{"merge " + pr5 + " first, then " + pr6, "", []ask{of(pr5, ""), of(pr6, "")}},
+		{"merge " + pr5 + " and " + pr6 + " to finish the rollout", "", []ask{of(pr5, ""), of(pr6, "")}},
+		{"merge " + pr5 + " and " + pr6 + " too", "", []ask{of(pr5, ""), of(pr6, "")}},
+
 		// The second is no object of "merge", or not of the first.
 		{"merge " + pr4 + ", and " + pr5 + " and " + pr6 + " are in review", "", []ask{of(pr4, "")}},
 		{"merge " + pr5 + ", and " + pr6 + " (its docs) is in review", "", []ask{of(pr5, "")}},

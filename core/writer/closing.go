@@ -79,10 +79,10 @@ var (
 	// parenthesis, and the next: its number and URL, or its URL, its groups.
 	// lastObject is what may follow an object, where another word would make it
 	// the subject of a new clause, as in "merge <url>, and <url> is in review".
-	nextObject = regexp.MustCompile(`(?i)^` + tail + `(?:` + space + `+` + withMethod + `|` + space + `+at` + space + `+(?:commit` + space + `+)?` + tick + `?[0-9a-f]{7,40}` + tick + `?)?` + aside +
+	nextObject = regexp.MustCompile(`(?i)^` + tail + `(?:` + space + `+` + withMethod + `|` + space + `+at` + space + `+(?:commit` + space + `+)?` + tick + `?[0-9a-f]{7,40}` + tick + `?)?` + aside + `(?:` + space + `+(?:first|now))?` +
 		space + `*(?:,` + space + `*(?:(?:and|then|and` + space + `+then)` + space + `+)?|(?:and` + space + `+then|and|then|&|\+)` + space + `+)` +
 		`(?:(?:the` + space + `+)?(?:(?:pr|pull request)` + space + `*#?|#)([1-9][0-9]*)(?:` + space + `+[(<]?(` + prURL + `))?|` + filler + `(` + prURL + `))`)
-	lastObject = regexp.MustCompile(`(?i)^` + tail + aside + `(?:` + phraseEnd + `|` + space + `+(?:[&+–—]|(?:with|from|by|using|via|for|so|because|since|before|together|manually|on` + space + `+github|in` + space + `+(?:either|any|that|this|order|sequence|turn))` + wordEnd + `))`)
+	lastObject = regexp.MustCompile(`(?i)^` + tail + aside + `(?:` + phraseEnd + `|` + space + `+(?:[&+–—]|(?:with|from|by|using|via|for|so|because|since|before|to|too|first|next|afterwards|together|manually|on` + space + `+github|in` + space + `+(?:either|any|that|this|order|sequence|turn))` + wordEnd + `))`)
 
 	// A method is part of the merge phrase in one of two places. methodVerb is
 	// one joined to "merge", which ends the text it is matched on: its groups
@@ -322,15 +322,20 @@ func actionAsks(lines []line) []inbox.LabelAsk {
 // phrases in its text: one for each pull request, and one at most that leaves
 // open which. A single pull request in the text gives way to the calls'.
 func askedMerges(calls []mergeCall, phrases []mergePhrase) []mergeCall {
+	asked := phrasePRs(phrases)
 	var out, open []mergeCall
 	for _, c := range calls {
+		if c.url == "" && c.number != "" {
+			// Of the pull requests with its number that the text names, the call
+			// is for the one that the text asks to merge.
+			c.url = numberedPR(strings.Join(asked, "\n"), c.number)
+		}
 		if c.url != "" {
 			out = append(out, c)
 		} else {
 			open = append(open, c)
 		}
 	}
-	asked := phrasePRs(phrases)
 	if len(asked) == 1 && len(out) > 0 {
 		asked = nil
 	}
