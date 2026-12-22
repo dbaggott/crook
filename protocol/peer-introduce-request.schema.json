@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dbaggott/crook/protocol/peer-introduce-request.schema.json",
   "title": "crook peer introduce request",
-  "description": "The body of POST /v2/peer/introduce on `crook serve`, which `crook peer add` sends with an invite from that server (peer-invite.md): the joining machine's identity and address, and the invite's secret. The secret alone authorizes it, so the request needs none of the headers the phone's requests do. A secret is accepted once, before its invite expires.",
+  "description": "The body of POST /v2/peer/introduce on `crook serve`, which the first step of `crook peer add` with an invite from that server (peer-invite.md): the joining machine's identity and address, and the invite's secret. The secret authorizes it, so the request needs none of the headers the phone's requests do. It binds the invite to this id and key, and keeps nothing as a peer until the confirm (peer-confirm-request.schema.json). Until the invite expires, the bound machine may repeat it and gets the same answer; any other machine is refused.",
   "type": "object",
   "required": [
     "secret",
