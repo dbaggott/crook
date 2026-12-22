@@ -39,7 +39,8 @@ the same three. The other delimiter inside it is text.
 - **A lead with nothing after it**, on its line or beneath it, declares
   neither that something is owed nor that nothing is. The writer writes no
   label, so the turn stays as its start left it.
-- **Otherwise it is one action or several**, each one ask. The actions start on
+- **Otherwise it is one action or several**, each one ask, but for one that
+  asks for several merges ("Several merges in one action"). The actions start on
   the lead's own line, or, when that ends at the lead, on the next line that is
   not blank.
   - **A list**, when the actions start on a list item: `-`, `*`, `+`, or a
@@ -73,7 +74,8 @@ the same three. The other delimiter inside it is text.
 - **`subject`** is, on a `merge` ask, the pull request that the `gh pr merge`
   in the command, or else in the text's code span, names by its URL, or by its
   number and `--repo` or `-R`. A number alone means the pull request URL in the
-  text that ends in it. When it names neither, as with a branch, it is the one
+  text that ends in it, and when several do, the one of them that the text asks
+  in words to merge. When it names neither, as with a branch, it is the one
   the text asks in words to merge. An ask that leaves open which one has no
   subject. On any other ask, it is the first pull request URL in the text. Such
   a URL is `https://<host>/<owner>/<repo>/pull/<number>`.
@@ -99,11 +101,21 @@ the same three. The other delimiter inside it is text.
   pull request. An ask needs none: [`contract.md`](contract.md) says what Merge
   does without one.
 
+**Several merges in one action** are one ask for each pull request, all with
+the action's `text` and `command`, and each with the `kind`, `subject`, `head`
+and `method` of its own merge. They are the pull requests that the `gh pr merge`
+calls in the command name, in order, and then, when the text asks in words to
+merge several, those of them that no call names. In code spans, only the first
+call's pull request counts. Calls that leave open which pull request they merge
+are one ask with no subject at most. An ask is a `check` when the text names a
+commit and no call names one for its pull request, since the commit may be
+another's, and when a call names a commit or method that could be for any of
+several.
+
 **A `gh pr merge` is read as a shell reads it**, by its quotes, backslashes and
 comments, up to the end of its line or an unquoted `;`, `&` or `|`. The value of
-a flag, such as `--body`, names no pull request. The first one counts,
-together with every later one for the same pull request: the ask's commit and
-method are what any of them names, and different ones are several. One with a
+a flag, such as `--body`, names no pull request. Those for the same pull request count together: the ask's commit
+and method are what any of them names, and different ones are several. One with a
 quote left open, or with more than one argument besides its flags, can't be
 read.
 
@@ -119,6 +131,18 @@ read.
   nothing before the clause ends or goes on, as in "ready to merge when you
   are", when the text names only one pull request, and before the word. Another
   object, as in "merge main into" or "merge conflicts", is no such ask.
+
+One "merge" can ask for several pull requests, each by its URL, link or number,
+joined by a comma, "and", "then", "&" or "+": "merge <url>, <url> and <url>".
+Only the first is asked for when any later one goes on in words that may make it
+the subject of a clause of its own, as in "merge <url>, and <url> is in review".
+That is any word but those that crook knows to go on from a merge: a
+conjunction, a preposition such as "with", "from", "for" or "to", or "too",
+"first", "together" and the like. A method named before the first or
+after the last is for each that has none of its own. Only the first such
+"merge" in the text counts: a later one may be a fallback, or the agent's own to
+do. An agent that asks for more puts each in a list item, or its call in the
+command.
 
 A turn the harness ended at the account's usage limit has no closing line: its
 `limited` ask is the harness's own message.
