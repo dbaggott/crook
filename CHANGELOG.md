@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 4.3.0 — 2026-12-22
+
+- Merge now tells the agent, as a Reply does: once the merge has gone through, crook types what came of it into the agent's terminal, so any agent goes on by itself, and the card goes. A line at the top of the list says whether GitHub merged the pull request or only accepted the merge, as with auto-merge. If the agent could not be told, the card stays and says so.
+
 ## 4.2.0 — 2026-12-22
 
 - Merge works for a pull request into any branch, not only the repository's default one, and a pull request's card shows its base. crook no longer deletes the merged branch: turn on GitHub's "Automatically delete head branches" setting in a repository to have merged branches deleted.
