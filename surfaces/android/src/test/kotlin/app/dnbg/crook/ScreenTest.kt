@@ -731,6 +731,17 @@ class ScreenTest {
     }
 
     @Test
+    fun `a quiet held for a peer the phone has no machine for shows on the row of the machine whose card carried it, by the peer's address`() {
+        val quiet = Relayed("shiitake", "shiitake.tail1234.ts.net", Presence(true, until = 3_600_000, time = 5))
+        val ended = Relayed("morel", "morel.tail1234.ts.net", Presence(false, 0, time = 5, input = -HOUR))
+        show("item-list.json", "turn") { it.copy(relayed = listOf(quiet, ended)) }
+        machines = machines + Machine("cremini.ts.net", link = Link.Reachable)
+        icon("Machines")
+        screen.onAllNodesWithText("You're at shiitake · until", substring = true).assertCountEquals(1)
+        screen.onNodeWithText("You're at morel", substring = true).assertDoesNotExist()
+    }
+
+    @Test
     fun `a read shows on its machine in the Machines tab, and not in the inbox`() {
         show("item-list.json", "turn")
         machines = machines.map { it.copy(reading = true) }

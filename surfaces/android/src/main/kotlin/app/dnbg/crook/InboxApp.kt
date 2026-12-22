@@ -108,16 +108,19 @@ class InboxApp : Application(), CoroutineScope by MainScope() {
  * Applies [event] to the machine it names, and ignores one from a machine the
  * app does not have. With the app in front, an event about the cards makes it
  * read that machine's list at once, in [scope], and a card notifies only if
- * that read fails. A card's presence is applied before its notification is
- * decided, and when it changed the machine's, the quiet is settled after.
+ * that read fails. A card's presence, its machine's and its peers', is applied
+ * before its notification is decided, and when it changed any machine's, the
+ * quiet is settled after.
  */
 fun receive(event: Event, inbox: Inbox, notifications: Notifications, scope: CoroutineScope) {
     val machine = { inbox.machines.value.find { it.host.equals(event.machine, ignoreCase = true) } }
+    val presences = { inbox.machines.value.map { it.presence to it.relayed } }
     val before = machine() ?: return
+    val held = presences()
     val host = before.host
     inbox.heard(host, event)
     if (event.kind == Event.PRESENCE) return notifications.settleQuiet()
-    val moved = machine()?.presence != before.presence
+    val moved = presences() != held
     val snoozed = { machine()?.snoozes?.find { it.agent == event.about } }
     // Settling after the card's own notification plays one sound, not two: a card that sounds clears the quiet marks.
     val settle = { if (moved) notifications.settleQuiet() }

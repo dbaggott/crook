@@ -1,0 +1,21 @@
+{
+  "protocolVersion": 4,
+  "machine": "cremini.tail1234.ts.net",
+  "observedAtMs": 1800000000000,
+  "kind": "card",
+  "card": {
+    "id": "t3:40112:9:done-0c1f",
+    "agent": { "address": "t3", "where": "orchard / 2", "title": "orchard", "harness": "claude-code", "status": "done", "pid": 40112, "turn": 9 },
+    "asks": [
+      { "key": "done-0c1f", "kind": "done", "text": "The tests pass.", "actions": [] }
+    ],
+    "actions": [
+      { "id": "dismiss", "label": "Dismiss", "kind": "effect" }
+    ],
+    "source": "status"
+  },
+  "presence": [
+    { "present": false, "lastInputAtMs": 1799990000000, "observedAtMs": 1799990120000 },
+    { "present": true, "presentUntilMs": 1800001800000, "lastInputAtMs": 1799999995000, "observedAtMs": 1799999998000, "machine": "ccdf71fd58f6330f7372ced23017b457", "address": "enoki.tail1234.ts.net" }
+  ]
+}

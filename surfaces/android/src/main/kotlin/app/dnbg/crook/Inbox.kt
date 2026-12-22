@@ -200,6 +200,8 @@ data class Machine(
     val heardCardAt: Long? = null,
     /** What its last registration answered, or null when it has answered none with an identity. */
     val identity: Identity? = null,
+    /** What its cards said of peers the phone has no machine for. */
+    val relayed: List<Relayed> = emptyList(),
 ) {
     val items: List<Item> get() = list?.items.orEmpty()
 
@@ -296,7 +298,7 @@ data class Machine(
         val newest = maxOf(list?.observedAtMs ?: 0, heardCardAt ?: 0)
         val heard = copy(
             snoozes = snoozes.filterNot { it.endedBy(event) },
-            presence = Presence.of(event)?.takeIf { it.time > (presence?.time ?: 0) } ?: presence,
+            presence = newer(presence, Presence.of(event)),
             heardCardAt = if (event.kind == Event.CARD && event.observedAtMs > newest) event.observedAtMs else heardCardAt,
         )
         val list = list ?: return heard
@@ -416,7 +418,7 @@ class Inbox(
 
     private val connections = java.util.concurrent.ConcurrentHashMap<String, Connection>()
     private val saved = store.load()
-    private val state = MutableStateFlow(saved.machines.map { Machine(it.host, it.list, it.readAt, unsent = it.unsent, snoozes = it.snoozes, presence = it.presence, heardCardAt = it.heardCardAt, identity = it.identity) })
+    private val state = MutableStateFlow(saved.machines.map { Machine(it.host, it.list, it.readAt, unsent = it.unsent, snoozes = it.snoozes, presence = it.presence, heardCardAt = it.heardCardAt, identity = it.identity, relayed = it.relayed) })
     private val removed = MutableStateFlow(saved.removed)
     private val front = MutableStateFlow(Front())
 
@@ -572,9 +574,9 @@ class Inbox(
         }
     }
 
-    /** Applies [event] of [host] to its cards, its snoozes and its presence. */
+    /** Applies [event] of [host] to its cards, its snoozes and its presence, and the peers' presence it carries to theirs. */
     fun heard(host: String, event: Event) {
-        change(host) { it.heard(event) }
+        update { all -> all.map { if (it.host == host) it.heard(event) else it }.relay(host, event.presence) }
     }
 
     /**
@@ -589,7 +591,7 @@ class Inbox(
         try {
             val registration = pushes?.registration() ?: return
             val identity = connection(host).server.register(registration)
-            change(host) { it.copy(identity = identity) }
+            update { it.identified(host, identity) }
         } catch (_: IOException) {
         }
     }
@@ -694,7 +696,7 @@ class Inbox(
     private fun machine(host: String) = state.value.find { it.host == host }
 
     private fun saved(machines: List<Machine>, removed: Set<String>) =
-        Saved(machines.map { SavedMachine(it.host, it.list, it.readAt, it.unsent, it.snoozes, it.presence, it.heardCardAt, it.identity) }, removed)
+        Saved(machines.map { SavedMachine(it.host, it.list, it.readAt, it.unsent, it.snoozes, it.presence, it.heardCardAt, it.identity, it.relayed) }, removed)
 
     private fun connection(host: String) = connections.getOrPut(host) { Connection(server(host)) }
 

@@ -52,4 +52,52 @@ class PresenceTest {
         assertEquals(m.presence, m.heard(card()).presence)
         assertEquals(m.presence, m.heard(card(entry(7, false, machine = "peer"))).presence)
     }
+
+    private fun peer(id: String, time: Long, present: Boolean = true, until: Long = 100, address: String = "$id.ts.net") =
+        PresenceEntry(present, if (present) until else null, lastInputAtMs = time - 1, observedAtMs = time, machine = id, address = address)
+
+    private val listed = listOf(Machine("cremini.ts.net"), Machine("enoki.ts.net", identity = Identity("enoki", "key")))
+
+    @Test
+    fun `a peer's report applies to the machine with its id when newer, and else changes nothing`() {
+        val ms = listed.relay("cremini.ts.net", listOf(peer("enoki", 5)))
+        assertEquals(Presence(true, 100, 5, input = 4), ms[1].presence)
+        assertEquals(ms, ms.relay("cremini.ts.net", listOf(peer("enoki", 3, present = false))))
+        assertEquals(Presence(false, 0, 6, input = 5), ms.relay("cremini.ts.net", listOf(peer("enoki", 6, present = false)))[1].presence)
+        assertEquals(emptyList<Relayed>(), ms.flatMap { it.relayed })
+    }
+
+    @Test
+    fun `a report of a peer the phone has no machine for is kept under its id, on the machine whose card carried it, newest wins`() {
+        val ms = listed.relay("cremini.ts.net", listOf(peer("shiitake", 5)))
+        assertEquals(listOf(Relayed("shiitake", "shiitake.ts.net", Presence(true, 100, 5, input = 4))), ms[0].relayed)
+        assertEquals(100L, quietUntil(ms, now = 50, awayAfter = 10))
+        assertEquals(ms, ms.relay("enoki.ts.net", listOf(peer("shiitake", 4))))
+        val moved = ms.relay("enoki.ts.net", listOf(peer("shiitake", 7, until = 200)))
+        assertEquals(emptyList<Relayed>(), moved[0].relayed)
+        assertEquals(listOf(Relayed("shiitake", "shiitake.ts.net", Presence(true, 200, 7, input = 6))), moved[1].relayed)
+    }
+
+    @Test
+    fun `once a machine learns a peer's id, what was kept under it merges into the machine, the newer kept`() {
+        val ms = listOf(Machine("cremini.ts.net"), Machine("shiitake.ts.net", presence = Presence(true, 100, 3))).relay("cremini.ts.net", listOf(peer("shiitake", 5, until = 300)))
+        val learned = ms.identified("shiitake.ts.net", Identity("shiitake", "key"))
+        assertEquals(Identity("shiitake", "key"), learned[1].identity)
+        assertEquals(Presence(true, 300, 5, input = 4), learned[1].presence)
+        assertEquals(emptyList<Relayed>(), learned.flatMap { it.relayed })
+
+        val older = listOf(Machine("cremini.ts.net"), Machine("shiitake.ts.net", presence = Presence(true, 100, 9))).relay("cremini.ts.net", listOf(peer("shiitake", 5)))
+            .identified("shiitake.ts.net", Identity("shiitake", "key"))
+        assertEquals(Presence(true, 100, 9), older[1].presence)
+        assertEquals(emptyList<Relayed>(), older.flatMap { it.relayed })
+    }
+
+    @Test
+    fun `a card with no report of a peer changes nothing, and an old present report quiets only until its lease`() {
+        val ms = listed.relay("cremini.ts.net", listOf(peer("enoki", 5, until = 100), peer("shiitake", 5, until = 80)))
+        assertEquals(ms, ms.relay("cremini.ts.net", emptyList()))
+        assertEquals(ms, ms.relay("cremini.ts.net", listOf(PresenceEntry(false, null, 1, null, 9))))
+        assertEquals(100L, quietUntil(ms, now = 90, awayAfter = 10))
+        assertNull(quietUntil(ms, now = 100, awayAfter = 10))
+    }
 }

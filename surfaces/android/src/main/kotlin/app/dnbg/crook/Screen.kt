@@ -562,6 +562,9 @@ private fun MachineRow(machine: Machine, phone: Boolean?, now: Long, awayAfter: 
                     MachineTitle(machine.host)
                     Muted(machineStatus(machine, now))
                     machine.presence?.quietUntil(now, awayAfter)?.let { Muted("You're at this machine · until ${timeText(it)}") }
+                    for (peer in machine.relayed) {
+                        peer.presence.quietUntil(now, awayAfter)?.let { Muted("You're at ${machineName(peer.address)} · until ${timeText(it)}") }
+                    }
                 }
                 if (failed != null) MachineButton(R.drawable.help, if (helping) "Hide help" else "Help") { helping = !helping }
                 MachineButton(R.drawable.edit, "Edit", onEdit)
