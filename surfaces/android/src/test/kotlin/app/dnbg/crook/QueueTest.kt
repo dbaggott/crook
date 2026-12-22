@@ -225,7 +225,7 @@ class QueueTest {
         val away = arranged(start, listOf(a, c), away = listOf(b))
         assertEquals(listOf("a", "~b", "c"), away.shape())
         assertEquals("an Undo puts it back in its place", listOf("a", "b", "c"), arranged(away, listOf(a, b, c)).shape())
-        assertEquals("the offer ended, and the act took it", listOf("a", "c"), arranged(away, listOf(a, c)).shape())
+        assertEquals("the offer ended, and the act took it", listOf("a", "c"), arranged(away, listOf(a, c), taken = setOf(b.key)).shape())
         assertEquals("its card left while the offer ran", listOf("a", "c"), arranged(away, listOf(a, c), away = emptyList()).shape())
     }
 

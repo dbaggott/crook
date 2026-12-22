@@ -75,8 +75,8 @@ class ScreenTest {
     /** Whether a snooze takes its card off, as the app's does, and a wake brings it back. */
     private var snoozing = false
 
-    /** What a pull to refresh does before it returns. */
-    private var refreshing: () -> Unit = {}
+    /** What a pull to refresh does, and the machines it returns once its reads have ended. */
+    private var refreshing: () -> List<Machine> = { machines }
 
     private val handlers = Handlers(
         press = { _, item, ask, action, input -> presses += listOf(item.id, ask?.key, action.id, input.text ?: input.answers.ifEmpty { null }) },
@@ -87,7 +87,7 @@ class ScreenTest {
             if (snoozing) machines = machines.map { it.snooze(item, millis) }
         },
         dismiss = { _, unsent -> machines = machines.map { it.copy(unsent = it.unsent - unsent) } },
-        refresh = { refreshing(); machines },
+        refresh = { refreshing() },
         retry = { retries += it },
         wake = { _, id ->
             wakes += id
@@ -976,12 +976,29 @@ class ScreenTest {
     fun `a card a pull finds gone leaves no space`() {
         val (_, _, third) = showOneLeft()
         assertEquals(1, spaces())
-        refreshing = { machines = machines.map { it.copy(list = it.list!!.copy(items = listOf(third))) } }
+        refreshing = {
+            machines = machines.map { it.copy(list = it.list!!.copy(items = listOf(third))) }
+            machines
+        }
         screen.onNode(hasScrollAction()).performTouchInput { swipeDown() }
         screen.waitForIdle()
         screen.onNodeWithContentDescription("Dismiss 1").assertDoesNotExist()
         assertEquals(0, spaces())
         screen.onNodeWithContentDescription("Dismiss 3").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a card a pull finds gone leaves no space when the read reaches the screen after the pull ended`() {
+        val (_, second) = showTwo()
+        val read = machines.map { it.copy(list = it.list!!.copy(items = listOf(second)), reads = it.reads + 1) }
+        refreshing = { read }
+        screen.onNode(hasScrollAction()).performTouchInput { swipeDown() }
+        screen.waitForIdle()
+        screen.onNodeWithContentDescription("Dismiss 1").assertIsDisplayed()
+        machines = read
+        screen.waitForIdle()
+        screen.onNodeWithContentDescription("Dismiss 1").assertDoesNotExist()
+        assertEquals(0, spaces())
     }
 
     @Test
@@ -1014,6 +1031,20 @@ class ScreenTest {
         screen.waitForIdle()
         assertEquals(1, spaces())
         front = front.copy(connecting = false)
+        screen.waitForIdle()
+        assertEquals(0, spaces())
+    }
+
+    @Test
+    fun `coming back to the app closes the spaces only once each machine has been read since`() {
+        showOneLeft()
+        assertEquals(1, spaces())
+        front = Front(1_000, connecting = true)
+        screen.waitForIdle()
+        front = front.copy(connecting = false)
+        screen.waitForIdle()
+        assertEquals("read before the app came back", 1, spaces())
+        machines = machines.map { it.copy(readAt = 1_000) }
         screen.waitForIdle()
         assertEquals(0, spaces())
     }
