@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dbaggott/crook/protocol/peer-presence-request.schema.json",
+  "title": "crook peer presence request",
+  "description": "The body of POST /v2/peer/presence on `crook serve`: a peer's presence report, which it sends each time it reports whether someone is at it, as `presence` events say it. The server takes it only from a machine among its peers, signed with that machine's key, and keeps it only when it is newer, by `observedAtMs`, than the report it holds from that machine. It is answered with an act result: ok when kept and also when not newer, refused with 403 when the machine is not a peer or the signature fails.",
+  "type": "object",
+  "required": [
+    "from",
+    "report",
+    "signature"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "from": {
+      "description": "The sending machine's id.",
+      "type": "string",
+      "minLength": 1
+    },
+    "report": {
+      "description": "The sending machine's report, as an entry of a card event's `presence` without `machine` and `address`. The signature covers its JSON exactly as sent.",
+      "allOf": [{ "$ref": "event.schema.json#/$defs/presenceEntry" }],
+      "properties": { "machine": false, "address": false }
+    },
+    "signature": {
+      "description": "The sending machine's signature, with its key, over these lines joined by `\\n`: `crook peer presence`, `from`, and then the JSON of `report` exactly as sent, in base64.",
+      "type": "string",
+      "contentEncoding": "base64",
+      "minLength": 1
+    }
+  }
+}

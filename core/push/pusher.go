@@ -1,6 +1,7 @@
 package push
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -10,7 +11,6 @@ import (
 	"time"
 
 	"github.com/dbaggott/crook/core/inbox"
-	"github.com/dbaggott/crook/core/presence"
 )
 
 // Sender hands a message to Firebase.
@@ -32,9 +32,10 @@ type Pusher struct {
 	// sender is nil on a machine with no usable key, which sends nothing.
 	sender  Sender
 	machine string
-	// presence is nil on a machine that can't tell whether someone is at it.
-	presence presence.Reader
-	log      *slog.Logger
+	// held returns the latest presence report held from each peer, and is nil
+	// on a machine that holds none.
+	held func() []inbox.PresenceEntry
+	log  *slog.Logger
 	// firstPause and maxPause are those of the package, but in tests.
 	firstPause, maxPause time.Duration
 
@@ -62,13 +63,13 @@ type delivery struct {
 	n      int
 }
 
-// NewPusher returns the pusher of the machine with this tailnet name, which
-// reads with read whether someone is at it, unless read is nil. With a nil
-// sender it keeps the phones that register, sends them nothing, and reads
+// NewPusher returns the pusher of the machine with this tailnet name, whose
+// cards carry the peers' presence reports that held returns, unless held is
+// nil. With a nil sender it keeps the phones that register and sends them
 // nothing.
-func NewPusher(phones *Phones, sender Sender, machine string, read presence.Reader, log *slog.Logger) *Pusher {
+func NewPusher(phones *Phones, sender Sender, machine string, held func() []inbox.PresenceEntry, log *slog.Logger) *Pusher {
 	return &Pusher{
-		phones: phones, sender: sender, machine: machine, presence: read, log: log,
+		phones: phones, sender: sender, machine: machine, held: held, log: log,
 		firstPause: firstPause, maxPause: maxPause,
 		wake:   make(chan struct{}, 1),
 		latest: map[string]int{},
@@ -131,11 +132,11 @@ func (p *Pusher) Listed(items []inbox.Item, unread []string, time int64) {
 	p.queueLocked(events)
 }
 
-// present publishes r, and keeps it for the card events sent from now on.
-func (p *Pusher) present(r presence.Report) {
-	own := inbox.PresenceEntry{Present: r.Present, LastInputAtMs: r.Input.UnixMilli(), Locked: r.Locked, ObservedAtMs: r.At.UnixMilli()}
-	if r.Present {
-		own.PresentUntilMs = r.Until.UnixMilli()
+// Present publishes own, the machine's latest presence report, and keeps it
+// for the card events sent from now on.
+func (p *Pusher) Present(own inbox.PresenceEntry) {
+	if p.sender == nil {
+		return
 	}
 	e := inbox.Event{
 		ProtocolVersion: inbox.ProtocolVersion, Machine: p.machine, ObservedAtMs: own.ObservedAtMs, Kind: inbox.EventPresence,
@@ -195,18 +196,14 @@ func sameFacts(a, b inbox.Item) bool {
 	return true
 }
 
-// Run sends what Listed queues, each send on its own so that one that fails
-// or hangs holds up no other, and whether someone is at the machine, until ctx
-// ends.
+// Run sends what Listed and Present queue, each send on its own so that one
+// that fails or hangs holds up no other, until ctx ends.
 func (p *Pusher) Run(ctx context.Context) {
 	if p.sender == nil {
 		return
 	}
 	var wg sync.WaitGroup
 	defer wg.Wait()
-	if p.presence != nil {
-		wg.Go(func() { presence.Watch(ctx, p.presence, p.present, p.log) })
-	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -270,17 +267,23 @@ func (p *Pusher) deliver(ctx context.Context, d delivery) {
 }
 
 // sealed returns e sealed by s as it is sent now: a card with the machine's
-// latest presence report, read at each try so that a send that is retried
-// never carries a report older than one sent since, cut to fit.
+// latest presence report and then each peer's, the newest first, read at each
+// try so that a send that is retried never carries a report older than one
+// sent since, cut to fit.
 func (p *Pusher) sealed(s sealer, e inbox.Event) (string, error) {
 	if e.Card != nil {
+		var reports []inbox.PresenceEntry
 		p.mu.Lock()
-		own := p.own
-		p.mu.Unlock()
-		if own != nil {
-			e.Presence = []inbox.PresenceEntry{*own}
+		if p.own != nil {
+			reports = append(reports, *p.own)
 		}
-		e = s.withCard(e, *e.Card)
+		p.mu.Unlock()
+		if p.held != nil {
+			peers := p.held()
+			slices.SortFunc(peers, func(a, b inbox.PresenceEntry) int { return cmp.Compare(b.ObservedAtMs, a.ObservedAtMs) })
+			reports = append(reports, peers...)
+		}
+		e = s.withCard(e, *e.Card, reports)
 	}
 	return s.data(e)
 }

@@ -157,7 +157,11 @@ data class Event(
     }
 }
 
-/** A presence report that rides on a card: what a [Event.PRESENCE] says, as of [observedAtMs], of the peer [machine], or of the card's own server when that is null. */
+/**
+ * A presence report that rides on a card: what a [Event.PRESENCE] says, as of
+ * [observedAtMs], of the peer [machine], which the card's server reaches at
+ * [address], or of the card's own server when that is null.
+ */
 @Serializable
 data class PresenceEntry(
     val present: Boolean,
@@ -166,7 +170,10 @@ data class PresenceEntry(
     val locked: Boolean? = null,
     val observedAtMs: Long,
     val machine: String? = null,
-)
+    val address: String? = null,
+) {
+    val presence: Presence get() = Presence(present, presentUntilMs ?: 0, observedAtMs, lastInputAtMs, locked == true)
+}
 
 @Serializable
 data class RegisterRequest(

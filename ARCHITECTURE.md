@@ -23,10 +23,12 @@ shows the cards of every machine its Herdr has added. The phone runs the
 Android app, which shows the cards of every machine whose server it was given.
 Neither surface needs the other, and the mod does not need the server, so a
 laptop needs a server for its own agents to show on the phone, and to tell the
-phone whether someone is at it, which keeps the phone quiet while they are. That
-report also rides on each of its card events, so the phone decides a card's
-sound from the report the card carries, even when it has held the standalone
-reports back.
+phone whether someone is at it, which keeps the phone quiet while they are.
+Each server also sends that report, signed, to each of its peers, and keeps
+the latest each peer sent it. Every card event carries the server's own report
+and the latest it holds from each peer, so the phone decides a card's sound
+from the reports the card carries, whichever machine the operator is at, even
+when it has held the standalone reports back.
 
 ```mermaid
 sequenceDiagram
@@ -108,16 +110,17 @@ how it is doing, and the operator can uncover the cards at once.
 | Core → Herdr | `hc` reads of terminals, labels and screens; keys, text and labels written; a terminal closed | `ls` and a recompute fail; `act` fails and sends nothing more |
 | Core → GitHub | `gh` reads of a pull request's facts, its merge state and its repo's merge settings; the merge | A fact says what could not be read; Merge's result says why nothing merged |
 | Server → app | The item list and a press's result, over Tailscale | The app keeps the last list, less the cards an event says are gone, its buttons off, marks its cards as from a machine it can't reach, and on the Machines tab says where the read most likely broke, and why; on coming to the front, it covers the inbox while the machines in play are unsettled |
-| Server → Google → app | Sealed events, each card event carrying the server's latest report of whether someone is at it, and the phone's registration with each server | No key on the machine: no events. An idle phone holds back `presence` events, which go at normal priority, but not card events, which go at high, so a card's sound is decided from the report it carries. Google keeps an event until the phone can take it, and if it discards some, the app says that cards may have been missed, keeps the cards a lost event would have taken away until the next read, and does not wait for a lost card's machine on coming to the front |
+| Server → server | Each presence report a server makes, signed with its key, to each of its peers, over Tailscale (`protocol/peer-presence-request.schema.json`) | A peer that is unreachable, or answers with a server error, is tried again with growing pauses until it takes the report or a newer one replaces it. One that refuses it, not knowing the sender or its signature, or runs a crook without the request, is not tried again until the next report, and is logged once. Either way the receiver keeps the last report it took, and the phone ends that report's quiet as it would its own: a failure ends in the card sounding within the 30-minute lease |
+| Server → Google → app | Sealed events, each card event carrying the server's latest report of whether someone is at it, and the latest it holds from each peer, and the phone's registration with each server | No key on the machine: no events, though it still shares its presence with its peers. An idle phone holds back `presence` events, which go at normal priority, but not card events, which go at high, so a card's sound is decided from the reports it carries. A card that does not fit with every peer's report goes without the oldest, rather than not at all. Google keeps an event until the phone can take it, and if it discards some, the app says that cards may have been missed, keeps the cards a lost event would have taken away until the next read, and does not wait for a lost card's machine on coming to the front |
 | Mod → core | `ls` and `act` run on each machine | The mod says which machine failed, above its cards |
 
 | Part | What it stores |
 | --- | --- |
 | Herdr's labels | `crook`, the agent's, and `crook.hidden`, the dismissed card's id |
-| Server | Its identity, an id and a signing key pair, in a file of its own, made at its first start. Its peers, each with its id, public key, address and when it was added, in a file of their own, and its open invite, the SHA-256 of its secret, the address it gave, when it expires, and the machine it is bound to once one introduced itself, in another. The registered phones, in a file of their own. Each file is readable by its user only. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, the refused labels it last logged, and what its last read said of the Mac, all of it a copy it can lose |
+| Server | Its identity, an id and a signing key pair, in a file of its own, made at its first start. Its peers, each with its id, public key, address and when it was added, in a file of their own, and its open invite, the SHA-256 of its secret, the address it gave, when it expires, and the machine it is bound to once one introduced itself, in another. The registered phones, in a file of their own. Each file is readable by its user only. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, the refused labels it last logged, what its last read said of the Mac, and the latest presence report each peer sent it, all of it a copy it can lose |
 | Herdr mod | Its snoozes, in a value Herdr keeps for it |
 | `crook notify`, on Linux | `$XDG_RUNTIME_DIR/crook/notify/`: a file for each banner posted and not yet closed, an expired one included, named for its group (escaped), holding the notification's id and the pid and bus name of the `crook` process that waits on it, the one process the notification service lets close it. Cleared at logout, with the notifications |
-| Android app | Its machines, their last lists, its snoozes, each with its card, what the operator did not get through, each machine's last presence, the time of each machine's newest card event newer than its list, each machine's identity as its registration answered, and the machines removed that have yet to drop the phone, in its saved file; its settings (theme, how each category of card notifies and with which sound, each machine's own of those, what a swipe each way does, how long a swiped or notification snooze lasts, and whether to keep quiet while someone is at a Mac, and after how long without input they count as away), in a file of their own; its key pair and id; each notification keeps its own card, the time of its event, and whether it was posted quietly |
+| Android app | Its machines, their last lists, its snoozes, each with its card, what the operator did not get through, each machine's last presence, the latest presence a machine's card carried of a peer the app has no machine with that id for, with that peer's address, the time of each machine's newest card event newer than its list, each machine's identity as its registration answered, and the machines removed that have yet to drop the phone, in its saved file; its settings (theme, how each category of card notifies and with which sound, each machine's own of those, what a swipe each way does, how long a swiped or notification snooze lasts, and whether to keep quiet while someone is at a Mac, and after how long without input they count as away), in a file of their own; its key pair and id; each notification keeps its own card, the time of its event, and whether it was posted quietly |
 
 **What the agents are given**, by crook's own writer, in each harness whose
 hooks, or plugin, `crook setup` installed: at a session's start, the instruction to end
@@ -179,7 +182,12 @@ that writes the contract gets the same cards.
   cards. It owns who may ask, when the list it holds is recomputed, which
   cards have a press that list does not reflect yet, and what to publish to the
   phones and when. On a Mac, it also owns reading whether someone is at it,
-  from `ioreg`'s idle time and screen lock, and publishing that. It owns its
+  from `ioreg`'s idle time and screen lock, and publishing that, to the phones
+  when it has a Firebase key and to its peers either way. It keeps the latest
+  report each peer sent it, taken only with that peer's signature and only
+  when newer, and puts every report it holds on each card it publishes. It
+  never expires a peer's report, nor passes one on to another peer: the phone
+  decides which reports still count. It owns its
   identity (`core/identity/`), made at its first start and never replaced: it
   refuses to start on an identity file it can't use, and says how to fix it.
   It answers each phone's registration with it. It owns its peers
@@ -509,8 +517,10 @@ crook serve
   header, with any value. A web page in the operator's browser carries their
   login too, but cannot add the header without a permission the server never
   gives. A program on the agents' own machine can reach the localhost port and
-  forge all three, so every local user and process is trusted. Two requests
-  are the exception: `POST /v2/peer/introduce` and `POST /v2/peer/confirm`
+  forge all three, so every local user and process is trusted. Three requests
+  are the exception. `POST /v2/peer/presence` comes from a peer's server,
+  which has neither the login nor this machine's name: it is taken only when
+  signed by that peer's key, as this machine keeps it. And `POST /v2/peer/introduce` and `POST /v2/peer/confirm`
   come from another machine's `crook peer add`, which has neither the login
   nor this machine's name. The secret of this machine's open invite
   authorizes them, within its 10 minutes, and once the introduce has bound
@@ -526,7 +536,8 @@ request it refuses or fails included, and takes a press as
 `protocol/peer-introduce-request.schema.json`, answered as
 `protocol/peer-introduce-result.schema.json`, and its confirm
 `protocol/peer-confirm-request.schema.json`, with the invite and the
-handshake of `protocol/peer-invite.md`.
+handshake of `protocol/peer-invite.md`. A peer's presence report is
+`protocol/peer-presence-request.schema.json`.
 
 ## The merge
 

@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strconv"
 	"time"
+
+	"github.com/dbaggott/crook/core/inbox"
 )
 
 const (
@@ -49,6 +51,15 @@ type Report struct {
 	Input time.Time
 	// Locked is whether an away report is sent because the screen is locked.
 	Locked bool
+}
+
+// Entry is r as a card and a peer carry it.
+func (r Report) Entry() inbox.PresenceEntry {
+	e := inbox.PresenceEntry{Present: r.Present, LastInputAtMs: r.Input.UnixMilli(), Locked: r.Locked, ObservedAtMs: r.At.UnixMilli()}
+	if r.Present {
+		e.PresentUntilMs = r.Until.UnixMilli()
+	}
+	return e
 }
 
 // Watch reads the machine's input with read every ReadEvery until ctx ends,

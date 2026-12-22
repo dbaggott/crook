@@ -22,6 +22,7 @@ import (
 	"github.com/dbaggott/crook/core/config"
 	"github.com/dbaggott/crook/core/github"
 	"github.com/dbaggott/crook/core/inbox"
+	"github.com/dbaggott/crook/core/peer"
 	"github.com/dbaggott/crook/core/push"
 	"github.com/dbaggott/crook/core/serve"
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -531,7 +532,7 @@ func TestServeAnswersWhatTheCommandsPrint(t *testing.T) {
 	hc := &stubHC{label: prLabel}
 	in := newInbox(hc, &stubGH{})
 	log := slog.New(slog.DiscardHandler)
-	srv, err := serve.New(in, quiet{}, config.Server{Login: "me@example.com", Host: "mac.example.ts.net"}, nil, nil, push.NewPusher(&push.Phones{}, nil, "mac.example.ts.net", nil, log), version, time.Now, log)
+	srv, err := serve.New(in, quiet{}, config.Server{Login: "me@example.com", Host: "mac.example.ts.net"}, nil, nil, push.NewPusher(&push.Phones{}, nil, "mac.example.ts.net", nil, log), nil, peer.NewRelay(nil, "", nil, nil, 0, log), version, time.Now, log)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -484,8 +484,11 @@ class NotificationsTest {
      * Runs [body] with the app closed on [hosts], its inbox on the test's
      * clock, and the quiet that the machines' presence makes.
      */
-    private fun presenceOn(vararg hosts: String, body: suspend CoroutineScope.(Inbox) -> Unit) = runBlocking {
-        Store(inboxFile).save(Saved(hosts.map { SavedMachine(it) }))
+    private fun presenceOn(vararg hosts: String, body: suspend CoroutineScope.(Inbox) -> Unit) = presenceAmong(hosts.map { SavedMachine(it) }, body)
+
+    /** Runs [body] as [presenceOn] does, on [machines] as saved. */
+    private fun presenceAmong(machines: List<SavedMachine>, body: suspend CoroutineScope.(Inbox) -> Unit) = runBlocking {
+        Store(inboxFile).save(Saved(machines))
         val running = Job(coroutineContext[Job])
         val inbox = Inbox(Store(inboxFile), CoroutineScope(coroutineContext + running), now = { clock }, pushes = pushes) { FakeServer(Outcome.Done(null)) }
         quietUntil = { inbox.quietUntil(settings.awayAfter) }
@@ -503,6 +506,39 @@ class NotificationsTest {
     private fun carrying(card: Item, present: Boolean, locked: Boolean? = null): Event {
         val report = PresenceEntry(present, if (present) clock + 30 * MINUTE else null, clock, locked, observedAtMs = ++time)
         return Event(PROTOCOL_VERSION, HOST, ++time, Event.CARD, card, presence = listOf(report))
+    }
+
+    /** A card event of [card] carrying a peer's report: [id]'s, at [address], present for 30 minutes. */
+    private fun carryingPeer(card: Item, id: String, address: String): Event {
+        val report = PresenceEntry(true, clock + 30 * MINUTE, clock, observedAtMs = ++time, machine = id, address = address)
+        return Event(PROTOCOL_VERSION, HOST, ++time, Event.CARD, card, presence = listOf(report))
+    }
+
+    @Test
+    fun `a card carrying a peer's present report posts quietly while the phone last held that machine away`() {
+        val away = Presence(false, 0, time = 1, input = clock - 20 * MINUTE)
+        presenceAmong(listOf(SavedMachine(HOST), SavedMachine("other.ts.net", presence = away, identity = Identity("other", "key")))) { inbox ->
+            take(inbox, carryingPeer(card("w1"), "other", "other.ts.net"))
+            assertTrue(shown().quiet)
+            assertFalse(sounds(showing().getValue("t1")))
+            assertTrue(inbox.machines.value.single { it.host == "other.ts.net" }.presence!!.present)
+        }
+    }
+
+    @Test
+    fun `a peer's present report under an id the phone has no machine for quiets the phone, also in a new process, until it ends`() {
+        presenceOn(HOST) { inbox ->
+            take(inbox, carryingPeer(card("w1"), "shiitake", "shiitake.ts.net"))
+            assertTrue(shown().quiet)
+            assertFalse(sounds(showing().getValue("t1")))
+            withTimeout(5.seconds) { while (Store(inboxFile).load().machines.all { it.relayed.isEmpty() }) delay(10) }
+        }
+        // As QuietWorker finds it, with the app started for it alone.
+        presenceAmong(Store(inboxFile).load().machines) { inbox ->
+            assertEquals(clock + 30 * MINUTE, inbox.quietUntil(settings.awayAfter))
+            clock += 30 * MINUTE
+            assertNull(inbox.quietUntil(settings.awayAfter))
+        }
     }
 
     @Test

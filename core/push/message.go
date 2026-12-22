@@ -64,9 +64,23 @@ func plain(e inbox.Event) ([]byte, error) {
 	return b.Bytes(), err
 }
 
-// withCard returns e with it as its card. Its asks are cut as far as it takes
-// to fit, and it goes without its buttons when they alone do not.
-func (s sealer) withCard(e inbox.Event, it inbox.Item) inbox.Event {
+// withCard returns e with it as its card and reports as its presence. The
+// card's asks are cut as far as it takes to fit, and it goes without its
+// buttons when they alone do not. When the card cut to its least still does
+// not fit, the reports go from the last: a card is never refused for its
+// presence.
+func (s sealer) withCard(e inbox.Event, it inbox.Item, reports []inbox.PresenceEntry) inbox.Event {
+	for n := len(reports); ; n-- {
+		e.Presence = reports[:n]
+		if e = s.cutCard(e, it); n == 0 || s.fits(e) {
+			return e
+		}
+	}
+}
+
+// cutCard returns e with it as its card, its asks cut as far as it takes to
+// fit, and without its buttons when they alone do not.
+func (s sealer) cutCard(e inbox.Event, it inbox.Item) inbox.Event {
 	for _, buttons := range []bool{true, false} {
 		less := sort.Search(maxText, func(less int) bool {
 			e.Card = eventCard(it, buttons, maxText-less)

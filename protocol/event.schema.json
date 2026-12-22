@@ -57,7 +57,7 @@
       "const": true
     },
     "presence": {
-      "description": "For `card`: the latest presence reports the server holds, each as a `presence` event would say it. A surface applies each before it decides whether the card sounds, by the rule it applies to `presence` events, so that a card from a machine the operator is at is quiet even when the standalone `presence` events, which go at normal priority, are held by an idle phone. A card with no report for a machine changes nothing the surface holds for it.",
+      "description": "For `card`: the latest presence reports the server holds, its own and the latest from each of its peers whatever its age, each as a `presence` event would say it. A surface applies each before it decides whether the card sounds, by the rule it applies to `presence` events, so that a card from a machine the operator is at is quiet even when the standalone `presence` events, which go at normal priority, are held by an idle phone. A card with no report for a machine changes nothing the surface holds for it.",
       "type": "array",
       "items": { "$ref": "#/$defs/presenceEntry" }
     }
@@ -73,8 +73,10 @@
         "lastInputAtMs": { "description": "As `lastInputAtMs` of a `presence` event.", "type": "integer", "minimum": 1 },
         "locked": { "description": "As `locked` of a `presence` event.", "const": true },
         "observedAtMs": { "description": "When the machine's input was read, in Unix milliseconds, which orders the machine's reports.", "type": "integer", "minimum": 1 },
-        "machine": { "description": "The crook id of the peer the report is of. Left out for the card's own server.", "type": "string", "minLength": 1 }
+        "machine": { "description": "The crook id of the peer the report is of. Left out for the card's own server.", "type": "string", "minLength": 1 },
+        "address": { "description": "Where the card's server reaches the peer the report is of, as the two were introduced, by which a surface can name a peer it has no machine for. Only with `machine`.", "type": "string", "minLength": 1 }
       },
+      "dependentRequired": { "machine": ["address"], "address": ["machine"] },
       "if": { "properties": { "present": { "const": true } } },
       "then": { "required": ["presentUntilMs"], "properties": { "locked": false } },
       "else": { "properties": { "presentUntilMs": false } }

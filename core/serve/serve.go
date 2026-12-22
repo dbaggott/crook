@@ -23,6 +23,7 @@ import (
 	"github.com/dbaggott/crook/core/identity"
 	"github.com/dbaggott/crook/core/inbox"
 	"github.com/dbaggott/crook/core/peer"
+	"github.com/dbaggott/crook/core/presence"
 	"github.com/dbaggott/crook/core/push"
 )
 
@@ -76,6 +77,11 @@ type Server struct {
 	log     *slog.Logger
 	// pusher publishes each change of the cards to the registered phones.
 	pusher *push.Pusher
+	// presence reads whether someone is at the machine, and is nil on a
+	// machine that can't tell.
+	presence presence.Reader
+	// relay shares this machine's presence with its peers, and keeps theirs.
+	relay *peer.Relay
 
 	// wake holds at most one pending recompute, and read at most one pending
 	// reading of the subjects in due.
@@ -111,13 +117,15 @@ type press struct {
 // New returns the server for in, which follows events and answers only the
 // requests access allows, as crook version on the machine id names, which
 // keeps its peers in peers. It refuses an access with a part missing. Run runs
-// pusher too.
-func New(in *inbox.Inbox, events herdr.Streamer, access config.Server, id *identity.Identity, peers *peer.Store, pusher *push.Pusher, version string, now func() time.Time, log *slog.Logger) (*Server, error) {
+// pusher and relay too, and has each report that read gives of whether
+// someone is at the machine published to the phones and shared with the
+// peers, unless read is nil.
+func New(in *inbox.Inbox, events herdr.Streamer, access config.Server, id *identity.Identity, peers *peer.Store, pusher *push.Pusher, read presence.Reader, relay *peer.Relay, version string, now func() time.Time, log *slog.Logger) (*Server, error) {
 	if access.Login == "" || access.Host == "" {
 		return nil, errors.New("no operator's Tailscale login and machine name are recorded; run crook setup --phone")
 	}
 	return &Server{
-		inbox: in, events: events, access: access, identity: id, peers: peers, pusher: pusher, version: version, now: now, log: log,
+		inbox: in, events: events, access: access, identity: id, peers: peers, pusher: pusher, presence: read, relay: relay, version: version, now: now, log: log,
 		wake:     make(chan struct{}, 1),
 		read:     make(chan struct{}, 1),
 		readings: map[inbox.SubjectRef]inbox.Reading{},
@@ -147,6 +155,10 @@ func (s *Server) Run(ctx context.Context, l net.Listener) error {
 	wg.Go(func() { s.keepFacts(work) })
 	wg.Go(func() { s.follow(work) })
 	wg.Go(func() { s.pusher.Run(work) })
+	wg.Go(func() { s.relay.Run(work) })
+	if s.presence != nil {
+		wg.Go(func() { presence.Watch(work, s.presence, s.present, s.log) })
+	}
 
 	srv := &http.Server{Handler: s, ReadTimeout: readTimeout, ErrorLog: slog.NewLogLogger(s.log.Handler(), slog.LevelInfo)}
 	served := make(chan error, 1)
@@ -178,6 +190,13 @@ func (s *Server) keepList(ctx context.Context) {
 		case <-retry:
 		}
 	}
+}
+
+// present has the phones told r, and the peers sent it.
+func (s *Server) present(r presence.Report) {
+	e := r.Entry()
+	s.pusher.Present(e)
+	s.relay.Share(e)
 }
 
 // changed asks for a recompute.
@@ -409,12 +428,14 @@ func (s *Server) publish(time int64) {
 	}
 }
 
-// ServeHTTP answers a request from the operator's own app, and the steps of
-// another machine's introduction, and refuses any other.
+// ServeHTTP answers a request from the operator's own app, the steps of
+// another machine's introduction, and a peer's presence report, and refuses
+// any other.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Server", ServerName(s.version))
 	// Another machine has neither the operator's login nor this machine's
-	// name: the invite's secret, and the confirm's signature, authorize it.
+	// name: the invite's secret, and the confirm's and the report's
+	// signatures, authorize it.
 	if r.Method == http.MethodPost {
 		switch r.URL.Path {
 		case peer.IntroducePath:
@@ -422,6 +443,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		case peer.ConfirmPath:
 			s.confirm(w, r)
+			return
+		case peer.PresencePath:
+			s.peerPresence(w, r)
 			return
 		}
 	}
@@ -619,6 +643,29 @@ func (s *Server) confirm(w http.ResponseWriter, r *http.Request) {
 	}
 	s.log.Info("kept a peer", "peer", req.ID)
 	answer(w, http.StatusOK, ok())
+}
+
+// peerPresence keeps a peer's presence report, when it is signed with that
+// peer's key and newer than the one held from it. One that is not newer is
+// answered ok too.
+func (s *Server) peerPresence(w http.ResponseWriter, r *http.Request) {
+	var req inbox.PeerPresenceRequest
+	if err := readBody(w, r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	switch err := s.relay.Receive(req); {
+	case err == nil:
+		answer(w, http.StatusOK, ok())
+	case errors.Is(err, peer.ErrUnknownPeer), errors.Is(err, peer.ErrBadSignature):
+		s.log.Info("refused a peer's presence", "peer", req.From, "error", err)
+		fail(w, http.StatusForbidden, err)
+	case errors.Is(err, peer.ErrInvalid):
+		fail(w, http.StatusBadRequest, err)
+	default:
+		s.log.Warn("could not read this machine's peers", "error", err)
+		fail(w, http.StatusInternalServerError, err)
+	}
 }
 
 // handshakeFailed answers a step of the handshake that err refused or failed,
