@@ -449,7 +449,8 @@ snoozes in a value Herdr keeps for it, and the app in its saved file.
 
 ```bash
 crook ls [--json]
-crook act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]...
+crook act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]... [--tell-later]
+crook tell <item-id> <text>
 crook serve
 ```
 
@@ -467,7 +468,8 @@ crook serve
   the action is gone. A
   picker option's id carries its picker's digest, so a press on a picker the
   agent has since replaced is stale. `act` reads no facts, so only a Merge
-  press waits on GitHub, in the merge.
+  press waits on GitHub, in the merge. The mod gives a press as long as the
+  server does.
 - **Reply sends one message for all the answers given.** With one ask on the
   card, it is the text as typed. With several, it starts with a line saying
   these are the operator's answers, then gives, for each answer, the whole text
@@ -678,12 +680,24 @@ by which method: the ask's `head` and `method`. The core decides the rest.
   PR's URL, which say "merged" only when GitHub does: also for a PR already
   merged, whose merge the agent may not know of. It goes to the agent that
   asked, by its pid, whatever its card is by then, since a merge can outlast
-  the card; when that agent has gone, there is no one to tell. The result is
-  `ok` only once the agent is told: a send that fails is an error that says the
+  the card; when that agent has gone, there is no one to tell. But for
+  `--tell-later`, below, the result is `ok` only once the agent is told: a send that fails is an error that says the
   PR merged and the agent was not told, and pressing Merge again tells it,
   except for a PR in a merge queue, which GitHub refuses to merge twice, where
   Reply does. A merge that did not go through, or is unknown, tells the agent
-  nothing. crook does not notice a merge made elsewhere, or the later landing
+  nothing.
+- **The mod shows what came of a merge before the agent is told**, since `hc
+  send` waits for a draft in the agent's terminal, which can take a minute or
+  more. It presses with `--tell-later`, which an action that takes it says as
+  `tellLater`: `act` then returns once the merge is made, with what the agent
+  has yet to be told as `untold`, and `crook tell` sends that by the same rule.
+  The mod says what came of the merge at once and keeps the card off while
+  `tell` runs. Only when `tell` fails does the operator hear of it: the card
+  comes back, saying that the PR merged and the agent was not told. If the mod
+  stops in between, the card comes back too, and Merge again tells the agent.
+  The app presses without it: the server tells the agent whether or not the
+  phone is still there.
+- crook does not notice a merge made elsewhere, or the later landing
   of one GitHub only accepted.
 
 ## Harnesses

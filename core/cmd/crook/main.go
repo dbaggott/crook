@@ -55,8 +55,10 @@ Low-level commands, used by crook itself and by scripts:
   ls [--json]
       prints the cards
   act <item-id> <action-id> [--ask <key>] [--text <text>]
-      [--answer <key>=<text>]... [--choose <key>=<option>]...
+      [--answer <key>=<text>]... [--choose <key>=<option>]... [--tell-later]
       presses a card's button, both named as in ls --json
+  tell <item-id> <text>
+      tells a card's agent what act --tell-later left untold
   serve
       serves the cards to your phone; setup runs it as a service
   hook <harness> <pid>
@@ -121,6 +123,12 @@ func run(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.
 		return ls(ctx, in, args[1:], stdout, stderr)
 	case "act":
 		return act(ctx, in, args[1:], stdout, stderr)
+	case "tell":
+		if len(args) != 3 {
+			fmt.Fprint(stderr, usage)
+			return 2
+		}
+		return writeResult(stdout, stderr, in.Tell(ctx, args[1], args[2]))
 	case "serve":
 		return serveCards(ctx, in, args[1:], stderr)
 	case "setup":
@@ -196,6 +204,7 @@ func act(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.
 	fs.SetOutput(stderr)
 	ask := fs.String("ask", "", "the key of the ask whose button it is, for a button of one ask")
 	text := fs.String("text", "", "the text to send, for a button that takes text, such as a picker's typed option")
+	tellLater := fs.Bool("tell-later", false, "leave telling the agent of a merge to crook tell, with the result's untold")
 	var answers []inbox.Answer
 	// An --answer and each --choose for one ask are one answer.
 	each := func(add func(a *inbox.Answer, value string) error) func(string) error {
@@ -241,7 +250,11 @@ func act(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.
 		fmt.Fprint(stderr, usage)
 		return 2
 	}
-	res := in.Act(ctx, inbox.Press{ItemID: pos[0], ActionID: pos[1], Ask: *ask, Text: *text, Answers: answers})
+	return writeResult(stdout, stderr, in.Act(ctx, inbox.Press{ItemID: pos[0], ActionID: pos[1], Ask: *ask, Text: *text, Answers: answers, TellLater: *tellLater}))
+}
+
+// writeResult prints res and returns the exit code it calls for.
+func writeResult(stdout, stderr io.Writer, res inbox.ActResult) int {
 	if code := writeJSON(stdout, stderr, res); code != 0 {
 		return code
 	}

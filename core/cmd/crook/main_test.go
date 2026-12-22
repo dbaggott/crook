@@ -522,6 +522,31 @@ func TestActMerge(t *testing.T) {
 	}
 }
 
+// act --tell-later merges and tells no one, and tell sends what it left untold.
+func TestActTellLater(t *testing.T) {
+	sends := func(hc *stubHC) (sent []string) {
+		for _, call := range hc.calls {
+			if call[0] == "send" {
+				sent = append(sent, call[len(call)-1])
+			}
+		}
+		return sent
+	}
+	hc := &stubHC{label: mergeLabel}
+	const id, untold = "t1:4242:w4:turn", "I merged https://github.com/o/r/pull/5."
+	code, out, errOut := runWith(t, hc, mergeGH(mergeHead), "act", id, "merge", "--ask", "m", "--tell-later")
+	var res inbox.ActResult
+	if err := json.Unmarshal([]byte(out), &res); err != nil || code != 0 || res.Untold != untold || len(sends(hc)) != 0 {
+		t.Fatalf("exit %d, out %s, stderr %s, sent %q", code, out, errOut, sends(hc))
+	}
+	if code, out, errOut := runWith(t, hc, mergeGH(mergeHead), "tell", id, untold); code != 0 || !slices.Equal(sends(hc), []string{untold}) {
+		t.Errorf("exit %d, out %s, stderr %s, sent %q", code, out, errOut, sends(hc))
+	}
+	if code, _, _ := runWith(t, hc, mergeGH(mergeHead), "tell", id); code != 2 {
+		t.Errorf("tell with no text exited %d, want 2", code)
+	}
+}
+
 // quiet is an `hc events` that reports nothing.
 type quiet struct{}
 

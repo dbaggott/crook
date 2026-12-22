@@ -101,7 +101,7 @@ func TestMergeOffered(t *testing.T) {
 			if (merge != nil) != c.want {
 				t.Fatalf("merge offered = %v, want %v", merge != nil, c.want)
 			}
-			if merge != nil && !reflect.DeepEqual(*merge, Action{ID: ActMerge, Label: "Merge", Kind: ActionEffect}) {
+			if merge != nil && !reflect.DeepEqual(*merge, Action{ID: ActMerge, Label: "Merge", Kind: ActionEffect, TellLater: true}) {
 				t.Errorf("merge = %+v", *merge)
 			}
 		})
@@ -378,6 +378,37 @@ func TestMergeNotTold(t *testing.T) {
 	res, sent = pressMerge(t, f, &fakeMerger{res: MergeResult{State: MergeAlready, Base: "main"}})
 	if res.Result != ResultOK || res.Message != "Already merged." || len(sent) != 1 {
 		t.Errorf("pressed again: result = %+v, sent %q, want ok and one message", res, sent)
+	}
+}
+
+// With TellLater, a merge that went through tells no one and hands back what the
+// press would have told the agent, and Tell sends it to the agent that asked,
+// whatever its card is by then.
+func TestMergeTellLater(t *testing.T) {
+	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: mergeLabel(t, writer, KindMerge, mergePR, head1)}))
+	f.calls = nil
+	press := Press{ItemID: id("t1", "w7", askCardKey), Ask: "m", ActionID: ActMerge, TellLater: true}
+	in := mergeInbox(f, &fakeMerger{res: MergeResult{State: MergeDone, Base: "main"}})
+	res := in.Act(t.Context(), press)
+	if res.Result != ResultOK || res.Message != "Merged into main." || res.Untold != "I merged "+mergePR+"." || len(f.writes()) != 0 {
+		t.Fatalf("result = %+v, wrote %q, want merged and untold", res, f.writes())
+	}
+	f.terms["t1"].Labels[LabelKey] = labelJSON(t, twoAsks(8))
+	if told := in.Tell(t.Context(), press.ItemID, res.Untold); told.Result != ResultOK || !reflect.DeepEqual(f.writes(), [][]string{{"send", "--json", "--", "t1", res.Untold}}) {
+		t.Errorf("told = %+v, wrote %q", told, f.writes())
+	}
+	f.fail["t1"] = true
+	if told := in.Tell(t.Context(), press.ItemID, res.Untold); told.Result != ResultError {
+		t.Errorf("told = %+v, want the send's error", told)
+	}
+	delete(f.fail, "t1")
+	f.calls = nil
+	f.terms["t1"].Foreground.Pid = agentPid + 1
+	if told := in.Tell(t.Context(), press.ItemID, res.Untold); told.Result != ResultOK || len(f.writes()) != 0 {
+		t.Errorf("told = %+v, wrote %q, want nothing sent to another agent", told, f.writes())
+	}
+	if res := mergeInbox(f, &fakeMerger{}).Tell(t.Context(), "t1", "x"); res.Result != ResultError {
+		t.Errorf("a bad item id: %+v, want an error", res)
 	}
 }
 

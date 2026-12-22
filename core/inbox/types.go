@@ -186,6 +186,8 @@ type Action struct {
 	Input string `json:"input,omitempty"`
 	// Target is where a navigate action goes.
 	Target *Target `json:"target,omitempty"`
+	// TellLater is whether `crook act` takes --tell-later for the press.
+	TellLater bool `json:"tellLater,omitempty"`
 }
 
 // Target is where a navigate action goes: one of its fields is set.
@@ -319,6 +321,8 @@ type ActResult struct {
 	ProtocolVersion int    `json:"protocolVersion"`
 	Result          string `json:"result"`
 	Message         string `json:"message,omitempty"`
+	// Untold is what the agent has yet to be told of a press with TellLater.
+	Untold string `json:"untold,omitempty"`
 }
 
 // RegisterRequest is a phone asking the server for this machine's events.

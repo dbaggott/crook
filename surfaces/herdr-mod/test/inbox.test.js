@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   aboveKey, actArgs, actionWeight, actOutcome, agentMachines, answerText, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, chooseOption, debugInfo, categoryColor, categoryOf, confirms, dismissSaid, dismissUnsent, filledIn, inView, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
-  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, pressEnded, pressStarted, pruneMarks, SAID_MS, saidAt, sayDone, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, takesChoices, textMarkdown, toCards, TURN_DELAY_MS, unaware, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
+  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, pressEnded, pressStarted, pruneMarks, SAID_MS, saidAt, sayDone, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, takesChoices, tellArgs, textMarkdown, toCards, toldOutcome, TURN_DELAY_MS, unaware, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
 } from "../inbox.js";
 
 const examples = fileURLToPath(new URL("../../../protocol/examples/", import.meta.url));
@@ -370,11 +370,23 @@ test("a press names its ask, its text and its answers", () => {
 for (const file of actResults) {
   test(`${file}: its message goes on the card with its result, and stale refetches`, () => {
     const stdout = read(file);
-    const { result, message } = JSON.parse(stdout);
+    const { result, message, untold } = JSON.parse(stdout);
     const outcome = actOutcome({ code: result === "error" ? 1 : 0, stdout, stderr: "" });
-    assert.deepEqual(outcome, { result, refetch: result !== "error", message: message ?? null });
+    assert.deepEqual(outcome, { result, refetch: result !== "error", message: message ?? null, ...(untold && { untold }) });
   });
 }
+
+test("a press whose agent can be told later asks for that, and its agent is then told what was left untold", () => {
+  assert.deepEqual(actArgs("t1:7:w1:turn", { ask: "m", action: { id: "merge", tellLater: true } }), ["act", "t1:7:w1:turn", "merge", "--ask", "m", "--tell-later"]);
+  assert.deepEqual(tellArgs("t1:7:w1:turn", "I merged it."), ["tell", "t1:7:w1:turn", "I merged it."]);
+});
+
+test("a press that went through stays so once its agent is told, and is otherwise an error saying both", () => {
+  const done = { result: "ok", refetch: true, message: "Merged into main.", untold: "I merged it." };
+  assert.equal(toldOutcome(done, { result: "ok", refetch: true, message: null }), done);
+  assert.deepEqual(toldOutcome(done, { result: "error", refetch: false, message: "hc send: blocked" }),
+    { result: "error", refetch: true, message: "Merged into main. But the agent could not be told: hc send: blocked" });
+});
 
 test("a message on an ok result is kept for the card", () => {
   const outcome = actOutcome({ code: 0, stdout: '{"version":1,"result":"ok","message":"queued"}', stderr: "" });

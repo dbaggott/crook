@@ -462,7 +462,7 @@ func (a *Ask) mergeAction(pin MergePin) Action {
 	if a.pin.Method == "" {
 		id += "-" + pin.Method
 	}
-	return Action{ID: id, Label: "Merge", Kind: ActionEffect}
+	return Action{ID: id, Label: "Merge", Kind: ActionEffect, TellLater: true}
 }
 
 // pressedMerge is how action id merges for ask a. It is false when a has no

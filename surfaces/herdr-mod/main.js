@@ -10,7 +10,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, confirms, debugInfo, dismissSaid, dismissUnsent, filledIn, HOLD_MS, inView, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, movedBlocks, navigation, nextAsk, notifierFor, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, pressEnded, pressStarted, pruneMarks, saidAt, sayDone, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectLine, subjectRef, takesChoices, textMarkdown, toCards, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, confirms, debugInfo, dismissSaid, dismissUnsent, filledIn, HOLD_MS, inView, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, movedBlocks, navigation, nextAsk, notifierFor, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, saidAt, sayDone, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectLine, subjectRef, takesChoices, tellArgs, textMarkdown, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -544,18 +544,29 @@ export default class Inbox extends View {
     if (card.request) setShared(PRESSING_KEY, [...pressing(), { key: card.key, request: card.request }]);
     cx.notify();
     cx.spawn(async (cx) => {
-      let outcome;
-      try {
-        outcome = actOutcome(await exec("crook", actArgs(card.item.id, press), { on: card.machine }));
-      } catch (e) {
-        outcome = { result: "error", refetch: false, message: String(e?.message ?? e) };
+      const run = async (args) => {
+        try {
+          return actOutcome(await exec("crook", args, { on: card.machine, timeout: PRESS_TIMEOUT_MS }));
+        } catch (e) {
+          return { result: "error", refetch: false, message: String(e?.message ?? e) };
+        }
+      };
+      // The settled cards but this one.
+      const others = () => settled().filter((s) => s.key !== card.key);
+      let outcome = await run(actArgs(card.item.id, press));
+      if (outcome.result === "ok") this.said = sayDone(this.said, card, outcome.message);
+      if (outcome.untold) {
+        // The card is off while its agent is told, and back if that is cut short.
+        setShared(SETTLED_KEY, [...others(), settledBy(card, Date.now() + PRESS_TIMEOUT_MS)]);
+        cx.notify();
+        outcome = toldOutcome(outcome, await run(tellArgs(card.item.id, outcome.untold)));
+        if (outcome.result !== "ok") setShared(SETTLED_KEY, others());
       }
       if (card.request) setShared(PRESSING_KEY, pressing().filter((p) => p.key !== card.key));
       if (outcome.result === "ok") {
         this.marks.delete(card.key);
-        this.said = sayDone(this.said, card, outcome.message);
         this.empty(card, press.answers ?? []);
-        setShared(SETTLED_KEY, [...settled().filter((s) => s.key !== card.key), settledBy(card, Date.now())]);
+        setShared(SETTLED_KEY, [...others(), settledBy(card, Date.now())]);
         cx.notify();
         return;
       }

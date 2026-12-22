@@ -22,9 +22,9 @@ const HOST = `
   export const div = () => element(false), h_flex = div, v_flex = () => element(true);
   export const theme = () => ({});
   export const image = null, svg = null, InputState = null, Input = null, ScrollHandle = null, TextView = null;
-  export const appHome = null, exec = null, readTextFile = null, run = null, panes = null, machines = null,
+  export const appHome = null, exec = (...args) => globalThis.host.exec(...args), readTextFile = null, run = null, panes = null, machines = null,
     terminals = null, setBadge = null, checking = null, home = null, window = null, props = null, layout = null,
-    shared = null, setShared = null, settings = null;
+    shared = (key) => globalThis.host.shared.get(key), setShared = (key, value) => globalThis.host.shared.set(key, value), settings = null;
 `;
 const hostUrl = `data:text/javascript,${encodeURIComponent(HOST)}`;
 registerHooks({
@@ -57,4 +57,44 @@ test("a picker option's button shows its description beneath its label, and one 
   const buttons = inbox().buttons("ask", card, card.item.asks[0], actions).drawn;
   assert.deepEqual(buttons.map(texts), [["Red", "Warm"], ["Blue"]]);
   assert.deepEqual(columns(buttons[0]), [["Red", "Warm"]]);
+});
+
+// Presses Merge on a card whose `act` leaves its agent untold, and returns the
+// view, each `crook` run, as { args, options, end }, and the shared values.
+const pressMerge = async () => {
+  const runs = [];
+  globalThis.host = {
+    shared: new Map(),
+    exec: (_command, args, options) => new Promise((resolve, reject) => runs.push({ args, options, resolve, reject })),
+  };
+  const view = Object.assign(inbox(), { unsent: [], said: [], listed: [card], pending: null });
+  const cx = { notify() {}, spawn: (run) => run(cx) };
+  view.act(cx, card, { ask: card.item.asks[0].key, action: { id: "merge", label: "Merge", kind: "effect", tellLater: true } });
+  const [act] = runs;
+  act.resolve({ code: 0, stdout: '{"protocolVersion":6,"result":"ok","message":"Merged into main.","untold":"I merged it."}', stderr: "" });
+  await turn();
+  return { view, runs, settled: () => globalThis.host.shared.get("crook.settled") ?? [] };
+};
+const turn = () => new Promise((resolve) => setImmediate(resolve));
+
+test("a merge shows what came of it, and takes its card off, before its agent is told", async () => {
+  const { view, runs, settled } = await pressMerge();
+  assert.deepEqual(view.said.map((s) => s.text), ["Merged into main."]);
+  assert.deepEqual(runs[1].args, ["tell", card.item.id, "I merged it."]);
+  assert.deepEqual(settled().map((s) => s.key), [card.key]);
+  assert.ok(runs.every((r) => r.options.timeout > 60000));
+  const held = settled()[0].from;
+  runs[1].resolve({ code: 0, stdout: '{"protocolVersion":6,"result":"ok"}', stderr: "" });
+  await turn();
+  assert.deepEqual([view.said.length, view.unsent, view.marks.size], [1, [], 0]);
+  assert.ok(settled()[0].from < held);
+});
+
+test("a merge whose agent could not be told brings its card back, saying both", async () => {
+  const { view, runs, settled } = await pressMerge();
+  runs[1].reject(new Error("crook took longer than 240 s and was stopped"));
+  await turn();
+  assert.deepEqual(settled(), []);
+  assert.deepEqual(view.unsent.map((e) => [e.on, e.reason]),
+    [[card.key, "Merged into main. But the agent could not be told: crook took longer than 240 s and was stopped"]]);
 });
