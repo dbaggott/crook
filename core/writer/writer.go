@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -38,6 +39,9 @@ type Env struct {
 	Herdr    herdr.Client
 	// Group is a process's group, or 0 when it has none.
 	Group func(pid int) int
+	// Detached reports whether the process that leads a group is in no
+	// terminal's foreground.
+	Detached func(group int) bool
 	// Settle is how long the first write of an agent waits for Herdr to know
 	// that the harness runs in one of its terminals.
 	Settle time.Duration
@@ -75,6 +79,27 @@ func ProcessGroup(pid int) int {
 	return group
 }
 
+// Detached is Env's Detached on a real run: the group's leader has no
+// controlling terminal, whose foreground group ps gives as 0 or -1, or its
+// terminal's foreground is another group. It is false when it can't be told.
+func Detached(group int) bool {
+	if group <= 0 {
+		return false
+	}
+	out, err := exec.Command("ps", "-o", "tpgid=", "-p", strconv.Itoa(group)).Output()
+	if err != nil {
+		return false
+	}
+	foreground, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	return err == nil && foreground != group
+}
+
+// sharedNotice tells the operator that a session whose hooks run in a process
+// shared between sessions gets no cards, and how to start one that does.
+const sharedNotice = "crook can't tell which terminal this session is in, because its hooks run " +
+	"in a process shared between sessions, so the inbox will show no cards for it. " +
+	"Start it with `%s` for its cards."
+
 // Main runs one hook of the harness args names, by its name and its pid. It has no exit code to
 // return, and no panic leaves it: to a harness, a hook's failure can mean that
 // the turn may not end, or the prompt not be taken.
@@ -106,19 +131,44 @@ func hook(ctx context.Context, env Env, args []string) error {
 	if err != nil {
 		return err
 	}
+	var out sessionOutput
 	if e.instruct && env.Instruct {
-		if err := h.instruct(env.Out, instruction); err != nil {
-			return err
+		out.instruction = instruction
+	}
+	group := 0
+	if e.moment != noMoment {
+		pid, err := strconv.Atoi(args[1])
+		if err != nil {
+			return errors.Join(say(env, h, out), err)
 		}
+		group = env.Group(pid)
 	}
-	if e.moment == noMoment {
-		return nil
+	if e.moment == sessionStarted && h.sharedFix != "" && env.Detached(group) {
+		// Such a process is in no terminal, so none is waited for or written.
+		if e.startup && herdrHasTerminals(ctx, env.Herdr) {
+			out.notice = fmt.Sprintf(sharedNotice, h.sharedFix)
+		}
+		return say(env, h, out)
 	}
-	pid, err := strconv.Atoi(args[1])
-	if err != nil {
+	if err := say(env, h, out); err != nil || e.moment == noMoment {
 		return err
 	}
-	return write(ctx, env, env.Group(pid), e)
+	return write(ctx, env, group, e)
+}
+
+// say prints out, if there is anything to hand on.
+func say(env Env, h Harness, out sessionOutput) error {
+	if out == (sessionOutput{}) {
+		return nil
+	}
+	return h.output(env.Out, out)
+}
+
+// herdrHasTerminals reports whether Herdr answers with a terminal on this
+// machine: without one, crook is not in use here.
+func herdrHasTerminals(ctx context.Context, hc herdr.Client) bool {
+	addresses, err := hc.List(ctx)
+	return err == nil && len(addresses) > 0
 }
 
 // settlePoll is how often a session's start looks for its terminal.

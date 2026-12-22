@@ -22,10 +22,18 @@ type Harness struct {
 	Hooks []Hook
 	// read is what the hook event input asks for.
 	read func(input []byte) (event, error)
-	// instruct prints the instruction as the harness's session-start hook
-	// hands text to the agent.
-	instruct func(w io.Writer, text string) error
+	// output prints what a session-start hook hands on, in the form the
+	// harness takes it.
+	output func(w io.Writer, o sessionOutput) error
+	// sharedFix, in a harness that can run every session's hooks in one
+	// process shared between them and in no terminal, is how to start a
+	// session that runs its own; it is empty in any other.
+	sharedFix string
 }
+
+// sessionOutput is what a session-start hook hands on: the instruction, to the
+// agent, and a notice, to the operator. Either may be empty.
+type sessionOutput struct{ instruction, notice string }
 
 // Hook is one hook of a harness.
 type Hook struct {
@@ -67,6 +75,9 @@ type event struct {
 	byAgent bool
 	// instruct is whether the agent is to be told how to end a turn.
 	instruct bool
+	// startup marks a session's start that is a new session, not one cleared,
+	// resumed, compacted or forked.
+	startup bool
 }
 
 // endedOn is the end of a turn whose final message is message.
@@ -81,7 +92,7 @@ func endedOn(message string) event {
 // sessionFrom is the start of a session from source: startup, clear, resume,
 // compact or fork. A turn of a session that goes on may still be running.
 func sessionFrom(source string) event {
-	e := event{instruct: true}
+	e := event{instruct: true, startup: source == "startup"}
 	if source == "startup" || source == "clear" {
 		e.moment = sessionStarted
 	}
@@ -89,9 +100,9 @@ func sessionFrom(source string) event {
 }
 
 // plainText is the output of a harness that gives the agent what its
-// session-start hook prints.
-func plainText(w io.Writer, text string) error {
-	_, err := io.WriteString(w, text)
+// session-start hook prints, and has no notice to give.
+func plainText(w io.Writer, o sessionOutput) error {
+	_, err := io.WriteString(w, o.instruction)
 	return err
 }
 
@@ -127,7 +138,7 @@ var claudeCode = Harness{
 		{Event: "SessionStart"}, {Event: "UserPromptSubmit"}, {Event: "Stop"}, {Event: "StopFailure"},
 		{Event: "PreToolUse", Tool: askTool},
 	},
-	instruct: plainText,
+	output: plainText,
 	read: func(input []byte) (event, error) {
 		var in claudeInput
 		if err := json.Unmarshal(input, &in); err != nil || in.AgentID != "" {
@@ -185,9 +196,26 @@ func claudePrompt(in claudeInput) (event, error) {
 }
 
 var codex = Harness{
-	Name:     "codex",
-	Hooks:    []Hook{{Event: "SessionStart"}, {Event: "UserPromptSubmit"}, {Event: "Stop"}},
-	instruct: plainText,
+	Name:  "codex",
+	Hooks: []Hook{{Event: "SessionStart"}, {Event: "UserPromptSubmit"}, {Event: "Stop"}},
+	// Codex shows a hook's systemMessage to the operator and keeps it from the
+	// agent, which gets the additionalContext (observed with Codex 0.179.0).
+	output: func(w io.Writer, o sessionOutput) error {
+		type specific struct {
+			Event   string `json:"hookEventName"`
+			Context string `json:"additionalContext"`
+		}
+		out := struct {
+			Message  string    `json:"systemMessage,omitempty"`
+			Specific *specific `json:"hookSpecificOutput,omitempty"`
+		}{Message: o.notice}
+		if o.instruction != "" {
+			out.Specific = &specific{"SessionStart", o.instruction}
+		}
+		return inbox.WriteJSON(w, out)
+	},
+	// By default Codex runs every session's hooks in its daemon.
+	sharedFix: "codex --no-daemon",
 	read: func(input []byte) (event, error) {
 		var in claudeInput
 		if err := json.Unmarshal(input, &in); err != nil || in.AgentID != "" {
@@ -212,7 +240,7 @@ var codex = Harness{
 var antigravity = Harness{
 	Name:  "agy",
 	Hooks: []Hook{{Event: "SessionStart"}, {Event: "PreInvocation"}, {Event: "Stop"}},
-	instruct: func(w io.Writer, text string) error {
+	output: func(w io.Writer, o sessionOutput) error {
 		type message struct {
 			Text string `json:"systemMessage"`
 		}
@@ -221,7 +249,7 @@ var antigravity = Harness{
 		}
 		return inbox.WriteJSON(w, struct {
 			Steps []step `json:"injectSteps"`
-		}{[]step{{message{text}}}})
+		}{[]step{{message{o.instruction}}}})
 	},
 	read: func(input []byte) (event, error) {
 		var in struct {
@@ -292,8 +320,8 @@ type openCodeInput struct {
 }
 
 var openCode = Harness{
-	Name:     "opencode",
-	instruct: plainText,
+	Name:   "opencode",
+	output: plainText,
 	read: func(input []byte) (event, error) {
 		var in openCodeInput
 		if err := json.Unmarshal(input, &in); err != nil {

@@ -132,7 +132,7 @@ func run(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.
 		c, _ := config.Read(config.Path(os.Getenv, home))
 		writer.Main(ctx, writer.Env{
 			In: os.Stdin, Out: stdout, Err: stderr,
-			Herdr: herdr.Client{Runner: herdr.ExecRunner{}}, Group: writer.ProcessGroup,
+			Herdr: herdr.Client{Runner: herdr.ExecRunner{}}, Group: writer.ProcessGroup, Detached: writer.Detached,
 			Settle: writer.Settle(os.Getenv), Instruct: writer.Instruct(os.Getenv, c.ClosingLine), Now: time.Now,
 		}, args[1:])
 		return 0
