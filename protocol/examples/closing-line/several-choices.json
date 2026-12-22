@@ -1,0 +1,26 @@
+{
+  "version": 7,
+  "writer": "crook",
+  "time": 1766246400000,
+  "pid": 4242,
+  "turn": 1,
+  "ended": true,
+  "asks": [
+    {
+      "kind": "question",
+      "text": "Which size should the banner have?",
+      "options": [
+        "Small",
+        "Large"
+      ]
+    },
+    {
+      "kind": "question",
+      "text": "True or false: the old banner can go?",
+      "options": [
+        "True",
+        "False"
+      ]
+    }
+  ]
+}

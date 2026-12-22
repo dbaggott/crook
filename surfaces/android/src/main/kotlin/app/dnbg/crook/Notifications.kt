@@ -56,8 +56,8 @@ data class Button(val label: String, val action: Action, val ask: String? = null
 /**
  * The buttons a card's notification has room for: those that answer, then
  * Dismiss, then Snooze. A card with several asks has none that answer, but
- * keeps Merge when exactly one of them offers it. A picker whose plain options
- * do not all fit gets none, since a part of the answers misleads. One that
+ * keeps Merge when exactly one of them offers it. A question whose options, but for one that
+ * types an answer, do not all fit gets none, since a part of the answers misleads. One that
  * types an answer gets a button only in a place left over. A question that
  * takes several answers has no button for an option, which would be all of the
  * answer.
@@ -67,16 +67,15 @@ fun notificationButtons(card: Item, snooze: Long): List<Button> {
     val merges = card.asks.flatMap { ask -> ask.actions.filter(::isMerge).map { Button(it.label, it, ask.key) } }
     if (card.asks.size == 1) {
         val ask = card.asks.single()
-        val answer = card.actions.find { it.id == "answer" }
+        val send = sendOf(card)
         val (typed, plain) = ask.actions.filter { it.id.startsWith("option-") }.partition { it.input == "text" }
         val options = plain.map { Button(it.label, it, ask.key) } +
-            (answer?.takeIf { !ask.multiSelect }?.let { a -> ask.options.map { Button(it.label, a, ask.key, option = it.label) } } ?: emptyList())
+            (send?.takeIf { !ask.multiSelect }?.let { a -> ask.options.map { Button(it.label, a, ask.key, option = it.label) } } ?: emptyList())
         if (options.size <= MAX_BUTTONS) {
             answers += merges + options
             if (answers.size < MAX_BUTTONS) answers += typed.map { Button(it.label, it, ask.key, typed = true) }
         }
-        val reply = answer ?: card.actions.find { it.id == "reply" }
-        if (reply != null && answers.none { it.typed }) answers += Button("Reply", reply, ask.key, typed = true)
+        if (send != null && answers.none { it.typed }) answers += Button("Reply", send, ask.key, typed = true)
     } else if (merges.size == 1) {
         answers += merges
     }

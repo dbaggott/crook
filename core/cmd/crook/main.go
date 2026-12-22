@@ -228,7 +228,7 @@ func act(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.
 			a.Text = text
 			return nil
 		}))
-	fs.Func("choose", "the option that answers one ask, as <ask key>=<option>, for Answer; give it once for each option, several for an ask that takes several",
+	fs.Func("choose", "the option that answers one ask, as <ask key>=<option>, for Reply and Answer; give it once for each option, several for an ask that takes several",
 		each(func(a *inbox.Answer, option string) error {
 			a.Options = append(a.Options, option)
 			return nil

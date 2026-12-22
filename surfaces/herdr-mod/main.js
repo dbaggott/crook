@@ -10,7 +10,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, debugInfo, dismissSaid, dismissUnsent, filledIn, HOLD_MS, leftUnsent, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, navigation, needsHold, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, saidAt, sayDone, ScrollArea, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, takesChoices, tellArgs, textMarkdown, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, debugInfo, dismissSaid, dismissUnsent, filledIn, hasChoices, HOLD_MS, leftUnsent, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, navigation, needsAll, needsHold, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, saidAt, sayDone, ScrollArea, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -463,7 +463,7 @@ export default class Inbox extends View {
     const { make, free } = boxPlan(this.boxes, this.listed);
     for (const key of free) { this.boxes.get(key).release(); this.boxes.delete(key); this.choices.delete(key); }
     for (const { key, card, ask } of make) {
-      const box = InputState.new({ placeholder: "Answer" });
+      const box = InputState.new({ placeholder: hasChoices(ask) ? "Another answer" : "Answer" });
       box.on("submit", (_e, cx) => this.enter(cx, card.key, ask.key));
       box.on("change", (_e, cx) => { if (box.value().trim() && !ask.multiSelect) this.choices.delete(key); cx.notify(); });
       this.boxes.set(key, box);
@@ -850,9 +850,6 @@ export default class Inbox extends View {
     const draw = {
       subject: () => (title ? v_flex().gap(2).child(div().text_size(13).font_semibold().text_color(t.foreground).child(title.value)).child(ref()) : ref()),
       text: () => v_flex().children(lines(ask.text)).text_size(title ? 12.5 : 13).text_color(title ? t.muted : t.foreground),
-      numbered: () => v_flex().gap(2).text_size(12).text_color(t.muted)
-        .children(ask.options.map((o, i) => h_flex().gap(6)
-          .child(div().flex_none().text_color(t.dim).child(`${i + 1}.`)).child(div().min_w_0().child(o.label)))),
       choices: () => this.options(key, card, ask),
       command: () => h_flex().gap(6).items_start().pl(8).pr(4).py(4).rounded(5).bg(t.canvas)
         .child(div().flex_1().min_w_0().py(2).font_family(settings().font_family ?? "JetBrains Mono").text_size(11.5).text_color(t.muted).child(ask.command))
@@ -884,7 +881,7 @@ export default class Inbox extends View {
       .children(below.filter((el) => el !== null));
   }
 
-  // The options of a prompt's question to choose from, each over its
+  // The options of a question to choose from, each over its
   // description, the chosen ones marked: with a square mark where the question
   // takes several, and a round one where it takes one.
   options(key, card, ask) {
@@ -928,7 +925,7 @@ export default class Inbox extends View {
         .child(this.corner(card, layout.corner)))
       .when(pending !== null, (el) => el.child(pending));
     const send = sendOf(card);
-    const ready = !takesChoices(card) || canSend(card, this.given(card));
+    const ready = !needsAll(card) || canSend(card, this.given(card));
     const bottom = (id) => {
       const a = actions.find((b) => b.id === id);
       if (a === send) return this.button(`${card.key}-${a.id}`, "Send", this.ifStill(sendKey(card), (_e, cx) => { cx.stop_propagation(); this.send(cx, card); }), this.busy(card) || !ready, "primary");

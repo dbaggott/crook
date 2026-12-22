@@ -111,8 +111,8 @@ its next.
   the ask's text within a turn. It is 1 to 64 letters, digits, `.`, `_` and
   `-`, and should be shared with no other ask of the label: crook keys a
   later ask that repeats an `id` on its content instead.
-- **Asks identical in kind, subject, text, command, head and method are one
-  ask.**
+- **Asks identical in kind, subject, text, options, command, head and method are
+  one ask.**
 
 ## Requests
 

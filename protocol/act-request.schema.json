@@ -12,7 +12,7 @@
     "ask": { "description": "The key of the ask whose button it is. Missing for a button of the card.", "type": "string", "minLength": 1 },
     "text": { "description": "For an action whose input is text.", "type": "string" },
     "answers": {
-      "description": "For an action whose input is answers: the operator's answer to each ask they answered, as a text. For one whose input is choices: the answer to every ask, as one of its options or a text, or for an ask with multiSelect as one or more of its options, a text, or both.",
+      "description": "For an action whose input is answers: the operator's answer to each ask they answered. For one whose input is choices: the answer to every ask. An answer is one of the ask's options or a text, or for an ask with multiSelect one or more of its options, a text, or both.",
       "type": "array",
       "items": {
         "type": "object",

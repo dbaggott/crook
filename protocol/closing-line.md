@@ -49,15 +49,26 @@ the same three. The other delimiter inside it is text.
     first line that is no such item, is not blank or in a fenced block, and is
     indented no more than the first item.
   - **A paragraph** otherwise: one action, up to the first blank line or fenced
-    block, and the fenced block beneath it, when only blank lines are between. A
-    list further down is not part of it.
+    block, with the fenced block and the list beneath it, in either order, when
+    only blank lines are between. The list ends where a list of actions does. One
+    after another paragraph is not part of the action.
 
 ## An action's ask
 
+A list beneath an action's first line, or nested in its list item, belongs to
+the action. Beneath a question that ends in `?` it is the question's choices,
+and beneath anything else it is part of the text.
+
 - **`command`** is what its first fenced block holds, less the indentation of
   the block's opening line.
-- **`text`** is the action without its list marker and its fenced blocks, or
-  the command when nothing else is left. An action with neither is no ask.
+- **`options`** are the items of its first list, when the text above that list
+  ends in `?`, with any `)`, `*`, `_`, backticks and `"` after it, and the ask is
+  a `question` by what the action says without the list. Each item is one
+  option, in order: its text on one line, without its marker and its fenced
+  blocks. An item with no text is none.
+- **`text`** is the action without its list marker, its fenced blocks and the
+  list that gives its `options`, or the command when nothing else is left. An
+  action with neither is no ask. The entries below read this text.
 - **`kind`** is the first of these that holds:
   - `check`, when the action asks for a merge, as the next entry says, and
     names a commit that is not a full SHA, or several, or several methods, or

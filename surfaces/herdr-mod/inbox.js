@@ -201,8 +201,8 @@ export function settledDue(settled, last, now) {
 // The card's button that sends what the operator filled in, or undefined.
 export const sendOf = (card) => card.item.actions.find((a) => a.input === "answers" || a.input === "choices");
 
-// Whether the card's asks have options to choose from, and need an answer each.
-export const takesChoices = (card) => sendOf(card)?.input === "choices";
+// Whether Send needs an answer to every ask of the card, as a prompt does.
+export const needsAll = (card) => sendOf(card)?.input === "choices";
 
 // What is filled in on a card, an answer for each ask that has one, from the
 // labels of the options chosen and the texts typed, by askKey. An ask that
@@ -214,6 +214,9 @@ export function filledIn(card, choices, texts) {
     return typed || options.length > 0 ? [{ ask: ask.key, ...(options.length > 0 && { options }), ...(typed && { text }) }] : [];
   });
 }
+
+// Whether an ask has options to choose from.
+export const hasChoices = (ask) => ask.options?.length > 0;
 
 // The options chosen for an ask, `chosen` by label, once option `label` is
 // pressed: it is taken back when it was chosen, and otherwise chosen, beside the
@@ -227,9 +230,9 @@ export function chooseOption(ask, chosen, label) {
 // An answer as the operator reads it: its options, then its text.
 export const answerText = ({ options, text }) => [...(options ?? []), ...(text === undefined ? [] : [text])].join("\n");
 
-// Whether Send can send these answers: a prompt takes all of them at once.
+// Whether Send can send these answers.
 export function canSend(card, answers) {
-  return answers.length >= (takesChoices(card) ? card.item.asks.length : 1);
+  return answers.length >= (needsAll(card) ? card.item.asks.length : 1);
 }
 
 // Which answer boxes to make, and which of those there are, `have` by askKey,
@@ -779,7 +782,7 @@ export function cardLayout(item) {
     const parts = [
       a.subject && "subject",
       "text",
-      a.options?.length > 0 && (takesChoices(card) ? "choices" : "numbered"),
+      hasChoices(a) && "choices",
       a.command != null && "command",
       shownFacts(a.subject).length > 0 && "facts",
       buttons.length > 0 && "buttons",

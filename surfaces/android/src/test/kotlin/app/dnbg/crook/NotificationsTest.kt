@@ -368,6 +368,9 @@ class NotificationsTest {
         val prompt = card("w1", asks = listOf(Ask("q", "blocked", "Fruit?", listOf(Option("Apple"), Option("Banana")), actions = emptyList())), actions = listOf(answer))
         assertEquals(listOf("Apple", "Banana", "Reply"), labelsOf(prompt))
         assertEquals(listOf("Reply", "Snooze 1 hour"), labelsOf(prompt.copy(asks = prompt.asks.map { it.copy(multiSelect = true) })))
+        val question = card("w1", asks = listOf(Ask("q", "question", "Fruit?", listOf(Option("Apple"), Option("Banana")), actions = emptyList())))
+        assertEquals(listOf("Apple", "Banana", "Reply"), labelsOf(question))
+        assertEquals(listOf("reply" to "Apple", "reply" to "Banana", "reply" to null), notificationButtons(question, HOUR).map { it.action.id to it.option })
         for (id in listOf("merge", "merge-3f1c2a9")) {
             val merge = Action(id, "Merge", "effect")
             val several = card("w1", asks = listOf(Ask("a", "question", "One?", actions = emptyList()), Ask("m", "merge", "Merge it", actions = listOf(merge))))

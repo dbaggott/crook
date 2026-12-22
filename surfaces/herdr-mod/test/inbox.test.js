@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, answerText, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, chooseOption, debugInfo, categoryColor, categoryOf, needsHold, outside, dismissSaid, dismissUnsent, filledIn, inView, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
-  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, placeSlots, pressEnded, pressStarted, pruneMarks, SAID_MS, saidAt, sayDone, ScrollArea, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, takesChoices, tellArgs, textMarkdown, toCards, toldOutcome, TURN_DELAY_MS, unaware, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
+  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, answerText, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, chooseOption, debugInfo, categoryColor, categoryOf, needsHold, outside, dismissSaid, dismissUnsent, filledIn, inView, leftUnsent, listPlaces, messageText, needsAll, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
+  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, placeSlots, pressEnded, pressStarted, pruneMarks, SAID_MS, saidAt, sayDone, ScrollArea, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, tellArgs, textMarkdown, toCards, toldOutcome, TURN_DELAY_MS, unaware, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
 } from "../inbox.js";
 
 const examples = fileURLToPath(new URL("../../../protocol/examples/", import.meta.url));
@@ -200,22 +200,25 @@ const asksOf = (c) => c.item.asks.map((a) => askKey(c, a));
 test("a reply sends the answers given, each with its ask, and needs one", () => {
   const c = toCards([{ machine: "vps", items: parseItemList(read("item-list.json")).items }]).find((c) => c.agentKey === "vps/t12");
   const [first, second] = asksOf(c);
-  assert.equal(takesChoices(c), false);
+  assert.equal(needsAll(c), false);
   assert.equal(canSend(c, filledIn(c, new Map(), new Map([[first, " \n"]]))), false);
   const given = filledIn(c, new Map(), new Map([[first, ""], [second, "Drop it"]]));
   assert.deepEqual(given, [{ ask: "old-flag", text: "Drop it" }]);
   assert.equal(canSend(c, given), true);
+  const chosen = filledIn(c, new Map([[second, ["Drop it"]]]), new Map());
+  assert.equal(canSend(c, chosen), true);
+  assert.deepEqual(actArgs(c.item.id, { action: sendOf(c), answers: chosen }), ["act", c.item.id, "reply", "--choose", "old-flag=Drop it"]);
 });
 
 test("a prompt takes an option or a text for each question, and is not sent while one is missing", () => {
   const c = card("item-list.prompt.json");
   const [colour, size] = asksOf(c);
-  assert.equal(takesChoices(c), true);
+  assert.equal(needsAll(c), true);
   assert.deepEqual(boxPlan(new Map(), [c]).make.map((b) => b.key), [colour, size]);
   assert.equal(canSend(c, filledIn(c, new Map([[colour, ["Red"]]]), new Map([[size, " "]]))), false);
   const given = filledIn(c, new Map([[colour, ["Red"]]]), new Map([[size, "2 metres"]]));
   assert.equal(canSend(c, given), true);
-  assert.deepEqual(actArgs(c.item.id, { action: sendAction(c), answers: given }),
+  assert.deepEqual(actArgs(c.item.id, { action: sendOf(c), answers: given }),
     ["act", c.item.id, "answer", "--choose", `${c.item.asks[0].key}=Red`, "--answer", `${c.item.asks[1].key}=2 metres`]);
 });
 
@@ -232,11 +235,10 @@ test("a question that takes several answers takes options and a text together, a
   assert.deepEqual(given, JSON.parse(read("act-request.several-answers.json")).answers);
   assert.equal(canSend(c, given), true);
   assert.equal(canSend(c, filledIn(c, new Map([[several, []], [one, ["Stacked"]]]), new Map())), false);
-  assert.deepEqual(actArgs(c.item.id, { action: sendAction(c), answers: given }),
+  assert.deepEqual(actArgs(c.item.id, { action: sendOf(c), answers: given }),
     ["act", c.item.id, "answer", "--choose", `${toppings.key}=Cheese`, "--choose", `${toppings.key}=Basil`, "--answer", `${toppings.key}=Capers`, "--choose", `${layout.key}=Stacked`]);
   assert.equal(answerText(given[0]), "Cheese\nBasil\nCapers");
 });
-const sendAction = (c) => c.item.actions.find((a) => a.input === "choices");
 
 test("Enter goes to the next ask without an answer, and sends when there is none", () => {
   const c = { item: { asks: [{ key: "a" }, { key: "b" }, { key: "c" }] } };

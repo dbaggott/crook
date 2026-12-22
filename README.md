@@ -311,9 +311,9 @@ crook serve
 [`protocol/item-list.schema.json`](protocol/item-list.schema.json) describes.
 `act` presses a button, named by the item and action ids `ls --json` prints,
 and for a button of one ask, that ask's key as `--ask`. `--text` is the text
-for a picker's "type your own answer" option. Reply takes an `--answer` for
-each ask you answer, and Answer, on a prompt's card, an `--answer` or a
-`--choose` with one of its options for every question. A question that takes
+for a picker's "type your own answer" option. Reply takes an answer for
+each ask you answer, and Answer, on a prompt's card, one for every question: an
+`--answer` with a text, or a `--choose` with one of its options. A question that takes
 several answers can have a `--choose` for each, and an `--answer` as well. It prints the result that
 [`protocol/act-result.schema.json`](protocol/act-result.schema.json) describes,
 `"result":"stale"` when the card, the ask or the button is gone. A Merge with
@@ -328,7 +328,9 @@ each card shows and which buttons it has, and how cards are named, hidden and
 pressed are in [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 Answering several asks on a card sends the agent one message, in which each
-answer follows the whole text of the ask it answers, quoted. A card for a
+answer follows the whole text of the ask it answers, quoted. A question that an
+agent asked with a list of answers beneath it shows them to choose from, with a
+box for another answer. A card for a
 Claude Code prompt with several questions shows them all, each with its
 options to choose from, their descriptions beneath them, and a box for another
 answer, and one Send fills in the whole prompt in the agent's terminal, from whichever question it is at. If

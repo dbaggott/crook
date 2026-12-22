@@ -46,7 +46,6 @@ data class AskLayout(
 enum class AskPart {
     @SerialName("subject") SUBJECT,
     @SerialName("text") TEXT,
-    @SerialName("numbered") NUMBERED,
     @SerialName("choices") CHOICES,
     @SerialName("command") COMMAND,
     @SerialName("facts") FACTS,
@@ -78,7 +77,7 @@ fun cardLayout(item: Item): CardLayout {
                 parts = listOfNotNull(
                     AskPart.SUBJECT.takeIf { ask.subject != null },
                     AskPart.TEXT,
-                    (if (takesChoices(item)) AskPart.CHOICES else AskPart.NUMBERED).takeIf { ask.options.isNotEmpty() },
+                    AskPart.CHOICES.takeIf { ask.options.isNotEmpty() },
                     AskPart.COMMAND.takeIf { ask.command != null },
                     AskPart.FACTS.takeIf { shownFacts(ask.subject).isNotEmpty() },
                     AskPart.BUTTONS.takeIf { buttons.isNotEmpty() },

@@ -101,6 +101,7 @@ var (
 	spokenOf   = regexp.MustCompile(`(?i)^[*_]*` + space + `+(?:it|(?:(?:the|this|that)` + space + `+)?(?:pr|pull request))(?:$|[*_.,;:!?)(–—]|` + space + `)`)
 
 	questionMark = regexp.MustCompile(`\?($|` + space + `|[)*_` + tick + `"])`)
+	questionEnd  = regexp.MustCompile(`\?[)*_` + tick + `"]*$`)
 	questionVerb = regexp.MustCompile(`(?i)^[*_]*(answer|approve|confirm|choose|decide|pick|reply|say|sign off|tell me)` + wordEnd)
 	pullRequest  = regexp.MustCompile(prURL)
 )
@@ -212,28 +213,59 @@ func items(body []line) [][]line {
 	return out
 }
 
-// paragraph is the paragraph body opens with, and the fenced block beneath it
-// if one follows.
+// paragraph is the paragraph body opens with, and the fenced block and the list
+// beneath it, if they follow.
 func paragraph(body []line) []line {
 	end := 0
 	for end < len(body) && !body[end].fenced && !body[end].blank() {
 		end++
 	}
-	out := append([]line{}, body[:end]...)
-	next := end
-	for next < len(body) && body[next].blank() {
-		next++
+	if from, to := listIn(body[:end], body); from < to {
+		end = max(end, to)
 	}
-	if next == len(body) || !body[next].delimiter {
-		return out
+	next := pastBlank(body, end)
+	if next < len(body) && body[next].delimiter {
+		end = next + 1
+		for end < len(body) && !body[end].delimiter {
+			end++
+		}
+		end = min(end+1, len(body))
+		next = pastBlank(body, end)
 	}
-	for i, l := range body[next:] {
-		out = append(out, l)
-		if i > 0 && l.delimiter {
-			break
+	if next < len(body) && body[next].startsItem(body[next].indent()) {
+		end = next + listLength(body[next:])
+	}
+	return slices.Clone(body[:end])
+}
+
+// pastBlank is the index of the first line of lines from at on that is not
+// blank.
+func pastBlank(lines []line, at int) int {
+	for at < len(lines) && lines[at].blank() {
+		at++
+	}
+	return at
+}
+
+// listIn is where the first list that starts beneath the first line of head
+// starts and ends in lines, which head opens. The two are the same when there
+// is none.
+func listIn(head, lines []line) (from, to int) {
+	for i := 1; i < len(head); i++ {
+		if head[i].startsItem(head[i].indent()) {
+			return i, i + listLength(lines[i:])
 		}
 	}
-	return out
+	return 0, 0
+}
+
+// listLength is the number of lines of the list that lines opens with.
+func listLength(lines []line) int {
+	n := 0
+	for _, item := range items(lines) {
+		n += len(item)
+	}
+	return n
 }
 
 // command is the text of the first fenced block in lines, without the
@@ -258,14 +290,43 @@ func command(lines []line) string {
 // request it asks to merge, or else one, and none for an empty action.
 func actionAsks(lines []line) []inbox.LabelAsk {
 	lines[0].text = listItem.ReplaceAllString(lines[0].text, "")
-	var prose []string
-	for _, l := range lines {
-		if !l.fenced {
-			prose = append(prose, strings.TrimRightFunc(l.text, unicode.IsSpace))
+	cmd := command(lines)
+	if from, to := listIn(lines, lines); questionEnd.MatchString(prose(lines[:from])) {
+		asks := textAsks(prose(slices.Concat(lines[:from], lines[to:])), cmd)
+		if options := choices(lines[from:to]); len(options) > 0 && asks[0].Kind == inbox.KindQuestion {
+			asks[0].Options = options
+			return asks
 		}
 	}
-	a := inbox.LabelAsk{Command: command(lines)}
-	a.Text = strings.TrimSpace(gap.ReplaceAllString(strings.Join(prose, "\n"), "\n\n"))
+	return textAsks(prose(lines), cmd)
+}
+
+// prose is the text of lines without their fenced blocks.
+func prose(lines []line) string {
+	var out []string
+	for _, l := range lines {
+		if !l.fenced {
+			out = append(out, strings.TrimRightFunc(l.text, unicode.IsSpace))
+		}
+	}
+	return strings.TrimSpace(gap.ReplaceAllString(strings.Join(out, "\n"), "\n\n"))
+}
+
+// choices are the texts of the items of list, each on one line.
+func choices(list []line) []string {
+	var out []string
+	for _, item := range items(list) {
+		text := listItem.ReplaceAllString(prose(item), "")
+		if text = strings.Join(strings.Fields(text), " "); text != "" {
+			out = append(out, text)
+		}
+	}
+	return out
+}
+
+// textAsks are the asks of an action that says text, with command cmd.
+func textAsks(text, cmd string) []inbox.LabelAsk {
+	a := inbox.LabelAsk{Text: text, Command: cmd}
 	if a.Text == "" {
 		a.Text = a.Command
 	}

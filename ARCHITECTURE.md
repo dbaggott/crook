@@ -354,7 +354,7 @@ GitHub: Merge on an ask that leaves either open is added with what was read of
 its pull request ("The merge"). A card has its own
 buttons, and each ask the buttons of that ask alone:
 
-- a turn's card: Reply, which sends an answer to each ask given, Jump and
+- a turn's card: Reply, which sends the answer given to each ask, Jump and
   Dismiss, and Exit agent and Close terminal when it holds a `done` ask. Each ask has Open
   for a subject a provider claims, and a `merge` ask whose subject is a GitHub
   PR has Merge, once the commit to merge and the method are known;
@@ -401,7 +401,7 @@ A card's id is `<address>:<pid>:<turn>:<key>`.
   the number changes and the operator types, and once it stops.
 
 An ask's key names it on its card: the `id` its writer gave it, or otherwise a
-short hash of its kind, subject, text and command. An ask that repeats an
+short hash of its kind, subject, text, options, command, head and method. An ask that repeats an
 earlier ask's `id` keys on the hash, so no ask is lost. Identical asks are one
 ask. A picker option's id carries its picker's digest, so that an answer never
 reaches the question after the one it was meant for.
@@ -474,11 +474,12 @@ crook serve
   agent has since replaced is stale. `act` reads no facts, so only a Merge
   press waits on GitHub, in the merge. The mod gives a press as long as the
   server does.
-- **Reply sends one message for all the answers given.** With one ask on the
-  card, it is the text as typed. With several, it starts with a line saying
+- **Reply sends one message for all the answers given.** An answer is a text or,
+  where the ask has options, one of them, which is sent as its label. With one
+  ask on the card, the message is the answer as typed. With several, it starts with a line saying
   these are the operator's answers, then gives, for each answer, the whole text
   of its ask, quoted and marked as the agent's own, and the answer beneath it.
-  An ask's subject and command are quoted with it when another ask on the card
+  An ask's options, subject and command are quoted with it when another ask on the card
   has the same text. Asks without an answer are left out, and a Reply with no
   answer is refused. Numbering the answers instead would need the agent to count
   its asks as the card does, which it may not: identical asks are one on the
@@ -489,7 +490,8 @@ crook serve
   patterns, as are a commit and a method that a press carries, that same URL in
   what a Merge tells the agent, and as the asks that a Reply to several, or a
   Merge on a card with several, quotes back to the agent that wrote them, without the control characters but
-  a new line and a tab. An ask's own command is shown and copied, never run,
+  a new line and a tab. The label of an option that the operator chose for Reply
+  goes to that agent too, without the same characters. An ask's own command is shown and copied, never run,
   and the core takes the same characters out of it, since the operator
   pastes it into a terminal. Other text typed into a terminal is the operator's
   own, and a picker option's key is its number.
@@ -507,8 +509,8 @@ crook serve
 - **Answer fills in a prompt, and submits it.** It
   carries an answer for every ask: one of its options or a text, or, where the
   ask takes several answers, any of its options, a text, or both. It is
-  refused, with no key pressed, while an ask has no answer, or more than it
-  takes. It first goes
+  refused, with no key pressed, while an ask has no answer, or one that does not
+  fit it, by the check that Reply's answers get too. It first goes
   back to the first question, then answers each page: it empties a draft in
   the page's text box, which the harness would otherwise send beside a chosen
   option, and then presses the option's number or types the text in that box.

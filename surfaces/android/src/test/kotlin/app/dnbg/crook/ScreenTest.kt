@@ -246,6 +246,18 @@ class ScreenTest {
     }
 
     @Test
+    fun `a turn's question takes a choice or a text, and Send needs no other answer`() {
+        val item = show("item-list.json", "turn")
+        click("Keep it")
+        screen.onNodeWithText("Keep it").assertIsSelected()
+        box(1).performTextInput("Hide it")
+        screen.onNodeWithText("Keep it").assertIsNotSelected()
+        click("Drop it")
+        click("Send")
+        assertEquals(listOf(listOf(item.id, null, "reply", listOf(Answer("old-flag", options = listOf("Drop it"))))), presses)
+    }
+
+    @Test
     fun `what is typed stays while the list changes`() {
         val item = show("item-list.json", "turn")
         box(1).performTextInput("Drop it")

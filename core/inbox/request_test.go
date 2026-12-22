@@ -51,6 +51,17 @@ func TestADigestIsOfWhatTheAsksSayLaidOutAnyWay(t *testing.T) {
 	}
 }
 
+func TestQuestionsWithTheSameWordsAndOtherChoicesAreTwoAsks(t *testing.T) {
+	asks := []LabelAsk{
+		{Kind: KindQuestion, Text: "Which?", Options: []string{"Red", "Blue"}},
+		{Kind: KindQuestion, Text: "Which?", Options: []string{"Cat", "Dog"}},
+	}
+	c := askCard(Label{Asks: append(asks, asks[0])})
+	if len(c.asks) != 2 || c.asks[0].Key == c.asks[1].Key {
+		t.Errorf("asks = %+v, want two with keys of their own", c.asks)
+	}
+}
+
 // A dismissal holds the request and the digest, so it lasts while the agent
 // repeats the same asks unanswered, and not past other words or a new request.
 func TestADismissalLastsWhileItsAsksRepeat(t *testing.T) {

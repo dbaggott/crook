@@ -1,0 +1,14 @@
+{
+  "version": 7,
+  "writer": "crook",
+  "time": 1766246400000,
+  "pid": 4242,
+  "turn": 1,
+  "ended": true,
+  "asks": [
+    {
+      "kind": "question",
+      "text": "tell me the order to run these steps in:\n\n- Copy the rows\n- Switch the readers\n- Drop the old table"
+    }
+  ]
+}
