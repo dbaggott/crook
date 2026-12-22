@@ -10,10 +10,10 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"slices"
 	"time"
 
 	"github.com/dbaggott/crook/core/inbox"
+	"github.com/tink-crypto/tink-go/v2/tink"
 )
 
 const usage = `usage: crook peer <command>
@@ -39,14 +39,17 @@ machine's tailnet name, as crook setup --phone recorded it.
 // Env is what Main runs with.
 type Env struct {
 	Store *Store
-	// Self returns this machine's identity, with no address.
-	Self func() (inbox.PeerIdentity, error)
+	// Self returns this machine's identity, with no address, and what signs
+	// as this machine.
+	Self func() (inbox.PeerIdentity, tink.Signer, error)
 	// Host is this machine's tailnet name, empty when crook setup --phone has
 	// not recorded one.
 	Host string
 	// Port is the port each machine's server is published at.
 	Port   int
 	Client *http.Client
+	// Retry is how long crook peer add tries a step of the handshake again.
+	Retry  Retry
 	Now    func() time.Time
 	Stdout io.Writer
 	Stderr io.Writer
@@ -86,7 +89,7 @@ func Main(ctx context.Context, env Env, args []string) int {
 		if (args[0] == "invite") != (len(rest) == 0) || len(rest) > 1 {
 			return misused()
 		}
-		self, err := env.Self()
+		self, signer, err := env.Self()
 		if err != nil {
 			return failed(err)
 		}
@@ -108,7 +111,7 @@ func Main(ctx context.Context, env Env, args []string) int {
 		if err != nil {
 			return failed(err)
 		}
-		p, err := Join(ctx, env.Client, env.Store, token, self, Endpoint(token.Address, env.Port), env.Now())
+		p, err := Join(ctx, Joiner{Client: env.Client, Store: env.Store, Self: self, Signer: signer, Retry: env.Retry, Now: env.Now}, token, BaseURL(token.Address, env.Port))
 		if err != nil {
 			return failed(err)
 		}
@@ -124,6 +127,13 @@ func Main(ctx context.Context, env Env, args []string) int {
 		}
 		for _, p := range peers {
 			fmt.Fprintf(env.Stdout, "%s  %s  added %s\n", p.ID, p.Address, p.AddedAt.Local().Format(time.DateTime))
+		}
+		bound, expires, err := env.Store.Pending(env.Now())
+		if err != nil {
+			return failed(err)
+		}
+		if bound != nil {
+			fmt.Fprintf(env.Stdout, "%s  %s  pending until %s\n", bound.ID, bound.Address, expires.Local().Format(time.DateTime))
 		}
 		return 0
 	case "remove":
@@ -146,60 +156,137 @@ func Main(ctx context.Context, env Env, args []string) int {
 	return misused()
 }
 
-// Endpoint returns the URL of the introduction on the server at address,
-// at port unless address names its own.
-func Endpoint(address string, port int) string {
+// BaseURL returns the URL of the server at address, at port unless address
+// names its own.
+func BaseURL(address string, port int) string {
 	if _, _, err := net.SplitHostPort(address); err != nil {
 		address = net.JoinHostPort(address, fmt.Sprint(port))
 	}
-	return "https://" + address + IntroducePath
+	return "https://" + address
 }
 
-// IntroducePath is the introduction's path on a server.
-const IntroducePath = "/v2/peer/introduce"
+// The handshake's paths on a server.
+const (
+	IntroducePath = "/v2/peer/introduce"
+	ConfirmPath   = "/v2/peer/confirm"
+)
 
-// Join introduces self to the machine that gave token, at url, and keeps that
-// machine as a peer once its answer shows the token's identity.
-func Join(ctx context.Context, c *http.Client, s *Store, token Token, self inbox.PeerIdentity, url string, now time.Time) (Peer, error) {
-	if token.ID == self.ID {
+// Retry is how long a step of the handshake is tried again when it gets no
+// answer, or one that is not the server's own: for For, with pauses doubling
+// from First.
+type Retry struct {
+	For, First time.Duration
+}
+
+// DefaultRetry is crook peer add's.
+var DefaultRetry = Retry{For: 30 * time.Second, First: time.Second}
+
+// Joiner is the joining machine, as Join runs on it.
+type Joiner struct {
+	Client *http.Client
+	Store  *Store
+	Self   inbox.PeerIdentity
+	Signer tink.Signer
+	Retry  Retry
+	Now    func() time.Time
+}
+
+// Join introduces j to the machine that gave token, at the server at base,
+// confirms the introduction, and keeps that machine as a peer once the
+// confirm is answered ok. Until then it keeps nothing.
+func Join(ctx context.Context, j Joiner, token Token, base string) (Peer, error) {
+	if token.ID == j.Self.ID {
 		return Peer{}, errors.New("the invite is this machine's own; run crook peer add on the other machine")
 	}
-	body, err := json.Marshal(inbox.PeerIntroduceRequest{Secret: token.Secret, PeerIdentity: self})
+	var answer inbox.PeerIntroduceResult
+	if _, err := j.post(ctx, base+IntroducePath, inbox.PeerIntroduceRequest{Secret: token.Secret, PeerIdentity: j.Self}, &answer); err != nil {
+		return Peer{}, fmt.Errorf("%s did not take the introduction: %w", token.Address, err)
+	}
+	if answer.ID != token.ID || !bytes.Equal(answer.PublicKey, token.PublicKey) {
+		return Peer{}, fmt.Errorf("%s answered as another machine than the invite names, so nothing was kept", token.Address)
+	}
+	// The inviter is pending here, in this process alone, until the confirm.
+	sig, err := j.Signer.Sign(ConfirmMessage(token.ID, j.Self.ID, token.Secret))
 	if err != nil {
 		return Peer{}, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	var ok inbox.ActResult
+	unanswered, err := j.post(ctx, base+ConfirmPath, inbox.PeerConfirmRequest{Secret: token.Secret, ID: j.Self.ID, Signature: sig}, &ok)
 	if err != nil {
+		err = fmt.Errorf("%s did not take the confirm: %w", token.Address, err)
+		if unanswered {
+			err = oneSided(err, j.Self.ID)
+		}
 		return Peer{}, err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	// Past this point the inviter may have kept this machine and used up its
-	// invite, which a failure here can't tell, so the error says how to start
-	// over.
-	resp, err := c.Do(req)
-	if err != nil {
-		return Peer{}, startOver(token, self, fmt.Errorf("no answer from %s: %w", token.Address, err))
-	}
-	defer resp.Body.Close()
-	var res inbox.PeerIntroduceResult
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&res); err != nil {
-		return Peer{}, startOver(token, self, fmt.Errorf("%s answered %s, not as crook does", token.Address, resp.Status))
-	}
-	if resp.StatusCode != http.StatusOK {
-		return Peer{}, fmt.Errorf("%s refused the introduction: %s", token.Address, res.Message)
-	}
-	if res.ID != token.ID || !slices.Equal(res.PublicKey, token.PublicKey) {
-		return Peer{}, startOver(token, self, fmt.Errorf("%s answered as another machine than the invite names, so this machine kept nothing", token.Address))
-	}
-	p := Peer{PeerIdentity: token.PeerIdentity, AddedAt: now}
-	if err := s.Add(p); err != nil {
-		return Peer{}, startOver(token, self, err)
+	p := Peer{PeerIdentity: token.PeerIdentity, AddedAt: j.Now()}
+	if err := j.Store.Add(p); err != nil {
+		return Peer{}, oneSided(err, j.Self.ID)
 	}
 	return p, nil
 }
 
-// startOver is err, from an introduction the inviter may have taken, with how
-// to start it over.
-func startOver(token Token, self inbox.PeerIdentity, err error) error {
-	return fmt.Errorf("%w. The other machine may have kept this one: if its crook peer ls lists %s, run crook peer remove %[2]s there, then crook peer invite again", err, self.ID)
+// oneSided is err, from a confirm the inviter may have committed, with the
+// two ways to finish it.
+func oneSided(err error, self string) error {
+	return fmt.Errorf("%w. The other machine may have kept this one: run this same crook peer add again within the invite's %d minutes, or else run crook peer remove %s on the other machine", err, int(InviteLife.Minutes()), self)
+}
+
+// post sends body to url and decodes the server's ok answer into answer,
+// trying again with growing pauses for j.Retry.For while it gets no answer,
+// or one that is not the server's own. It reports whether any try went
+// unanswered, so that the server may have taken it.
+func (j Joiner) post(ctx context.Context, url string, body, answer any) (unanswered bool, err error) {
+	data, err := json.Marshal(body)
+	if err != nil {
+		return false, err
+	}
+	deadline := time.Now().Add(j.Retry.For)
+	pause := j.Retry.First
+	for {
+		retry, err := j.try(ctx, url, data, answer)
+		if err == nil || !retry {
+			return unanswered, err
+		}
+		unanswered = true
+		if time.Now().Add(pause).After(deadline) {
+			return unanswered, err
+		}
+		select {
+		case <-ctx.Done():
+			return unanswered, ctx.Err()
+		case <-time.After(pause):
+		}
+		pause *= 2
+	}
+}
+
+// try sends data to url once, and reports whether a failure is worth trying
+// again: no answer, or one that is not the server's own.
+func (j Joiner) try(ctx context.Context, url string, data []byte, answer any) (bool, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(data))
+	if err != nil {
+		return false, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := j.Client.Do(req)
+	if err != nil {
+		return true, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return true, err
+	}
+	if resp.StatusCode == http.StatusOK {
+		if err := json.Unmarshal(body, answer); err != nil {
+			return true, fmt.Errorf("an answer crook does not give: %w", err)
+		}
+		return false, nil
+	}
+	var refused inbox.ActResult
+	if json.Unmarshal(body, &refused) != nil || refused.Message == "" || resp.StatusCode >= 500 {
+		return true, fmt.Errorf("answered %s", resp.Status)
+	}
+	return false, errors.New(refused.Message)
 }

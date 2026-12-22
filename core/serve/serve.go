@@ -409,15 +409,21 @@ func (s *Server) publish(time int64) {
 	}
 }
 
-// ServeHTTP answers a request from the operator's own app, and another
-// machine's introduction, and refuses any other.
+// ServeHTTP answers a request from the operator's own app, and the steps of
+// another machine's introduction, and refuses any other.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Server", ServerName(s.version))
 	// Another machine has neither the operator's login nor this machine's
-	// name: the invite's secret alone authorizes it.
-	if r.Method == http.MethodPost && r.URL.Path == peer.IntroducePath {
-		s.introduce(w, r)
-		return
+	// name: the invite's secret, and the confirm's signature, authorize it.
+	if r.Method == http.MethodPost {
+		switch r.URL.Path {
+		case peer.IntroducePath:
+			s.introduce(w, r)
+			return
+		case peer.ConfirmPath:
+			s.confirm(w, r)
+			return
+		}
 	}
 	if err := s.allowed(r); err != nil {
 		s.log.Info("refused a request", "method", r.Method, "path", r.URL.Path, "error", err)
@@ -578,9 +584,9 @@ func (s *Server) unregister(w http.ResponseWriter, r *http.Request) {
 	answer(w, http.StatusOK, ok())
 }
 
-// introduce keeps another machine as a peer when its request carries the
-// secret of this machine's open invite, and answers with this machine's
-// identity.
+// introduce binds this machine's open invite to another machine that
+// introduces itself with its secret, and answers with this machine's
+// identity. It keeps nothing as a peer: confirm does.
 func (s *Server) introduce(w http.ResponseWriter, r *http.Request) {
 	var req inbox.PeerIntroduceRequest
 	if err := readBody(w, r, &req); err != nil {
@@ -591,23 +597,48 @@ func (s *Server) introduce(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, errors.New("a machine can't be its own peer"))
 		return
 	}
-	address, err := s.peers.Accept(req.Secret, req.PeerIdentity, s.now())
-	switch {
-	case errors.Is(err, peer.ErrNoInvite), errors.Is(err, peer.ErrExpired), errors.Is(err, peer.ErrWrongSecret):
-		s.log.Info("refused an introduction", "error", err)
-		fail(w, http.StatusForbidden, err)
-		return
-	case errors.Is(err, peer.ErrInvalid):
-		s.log.Info("refused an introduction, which used up its invite", "error", err)
-		fail(w, http.StatusBadRequest, err)
-		return
-	case err != nil:
-		s.log.Warn("could not keep an introduced machine", "error", err)
-		fail(w, http.StatusInternalServerError, err)
+	address, err := s.peers.Introduce(req.Secret, req.PeerIdentity, s.now())
+	if s.handshakeFailed(w, "introduction", err) {
 		return
 	}
-	s.log.Info("introduced a peer", "peer", req.ID, "address", req.Address)
+	s.log.Info("a machine introduced itself", "peer", req.ID, "address", req.Address)
 	answer(w, http.StatusOK, inbox.PeerIntroduceResult{ActResult: ok(), PeerIdentity: inbox.PeerIdentity{ID: s.identity.ID, PublicKey: s.identity.PublicKey, Address: address}})
+}
+
+// confirm keeps the machine this machine's open invite is bound to as a peer,
+// when it confirms with the invite's secret and its key's signature.
+func (s *Server) confirm(w http.ResponseWriter, r *http.Request) {
+	var req inbox.PeerConfirmRequest
+	if err := readBody(w, r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	err := s.peers.Confirm(req.Secret, req.ID, req.Signature, s.identity.ID, s.now())
+	if s.handshakeFailed(w, "confirm", err) {
+		return
+	}
+	s.log.Info("kept a peer", "peer", req.ID)
+	answer(w, http.StatusOK, ok())
+}
+
+// handshakeFailed answers a step of the handshake that err refused or failed,
+// and reports whether it did.
+func (s *Server) handshakeFailed(w http.ResponseWriter, step string, err error) bool {
+	switch {
+	case err == nil:
+		return false
+	case errors.Is(err, peer.ErrNoInvite), errors.Is(err, peer.ErrExpired), errors.Is(err, peer.ErrWrongSecret),
+		errors.Is(err, peer.ErrTaken), errors.Is(err, peer.ErrSignature):
+		s.log.Info("refused a peer's "+step, "error", err)
+		fail(w, http.StatusForbidden, err)
+	case errors.Is(err, peer.ErrInvalid):
+		s.log.Info("refused a peer's "+step, "error", err)
+		fail(w, http.StatusBadRequest, err)
+	default:
+		s.log.Warn("could not save a peer's "+step, "error", err)
+		fail(w, http.StatusInternalServerError, err)
+	}
+	return true
 }
 
 // failedSave answers a request whose change to the phones file could not be

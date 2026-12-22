@@ -22,6 +22,7 @@ import (
 
 	"github.com/dbaggott/crook/core/inbox"
 	"github.com/tink-crypto/tink-go/v2/keyset"
+	"github.com/tink-crypto/tink-go/v2/signature"
 )
 
 // InviteLife is how long an invite can be accepted.
@@ -45,11 +46,15 @@ type Store struct {
 func Open(peers, invite string) *Store { return &Store{peers: peers, invite: invite} }
 
 // openInvite is the invite file's form: what checks the secret, not the
-// secret.
+// secret, and the machine the invite is bound to once one introduced itself.
 type openInvite struct {
 	SecretSHA256 []byte    `json:"secretSha256"`
 	Address      string    `json:"address"`
 	Expires      time.Time `json:"expires"`
+	// Bound is the machine whose introduction the invite took, which alone
+	// may repeat it or confirm it, and Committed whether its confirm kept it.
+	Bound     *inbox.PeerIdentity `json:"bound,omitempty"`
+	Committed bool                `json:"committed,omitempty"`
 }
 
 // peersFile is the peers file's form.
@@ -57,13 +62,15 @@ type peersFile struct {
 	Peers []Peer `json:"peers"`
 }
 
-// Errors of an introduction that its invite refuses.
+// Errors of a step of the handshake that the invite refuses.
 var (
 	ErrNoInvite    = errors.New("this machine has no open invite; run crook peer invite on it")
 	ErrExpired     = errors.New("the invite has expired; run crook peer invite again")
 	ErrWrongSecret = errors.New("the invite's secret does not match this machine's open invite")
-	// ErrInvalid is an introduction whose machine can't be kept. It used up
-	// its invite.
+	ErrTaken       = errors.New("the invite was taken by another machine; run crook peer invite again")
+	ErrSignature   = errors.New("the confirm's signature does not match the machine that introduced itself")
+	// ErrInvalid is an introduction whose machine can't be kept. It leaves
+	// the invite as it was.
 	ErrInvalid = errors.New("the introduction can't be kept")
 )
 
@@ -140,13 +147,78 @@ func (s *Store) Invite(self inbox.PeerIdentity, now time.Time) (string, error) {
 	return Token{PeerIdentity: self, Secret: secret}.String(), nil
 }
 
-// Accept uses up the open invite when secret is its own and it has not
-// expired, then keeps from as a peer at now, if it can be kept. It returns
-// the address the invite gave this machine. A wrong secret leaves the invite
-// open.
-func (s *Store) Accept(secret string, from inbox.PeerIdentity, now time.Time) (string, error) {
+// Introduce binds the open invite to from, when secret is its own, it has not
+// expired, and it is bound to no other machine, and returns the address the
+// invite gave this machine. It keeps nothing as a peer: Confirm does. From
+// the machine it is bound to, it answers again.
+func (s *Store) Introduce(secret string, from inbox.PeerIdentity, now time.Time) (string, error) {
+	if err := Check(from); err != nil {
+		return "", fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
 	var address string
+	err := s.withInvite(secret, now, func(inv *openInvite) (bool, error) {
+		if inv.Bound != nil && !same(*inv.Bound, from) {
+			return false, ErrTaken
+		}
+		address = inv.Address
+		if inv.Bound != nil {
+			return false, nil
+		}
+		inv.Bound = &from
+		return true, nil
+	})
+	return address, err
+}
+
+// Confirm keeps the machine the open invite is bound to as a peer, at now,
+// when secret is the invite's, id is that machine's, and signature is its
+// key's over ConfirmMessage(self, id, secret), self being this machine's id.
+// After the commit it answers again and changes nothing.
+func (s *Store) Confirm(secret, id string, signature []byte, self string, now time.Time) error {
+	return s.withInvite(secret, now, func(inv *openInvite) (bool, error) {
+		if inv.Bound == nil || inv.Bound.ID != id {
+			return false, ErrTaken
+		}
+		if err := verify(inv.Bound.PublicKey, signature, ConfirmMessage(self, id, secret)); err != nil {
+			return false, ErrSignature
+		}
+		if inv.Committed {
+			return false, nil
+		}
+		if err := s.add(Peer{PeerIdentity: *inv.Bound, AddedAt: now}); err != nil {
+			return false, err
+		}
+		inv.Committed = true
+		return true, nil
+	})
+}
+
+// Pending returns the machine the open invite is bound to, before its
+// confirm, and when the invite expires, if there is one.
+func (s *Store) Pending(now time.Time) (*inbox.PeerIdentity, time.Time, error) {
+	var bound *inbox.PeerIdentity
+	var expires time.Time
 	err := s.locked(func() error {
+		var inv openInvite
+		switch err := readJSON(s.invite, &inv); {
+		case errors.Is(err, fs.ErrNotExist):
+			return nil
+		case err != nil:
+			return err
+		}
+		if now.Before(inv.Expires) && !inv.Committed {
+			bound, expires = inv.Bound, inv.Expires
+		}
+		return nil
+	})
+	return bound, expires, err
+}
+
+// withInvite runs f on the open invite under the lock, when secret is its
+// own and it has not expired, and saves it when f says it changed it. An
+// expired invite is removed.
+func (s *Store) withInvite(secret string, now time.Time, f func(*openInvite) (bool, error)) error {
+	return s.locked(func() error {
 		var inv openInvite
 		switch err := readJSON(s.invite, &inv); {
 		case errors.Is(err, fs.ErrNotExist):
@@ -164,16 +236,35 @@ func (s *Store) Accept(secret string, from inbox.PeerIdentity, now time.Time) (s
 		if subtle.ConstantTimeCompare(sum[:], inv.SecretSHA256) != 1 {
 			return ErrWrongSecret
 		}
-		if err := os.Remove(s.invite); err != nil {
+		changed, err := f(&inv)
+		if err != nil || !changed {
 			return err
 		}
-		if err := Check(from); err != nil {
-			return fmt.Errorf("%w: %w", ErrInvalid, err)
-		}
-		address = inv.Address
-		return s.add(Peer{PeerIdentity: from, AddedAt: now})
+		return writeJSON(s.invite, inv)
 	})
-	return address, err
+}
+
+// ConfirmMessage is what the joining machine joiner signs to confirm its
+// introduction to inviter with secret.
+func ConfirmMessage(inviter, joiner, secret string) []byte {
+	return []byte("crook peer confirm\n" + inviter + "\n" + joiner + "\n" + secret)
+}
+
+// verify reports whether sig is publicKey's over data.
+func verify(publicKey, sig, data []byte) error {
+	handle, err := keyset.ReadWithNoSecrets(keyset.NewBinaryReader(bytes.NewReader(publicKey)))
+	if err != nil {
+		return err
+	}
+	v, err := signature.NewVerifier(handle)
+	if err != nil {
+		return err
+	}
+	return v.Verify(sig, data)
+}
+
+func same(a, b inbox.PeerIdentity) bool {
+	return a.ID == b.ID && bytes.Equal(a.PublicKey, b.PublicKey)
 }
 
 // add keeps p in place of a peer with its id. The caller holds the lock.

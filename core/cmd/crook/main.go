@@ -31,6 +31,7 @@ import (
 	"github.com/dbaggott/crook/core/setup"
 	"github.com/dbaggott/crook/core/writer"
 	herdrmod "github.com/dbaggott/crook/surfaces/herdr-mod"
+	"github.com/tink-crypto/tink-go/v2/tink"
 )
 
 // version is this build's release version, which a release sets with
@@ -431,16 +432,18 @@ func peers(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	return peer.Main(ctx, peer.Env{
 		Store: peerStore(home),
-		Self: func() (inbox.PeerIdentity, error) {
+		Self: func() (inbox.PeerIdentity, tink.Signer, error) {
 			id, err := identity.Open(config.IdentityPath(os.Getenv, home))
 			if err != nil {
-				return inbox.PeerIdentity{}, err
+				return inbox.PeerIdentity{}, nil, err
 			}
-			return inbox.PeerIdentity{ID: id.ID, PublicKey: id.PublicKey}, nil
+			signer, err := id.Signer()
+			return inbox.PeerIdentity{ID: id.ID, PublicKey: id.PublicKey}, signer, err
 		},
 		Host:   c.Server.Host,
 		Port:   setup.HTTPSPort,
-		Client: &http.Client{Timeout: 30 * time.Second},
+		Client: &http.Client{Timeout: 10 * time.Second},
+		Retry:  peer.DefaultRetry,
 		Now:    time.Now,
 		Stdout: stdout,
 		Stderr: stderr,

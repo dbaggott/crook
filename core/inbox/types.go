@@ -309,6 +309,15 @@ type PeerIntroduceResult struct {
 	PeerIdentity
 }
 
+// PeerConfirmRequest is another machine confirming the introduction it made
+// with the secret of this machine's invite, signed with its key.
+type PeerConfirmRequest struct {
+	Secret string `json:"secret"`
+	ID     string `json:"id"`
+	// Signature is the machine's key's over the confirm's message.
+	Signature []byte `json:"signature"`
+}
+
 // UnregisterRequest is a phone that no longer wants this machine's events.
 type UnregisterRequest struct {
 	Phone string `json:"phone"`
