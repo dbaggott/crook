@@ -200,82 +200,82 @@ func TestLsOutputValidates(t *testing.T) {
 func TestLabelAgreesWithSchema(t *testing.T) {
 	s := schema(t, "label")
 	cases := []string{
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":0,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","subject":"https://x.y/z","command":"c","options":["a"]}]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":0,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","subject":"https://x.y/z","command":"c","options":["a"]}]}`,
 		`{"version":1,"writer":"w","pid":7,"turn":3,"ended":true,"asks":[]}`,
 		`{"writer":"w","pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":5,"time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":-1,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3.0,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3e0,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3.5,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":1e30,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":9007199254740991,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":9007199254740991.0,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":9007199254740992,"ended":true,"asks":[]}`,
+		`{"version":6,"time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":-1,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3.0,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3e0,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3.5,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":1e30,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":9007199254740991,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":9007199254740991.0,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":9007199254740992,"ended":true,"asks":[]}`,
 		`{"version":3.0,"writer":"w","pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":"3","ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":null,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[],"extra":1}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"blocked","text":"t"}]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":""}]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check"}]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","subject":"ftp://x"}]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","subject":"https:///x"}]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","more":1}]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[]}}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[]} {}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","subject":"HTTPS://x.y"}]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","subject":"http://?q"}]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":false,"asks":[]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":null,"asks":[]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":1,"asks":[]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":"true","asks":[]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"asks":[]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"pr-42"}]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"A.b_c-9"}]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":""}]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"a:b"}]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"a b"}]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":null}]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":42}]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":"0123456789abcdef0123456789abcdef01234567"}]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":"0123456789ABCDEF0123456789ABCDEF01234567"}]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":"0123456789abcdef0123456789abcdef0123456"}]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":"0123456789abcdef0123456789abcdef012345670"}]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":""}]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":null}]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":42}]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":" 0123456789abcdef0123456789abcdef01234567"}]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":1,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":2147483647,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":2147483648,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":0,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":-7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7.0,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7.5,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":"7","turn":3,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":1766246400000,"pid":null,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":1,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":0,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":-1,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":1.5,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":"1","pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":9007199254740991,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":9007199254740992,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":5.0,"writer":"w","time":1,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":5.5,"writer":"w","time":1,"pid":7,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":"3","ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":null,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[],"extra":1}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"blocked","text":"t"}]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":""}]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check"}]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","subject":"ftp://x"}]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","subject":"https:///x"}]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","more":1}]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[]}}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[]} {}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","subject":"HTTPS://x.y"}]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","subject":"http://?q"}]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":false,"asks":[]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":null,"asks":[]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":1,"asks":[]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":"true","asks":[]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"asks":[]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"pr-42"}]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"A.b_c-9"}]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":""}]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"a:b"}]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"a b"}]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":null}]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":42}]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":"0123456789abcdef0123456789abcdef01234567"}]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":"0123456789ABCDEF0123456789ABCDEF01234567"}]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":"0123456789abcdef0123456789abcdef0123456"}]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":"0123456789abcdef0123456789abcdef012345670"}]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":""}]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":null}]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":42}]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":" 0123456789abcdef0123456789abcdef01234567"}]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":1,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":2147483647,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":2147483648,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":0,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":-7,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7.0,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7.5,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":"7","turn":3,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":null,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","pid":7,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","time":1,"pid":7,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","time":0,"pid":7,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","time":-1,"pid":7,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","time":1.5,"pid":7,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","time":"1","pid":7,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","time":9007199254740991,"pid":7,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":6,"writer":"w","time":9007199254740992,"pid":7,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":6.0,"writer":"w","time":1,"pid":7,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":6.5,"writer":"w","time":1,"pid":7,"turn":3,"ended":true,"asks":[]}`,
 		`{"version":"4","writer":"w","time":1,"pid":7,"turn":3,"ended":true,"asks":[]}`,
 		`{"version":3,"writer":"w","pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":5,"writer":"w","time":1,"pid":7,"turn":3,"ended":true,"asks":[],"since":1}`,
+		`{"version":6,"writer":"w","time":1,"pid":7,"turn":3,"ended":true,"asks":[],"since":1}`,
 	}
 	for _, c := range cases {
 		schemaOK := validate(t, s, []byte(c)) == nil
@@ -291,14 +291,14 @@ func TestLabelPromptAgreesWithSchema(t *testing.T) {
 	s := schema(t, "label")
 	const question = `{"text":"t","header":"h","options":["a","b"],"multiSelect":false,"preview":false}`
 	label := func(prompt string) string {
-		return `{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":false,"asks":[],"prompt":` + prompt + `}`
+		return `{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":false,"asks":[],"prompt":` + prompt + `}`
 	}
 	questions := func(qs string) string { return label(`{"id":"toolu_1","questions":` + qs + `}`) }
 	accepted := []string{
 		questions(`[` + question + `]`),
 		questions(`[` + question + `,` + question + `]`),
 		questions(`[{"text":"t","header":"","options":[],"multiSelect":true,"preview":true}]`),
-		`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t"}],"prompt":{"id":"toolu_1","questions":[` + question + `]}}`,
+		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t"}],"prompt":{"id":"toolu_1","questions":[` + question + `]}}`,
 	}
 	refused := []string{
 		questions(`[]`),
@@ -337,11 +337,11 @@ func TestLabelPromptAgreesWithSchema(t *testing.T) {
 // which separates the parts of an item id.
 func TestLabelEndedAndID(t *testing.T) {
 	s := schema(t, "label")
-	if _, err := ParseLabel(`{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"asks":[]}`); err == nil || !strings.Contains(err.Error(), "ended") {
+	if _, err := ParseLabel(`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"asks":[]}`); err == nil || !strings.Contains(err.Error(), "ended") {
 		t.Errorf("no ended: err = %v, want one naming ended", err)
 	}
 	label := func(id string) string {
-		return `{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":` + id + `}]}`
+		return `{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":` + id + `}]}`
 	}
 	l, err := ParseLabel(label(`"pr-42"`))
 	if err != nil || l.Asks[0].ID != "pr-42" {
@@ -365,7 +365,7 @@ func TestLabelEndedAndID(t *testing.T) {
 func TestLabelHead(t *testing.T) {
 	const sha = "0123456789abcdef0123456789abcdef01234567"
 	label := func(head string) string {
-		return `{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":` + head + `}]}`
+		return `{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":` + head + `}]}`
 	}
 	l, err := ParseLabel(label(`"` + sha + `"`))
 	if err != nil || l.Asks[0].Head != sha {
@@ -378,12 +378,30 @@ func TestLabelHead(t *testing.T) {
 	}
 }
 
+// ParseLabel and the schema accept the three merge methods and no other.
+func TestLabelMethod(t *testing.T) {
+	s := schema(t, "label")
+	for method, want := range map[string]string{
+		`"squash"`: MethodSquash, `"merge"`: MethodMerge, `"rebase"`: MethodRebase,
+		`"Squash"`: "", `"--squash"`: "", `""`: "", `null`: "", `7`: "",
+	} {
+		label := `{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","method":` + method + `}]}`
+		l, err := ParseLabel(label)
+		if (err == nil) != (want != "") || err == nil && l.Asks[0].Method != want {
+			t.Errorf("method %s: %+v, %v, want %q", method, l.Asks, err, want)
+		}
+		if err := validate(t, s, []byte(label)); (err == nil) != (want != "") {
+			t.Errorf("method %s: schema says %v", method, err)
+		}
+	}
+}
+
 // ParseLabel and the schema accept and refuse the same requests and opens: a
 // request on an ended label with asks, and an open on a started one.
 func TestLabelRequestAndOpen(t *testing.T) {
 	s := schema(t, "label")
 	const (
-		head  = `{"version":5,"writer":"w","time":1766246400000,"pid":7,"turn":9,`
+		head  = `{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":9,`
 		check = `{"kind":"check","text":"t"}`
 	)
 	cases := []struct {

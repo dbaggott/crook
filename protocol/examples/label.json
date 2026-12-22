@@ -1,12 +1,12 @@
 {
-  "version": 5,
+  "version": 6,
   "writer": "crook",
   "time": 1766246400000,
   "pid": 48810,
   "turn": 9,
   "ended": true,
   "asks": [
-    { "kind": "merge", "text": "Merge the PR", "subject": "https://github.com/acme/api/pull/570", "command": "gh pr merge 570 --squash --match-head-commit 3f1c2a9e8b7d6c5f4e3d2c1b0a9f8e7d6c5b4a39", "head": "3f1c2a9e8b7d6c5f4e3d2c1b0a9f8e7d6c5b4a39" },
+    { "kind": "merge", "text": "Merge the PR", "subject": "https://github.com/acme/api/pull/570", "command": "gh pr merge 570 --squash --match-head-commit 3f1c2a9e8b7d6c5f4e3d2c1b0a9f8e7d6c5b4a39", "head": "3f1c2a9e8b7d6c5f4e3d2c1b0a9f8e7d6c5b4a39", "method": "squash" },
     { "kind": "question", "text": "Keep the old flag?", "options": ["Keep it", "Drop it"], "id": "old-flag" }
   ]
 }

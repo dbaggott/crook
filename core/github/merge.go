@@ -3,8 +3,11 @@ package github
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -36,10 +39,16 @@ const (
 	reasonHeadMoved = "head-moved"
 	// reasonMerged is the reason choose gives a PR whose state is MERGED.
 	reasonMerged = "merged"
+	// reasonMethodNotAllowed is a merge held to a method that the repo or a
+	// rule on the base branch forbids.
+	reasonMethodNotAllowed = "method-not-allowed"
 )
 
-// stateMerged is GitHub's state of a merged PR.
-const stateMerged = "MERGED"
+// GitHub's states of an open and a merged PR.
+const (
+	stateOpen   = "OPEN"
+	stateMerged = "MERGED"
+)
 
 // statusIndeterminate is the merge status GitHub answers while it recomputes
 // mergeability.
@@ -57,25 +66,27 @@ var (
 var readBack = 15 * time.Second
 
 // Compose returns the merge command for the PR at prURL as GitHub's state
-// stands now, pinned to head, or to the PR's own head when head is empty. It
-// reads the state once.
-func (m Merger) Compose(ctx context.Context, prURL, head string) (inbox.MergeCommand, error) {
-	mg, err := m.read(ctx, prURL, head, false)
+// stands now, held to what pin names. The commit it leaves open is the PR's own
+// head, and the method the operator's own on GitHub where that is allowed, and
+// otherwise the first allowed. It reads the state once.
+func (m Merger) Compose(ctx context.Context, prURL string, pin inbox.MergePin) (inbox.MergeCommand, error) {
+	mg, err := m.read(ctx, prURL, pin, false)
 	if err != nil {
 		return inbox.MergeCommand{}, err
 	}
 	return mg.command(), nil
 }
 
-// Merge merges head of the PR at prURL, under the operator's own `gh` login,
-// when its merge is plain or auto now, and returns what GitHub says came of
-// it. Any other form merges nothing. GitHub refuses the merge if the PR's head
-// is no longer head. It fails when it could not tell whether the PR merged.
-func (m Merger) Merge(ctx context.Context, prURL, head string) (inbox.MergeResult, error) {
-	if !headSHA.MatchString(head) {
-		return notMerged("the ask names no head commit to merge (%q)", head), nil
+// Merge merges the PR at prURL as pin says, under the operator's own `gh`
+// login, when its merge is plain or auto now, and returns what GitHub says came
+// of it. Any other form merges nothing. GitHub refuses the merge if the PR's
+// head is no longer pin's. It fails when it could not tell whether the PR
+// merged.
+func (m Merger) Merge(ctx context.Context, prURL string, pin inbox.MergePin) (inbox.MergeResult, error) {
+	if pin.Head == "" || pin.Method == "" {
+		return notMerged("the press names no commit or no method (%q, %q)", pin.Head, pin.Method), nil
 	}
-	mg, err := m.read(ctx, prURL, head, true)
+	mg, err := m.read(ctx, prURL, pin, true)
 	if err != nil {
 		return notMerged("%v", err), nil
 	}
@@ -115,52 +126,59 @@ func notMerged(format string, args ...any) inbox.MergeResult {
 
 // merge is the merge of one PR, chosen from GitHub's state.
 type merge struct {
-	repo, number, head string
+	repo, number string
+	pin          inbox.MergePin
 	// base is the branch the PR merges into.
 	base         string
 	form, reason string
-	method       string
 }
 
 func (mg merge) url() string { return "https://github.com/" + mg.repo + "/pull/" + mg.number }
 
-// read reads the PR's repo and state and chooses its merge. On a press, an
-// indeterminate merge status is read again until it settles.
-func (m Merger) read(ctx context.Context, pull, head string, press bool) (merge, error) {
+// read reads the PR's state and what its repo and base branch allow, and
+// chooses its merge. On a press, an indeterminate merge status is read again
+// until it settles.
+func (m Merger) read(ctx context.Context, pull string, pin inbox.MergePin, press bool) (merge, error) {
 	parts := prURL.FindStringSubmatch(pull)
 	if parts == nil {
 		return merge{}, fmt.Errorf("%q is not a pull request URL", pull)
 	}
-	if head != "" && !headSHA.MatchString(head) {
-		return merge{}, fmt.Errorf("head %q is not a commit SHA", head)
+	if pin.Head != "" && !headSHA.MatchString(pin.Head) {
+		return merge{}, fmt.Errorf("head %q is not a commit SHA", pin.Head)
 	}
-	repo, err := m.readRepo(ctx, parts[1])
+	if pin.Method != "" && !inbox.IsMethod(pin.Method) {
+		return merge{}, fmt.Errorf("method %q is not squash, merge or rebase", pin.Method)
+	}
+	mg := merge{repo: parts[1], number: parts[2], pin: pin}
+	pr, err := view(ctx, m.Runner, mg.url(), mergeFields)
 	if err != nil {
 		return merge{}, err
 	}
-	mg := merge{repo: parts[1], number: parts[2], method: repo.method}
-	url := mg.url()
-	pr, err := view(ctx, m.Runner, url, mergeFields)
-	if err != nil {
-		return merge{}, err
-	}
-	if head == "" {
-		if head = pr.HeadRefOid; !headSHA.MatchString(head) {
-			return merge{}, fmt.Errorf("GitHub gave no head commit for %s", url)
+	if mg.pin.Head == "" {
+		if mg.pin.Head = pr.HeadRefOid; !headSHA.MatchString(mg.pin.Head) {
+			return merge{}, fmt.Errorf("GitHub gave no head commit for %s", mg.url())
 		}
 	}
-	mg.head = head
-	mg.form, mg.reason = choose(repo, pr, head)
+	repo, err := m.readRepo(ctx, mg.repo, pr)
+	if err != nil {
+		return merge{}, err
+	}
+	if mg.pin.Method == "" {
+		if mg.pin.Method, err = repo.method(); err != nil {
+			return merge{}, fmt.Errorf("%s: %w", mg.repo, err)
+		}
+	}
+	mg.form, mg.reason = choose(repo, pr, mg.pin)
 	for deadline := time.Now().Add(settle); press && mg.reason == statusIndeterminate && time.Now().Before(deadline); {
 		select {
 		case <-ctx.Done():
 			return merge{}, whyStopped(ctx, "the merge status", ctx.Err())
 		case <-time.After(settlePoll):
 		}
-		if pr, err = view(ctx, m.Runner, url, mergeFields); err != nil {
+		if pr, err = view(ctx, m.Runner, mg.url(), mergeFields); err != nil {
 			return merge{}, err
 		}
-		mg.form, mg.reason = choose(repo, pr, head)
+		mg.form, mg.reason = choose(repo, pr, mg.pin)
 	}
 	mg.base = pr.BaseRefName
 	return mg, nil
@@ -170,17 +188,21 @@ func (m Merger) read(ctx context.Context, pull, head string, press bool) (merge,
 //
 //	the PR is not open                      none, its state: merged, closed
 //	head is not the PR's head               none, head-moved
+//	the method is not an allowed one        none, method-not-allowed
 //	clean, unstable                         plain
 //	blocked on checks running or expected   auto where the repo allows
 //	                                        auto-merge, else after-checks
 //	blocked on anything else                none, the block's cause
 //	any other status                        none, the status
-func choose(repo repoSettings, pr prView, head string) (form, reason string) {
-	if pr.State != "OPEN" {
+func choose(repo repoSettings, pr prView, pin inbox.MergePin) (form, reason string) {
+	if pr.State != stateOpen {
 		return inbox.FormNone, strings.ToLower(pr.State)
 	}
-	if pr.HeadRefOid != head {
+	if pr.HeadRefOid != pin.Head {
 		return inbox.FormNone, reasonHeadMoved
+	}
+	if !slices.Contains(repo.methods, pin.Method) {
+		return inbox.FormNone, reasonMethodNotAllowed
 	}
 	status, cause := pr.mergeStatus()
 	switch {
@@ -233,7 +255,7 @@ func (pr prView) mergeStatus() (status, cause string) {
 
 // args is the argv of `gh pr merge` for a plain, auto or after-checks merge.
 func (mg merge) args() []string {
-	args := []string{"pr", "merge", mg.number, "--repo", mg.repo, "--" + mg.method, "--match-head-commit", mg.head}
+	args := []string{"pr", "merge", mg.number, "--repo", mg.repo, "--" + mg.pin.Method, "--match-head-commit", mg.pin.Head}
 	if mg.form == formAuto {
 		args = append(args, "--auto")
 	}
@@ -243,58 +265,156 @@ func (mg merge) args() []string {
 // command is the merge as the card shows it.
 func (mg merge) command() inbox.MergeCommand {
 	if mg.form == inbox.FormNone {
-		return inbox.MergeCommand{Form: mg.form, Reason: mg.reason, Head: mg.head}
+		return inbox.MergeCommand{Form: mg.form, Reason: mg.reason, Pin: mg.pin}
 	}
-	return inbox.MergeCommand{Form: mg.form, Command: "gh " + strings.Join(mg.args(), " "), Head: mg.head}
+	return inbox.MergeCommand{Form: mg.form, Command: "gh " + strings.Join(mg.args(), " "), Pin: mg.pin}
 }
 
-// repoSettings are a repo's settings the merge uses.
+// repoSettings are what a repo and a PR's base branch allow, and what the
+// operator prefers there.
 type repoSettings struct {
-	// method is the first of squash, merge and rebase the repo allows.
-	method    string
+	// methods are those allowed, in the order crook tries them.
+	methods []string
+	// preferred is the operator's own method on GitHub, allowed or not.
+	preferred string
 	autoMerge bool
 }
 
-// readRepo reads a repo's merge settings with `gh api`. GitHub leaves them
-// out for a caller without push access, so a setting that is absent is a
-// failed read.
-func (m Merger) readRepo(ctx context.Context, repo string) (repoSettings, error) {
-	out, err := m.Runner.Run(ctx, "api", "repos/"+repo)
+// method is the one for a merge that names none.
+func (r repoSettings) method() (string, error) {
+	switch {
+	case len(r.methods) == 0:
+		return "", errors.New("no merge method is allowed")
+	case slices.Contains(r.methods, r.preferred):
+		return r.preferred, nil
+	}
+	return r.methods[0], nil
+}
+
+// allowOnly takes away the methods that keep does not hold for.
+func (r *repoSettings) allowOnly(keep func(method string) bool) {
+	r.methods = slices.DeleteFunc(r.methods, func(m string) bool { return !keep(m) })
+}
+
+func notMergeCommit(method string) bool { return method != inbox.MethodMerge }
+
+// repoQuery reads a repo's merge settings, the operator's own method there, and
+// what classic branch protection holds them to on a branch.
+const repoQuery = `query($owner: String!, $name: String!, $base: String!) {
+  repository(owner: $owner, name: $name) {
+    viewerPermission
+    viewerDefaultMergeMethod
+    squashMergeAllowed
+    mergeCommitAllowed
+    rebaseMergeAllowed
+    autoMergeAllowed
+    ref(qualifiedName: $base) { refUpdateRule { requiresLinearHistory } }
+  }
+}`
+
+// readRepo reads what the repo and pr's base branch allow. A caller without
+// push access can merge nothing, so that is a failed read. The branch's rules
+// count only while pr is open: once it is not, its branch may be gone.
+func (m Merger) readRepo(ctx context.Context, repo string, pr prView) (repoSettings, error) {
+	fail := func(err error) (repoSettings, error) {
+		return repoSettings{}, fmt.Errorf("could not read the repo's merge settings: %w", err)
+	}
+	owner, name, _ := strings.Cut(repo, "/")
+	out, err := m.Runner.Run(ctx, "api", "graphql", "-f", "query="+repoQuery,
+		"-f", "owner="+owner, "-f", "name="+name, "-f", "base=refs/heads/"+pr.BaseRefName)
 	if err != nil {
-		return repoSettings{}, fmt.Errorf("could not read the repo's merge settings: %w", whyStopped(ctx, "gh api", err))
+		return fail(whyStopped(ctx, "gh api", err))
 	}
 	var wire struct {
-		Squash    *bool `json:"allow_squash_merge"`
-		Merge     *bool `json:"allow_merge_commit"`
-		Rebase    *bool `json:"allow_rebase_merge"`
-		AutoMerge *bool `json:"allow_auto_merge"`
+		Data struct {
+			Repository *struct {
+				Permission string `json:"viewerPermission"`
+				Preferred  string `json:"viewerDefaultMergeMethod"`
+				Squash     bool   `json:"squashMergeAllowed"`
+				Merge      bool   `json:"mergeCommitAllowed"`
+				Rebase     bool   `json:"rebaseMergeAllowed"`
+				AutoMerge  bool   `json:"autoMergeAllowed"`
+				Ref        *struct {
+					// Rule is null where no classic protection applies.
+					Rule *struct {
+						LinearHistory bool `json:"requiresLinearHistory"`
+					} `json:"refUpdateRule"`
+				} `json:"ref"`
+			} `json:"repository"`
+		} `json:"data"`
 	}
 	if err := json.Unmarshal(out, &wire); err != nil {
-		return repoSettings{}, fmt.Errorf("gh api printed something other than a repo: %w", err)
+		return fail(fmt.Errorf("gh api printed something other than a repo: %w", err))
 	}
-	for _, f := range []struct {
-		name string
-		v    *bool
-	}{
-		{"allow_squash_merge", wire.Squash}, {"allow_merge_commit", wire.Merge}, {"allow_rebase_merge", wire.Rebase},
-		{"allow_auto_merge", wire.AutoMerge},
-	} {
-		if f.v == nil {
-			return repoSettings{}, fmt.Errorf("GitHub gave no %s for %s, as it does for a caller without push access", f.name, repo)
+	w := wire.Data.Repository
+	if w == nil {
+		return fail(fmt.Errorf("GitHub gave no repo %s", repo))
+	}
+	if !slices.Contains([]string{"WRITE", "MAINTAIN", "ADMIN"}, w.Permission) {
+		return fail(fmt.Errorf("your gh login has no push access to %s", repo))
+	}
+	r := repoSettings{preferred: strings.ToLower(w.Preferred), autoMerge: w.AutoMerge}
+	for _, method := range []struct {
+		name    string
+		allowed bool
+	}{{inbox.MethodSquash, w.Squash}, {inbox.MethodMerge, w.Merge}, {inbox.MethodRebase, w.Rebase}} {
+		if method.allowed {
+			r.methods = append(r.methods, method.name)
 		}
 	}
-	r := repoSettings{autoMerge: *wire.AutoMerge}
-	switch {
-	case *wire.Squash:
-		r.method = "squash"
-	case *wire.Merge:
-		r.method = "merge"
-	case *wire.Rebase:
-		r.method = "rebase"
-	default:
-		return repoSettings{}, fmt.Errorf("%s allows no merge method", repo)
+	if pr.State != stateOpen {
+		return r, nil
+	}
+	if w.Ref == nil {
+		return fail(fmt.Errorf("GitHub gave no branch %q", pr.BaseRefName))
+	}
+	if w.Ref.Rule != nil && w.Ref.Rule.LinearHistory {
+		r.allowOnly(notMergeCommit)
+	}
+	if err := m.applyRules(ctx, repo, pr.BaseRefName, &r); err != nil {
+		return repoSettings{}, fmt.Errorf("could not read the rules on %s: %w", pr.BaseRefName, err)
 	}
 	return r, nil
+}
+
+// needsPlan is in GitHub's refusal to read the rules of a repo whose plan has
+// none, as a private one's on a free plan. Assumed from what GitHub documents of
+// its plans, not observed on this read.
+const needsPlan = "Upgrade to GitHub"
+
+// applyRules takes from r the methods that a ruleset's rule on branch forbids.
+func (m Merger) applyRules(ctx context.Context, repo, branch string, r *repoSettings) error {
+	out, err := m.Runner.Run(ctx, "api", "repos/"+repo+"/rules/branches/"+url.PathEscape(branch)+"?per_page=100")
+	if err != nil && strings.Contains(err.Error(), needsPlan) {
+		return nil
+	}
+	if err != nil {
+		return whyStopped(ctx, "gh api", err)
+	}
+	var rules []struct {
+		Type       string `json:"type"`
+		Parameters struct {
+			// Methods is absent where the rule limits none.
+			Methods []string `json:"allowed_merge_methods"`
+			// QueueMethod is how a merge queue merges, whatever method a merge
+			// names.
+			QueueMethod string `json:"merge_method"`
+		} `json:"parameters"`
+	}
+	if err := json.Unmarshal(out, &rules); err != nil {
+		return fmt.Errorf("gh api printed something other than a list of rules: %w", err)
+	}
+	for _, rule := range rules {
+		switch {
+		case rule.Type == "required_linear_history":
+			r.allowOnly(notMergeCommit)
+		case rule.Type == "merge_queue":
+			r.allowOnly(func(method string) bool { return strings.EqualFold(method, rule.Parameters.QueueMethod) })
+		case rule.Type == "pull_request" && rule.Parameters.Methods != nil:
+			r.allowOnly(func(method string) bool { return slices.Contains(rule.Parameters.Methods, method) })
+		}
+	}
+	return nil
 }
 
 var _ inbox.Merger = Merger{}

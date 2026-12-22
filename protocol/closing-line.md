@@ -59,8 +59,9 @@ the same three. The other delimiter inside it is text.
   the command when nothing else is left. An action with neither is no ask.
 - **`kind`** is the first of these that holds:
   - `check`, when the action asks for a merge, as the next entry says, and
-    names a commit that is not a full SHA, or several, or its `gh pr merge`
-    can't be read: crook could only merge something else. The card shows the
+    names a commit that is not a full SHA, or several, or several methods, or
+    its `gh pr merge` can't be read: crook could only merge something else, or
+    in another way. The card shows the
     agent's command;
   - `merge`, when `gh pr merge` is in the command, or starts a code span in the
     text, or when the text asks for a merge in words;
@@ -82,10 +83,29 @@ the same three. The other delimiter inside it is text.
   or that follows "commit", "head" or "sha". An ask needs none:
   [`contract.md`](contract.md) says what Merge does without one.
 
+- **`method`** is, on a `merge` ask, the one that `--squash` or `-s`, `--merge`
+  or `-m`, or `--rebase` or `-r` names there, or else the one the text names as
+  part of asking for the merge, in any case:
+  - joined to "merge", as in "squash-merge", "squash and merge" and "rebase and
+    merge", unless an article or the like comes before it, as in "after the
+    rebase and merge";
+  - or just after the pull request: "with", "by", "using" or "as", and then
+    "squash", "rebase", "merge commit", "squashing" or "rebasing"; or one of
+    these alone in parentheses. What the text says of the method ends there:
+    "with rebase conflicts resolved" names none.
+
+  Any other "squash" or "rebase" in the text names none, as in "the rebase is
+  pushed: merge <url>", and neither does one that asks for the merge of another
+  pull request. An ask needs none: [`contract.md`](contract.md) says what Merge
+  does without one.
+
 **A `gh pr merge` is read as a shell reads it**, by its quotes, backslashes and
 comments, up to the end of its line or an unquoted `;`, `&` or `|`. The value of
-a flag, such as `--body`, names no pull request. One with a quote left open, or
-with more than one argument besides its flags, can't be read.
+a flag, such as `--body`, names no pull request. The first one counts,
+together with every later one for the same pull request: the ask's commit and
+method are what any of them names, and different ones are several. One with a
+quote left open, or with more than one argument besides its flags, can't be
+read.
 
 **A text asks for a merge in words** when all of these hold:
 

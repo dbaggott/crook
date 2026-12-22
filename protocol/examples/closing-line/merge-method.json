@@ -1,0 +1,16 @@
+{
+  "version": 6,
+  "writer": "crook",
+  "time": 1766246400000,
+  "pid": 4242,
+  "turn": 1,
+  "ended": true,
+  "asks": [
+    {
+      "kind": "merge",
+      "text": "rebase and merge https://github.com/acme/web/pull/91.",
+      "subject": "https://github.com/acme/web/pull/91",
+      "method": "rebase"
+    }
+  ]
+}

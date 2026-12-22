@@ -32,6 +32,7 @@ func TestRepeats(t *testing.T) {
 		{"a different kind", change(1, func(a *inbox.LabelAsk) { a.Kind = inbox.KindCheck }), false},
 		{"a different subject", change(0, func(a *inbox.LabelAsk) { a.Subject = pr + "0" }), false},
 		{"a different head", change(0, func(a *inbox.LabelAsk) { a.Head = sha2 }), false},
+		{"a different method", change(0, func(a *inbox.LabelAsk) { a.Method = inbox.MethodRebase }), false},
 		{"different options", change(1, func(a *inbox.LabelAsk) { a.Options = []string{"Red", "Green"} }), false},
 		{"a different command", change(1, func(a *inbox.LabelAsk) { a.Command = "make banner" }), false},
 		{"other words", change(1, func(a *inbox.LabelAsk) { a.Text = "Should I ship the banner today?" }), false},

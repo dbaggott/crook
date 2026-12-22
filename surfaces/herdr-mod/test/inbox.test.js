@@ -883,10 +883,10 @@ test("a card's info reads when the agent reported, the crook that listed it, its
 
 test("a card's info says when the label is another agent's, refused, or missing, and is null from a crook that sends no report", () => {
   const item = (report, message) => ({ id: "t1:7:3:stopped-1", agent: { status: "done", pid: 7, turn: 3, message }, asks: [], report });
-  const other = debugInfo(item({ raw: '{"version":5,"writer":"w","time":1,"pid":8,"turn":2,"ended":false,"asks":[]}', state: "otherAgent" }), {}, 1000);
+  const other = debugInfo(item({ raw: '{"version":6,"writer":"w","time":1,"pid":8,"turn":2,"ended":false,"asks":[]}', state: "otherAgent" }), {}, 1000);
   assert.ok(other.lines.includes("Reported by another agent, pid 8"));
   // A refused label is not another agent's, whatever pid it carries, or none.
-  for (const label of ['{"version":3,"writer":"w","pid":8,"turn":2,"ended":false,"asks":[]}', '{"version":5,"writer":"w","time":1,"turn":3,"ended":true,"asks":[]}']) {
+  for (const label of ['{"version":3,"writer":"w","pid":8,"turn":2,"ended":false,"asks":[]}', '{"version":6,"writer":"w","time":1,"turn":3,"ended":true,"asks":[]}']) {
     const lines = debugInfo(item({ raw: label, error: "e", state: "refused" }), {}, 2).lines;
     assert.deepEqual(lines.filter((l) => !l.startsWith("Agent reported")), ["Terminal pid 7, Herdr turn 3, done", "Report refused: e"]);
   }

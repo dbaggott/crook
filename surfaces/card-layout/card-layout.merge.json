@@ -40,7 +40,7 @@
         {
           "key": "5d0c71fe",
           "parts": ["subject", "text", "command", "facts", "buttons", "box"],
-          "buttons": ["merge-7b1e4d0c2f9a8e6d5c3b1a0f9e8d7c6b5a493827"]
+          "buttons": ["merge-7b1e4d0c2f9a8e6d5c3b1a0f9e8d7c6b5a493827-squash"]
         }
       ],
       "bottom": ["reply"],

@@ -16,7 +16,7 @@ const ProtocolVersion = 5
 
 // LabelVersion is the version of the `crook` label, which is the contract's
 // version: a change to any part of the label changes it.
-const LabelVersion = 5
+const LabelVersion = 6
 
 // ItemList is what `crook ls --json` prints and the server answers.
 type ItemList struct {
@@ -124,8 +124,8 @@ type Ask struct {
 	Subject *Subject `json:"subject,omitempty"`
 	// Actions are the buttons of this ask alone.
 	Actions []Action `json:"actions"`
-	// head is the label's head, the only commit Merge merges when it is set.
-	head string
+	// pin is what the label names of its merge, which Merge keeps to.
+	pin MergePin
 }
 
 // SubjectGitHubPR is the subject kind of a GitHub pull request.
@@ -220,6 +220,18 @@ type Open struct {
 	Asks    []LabelAsk `json:"asks"`
 }
 
+// Merge methods.
+const (
+	MethodSquash = "squash"
+	MethodMerge  = "merge"
+	MethodRebase = "rebase"
+)
+
+// IsMethod reports whether s is a merge method.
+func IsMethod(s string) bool {
+	return s == MethodSquash || s == MethodMerge || s == MethodRebase
+}
+
 // LabelAsk is one ask in a `crook` label.
 type LabelAsk struct {
 	Kind    string   `json:"kind"`
@@ -230,6 +242,9 @@ type LabelAsk struct {
 	// Head is the SHA of the pull request head the writer judged ready to
 	// merge, on a merge ask.
 	Head string `json:"head,omitempty"`
+	// Method is how to merge it, on a merge ask: MethodSquash, MethodMerge or
+	// MethodRebase.
+	Method string `json:"method,omitempty"`
 	// ID is the writer's own key for the ask, if it gave one.
 	ID string `json:"id,omitempty"`
 }
