@@ -99,24 +99,28 @@ export function toCards(results) {
   return cards.sort((a, b) => byMachine(a, b) || naturalCompare(a.item.agent.address, b.item.agent.address));
 }
 
-// The slots of the list, { agentKey, card, least }, brought in line with
-// `cards`: an agent keeps its slot while it has a card, and one without a slot
-// gets the next at the end, so no card arrives above another. `held` is null,
-// or, while no card may move up, the height each agent's card was drawn at, by
-// agentKey: a card that left then leaves its slot empty, its card null, and
-// `least` is the height that the slot keeps for whatever its agent shows next.
-// With no card left there are no slots, so that the empty inbox shows.
-export function placeCards(slots, cards, held) {
-  if (cards.length === 0) return [];
-  const byAgent = new Map(cards.map((c) => [c.agentKey, c]));
+// Slots, { key, shown, least }, brought in line with `entries`: the entry that
+// `keyOf` gives a slot's key keeps the slot, and one without a slot gets the
+// next at the end, so none arrives before another. `held` is null, or, while
+// nothing may move, the height each slot's entry was drawn at, by slot key: an
+// entry that left then leaves its slot empty, its `shown` null, and `least` is
+// the height that the slot keeps for whatever its key shows next.
+export function placeSlots(slots, entries, held, keyOf = (entry) => entry.key) {
+  const byKey = new Map(entries.map((e) => [keyOf(e), e]));
   const kept = slots.flatMap((slot) => {
-    const card = byAgent.get(slot.agentKey) ?? null;
-    byAgent.delete(slot.agentKey);
-    if (held === null) return card ? [{ agentKey: slot.agentKey, card, least: 0 }] : [];
-    const left = slot.card !== null && slot.card.key !== card?.key;
-    return [{ agentKey: slot.agentKey, card, least: left ? Math.max(slot.least, held.get(slot.agentKey) ?? 0) : slot.least }];
+    const shown = byKey.get(slot.key) ?? null;
+    byKey.delete(slot.key);
+    if (held === null) return shown ? [{ key: slot.key, shown, least: 0 }] : [];
+    const left = slot.shown !== null && slot.shown.key !== shown?.key;
+    return [{ key: slot.key, shown, least: left ? Math.max(slot.least, held.get(slot.key) ?? 0) : slot.least }];
   });
-  return [...kept, ...[...byAgent.values()].map((card) => ({ agentKey: card.agentKey, card, least: 0 }))];
+  return [...kept, ...[...byKey].map(([key, shown]) => ({ key, shown, least: 0 }))];
+}
+
+// The card list's slots, one for each agent. With no card left there are none,
+// so that the empty inbox shows.
+export function placeCards(slots, cards, held) {
+  return cards.length === 0 ? [] : placeSlots(slots, cards, held, (card) => card.agentKey);
 }
 
 // The key of one ask of a card.
@@ -835,23 +839,83 @@ export function listPlaces(blocks, heights) {
   return { places, height: Math.max(y, cardEnd) };
 }
 
-// The keys of the blocks with a button that a change from one listPlaces to
-// the next moved on screen or added, new blocks included. The kit tells sizes
-// and not places, so this goes by what decides a button's place: its block's
-// place, the height above the buttons, and which buttons there are. Scrolling
-// changes none of them. A list that gets shorter while scrolled to its end,
-// though, is pulled down, and every block with it. `view` is the scroll area's
-// offset and height.
-export function movedBlocks(before, after, view) {
-  const pulled = after.height < before.height && before.height > view.height
-    && view.offset >= Math.max(0, after.height - view.height) - 1;
+// How much of the pane the notice strip may take.
+export const STRIP_SHARE = 0.4;
+
+// The keys of the blocks with a button that a change of a scroll area from
+// `before` to `after` moved on screen or added, new blocks included. Each is
+// { places, height, viewport, edge }: the blocks' places from listPlaces, the
+// heights of the content and of the area, and where the area starts in the
+// pane. The kit tells sizes and not places, so this goes by what decides a
+// button's place: its block's place on screen, the height above the buttons,
+// and which buttons there are. `offset` is how far the area was scrolled
+// before the change, and an area whose content ends sooner is pulled down.
+export function movedBlocks(before, after, offset) {
+  const start = ({ edge, height, viewport }) => edge - Math.min(offset, Math.max(0, height - viewport));
+  const shift = start(after) - start(before);
   // An empty slot's height is measured as one and its card's as a sum, which can differ by a rounding.
-  const stayed = (a, b) => a !== undefined && Math.abs(a.top - b.top) < 0.5 && a.above === b.above && a.buttons === b.buttons;
-  return [...after.places].filter(([key, place]) => pulled || !stayed(before.places.get(key), place)).map(([key]) => key);
+  const stayed = (a, b) => a !== undefined && Math.abs(a.top - b.top - shift) < 0.5 && a.above === b.above && a.buttons === b.buttons;
+  return [...after.places].filter(([key, place]) => !stayed(before.places.get(key), place)).map(([key]) => key);
 }
 
-// Whether the top of the list's block `key` is in the scroll area, `view` as
-// movedBlocks takes it, by its place in `list`, from listPlaces.
+// A scroll area of the pane and where its blocks are: `scroll` is its kit
+// handle, null while Herdr only checks the mod, `pad` what it draws above and
+// beneath its blocks, and `box` tells its { viewport, edge }, as movedBlocks
+// takes them, for the height of its content.
+export class ScrollArea {
+  constructor(scroll, pad, box) {
+    Object.assign(this, { scroll, pad, box, blocks: [], heights: new Map(), offset: 0 });
+    this.at = this.measure();
+  }
+
+  // Where the area is scrolled to and its height, as last laid out.
+  view() {
+    return { offset: this.scroll?.offset().y ?? 0, height: this.scroll?.viewport_size().height ?? 0 };
+  }
+
+  // Takes the blocks about to be drawn, and returns those that moved. The
+  // offset is read here alone, since once a change is laid out the handle
+  // answers with where the area was pulled to.
+  draw(blocks) {
+    this.offset = this.view().offset;
+    this.blocks = blocks;
+    const drawn = new Set(blocks.flatMap(({ key }) => [key, aboveKey(key)]));
+    for (const key of this.heights.keys()) if (!drawn.has(key)) this.heights.delete(key);
+    return this.place();
+  }
+
+  // Takes the height a block, or its part above the buttons, was laid out at,
+  // and returns the blocks that moved.
+  keepHeight(key, height) {
+    if (this.heights.get(key) === height) return [];
+    this.heights.set(key, height);
+    return this.place();
+  }
+
+  // The blocks that moved since the last call, now that the blocks, their
+  // heights or the area's box changed; none until every height is known.
+  place() {
+    const after = this.measure();
+    if (after === null) return [];
+    const moved = movedBlocks(this.at, after, this.offset);
+    this.at = after;
+    return moved;
+  }
+
+  measure() {
+    const list = listPlaces(this.blocks, this.heights);
+    if (list === null) return null;
+    const height = list.height + this.pad;
+    return { places: list.places, height, ...this.box(height) };
+  }
+
+  shows(key) {
+    return inView(this.at, key, this.view());
+  }
+}
+
+// Whether the top of the block `key` is in its scroll area, `view` being the
+// area's { offset, height }, by its place in `list`, from listPlaces.
 export function inView(list, key, view) {
   const top = list?.places.get(key)?.top;
   return top !== undefined && top >= view.offset && top < view.offset + view.height;

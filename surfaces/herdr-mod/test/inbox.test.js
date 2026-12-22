@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   aboveKey, actArgs, actionWeight, actOutcome, agentMachines, answerText, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, chooseOption, debugInfo, categoryColor, categoryOf, needsHold, outside, dismissSaid, dismissUnsent, filledIn, inView, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
-  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, pressEnded, pressStarted, pruneMarks, SAID_MS, saidAt, sayDone, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, takesChoices, tellArgs, textMarkdown, toCards, toldOutcome, TURN_DELAY_MS, unaware, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
+  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, placeSlots, pressEnded, pressStarted, pruneMarks, SAID_MS, saidAt, sayDone, ScrollArea, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, takesChoices, tellArgs, textMarkdown, toCards, toldOutcome, TURN_DELAY_MS, unaware, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
 } from "../inbox.js";
 
 const examples = fileURLToPath(new URL("../../../protocol/examples/", import.meta.url));
@@ -100,7 +100,7 @@ const cardOf = (turn, { blocked = false, unread, agent = "t1", request } = {}) =
 const quiet = { delivered: new Set(), seen: new Set(), aware: {}, pressing: new Set(), answered: new Set([null]), known: [null], seed: new Set(), active: false };
 const keys = (cards) => cards.map((c) => c.key);
 
-const slotsOf = (slots) => slots.map((s) => [s.agentKey, s.card?.key ?? null, s.least]);
+const slotsOf = (slots) => slots.map((s) => [s.key, s.shown?.key ?? null, s.least]);
 const agentCard = (agent, turn = "w1:turn") => cardOf(turn, { agent });
 const drawn = new Map([["t1", 90], ["t2", 100], ["t3", 110]]);
 
@@ -130,6 +130,12 @@ test("once no longer held, empty slots close and none keeps a height", () => {
 
 test("with no card left there are no slots, held or not", () => {
   assert.deepEqual(placeCards(placeCards([], [agentCard("t1")], null), [], drawn), []);
+});
+
+test("a slot whose only entry left keeps its space while held", () => {
+  const all = placeSlots([], [{ key: "said-1" }], null);
+  assert.deepEqual(slotsOf(placeSlots(all, [], new Map([["said-1", 40]]))), [["said-1", null, 40]]);
+  assert.deepEqual(placeSlots(all, [], null), []);
 });
 
 test("a snoozed card is away until its time is up, and no other card is", () => {
@@ -683,28 +689,30 @@ const list = (...blocks) => listPlaces(
 );
 const A = ["agent", 20, 40], C1 = ["c1", 8, 100], C2 = ["c2", 8, 80], C3 = ["c3", 8, 80];
 const top = { offset: 0, height: 1000 };
+const LIST = (view) => ({ viewport: view.height, edge: 0 });
+const movedIn = (before, after, view) => movedBlocks({ ...before, ...LIST(view) }, { ...after, ...LIST(view) }, view.offset);
 
 test("a list change moves the cards and headers beneath it, and none above", () => {
   const before = list(A, C1, C2, C3);
-  assert.deepEqual(movedBlocks(before, list(A, C1, C2, C3), top), []);
-  assert.deepEqual(movedBlocks(before, list(A, C2, C3), top), ["c2", "c3"]);
-  assert.deepEqual(movedBlocks(before, list(A, C1, ["c2", 8, 95], C3), top), ["c2", "c3"]);
-  assert.deepEqual(movedBlocks(before, list(A, C1, ["new", 8, 50], C2, C3), top), ["new", "c2", "c3"]);
-  assert.deepEqual(movedBlocks(before, list(["failure-mac", 20, 15], A, C1, C2, C3), top), ["failure-mac", "agent", "c1", "c2", "c3"]);
-  assert.deepEqual(movedBlocks(list(["failure-mac", 20, 15], A, C1), list(A, C1), top), ["agent", "c1"]);
+  assert.deepEqual(movedIn(before, list(A, C1, C2, C3), top), []);
+  assert.deepEqual(movedIn(before, list(A, C2, C3), top), ["c2", "c3"]);
+  assert.deepEqual(movedIn(before, list(A, C1, ["c2", 8, 95], C3), top), ["c2", "c3"]);
+  assert.deepEqual(movedIn(before, list(A, C1, ["new", 8, 50], C2, C3), top), ["new", "c2", "c3"]);
+  assert.deepEqual(movedIn(before, list(["failure-mac", 20, 15], A, C1, C2, C3), top), ["failure-mac", "agent", "c1", "c2", "c3"]);
+  assert.deepEqual(movedIn(list(["failure-mac", 20, 15], A, C1), list(A, C1), top), ["agent", "c1"]);
 });
 
 test("a card that takes another's place counts as moved, with what its height moves", () => {
-  assert.deepEqual(movedBlocks(list(A, C1, C2), list(A, ["new", 8, 100], C2), top), ["new"]);
-  assert.deepEqual(movedBlocks(list(A, C1, C2), list(A, ["new", 8, 60], C2), top), ["new", "c2"]);
+  assert.deepEqual(movedIn(list(A, C1, C2), list(A, ["new", 8, 100], C2), top), ["new"]);
+  assert.deepEqual(movedIn(list(A, C1, C2), list(A, ["new", 8, 60], C2), top), ["new", "c2"]);
 });
 
 test("a card whose buttons change or shift while it stays put has moved buttons", () => {
   const before = list(A, C1, C2);
-  assert.deepEqual(movedBlocks(before, list(A, ["c1", 8, 100, 60, [REPLY, MERGE]], C2), top), ["c1"]);
-  assert.deepEqual(movedBlocks(before, list(A, ["c1", 8, 100, 50], C2), top), ["c1"]);
+  assert.deepEqual(movedIn(before, list(A, ["c1", 8, 100, 60, [REPLY, MERGE]], C2), top), ["c1"]);
+  assert.deepEqual(movedIn(before, list(A, ["c1", 8, 100, 50], C2), top), ["c1"]);
   // A row opened beneath its buttons makes a card taller, and moves the next.
-  assert.deepEqual(movedBlocks(before, list(A, ["c1", 8, 130, 60], C2), top), ["c2"]);
+  assert.deepEqual(movedIn(before, list(A, ["c1", 8, 130, 60], C2), top), ["c2"]);
 });
 
 test("a block is in view while its top is", () => {
@@ -726,7 +734,7 @@ test("a list has no places until every height is known", () => {
 });
 
 test("a block's place a rounding away has not moved", () => {
-  assert.deepEqual(movedBlocks(list(A, ["c1", 8, 100.1 + 0.2], C2), list(A, ["c1", 8, 100.3], C2), top), []);
+  assert.deepEqual(movedIn(list(A, ["c1", 8, 100.1 + 0.2], C2), list(A, ["c1", 8, 100.3], C2), top), []);
 });
 
 test("an empty slot takes its card's place without moving the next, first in the list or not", () => {
@@ -737,8 +745,8 @@ test("an empty slot takes its card's place without moving the next, first in the
     const empty = listPlaces([...above, { key: "gone", gap: CARD_GAP, least: 0 }, next], sizes);
     assert.equal(card.height, empty.height);
     for (const view of [top, { offset: card.height - 50, height: 50 }]) {
-      assert.deepEqual(movedBlocks(card, empty, view), ["gone"]);
-      assert.deepEqual(movedBlocks(empty, card, view), ["a"]);
+      assert.deepEqual(movedIn(card, empty, view), ["gone"]);
+      assert.deepEqual(movedIn(empty, card, view), ["a"]);
     }
   }
 });
@@ -756,8 +764,69 @@ test("a card in a slot taller than it leaves the next where the slot ends", () =
 
 test("a list that gets shorter at its end is pulled down with every block", () => {
   const before = list(A, C1, C2, C3), after = list(A, C1, C2);
-  assert.deepEqual(movedBlocks(before, after, { offset: before.height - 150, height: 150 }), ["agent", "c1", "c2"]);
-  assert.deepEqual(movedBlocks(before, after, { offset: 10, height: 150 }), []);
+  assert.deepEqual(movedIn(before, after, { offset: before.height - 150, height: 150 }), ["agent", "c1", "c2"]);
+  assert.deepEqual(movedIn(before, after, { offset: 10, height: 150 }), []);
+});
+
+// A scroll area whose kit handle answers with `at`, holding blocks of the
+// given heights, by key, each drawn with no gap but the list's own.
+const areaOf = (at, box, sizes) => {
+  const area = new ScrollArea({ offset: () => ({ y: at.offset }), viewport_size: () => ({ height: at.height }) }, 0, box);
+  const draw = (...keys) => {
+    const moved = area.draw(keys.map((key) => ({ key, gap: CARD_GAP })));
+    return [...new Set([...moved, ...keys.flatMap((key) => area.keepHeight(key, sizes[key]))])];
+  };
+  return { area, draw };
+};
+const NOTES = { n: 40, a: 40, b: 40, c: 40 };
+// The strip's box in a pane 500 high.
+const stripOf = (cap, at = { offset: 0, height: cap }) => areaOf(at, (height) => ({ viewport: Math.min(height, cap), edge: 500 - Math.min(height, cap) }), NOTES);
+
+test("a new notice on top of a strip below its cap moves no other", () => {
+  const { draw } = stripOf(200);
+  draw("a", "b");
+  assert.deepEqual(draw("n", "a", "b"), ["n"]);
+});
+
+test("a notice that closes in a strip below its cap moves those above it, and not those beneath", () => {
+  const { draw } = stripOf(200);
+  draw("a", "b", "c");
+  assert.deepEqual(draw("a", "c"), ["a"]);
+});
+
+test("in a strip that stays at its cap, a change moves the notices beneath it", () => {
+  const { draw } = stripOf(80);
+  draw("a", "b", "c");
+  assert.deepEqual(draw("n", "a", "b", "c"), ["n", "a", "b", "c"]);
+  assert.deepEqual(draw("n", "b", "c"), ["b", "c"]);
+});
+
+test("a list that its area grows over at its end is pulled down, and elsewhere is not", () => {
+  for (const [offset, moved] of [[348, ["x", "y", "z"]], [10, []]]) {
+    const box = { viewport: 276, edge: 0 }, at = { offset, height: 276 };
+    const { area, draw } = areaOf(at, () => box, { x: 200, y: 200, z: 200 });
+    draw("x", "y", "z");
+    // What the kit answers once the taller area is laid out.
+    Object.assign(at, { offset: Math.min(offset, 248), height: 376 });
+    box.viewport = 376;
+    assert.deepEqual(area.place(), moved);
+  }
+});
+
+test("a card that gets shorter at the end pulls the list down, though the handle already answers so", () => {
+  const at = { offset: 324, height: 300 };
+  const { area, draw } = areaOf(at, () => ({ viewport: 300, edge: 0 }), { x: 200, y: 200, z: 200 });
+  draw("x", "y", "z");
+  at.offset = 224;
+  assert.deepEqual(area.keepHeight("z", 100), ["x", "y", "z"]);
+});
+
+test("scrolling moves no block", () => {
+  const at = { offset: 0, height: 300 };
+  const { draw } = areaOf(at, () => ({ viewport: 300, edge: 0 }), { x: 200, y: 200, z: 200 });
+  draw("x", "y", "z");
+  at.offset = 150;
+  assert.deepEqual(draw("x", "y", "z"), []);
 });
 
 const outcomeOf = (file) => actOutcome({ code: 0, stdout: read(file), stderr: "" });
