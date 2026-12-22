@@ -2,12 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dbaggott/crook/protocol/item-list.schema.json",
   "title": "crook item list",
-  "description": "What `crook ls --json` prints and `crook serve` answers to GET /v2/cards: one item, a card, for each agent that needs the operator.",
+  "description": "What `crook ls --json` prints and `crook serve` answers to GET /v3/cards: one item, a card, for each agent that needs the operator.",
   "type": "object",
   "required": ["protocolVersion", "crookVersion", "items"],
   "additionalProperties": false,
   "properties": {
-    "protocolVersion": { "const": 5 },
+    "protocolVersion": { "const": 6 },
     "crookVersion": {
       "description": "The release version of the crook that made the list, such as 2.1.2, or dev for an unreleased build.",
       "type": "string",
@@ -82,10 +82,20 @@
         "key": { "description": "Names the ask on its card.", "type": "string", "pattern": "^[A-Za-z0-9._-]+$" },
         "kind": { "description": "blocked, error and stopped are the cards the host's status makes; question, check, merge, done and limited are an ask's.", "enum": ["blocked", "error", "stopped", "question", "check", "merge", "done", "limited"] },
         "text": { "type": "string" },
-        "options": { "description": "The answers to choose from. Under a card action whose input is choices, an answer can be one of them.", "type": "array", "items": { "type": "string" } },
+        "options": { "description": "The answers to choose from. Under a card action whose input is choices, an answer can be one of them, or several where multiSelect is true.", "type": "array", "items": { "$ref": "#/$defs/option" } },
+        "multiSelect": { "description": "True when an answer can be several of the options, and a text with them.", "type": "boolean" },
         "command": { "description": "Shown to the operator, never run.", "type": "string" },
         "subject": { "$ref": "#/$defs/subject" },
         "actions": { "description": "The buttons of this ask alone.", "type": "array", "items": { "$ref": "#/$defs/action" } }
+      }
+    },
+    "option": {
+      "type": "object",
+      "required": ["label"],
+      "additionalProperties": false,
+      "properties": {
+        "label": { "description": "Names the option in an answer.", "type": "string" },
+        "description": { "description": "What the option's author says of it, which a surface shows beneath its label.", "type": "string" }
       }
     },
     "subject": {
@@ -113,12 +123,13 @@
       "properties": {
         "id": { "type": "string", "minLength": 1 },
         "label": { "type": "string" },
+        "description": { "description": "On a picker option's button: what the option's author says of it, which a surface shows beneath its label.", "type": "string" },
         "kind": {
           "description": "navigate: the surface runs it. effect: the surface runs `crook act <item-id> <action-id>`, with --ask <key> for an ask's action. The effect close ends and removes the agent's terminal, so a surface has the operator confirm it before it runs.",
           "enum": ["navigate", "effect"]
         },
         "input": {
-          "description": "What the press takes from the operator: text is one text, passed to act as --text; answers is a text for each ask they answer, passed as --answer <key>=<text>; choices is an answer to every ask, one of its options, passed as --choose <key>=<option>, or a text, passed as --answer.",
+          "description": "What the press takes from the operator: text is one text, passed to act as --text; answers is a text for each ask they answer, passed as --answer <key>=<text>; choices is an answer to every ask, one of its options, passed as --choose <key>=<option>, or a text, passed as --answer, and for an ask with multiSelect several options, a --choose each, a text, or both.",
           "enum": ["text", "answers", "choices"]
         },
         "target": {

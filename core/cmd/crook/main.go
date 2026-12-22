@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -196,20 +197,33 @@ func act(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.
 	ask := fs.String("ask", "", "the key of the ask whose button it is, for a button of one ask")
 	text := fs.String("text", "", "the text to send, for a button that takes text, such as a picker's typed option")
 	var answers []inbox.Answer
-	each := func(answer func(key, value string) inbox.Answer) func(string) error {
+	// An --answer and each --choose for one ask are one answer.
+	each := func(add func(a *inbox.Answer, value string) error) func(string) error {
 		return func(v string) error {
 			key, value, ok := strings.Cut(v, "=")
 			if !ok || key == "" {
 				return errors.New("want <ask key>=<answer>")
 			}
-			answers = append(answers, answer(key, value))
-			return nil
+			i := slices.IndexFunc(answers, func(a inbox.Answer) bool { return a.Ask == key })
+			if i < 0 {
+				i, answers = len(answers), append(answers, inbox.Answer{Ask: key})
+			}
+			return add(&answers[i], value)
 		}
 	}
 	fs.Func("answer", "the answer to one ask, as <ask key>=<text>, for Reply and Answer; give it once for each ask to answer",
-		each(func(key, text string) inbox.Answer { return inbox.Answer{Ask: key, Text: text} }))
-	fs.Func("choose", "the option that answers one ask, as <ask key>=<option>, for Answer; give it once for each ask to answer so",
-		each(func(key, option string) inbox.Answer { return inbox.Answer{Ask: key, Option: option} }))
+		each(func(a *inbox.Answer, text string) error {
+			if a.Text != "" {
+				return fmt.Errorf("two answers to the ask %s", a.Ask)
+			}
+			a.Text = text
+			return nil
+		}))
+	fs.Func("choose", "the option that answers one ask, as <ask key>=<option>, for Answer; give it once for each option, several for an ask that takes several",
+		each(func(a *inbox.Answer, option string) error {
+			a.Options = append(a.Options, option)
+			return nil
+		}))
 	// The flags may follow the two positional arguments, which the flag
 	// package alone would not parse.
 	var pos []string

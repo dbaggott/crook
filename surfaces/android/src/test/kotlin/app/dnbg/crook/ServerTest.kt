@@ -45,7 +45,7 @@ class ServerTest {
         web.enqueue(answer(200, Examples.text("item-list.json")))
         assertEquals(Examples.list("item-list.json"), server.cards())
         val sent = web.takeRequest()
-        assertEquals("GET /v2/cards", "${sent.method} ${sent.url.encodedPath}")
+        assertEquals("GET /v3/cards", "${sent.method} ${sent.url.encodedPath}")
         assertEquals(null, sent.url.queryParameterNames.singleOrNull())
         assertTrue(sent.headers["Crook-Client"] != null)
     }
@@ -62,7 +62,7 @@ class ServerTest {
         web.enqueue(answer(200, Examples.text("act-result.json")))
         assertEquals(Outcome.Done(null), server.press(request))
         val sent = web.takeRequest()
-        assertEquals("POST /v2/act", "${sent.method} ${sent.url.encodedPath}")
+        assertEquals("POST /v3/act", "${sent.method} ${sent.url.encodedPath}")
         assertTrue(sent.headers["Crook-Client"] != null)
         assertTrue(sent.headers["Content-Type"]!!.startsWith("application/json"))
         assertEquals(Json.parseToJsonElement("""{"item": "t1:2:w3:k", "action": "reply", "text": "yes"}"""), Json.parseToJsonElement(sent.body!!.utf8()))
@@ -75,7 +75,7 @@ class ServerTest {
         val result = wire.decodeFromString(RegisterResult.serializer(), Examples.text("register-result.json"))
         assertEquals(Identity(result.id!!, result.publicKey!!), server.register(registration))
         val sent = web.takeRequest()
-        assertEquals("POST /v2/register", "${sent.method} ${sent.url.encodedPath}")
+        assertEquals("POST /v3/register", "${sent.method} ${sent.url.encodedPath}")
         assertEquals(Json.parseToJsonElement(Examples.text("register-request.json")), Json.parseToJsonElement(sent.body!!.utf8()))
         // An older server answers without its identity.
         web.enqueue(answer(200, Examples.text("act-result.json")))
@@ -88,7 +88,7 @@ class ServerTest {
         web.enqueue(answer(404, Examples.text("act-result.error.json")))
         server.unregister(end)
         web.takeRequest()
-        assertEquals("/v2/unregister", web.takeRequest().url.encodedPath)
+        assertEquals("/v3/unregister", web.takeRequest().url.encodedPath)
         web.enqueue(answer(502, "Tailscale could not reach the server"))
         assertThrows(IOException::class.java) { runBlocking { server.unregister(end) } }
         web.enqueue(answer(500, Examples.text("act-result.error.json")))
@@ -110,9 +110,9 @@ class ServerTest {
             web.enqueue(response)
             return assertThrows(IOException::class.java) { runBlocking { server.cards() } }.message
         }
-        assertEquals("refused: not the operator's Tailscale login", reason(answer(403, """{"protocolVersion":5,"result":"error","message":"refused: not the operator's Tailscale login"}""")))
-        assertTrue(reason(answer(404, """{"protocolVersion":4,"result":"error","message":"no request GET /v2/cards"}"""))!!.contains("Update crook"))
-        assertTrue(reason(answer(200, """{"protocolVersion":6,"items":[]}"""))!!.contains("Update the app"))
+        assertEquals("refused: not the operator's Tailscale login", reason(answer(403, """{"protocolVersion":6,"result":"error","message":"refused: not the operator's Tailscale login"}""")))
+        assertTrue(reason(answer(404, """{"protocolVersion":4,"result":"error","message":"no request GET /v3/cards"}"""))!!.contains("Update crook"))
+        assertTrue(reason(answer(200, """{"protocolVersion":7,"items":[]}"""))!!.contains("Update the app"))
         assertEquals("HTTP 502", reason(answer(502, "")))
         assertTrue(reason(answer(200, "<html>"))!!.startsWith("Unreadable answer"))
     }
@@ -124,9 +124,9 @@ class ServerTest {
             return assertThrows(IOException::class.java) { runBlocking { server.cards() } }.fault
         }
         assertEquals(Fault.SERVER, fault(answer(502, "")))
-        assertEquals(Fault.HERDR, fault(answer(503, """{"protocolVersion":5,"result":"error","message":"could not reach Herdr"}""")))
-        assertEquals(Fault.REFUSED, fault(answer(403, """{"protocolVersion":5,"result":"error","message":"refused: not the operator's Tailscale login"}""")))
-        assertEquals(Fault.VERSION, fault(answer(404, """{"protocolVersion":4,"result":"error","message":"no request GET /v2/cards"}""")))
+        assertEquals(Fault.HERDR, fault(answer(503, """{"protocolVersion":6,"result":"error","message":"could not reach Herdr"}""")))
+        assertEquals(Fault.REFUSED, fault(answer(403, """{"protocolVersion":6,"result":"error","message":"refused: not the operator's Tailscale login"}""")))
+        assertEquals(Fault.VERSION, fault(answer(404, """{"protocolVersion":4,"result":"error","message":"no request GET /v3/cards"}""")))
         assertEquals(Fault.STRANGER, fault(answer(200, "<html>")))
         assertEquals(Fault.STRANGER, fault(answer(404, "not found")))
         assertEquals(Fault.UNPUBLISHED, fault(null))
@@ -158,7 +158,7 @@ class ServerTest {
             MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build(),
             MockResponse.Builder().code(503).addHeader("Retry-After", "0").build(),
             MockResponse.Builder().code(408).build(),
-            MockResponse.Builder().code(307).addHeader("Location", "/v2/act").build(),
+            MockResponse.Builder().code(307).addHeader("Location", "/v3/act").build(),
         )
         for ((i, loss) in losses.withIndex()) {
             web.enqueue(loss)

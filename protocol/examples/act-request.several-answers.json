@@ -1,0 +1,8 @@
+{
+  "item": "t12:48810:w10:blocked-toolu_01Vb7hYw2cQm9sKx4LrTnE5d",
+  "action": "answer",
+  "answers": [
+    { "ask": "95ec7498", "options": ["Cheese", "Basil"], "text": "Capers" },
+    { "ask": "be2a26fe", "options": ["Stacked"] }
+  ]
+}

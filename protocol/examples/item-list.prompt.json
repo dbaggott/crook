@@ -1,5 +1,5 @@
 {
-  "protocolVersion": 5,
+  "protocolVersion": 6,
   "crookVersion": "3.0.0",
   "items": [
     {
@@ -10,14 +10,17 @@
           "key": "c4b76bbd",
           "kind": "blocked",
           "text": "Which colour should the new settings page header have, given that the rest of the application is mostly grey?",
-          "options": ["Red", "A quiet green that stays readable on a dark background and in print"],
+          "options": [
+            { "label": "Red", "description": "Warm" },
+            { "label": "A quiet green that stays readable on a dark background and in print", "description": "Calm" }
+          ],
           "actions": []
         },
         {
           "key": "4afd92ac",
           "kind": "blocked",
           "text": "Which size?",
-          "options": ["Small", "Large"],
+          "options": [{ "label": "Small" }, { "label": "Large" }],
           "actions": []
         }
       ],

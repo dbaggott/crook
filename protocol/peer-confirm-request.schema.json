@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dbaggott/crook/protocol/peer-confirm-request.schema.json",
   "title": "crook peer confirm request",
-  "description": "The body of POST /v2/peer/confirm on `crook serve`, the second step of `crook peer add` (peer-invite.md): the joining machine confirms the introduction it made with the same invite, signed with its key. The server keeps it as a peer only now, and only when the invite is bound to this id and the signature verifies with the key it introduced itself with. It is answered with an act result, ok on the first confirm and on every repeat until the invite expires.",
+  "description": "The body of POST /v3/peer/confirm on `crook serve`, the second step of `crook peer add` (peer-invite.md): the joining machine confirms the introduction it made with the same invite, signed with its key. The server keeps it as a peer only now, and only when the invite is bound to this id and the signature verifies with the key it introduced itself with. It is answered with an act result, ok on the first confirm and on every repeat until the invite expires.",
   "type": "object",
   "required": [
     "secret",

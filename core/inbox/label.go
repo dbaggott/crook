@@ -211,11 +211,10 @@ func parsePrompt(raw json.RawMessage) (Prompt, error) {
 	var wire struct {
 		ID        string `json:"id"`
 		Questions []struct {
-			Text        string    `json:"text"`
-			Header      *string   `json:"header"`
-			Options     []*string `json:"options"`
-			MultiSelect *bool     `json:"multiSelect"`
-			Preview     *bool     `json:"preview"`
+			Text        string        `json:"text"`
+			Header      *string       `json:"header"`
+			Options     []*wireOption `json:"options"`
+			MultiSelect *bool         `json:"multiSelect"`
 		} `json:"questions"`
 	}
 	var p Prompt
@@ -233,19 +232,32 @@ func parsePrompt(raw json.RawMessage) (Prompt, error) {
 	}
 	p.ID = wire.ID
 	for i, w := range wire.Questions {
-		if w.Text == "" || w.Header == nil || w.Options == nil || w.MultiSelect == nil || w.Preview == nil {
-			return p, fmt.Errorf("questions[%d]: text, header, options, multiSelect or preview is missing", i)
+		if w.Text == "" || w.Header == nil || w.Options == nil || w.MultiSelect == nil {
+			return p, fmt.Errorf("questions[%d]: text, header, options or multiSelect is missing", i)
 		}
-		q := PromptQuestion{Text: w.Text, Header: *w.Header, Options: []string{}, MultiSelect: *w.MultiSelect, Preview: *w.Preview}
+		q := PromptQuestion{Text: w.Text, Header: *w.Header, Options: []Option{}, MultiSelect: *w.MultiSelect}
 		for _, o := range w.Options {
-			if o == nil || *o == "" {
-				return p, fmt.Errorf("questions[%d]: an option is empty", i)
+			if o == nil || o.Label == "" {
+				return p, fmt.Errorf("questions[%d]: an option has no label", i)
 			}
-			q.Options = append(q.Options, *o)
+			opt := Option{Label: o.Label}
+			if o.Description != nil {
+				if err := json.Unmarshal(o.Description, &opt.Description); err != nil || string(o.Description) == "null" {
+					return p, fmt.Errorf("questions[%d]: description %s is not a string", i, o.Description)
+				}
+			}
+			q.Options = append(q.Options, opt)
 		}
 		p.Questions = append(p.Questions, q)
 	}
 	return p, nil
+}
+
+// wireOption is a prompt's option as the label holds it. Its description is
+// read raw, so that a null is refused rather than read as none.
+type wireOption struct {
+	Label       string          `json:"label"`
+	Description json.RawMessage `json:"description"`
 }
 
 // decode decodes a JSON object into wire, with no field left over.

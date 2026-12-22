@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Picker is a single-select picker a harness draws on a blocked agent's
@@ -52,6 +53,9 @@ type pickerLayout struct {
 	// footer reports whether the last non-blank line above any timer is the hint
 	// line the harness draws under a picker. A picker is only read there.
 	footer func(last string) bool
+	// footerLines is how many lines the hint line may wrap over. Zero means
+	// one.
+	footerLines int
 	// timer matches the line the harness draws below the footer while it counts
 	// down to answering the picker itself. Nil means it draws none.
 	timer *regexp.Regexp
@@ -62,6 +66,10 @@ type pickerLayout struct {
 	countdown *regexp.Regexp
 	// cursor is the glyph that marks the selected option.
 	cursor string
+	// indent is how many characters at most the harness draws before an
+	// option's number. A number further in is an option's own text, such as a
+	// list typed into the text box. Zero means any.
+	indent int
 	// top reports whether a line is the top of the picker's question. A run
 	// of blank lines is a top too.
 	top func(line string) bool
@@ -91,9 +99,9 @@ const blankTop = 3
 
 var optionLine = regexp.MustCompile(`^(\d+)\. (.+)$`)
 
-// multiSelectBox is the check box a multi-select picker draws before each
-// option.
-var multiSelectBox = regexp.MustCompile(`^\[.\] `)
+// multiSelectBox matches the check box a multi-select picker draws before each
+// option, with what is in it as its group.
+var multiSelectBox = regexp.MustCompile(`^\[(.)\] `)
 
 // drawnPicker is a picker as a screen draws it.
 type drawnPicker struct {
@@ -103,6 +111,9 @@ type drawnPicker struct {
 	// own to the next one's.
 	labels []string
 	drawn  [][]string
+	// ticks are whether each option's check box is ticked, or nil in a picker
+	// that takes one answer. The labels are without their boxes.
+	ticks []bool
 	// cursor is the number of the option the cursor is on, and typed that of
 	// the one that types an answer, or 0 for none.
 	cursor, typed int
@@ -113,8 +124,7 @@ type drawnPicker struct {
 
 // scan finds the picker at the bottom of a screen: numbered options 1 to n
 // above the footer, with the question above them. It reports false for any
-// other screen, including a multi-select picker, which one press cannot
-// answer.
+// other screen, including one with a check box before some options only.
 func (l pickerLayout) scan(screen string) (drawnPicker, bool) {
 	lines := strings.Split(screen, "\n")
 	for i, line := range lines {
@@ -127,10 +137,10 @@ func (l pickerLayout) scan(screen string) (drawnPicker, bool) {
 	if n := len(lines); n > 0 && l.timer != nil && l.timer.MatchString(strings.TrimSpace(lines[n-1])) {
 		lines = trimBlankEnd(lines[:n-1])
 	}
-	if len(lines) == 0 || !l.footer(strings.TrimSpace(lines[len(lines)-1])) {
+	footer, hint := l.findFooter(lines)
+	if footer < 0 {
 		return drawnPicker{}, false
 	}
-	footer := len(lines) - 1
 
 	first := -1
 	for i := footer - 1; i >= 0 && i >= footer-pickerScan; i-- {
@@ -150,8 +160,12 @@ func (l pickerLayout) scan(screen string) (drawnPicker, bool) {
 		if !ok {
 			continue
 		}
-		if n != len(d.labels)+1 || n > 9 || multiSelectBox.MatchString(text) {
+		if n != len(d.labels)+1 || n > 9 {
 			return drawnPicker{}, false
+		}
+		if box := multiSelectBox.FindStringSubmatch(text); box != nil {
+			d.ticks = append(d.ticks, box[1] != " ")
+			text = text[len(box[0]):]
 		}
 		d.labels = append(d.labels, text)
 		lineOf = append(lineOf, first+i)
@@ -159,7 +173,7 @@ func (l pickerLayout) scan(screen string) (drawnPicker, bool) {
 			d.cursor = n
 		}
 	}
-	if len(d.labels) < 2 {
+	if len(d.labels) < 2 || d.ticks != nil && len(d.ticks) != len(d.labels) {
 		return drawnPicker{}, false
 	}
 	for i, from := range lineOf {
@@ -172,7 +186,7 @@ func (l pickerLayout) scan(screen string) (drawnPicker, bool) {
 	if l.labels != nil {
 		d.labels = l.labels(d.labels)
 	}
-	if d.typed = l.typed(d.labels, lines[footer]); d.typed > 0 && l.box != nil {
+	if d.typed = l.typed(d.labels, hint); d.typed > 0 && l.box != nil {
 		d.open, d.draft = l.box(d.labels[d.typed-1], d.cursor == d.typed, lines[lineOf[d.typed-1]+1:footer+1])
 	}
 
@@ -197,12 +211,38 @@ func (l pickerLayout) scan(screen string) (drawnPicker, bool) {
 	return d, true
 }
 
-// read finds the picker at the bottom of a screen, as scan does. What counts
+// findFooter returns the index of the first line of the hint at the end of
+// lines, and its text on one line, or -1 when there is none. The hint is the
+// last paragraph when that is short enough to be one wrapped line, as the end
+// of a wrapped hint can read like a hint of its own. Otherwise it is the
+// shortest end of the lines that reads like one.
+func (l pickerLayout) findFooter(lines []string) (int, string) {
+	hint, found, at := "", "", -1
+	for i := len(lines) - 1; i >= 0; i-- {
+		if lines[i] == "" {
+			if at >= 0 {
+				return i + 1, hint
+			}
+			break
+		}
+		if len(lines)-i > max(1, l.footerLines) {
+			break
+		}
+		hint = strings.TrimSpace(strings.TrimSpace(lines[i]) + " " + hint)
+		if at < 0 && l.footer(hint) {
+			at, found = i, hint
+		}
+	}
+	return at, found
+}
+
+// read finds the picker at the bottom of a screen, as scan does, but for a
+// multi-select one, which one press cannot answer. What counts
 // down is not in the digest, so the picker stays the same one while the number
 // changes.
 func (l pickerLayout) read(screen string) (Picker, bool) {
 	d, ok := l.scan(screen)
-	if !ok {
+	if !ok || d.ticks != nil {
 		return Picker{}, false
 	}
 	p := Picker{Question: strings.Join(d.question, "\n")}
@@ -246,6 +286,7 @@ func trimBlankEnd(lines []string) []string {
 // option parses an option line: its number and text, and whether the cursor
 // is on it.
 func (l pickerLayout) option(line string) (n int, text string, selected, ok bool) {
+	full := line
 	line = strings.TrimSpace(line)
 	if l.cursor != "" {
 		var rest string
@@ -254,7 +295,7 @@ func (l pickerLayout) option(line string) (n int, text string, selected, ok bool
 		}
 	}
 	m := optionLine.FindStringSubmatch(line)
-	if m == nil {
+	if m == nil || l.indent > 0 && utf8.RuneCountInString(full[:strings.Index(full, line)]) > l.indent {
 		return 0, "", false, false
 	}
 	n, err := strconv.Atoi(m[1])
@@ -293,13 +334,16 @@ const timeUnit = `(?:h|m|s|hours?|min(?:ute)?s?|sec(?:ond)?s?)`
 var claudeCodePicker = pickerLayout{
 	line:   claudeCodeLine,
 	footer: func(last string) bool { return strings.Contains(strings.ToLower(last), "esc to cancel") },
-	timer:  regexp.MustCompile(`^auto-continue in .+ · any key to stay$`),
+	// "ctrl+g to edit in <editor>" wraps it at 60 columns.
+	footerLines: 3,
+	timer:       regexp.MustCompile(`^auto-continue in .+ · any key to stay$`),
 	// The sentence may wrap anywhere. Its time is "1:59" in Claude Code's docs.
 	countdown: regexp.MustCompile(
 		strings.ReplaceAll(`(\s*Claude Code will automatically block this request )in `, " ", `\s+`) +
 			`\d+(?::\d\d|\s?` + timeUnit + `(?:\s\d+\s?` + timeUnit + `)?)` +
 			strings.ReplaceAll(`(, to avoid holding up an unattended session\.?\s*)`, " ", `\s+`)),
 	cursor:   "❯",
+	indent:   4,
 	top:      isRule,
 	typed:    claudeCodeTyped,
 	leaves:   claudeCodeLeaves,

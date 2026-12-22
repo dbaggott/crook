@@ -7,8 +7,7 @@ package inbox
 type harness interface {
 	// picker is how the harness draws a picker, or nil when none is read.
 	picker() *pickerLayout
-	// fills reports whether Send can fill in question q of a prompt with
-	// several questions.
+	// fills reports whether Send can fill in question q of a prompt.
 	fills(q PromptQuestion) bool
 	// page returns the page of the prompt with questions qs that screen shows,
 	// or false when it shows none that the harness can tell.
@@ -18,12 +17,14 @@ type harness interface {
 }
 
 // promptKeys are the names of the keys, besides an option's number, that fill
-// in a prompt with several questions.
+// in a prompt.
 type promptKeys struct {
 	// back goes to the page before. up and down move the cursor between
 	// options. clear takes a line out of an open text box, and leave leaves
-	// it for the options. submit submits the prompt from the page that does.
-	back, up, down, clear, leave, submit string
+	// it for the options, as it does the button of a question that takes
+	// several answers. confirm presses that button. submit submits the prompt
+	// from the page that does.
+	back, up, down, clear, leave, confirm, submit string
 }
 
 // noHarness is the default definition: it draws no picker that is read, and

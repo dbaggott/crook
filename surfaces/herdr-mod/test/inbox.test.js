@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, debugInfo, categoryColor, categoryOf, confirms, dismissSaid, dismissUnsent, filledIn, inView, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
+  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, answerText, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, chooseOption, debugInfo, categoryColor, categoryOf, confirms, dismissSaid, dismissUnsent, filledIn, inView, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
   notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, pressEnded, pressStarted, pruneMarks, SAID_MS, saidAt, sayDone, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, takesChoices, textMarkdown, toCards, TURN_DELAY_MS, unaware, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
 } from "../inbox.js";
 
@@ -83,7 +83,7 @@ test("the same terminal id on two machines is two agents", () => {
 
 test("a list of another protocol version says which side to update", () => {
   assert.throws(() => parseItemList(JSON.stringify({ protocolVersion: 4, items: [] })), /older than this mod. Upgrade crook there with brew or the curl installer/);
-  assert.throws(() => parseItemList(JSON.stringify({ protocolVersion: 6, items: [] })), /newer than this mod. Upgrade crook on this computer .* then run crook setup/);
+  assert.throws(() => parseItemList(JSON.stringify({ protocolVersion: 7, items: [] })), /newer than this mod. Upgrade crook on this computer .* then run crook setup/);
   assert.throws(() => parseItemList("{}"), /not an item list/);
   assert.throws(() => parseItemList("not json"));
 });
@@ -206,11 +206,29 @@ test("a prompt takes an option or a text for each question, and is not sent whil
   const [colour, size] = asksOf(c);
   assert.equal(takesChoices(c), true);
   assert.deepEqual(boxPlan(new Map(), [c]).make.map((b) => b.key), [colour, size]);
-  assert.equal(canSend(c, filledIn(c, new Map([[colour, "Red"]]), new Map([[size, " "]]))), false);
-  const given = filledIn(c, new Map([[colour, "Red"]]), new Map([[size, "2 metres"]]));
+  assert.equal(canSend(c, filledIn(c, new Map([[colour, ["Red"]]]), new Map([[size, " "]]))), false);
+  const given = filledIn(c, new Map([[colour, ["Red"]]]), new Map([[size, "2 metres"]]));
   assert.equal(canSend(c, given), true);
   assert.deepEqual(actArgs(c.item.id, { action: sendAction(c), answers: given }),
     ["act", c.item.id, "answer", "--choose", `${c.item.asks[0].key}=Red`, "--answer", `${c.item.asks[1].key}=2 metres`]);
+});
+
+test("a question that takes several answers takes options and a text together, and any other one alone", () => {
+  const c = card("item-list.several-answers.json");
+  const [toppings, layout] = c.item.asks;
+  const chosen = ["Basil", "Cheese"].reduce((now, o) => chooseOption(toppings, now, o), []);
+  assert.deepEqual(chosen, ["Cheese", "Basil"]);
+  assert.deepEqual(chooseOption(toppings, chosen, "Cheese"), ["Basil"]);
+  assert.deepEqual(chooseOption(layout, ["Stacked"], "Side by side"), ["Side by side"]);
+  assert.deepEqual(chooseOption(layout, ["Stacked"], "Stacked"), []);
+  const [several, one] = asksOf(c);
+  const given = filledIn(c, new Map([[several, chosen], [one, ["Stacked"]]]), new Map([[several, "Capers"], [one, "Wide"]]));
+  assert.deepEqual(given, JSON.parse(read("act-request.several-answers.json")).answers);
+  assert.equal(canSend(c, given), true);
+  assert.equal(canSend(c, filledIn(c, new Map([[several, []], [one, ["Stacked"]]]), new Map())), false);
+  assert.deepEqual(actArgs(c.item.id, { action: sendAction(c), answers: given }),
+    ["act", c.item.id, "answer", "--choose", `${toppings.key}=Cheese`, "--choose", `${toppings.key}=Basil`, "--answer", `${toppings.key}=Capers`, "--choose", `${layout.key}=Stacked`]);
+  assert.equal(answerText(given[0]), "Cheese\nBasil\nCapers");
 });
 const sendAction = (c) => c.item.actions.find((a) => a.input === "choices");
 
@@ -866,7 +884,7 @@ test("the empty inbox says how many machines did not answer, as the Android app 
 
 test("a list names the crook that sent it", () => {
   assert.equal(parseItemList(read("item-list.json")).crookVersion, "3.0.0");
-  assert.equal(parseItemList(JSON.stringify({ protocolVersion: 5, items: [] })).crookVersion, null);
+  assert.equal(parseItemList(JSON.stringify({ protocolVersion: 6, items: [] })).crookVersion, null);
 });
 
 test("a card's info reads when the agent reported, the crook that listed it, its pid and turn, and shows the label laid out and the card without the report", () => {
@@ -883,10 +901,10 @@ test("a card's info reads when the agent reported, the crook that listed it, its
 
 test("a card's info says when the label is another agent's, refused, or missing, and is null from a crook that sends no report", () => {
   const item = (report, message) => ({ id: "t1:7:3:stopped-1", agent: { status: "done", pid: 7, turn: 3, message }, asks: [], report });
-  const other = debugInfo(item({ raw: '{"version":6,"writer":"w","time":1,"pid":8,"turn":2,"ended":false,"asks":[]}', state: "otherAgent" }), {}, 1000);
+  const other = debugInfo(item({ raw: '{"version":7,"writer":"w","time":1,"pid":8,"turn":2,"ended":false,"asks":[]}', state: "otherAgent" }), {}, 1000);
   assert.ok(other.lines.includes("Reported by another agent, pid 8"));
   // A refused label is not another agent's, whatever pid it carries, or none.
-  for (const label of ['{"version":3,"writer":"w","pid":8,"turn":2,"ended":false,"asks":[]}', '{"version":6,"writer":"w","time":1,"turn":3,"ended":true,"asks":[]}']) {
+  for (const label of ['{"version":3,"writer":"w","pid":8,"turn":2,"ended":false,"asks":[]}', '{"version":7,"writer":"w","time":1,"turn":3,"ended":true,"asks":[]}']) {
     const lines = debugInfo(item({ raw: label, error: "e", state: "refused" }), {}, 2).lines;
     assert.deepEqual(lines.filter((l) => !l.startsWith("Agent reported")), ["Terminal pid 7, Herdr turn 3, done", "Report refused: e"]);
   }

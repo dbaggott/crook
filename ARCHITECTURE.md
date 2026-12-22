@@ -46,9 +46,9 @@ sequenceDiagram
     S->>G: sealed event: this agent's card is now this
     G-->>P: event, kept until the phone can take it
     Note over P: closed: notify; open: read the list
-    P->>S: GET /v2/cards (when opened, at an event, after a press, at a pull)
+    P->>S: GET /v3/cards (when opened, at an event, after a press, at a pull)
     S-->>P: item list
-    P->>S: POST /v2/act (Send, the answers)
+    P->>S: POST /v3/act (Send, the answers)
     S->>H: recompute that card, then hc send to the agent
     S-->>P: result
     H-->>D: terminal status or labels changed
@@ -317,15 +317,21 @@ A card holds one ask or more. The cards, with the ask kind each carries:
   `core/inbox/picker.go`), and has no button elsewhere or while its open box
   holds a draft. One that leaves the picker unanswered, "Chat about this", has none.
   When the question says in how long the harness will answer it, the card says
-  "soon" for the time, which would be out of date.
-- **A prompt's card**, the blocked card of an agent at a prompt with several
-  questions that one Send can fill in, has one `blocked` ask for each question,
-  with its options, from the `prompt` of the agent's label. The prompt counts
+  "soon" for the time, which would be out of date. When the picker is a page of
+  the `prompt` of the agent's label, the question comes from the label, where
+  no terminal has wrapped it, and an option's button also shows its
+  description, from there too. A picker whose options are check boxes has no
+  option buttons, since one press can't answer it.
+- **A prompt's card**, the blocked card of an agent at a prompt that one Send
+  can fill in, has one `blocked` ask for each question, with its options and
+  their descriptions, and whether it takes several of them, from the `prompt`
+  of the agent's label. The prompt counts
   only while it is the prompt on the screen: in a valid label written for the
   agent's pid, with one of its pages on the screen as the harness's definition
-  reads it. Send can fill in the prompt when it has two questions or more, with
-  different texts, and the definition can fill in each. Otherwise the card is made from
-  the screen, as above.
+  reads it. Send can fill in the prompt when its questions have different texts,
+  the definition can fill in each, and there are two or more, or the only one
+  takes several answers. A lone question that takes one answer needs no Send:
+  its card is the blocked card above, as is any other prompt's.
 - **The error card**, `error`, shows Herdr's status message, or "The agent reported an
   error" when there is none. It replaces any asks the label has, but those of
   a turn that ended with a `limited` ask: Claude Code reports a stop at the
@@ -490,12 +496,17 @@ crook serve
   left for `hc` to refuse there, since it would answer the agent's dialog. Two
   option presses in one process take turns, so the second goes by the screen
   the first left. Two `act` commands at once do not.
-- **Answer fills in a prompt with several questions, and submits it.** It
-  carries an answer for every ask, either one of its options or a text, and is
-  refused, with no key pressed, while one has neither or both. It first goes
+- **Answer fills in a prompt, and submits it.** It
+  carries an answer for every ask: one of its options or a text, or, where the
+  ask takes several answers, any of its options, a text, or both. It is
+  refused, with no key pressed, while an ask has no answer, or more than it
+  takes. It first goes
   back to the first question, then answers each page: it empties a draft in
   the page's text box, which the harness would otherwise send beside a chosen
   option, and then presses the option's number or types the text in that box.
+  On a page that takes several answers, it empties the draft too, presses the
+  number of each option whose tick is not as the answer has it, types the text,
+  and confirms on the page's button, which submits a prompt with one question.
   On the page that submits the prompt it submits. It reads the screen before
   each key, presses it only when the page is the one expected, and waits for
   the redraw within `redrawTimeout`. Any other page stops it with an error that
@@ -506,8 +517,8 @@ crook serve
 - **Close terminal ends the agent's program and removes its terminal**, with
   `hc kill` and then `hc rm`. Nothing brings either back, so a surface has the
   operator confirm the press before it runs it.
-- **`serve`** answers `GET /v2/cards` with the last list it computed, without
-  waiting on GitHub, and runs the press in a `POST /v2/act` as `act` does. It
+- **`serve`** answers `GET /v3/cards` with the last list it computed, without
+  waiting on GitHub, and runs the press in a `POST /v3/act` as `act` does. It
   recomputes the list when Herdr reports a change to an agent's status, turn
   or labels or the end of a terminal, after every press, and soon after a
   recompute that failed, and at no other time: Herdr reports nothing when a
@@ -569,9 +580,9 @@ crook serve
   login too, but cannot add the header without a permission the server never
   gives. A program on the agents' own machine can reach the localhost port and
   forge all three, so every local user and process is trusted. Three requests
-  are the exception. `POST /v2/peer/presence` comes from a peer's server,
+  are the exception. `POST /v3/peer/presence` comes from a peer's server,
   which has neither the login nor this machine's name: it is taken only when
-  signed by that peer's key, as this machine keeps it. And `POST /v2/peer/introduce` and `POST /v2/peer/confirm`
+  signed by that peer's key, as this machine keeps it. And `POST /v3/peer/introduce` and `POST /v3/peer/confirm`
   come from another machine's `crook peer add`, which has neither the login
   nor this machine's name. The secret of this machine's open invite
   authorizes them, within its 10 minutes, and once the introduce has bound
@@ -681,11 +692,12 @@ the definition by the app that the agent's status names.
 
 - **The core's definition holds** how the harness draws a picker, if the core reads it;
   whether Send can fill in each question of a prompt; how it reads a page of a
-  prompt with several questions; and the keys that fill one in. The default
+  prompt; and the keys that fill one in. The default
   reads no picker and fills in no question. Claude Code's
-  (`core/inbox/claude_code.go`) fills in a question with one answer and no
-  `preview`: a question that takes several answers ticks its options one by
-  one, and previews are drawn beside the options.
+  (`core/inbox/claude_code.go`) fills in every question. It reads a prompt
+  with a question that takes several answers only as the versions draw it whose
+  keys a live run has shown to work, so an older one's card is made from the
+  screen.
 - **The core's shared code holds** the card decision, when a label's `prompt` counts,
   the card made from it, and the order of the steps that fill a prompt in.
 - **A writer's definition** (`core/writer/harness.go`) holds the harness's

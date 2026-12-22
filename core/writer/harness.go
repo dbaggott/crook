@@ -164,15 +164,19 @@ var claudeCode = Harness{
 	},
 }
 
-// claudePrompt is the prompt an AskUserQuestion call shows.
+// claudePrompt is the prompt an AskUserQuestion call shows. A call with a
+// preview is no moment of the turn: Claude Code from 2.1.339 refuses it, and an
+// earlier one draws its previews beside the options, where crook can't read
+// the page.
 func claudePrompt(in claudeInput) (event, error) {
 	var call struct {
 		Questions []struct {
 			Question string `json:"question"`
 			Header   string `json:"header"`
 			Options  []struct {
-				Label   string `json:"label"`
-				Preview string `json:"preview"`
+				Label       string `json:"label"`
+				Description string `json:"description"`
+				Preview     string `json:"preview"`
 			} `json:"options"`
 			MultiSelect bool `json:"multiSelect"`
 		} `json:"questions"`
@@ -185,10 +189,12 @@ func claudePrompt(in claudeInput) (event, error) {
 		if q.Options == nil {
 			return event{}, fmt.Errorf("%s's question %d has no options", askTool, i+1)
 		}
-		out := inbox.PromptQuestion{Text: q.Question, Header: q.Header, Options: []string{}, MultiSelect: q.MultiSelect}
+		out := inbox.PromptQuestion{Text: q.Question, Header: q.Header, Options: []inbox.Option{}, MultiSelect: q.MultiSelect}
 		for _, o := range q.Options {
-			out.Options = append(out.Options, o.Label)
-			out.Preview = out.Preview || o.Preview != ""
+			if o.Preview != "" {
+				return event{}, nil
+			}
+			out.Options = append(out.Options, inbox.Option{Label: o.Label, Description: o.Description})
 		}
 		p.Questions = append(p.Questions, out)
 	}

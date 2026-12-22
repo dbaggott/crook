@@ -55,10 +55,25 @@ class QueueTest {
         assertFalse(canSend(turn, emptyList()))
         val prompt = Examples.list("item-list.prompt.json").items.single()
         val (colour, size) = prompt.asks.map { it.key }
-        val one = filledIn(prompt, mapOf(size to "Large"), mapOf(size to "Huge"))
-        assertEquals(listOf(Answer(size, option = "Large")), one)
+        val one = filledIn(prompt, mapOf(size to listOf("Large")), mapOf(size to "Huge"))
+        assertEquals(listOf(Answer(size, options = listOf("Large"))), one)
         assertFalse("a prompt takes every answer at once", canSend(prompt, one))
-        assertTrue(canSend(prompt, filledIn(prompt, mapOf(size to "Large"), mapOf(colour to "Teal"))))
+        assertTrue(canSend(prompt, filledIn(prompt, mapOf(size to listOf("Large")), mapOf(colour to "Teal"))))
+    }
+
+    @Test
+    fun `a question that takes several answers takes options and a text together, and any other one alone`() {
+        val prompt = Examples.list("item-list.several-answers.json").items.single()
+        val (toppings, layout) = prompt.asks
+        val chosen = chooseOption(toppings, chooseOption(toppings, emptyList(), "Basil"), "Cheese")
+        assertEquals(listOf("Cheese", "Basil"), chosen)
+        assertEquals(listOf("Basil"), chooseOption(toppings, chosen, "Cheese"))
+        assertEquals(listOf("Side by side"), chooseOption(layout, listOf("Stacked"), "Side by side"))
+        assertEquals(
+            listOf(Answer(toppings.key, "Capers", chosen), Answer(layout.key, options = listOf("Stacked"))),
+            filledIn(prompt, mapOf(toppings.key to chosen, layout.key to listOf("Stacked")), mapOf(toppings.key to "Capers", layout.key to "Wide")),
+        )
+        assertFalse(canSend(prompt, filledIn(prompt, mapOf(toppings.key to emptyList(), layout.key to listOf("Stacked")), emptyMap())))
     }
 
     @Test

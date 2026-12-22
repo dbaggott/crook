@@ -311,8 +311,9 @@ crook serve
 `act` presses a button, named by the item and action ids `ls --json` prints,
 and for a button of one ask, that ask's key as `--ask`. `--text` is the text
 for a picker's "type your own answer" option. Reply takes an `--answer` for
-each ask you answer, and Answer, on a prompt with several questions, an
-`--answer` or a `--choose` with one of its options for every question. It prints the result that
+each ask you answer, and Answer, on a prompt's card, an `--answer` or a
+`--choose` with one of its options for every question. A question that takes
+several answers can have a `--choose` for each, and an `--answer` as well. It prints the result that
 [`protocol/act-result.schema.json`](protocol/act-result.schema.json) describes,
 `"result":"stale"` when the card, the ask or the button is gone. `serve` runs
 [the server](#the-server), which launchd does for you. A surface, such as the
@@ -326,12 +327,15 @@ pressed are in [`ARCHITECTURE.md`](ARCHITECTURE.md).
 Answering several asks on a card sends the agent one message, in which each
 answer follows the whole text of the ask it answers, quoted. A card for a
 Claude Code prompt with several questions shows them all, each with its
-options to choose from and a box for another answer, and one Send fills in the
-whole prompt in the agent's terminal, from whichever question it is at. If
+options to choose from, their descriptions beneath them, and a box for another
+answer, and one Send fills in the whole prompt in the agent's terminal, from whichever question it is at. If
 the prompt is not where Send expects, because someone is answering it at the
 terminal, Send stops, says which questions it answered, and does not submit.
-A prompt with a question that takes several answers or shows previews still
-shows one question at a time.
+Where a question takes several answers, you can choose several options and
+write your own beside them, also when it is the prompt's only question. That
+needs Claude Code 2.1.355 or a version that draws its prompts the same way;
+in an older one, the card says what the prompt asks and you answer in the
+terminal.
 
 A card whose subject is a GitHub pull request shows the PR's title, state, base,
 review decision, checks, mergeable state, diff size and the issues it closes,
@@ -521,7 +525,8 @@ Each agent has one notification at most, for its card. It shows the agent, its
 place and what it asks, which you expand to read beyond its start, with up to
 three of the card's buttons, which ask you to unlock the phone. A card with one
 question has a reply box. One with several has none, and tapping it opens the
-card. A question with more choices than fit has none of them as buttons. Snooze
+card. A question with more choices than fit, or that takes several answers, has none
+of them as buttons. Snooze
 lasts the length set in Settings, and the notification comes back with a sound when it is up,
 unless the agent has asked something else. An agent that asks the same things
 again after its own background work makes no second sound: its notification
@@ -608,15 +613,16 @@ a project of your own:
 
 ```bash
 go vet ./... && go test ./...
-(cd surfaces/herdr-mod && node --test test/inbox.test.js && herdr-app check .)
+(cd surfaces/herdr-mod && node --test && herdr-app check .)
 surfaces/android/gradlew -p surfaces/android testDebugUnitTest lintDebug
 scripts/android-dev.sh
 ```
 
 The core's tests run against a fake `hc` and `gh` and validate the examples
 and `ls` output against the schemas; `crook setup`'s run in a temporary home
-against fakes of the commands it runs. The mod's tests run its item handling,
-which imports nothing from Herdr, against the same examples.
+against fakes of the commands it runs. The mod's tests run its item handling
+against the same examples, and draw its options and buttons with stand-ins for
+Herdr's modules.
 
 The Android app needs a JDK, and the Android SDK in the folder `ANDROID_HOME`
 names, or `sdk.dir` in `surfaces/android/local.properties`.

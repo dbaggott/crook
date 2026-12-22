@@ -6,7 +6,7 @@
 // The protocol is protocol/; nothing here decides what an agent
 // needs.
 
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 // Herdr names a terminal on another machine `<machine>/<id>`; null is this
 // computer, which is how `exec`'s `on` names it too.
@@ -197,14 +197,27 @@ export const sendOf = (card) => card.item.actions.find((a) => a.input === "answe
 export const takesChoices = (card) => sendOf(card)?.input === "choices";
 
 // What is filled in on a card, an answer for each ask that has one, from the
-// options chosen and the texts typed, by askKey.
+// labels of the options chosen and the texts typed, by askKey. An ask that
+// takes one answer has its choice before its text.
 export function filledIn(card, choices, texts) {
   return card.item.asks.flatMap((ask) => {
-    const key = askKey(card, ask), option = choices.get(key), text = texts.get(key) ?? "";
-    if (option !== undefined) return [{ ask: ask.key, option }];
-    return text.trim() ? [{ ask: ask.key, text }] : [];
+    const key = askKey(card, ask), options = choices.get(key) ?? [], text = texts.get(key) ?? "";
+    const typed = text.trim() !== "" && (ask.multiSelect || options.length === 0);
+    return typed || options.length > 0 ? [{ ask: ask.key, ...(options.length > 0 && { options }), ...(typed && { text }) }] : [];
   });
 }
+
+// The options chosen for an ask, `chosen` by label, once option `label` is
+// pressed: it is taken back when it was chosen, and otherwise chosen, beside the
+// others, in the ask's order, where the ask takes several, or in their place.
+export function chooseOption(ask, chosen, label) {
+  if (chosen.includes(label)) return chosen.filter((o) => o !== label);
+  if (!ask.multiSelect) return [label];
+  return ask.options.map((o) => o.label).filter((o) => o === label || chosen.includes(o));
+}
+
+// An answer as the operator reads it: its options, then its text.
+export const answerText = ({ options, text }) => [...(options ?? []), ...(text === undefined ? [] : [text])].join("\n");
 
 // Whether Send can send these answers: a prompt takes all of them at once.
 export function canSend(card, answers) {
@@ -249,9 +262,9 @@ export function actArgs(itemId, { ask, action, text, answers }) {
   const args = ["act", itemId, action.id];
   if (ask !== undefined) args.push("--ask", ask);
   if (text !== undefined) args.push("--text", text);
-  for (const { ask: key, text: answer, option } of answers ?? []) {
-    if (option !== undefined) args.push("--choose", `${key}=${option}`);
-    else args.push("--answer", `${key}=${answer}`);
+  for (const { ask: key, text: answer, options } of answers ?? []) {
+    for (const option of options ?? []) args.push("--choose", `${key}=${option}`);
+    if (answer !== undefined) args.push("--answer", `${key}=${answer}`);
   }
   return args;
 }

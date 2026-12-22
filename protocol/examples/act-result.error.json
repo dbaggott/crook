@@ -1,1 +1,1 @@
-{ "protocolVersion": 5, "result": "error", "message": "Reply needs an answer" }
+{ "protocolVersion": 6, "result": "error", "message": "Reply needs an answer" }

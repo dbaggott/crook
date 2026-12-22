@@ -49,6 +49,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -61,6 +62,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -1220,7 +1222,7 @@ private fun UnsentLine(host: String, unsent: Unsent, moves: ButtonMoves, onDismi
                 for (given in unsent.answers) {
                     Column {
                         Text(given.question, style = MaterialTheme.typography.bodySmall)
-                        Text(given.option ?: given.text.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                        Text((given.options + listOfNotNull(given.text)).joinToString("\n"), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
@@ -1247,9 +1249,9 @@ private fun LeftLine(agent: String, host: String, color: Color, moves: ButtonMov
 /** The id under which a button of [ask], or of the card when that is null, moves. */
 private fun buttonId(ask: Ask?, action: Action) = if (ask == null) action.id else "${ask.key}/${action.id}"
 
-/** What the operator is filling in on a card: the options chosen and the texts typed, by ask key, and the button whose text they are typing. */
+/** What the operator is filling in on a card: the labels of the options chosen and the texts typed, by ask key, and the button whose text they are typing. */
 private class Filling(start: List<Answer>, typing: String?) {
-    val chosen = mutableStateMapOf<String, String>().apply { start.forEach { a -> a.option?.let { put(a.ask, it) } } }
+    val chosen = mutableStateMapOf<String, List<String>>().apply { start.forEach { a -> if (a.options.isNotEmpty()) put(a.ask, a.options) } }
     val texts = mutableStateMapOf<String, String>().apply { start.forEach { a -> a.text?.let { put(a.ask, it) } } }
     var typing by mutableStateOf(typing)
 }
@@ -1441,24 +1443,30 @@ private fun AskBlock(card: Card, ask: Ask, layout: AskLayout, buttons: ButtonMov
             }
             AskPart.CHOICES -> Column {
                 ask.options.forEachIndexed { i, option ->
-                    val chosen = filling.chosen[ask.key] == option
+                    val chosen = option.label in filling.chosen[ask.key].orEmpty()
+                    fun choose() {
+                        filling.chosen[ask.key] = chooseOption(ask, filling.chosen[ask.key].orEmpty(), option.label)
+                        if (!chosen && !ask.multiSelect) filling.texts.remove(ask.key)
+                        filled()
+                    }
                     Row(
                         Modifier
                             .fillMaxWidth()
                             .then(buttons.button("${ask.key}/choice-$i"))
-                            .selectable(chosen, enabled = card.enabled, role = Role.RadioButton) {
-                                if (chosen) {
-                                    filling.chosen.remove(ask.key)
+                            .then(
+                                if (ask.multiSelect) {
+                                    Modifier.toggleable(chosen, enabled = card.enabled, role = Role.Checkbox) { choose() }
                                 } else {
-                                    filling.chosen[ask.key] = option
-                                    filling.texts.remove(ask.key)
-                                }
-                                filled()
-                            },
+                                    Modifier.selectable(chosen, enabled = card.enabled, role = Role.RadioButton) { choose() }
+                                },
+                            ),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RadioButton(chosen, onClick = null, enabled = card.enabled)
-                        Text(option, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium)
+                        if (ask.multiSelect) Checkbox(chosen, onCheckedChange = null, enabled = card.enabled) else RadioButton(chosen, onClick = null, enabled = card.enabled)
+                        Column(Modifier.padding(start = 8.dp, top = 4.dp, bottom = 4.dp)) {
+                            Text(option.label, style = MaterialTheme.typography.bodyMedium)
+                            option.description?.let { Muted(it) }
+                        }
                     }
                 }
             }
@@ -1466,7 +1474,7 @@ private fun AskBlock(card: Card, ask: Ask, layout: AskLayout, buttons: ButtonMov
                 ask.options.forEachIndexed { i, option ->
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Muted("${i + 1}.")
-                        Muted(option)
+                        Muted(option.label)
                     }
                 }
             }
@@ -1502,7 +1510,12 @@ private fun AskBlock(card: Card, ask: Ask, layout: AskLayout, buttons: ButtonMov
                             if (actionWeight(action) == Weight.PRIMARY) {
                                 Button(onClick, modifier, card.enabled) { Text(action.label) }
                             } else {
-                                FilledTonalButton(onClick, modifier, card.enabled) { Text(action.label) }
+                                FilledTonalButton(onClick, modifier, card.enabled) {
+                                    Column {
+                                        Text(action.label)
+                                        action.description?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1531,7 +1544,7 @@ private fun AskBlock(card: Card, ask: Ask, layout: AskLayout, buttons: ButtonMov
                 value = filling.texts[ask.key].orEmpty(),
                 onValueChange = {
                     filling.texts[ask.key] = it
-                    if (it.isNotBlank()) filling.chosen.remove(ask.key)
+                    if (it.isNotBlank() && !ask.multiSelect) filling.chosen.remove(ask.key)
                     filled()
                 },
                 modifier = Modifier.fillMaxWidth().then(rememberAboveKeyboard(if (last) SEND_ROW else 0.dp)),

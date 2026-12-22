@@ -139,9 +139,13 @@ func TestPickerExamples(t *testing.T) {
 	prompt := blockedOn(readScreen(t, "screen-claude-code-prompt-first.txt"))
 	prompt.terms["t1"].Foreground.Pid = 48810
 	prompt.terms["t1"].Labels[LabelKey] = string(example(t, "label.prompt.json"))
+	several := blockedOn(readScreen(t, "screen-claude-code-multi-first.txt"))
+	several.terms["t1"].Foreground.Pid = 48810
+	several.terms["t1"].Labels[LabelKey] = string(example(t, "label.several-answers.json"))
 	for name, f := range map[string]*fakeHC{
-		"item-list.picker.json": blockedOn(readScreen(t, "screen-claude-code-ask.txt")),
-		"item-list.prompt.json": prompt,
+		"item-list.picker.json":          blockedOn(readScreen(t, "screen-claude-code-ask.txt")),
+		"item-list.prompt.json":          prompt,
+		"item-list.several-answers.json": several,
 	} {
 		var list ItemList
 		if err := json.Unmarshal(example(t, name), &list); err != nil {
@@ -200,82 +204,82 @@ func TestLsOutputValidates(t *testing.T) {
 func TestLabelAgreesWithSchema(t *testing.T) {
 	s := schema(t, "label")
 	cases := []string{
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":0,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","subject":"https://x.y/z","command":"c","options":["a"]}]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":0,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","subject":"https://x.y/z","command":"c","options":["a"]}]}`,
 		`{"version":1,"writer":"w","pid":7,"turn":3,"ended":true,"asks":[]}`,
 		`{"writer":"w","pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":6,"time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":-1,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3.0,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3e0,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3.5,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":1e30,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":9007199254740991,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":9007199254740991.0,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":9007199254740992,"ended":true,"asks":[]}`,
+		`{"version":7,"time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":-1,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3.0,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3e0,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3.5,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":1e30,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":9007199254740991,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":9007199254740991.0,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":9007199254740992,"ended":true,"asks":[]}`,
 		`{"version":3.0,"writer":"w","pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":"3","ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":null,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[],"extra":1}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"blocked","text":"t"}]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":""}]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check"}]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","subject":"ftp://x"}]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","subject":"https:///x"}]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","more":1}]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[]}}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[]} {}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","subject":"HTTPS://x.y"}]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","subject":"http://?q"}]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":false,"asks":[]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":null,"asks":[]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":1,"asks":[]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":"true","asks":[]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"asks":[]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"pr-42"}]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"A.b_c-9"}]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":""}]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"a:b"}]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"a b"}]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":null}]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":42}]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":"0123456789abcdef0123456789abcdef01234567"}]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":"0123456789ABCDEF0123456789ABCDEF01234567"}]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":"0123456789abcdef0123456789abcdef0123456"}]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":"0123456789abcdef0123456789abcdef012345670"}]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":""}]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":null}]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":42}]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":" 0123456789abcdef0123456789abcdef01234567"}]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":1,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":2147483647,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":2147483648,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":0,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":-7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7.0,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7.5,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":"7","turn":3,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":1766246400000,"pid":null,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":1,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":0,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":-1,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":1.5,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":"1","pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":9007199254740991,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":9007199254740992,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":6.0,"writer":"w","time":1,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":6.5,"writer":"w","time":1,"pid":7,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":"3","ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":null,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[],"extra":1}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"blocked","text":"t"}]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":""}]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check"}]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","subject":"ftp://x"}]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","subject":"https:///x"}]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","more":1}]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[]}}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[]} {}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","subject":"HTTPS://x.y"}]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","subject":"http://?q"}]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":false,"asks":[]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":null,"asks":[]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":1,"asks":[]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":"true","asks":[]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"asks":[]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"pr-42"}]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"A.b_c-9"}]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":""}]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"a:b"}]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"a b"}]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":null}]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":42}]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":"0123456789abcdef0123456789abcdef01234567"}]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":"0123456789ABCDEF0123456789ABCDEF01234567"}]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":"0123456789abcdef0123456789abcdef0123456"}]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":"0123456789abcdef0123456789abcdef012345670"}]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":""}]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":null}]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":42}]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":" 0123456789abcdef0123456789abcdef01234567"}]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":1,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":2147483647,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":2147483648,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":0,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":-7,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7.0,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7.5,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":"7","turn":3,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","time":1766246400000,"pid":null,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","pid":7,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","time":1,"pid":7,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","time":0,"pid":7,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","time":-1,"pid":7,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","time":1.5,"pid":7,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","time":"1","pid":7,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","time":9007199254740991,"pid":7,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":7,"writer":"w","time":9007199254740992,"pid":7,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":7.0,"writer":"w","time":1,"pid":7,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":7.5,"writer":"w","time":1,"pid":7,"turn":3,"ended":true,"asks":[]}`,
 		`{"version":"4","writer":"w","time":1,"pid":7,"turn":3,"ended":true,"asks":[]}`,
 		`{"version":3,"writer":"w","pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":6,"writer":"w","time":1,"pid":7,"turn":3,"ended":true,"asks":[],"since":1}`,
+		`{"version":7,"writer":"w","time":1,"pid":7,"turn":3,"ended":true,"asks":[],"since":1}`,
 	}
 	for _, c := range cases {
 		schemaOK := validate(t, s, []byte(c)) == nil
@@ -289,32 +293,36 @@ func TestLabelAgreesWithSchema(t *testing.T) {
 // ParseLabel and the schema accept and refuse the same prompts.
 func TestLabelPromptAgreesWithSchema(t *testing.T) {
 	s := schema(t, "label")
-	const question = `{"text":"t","header":"h","options":["a","b"],"multiSelect":false,"preview":false}`
+	const question = `{"text":"t","header":"h","options":[{"label":"a","description":"d"},{"label":"b"}],"multiSelect":false}`
 	label := func(prompt string) string {
-		return `{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":false,"asks":[],"prompt":` + prompt + `}`
+		return `{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":false,"asks":[],"prompt":` + prompt + `}`
 	}
 	questions := func(qs string) string { return label(`{"id":"toolu_1","questions":` + qs + `}`) }
 	accepted := []string{
 		questions(`[` + question + `]`),
 		questions(`[` + question + `,` + question + `]`),
-		questions(`[{"text":"t","header":"","options":[],"multiSelect":true,"preview":true}]`),
-		`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t"}],"prompt":{"id":"toolu_1","questions":[` + question + `]}}`,
+		questions(`[{"text":"t","header":"","options":[],"multiSelect":true}]`),
+		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t"}],"prompt":{"id":"toolu_1","questions":[` + question + `]}}`,
 	}
 	refused := []string{
 		questions(`[]`),
 		questions(`null`),
 		label(`{"id":"toolu_1","questions":[` + question + `],"extra":1}`),
-		questions(`[{"text":"","header":"h","options":["a"],"multiSelect":false,"preview":false}]`),
-		questions(`[{"header":"h","options":["a"],"multiSelect":false,"preview":false}]`),
-		questions(`[{"text":"t","options":["a"],"multiSelect":false,"preview":false}]`),
-		questions(`[{"text":"t","header":"h","multiSelect":false,"preview":false}]`),
-		questions(`[{"text":"t","header":"h","options":null,"multiSelect":false,"preview":false}]`),
-		questions(`[{"text":"t","header":"h","options":["a",""],"multiSelect":false,"preview":false}]`),
-		questions(`[{"text":"t","header":"h","options":["a",null],"multiSelect":false,"preview":false}]`),
-		questions(`[{"text":"t","header":"h","options":["a"],"preview":false}]`),
+		questions(`[{"text":"","header":"h","options":[{"label":"a"}],"multiSelect":false}]`),
+		questions(`[{"header":"h","options":[{"label":"a"}],"multiSelect":false}]`),
+		questions(`[{"text":"t","options":[{"label":"a"}],"multiSelect":false}]`),
+		questions(`[{"text":"t","header":"h","multiSelect":false}]`),
+		questions(`[{"text":"t","header":"h","options":null,"multiSelect":false}]`),
+		questions(`[{"text":"t","header":"h","options":[{"label":"a"},{"label":""}],"multiSelect":false}]`),
+		questions(`[{"text":"t","header":"h","options":[{"label":"a"},null],"multiSelect":false}]`),
+		questions(`[{"text":"t","header":"h","options":[{"label":"a"}]}]`),
 		questions(`[{"text":"t","header":"h","options":["a"],"multiSelect":false}]`),
-		questions(`[{"text":"t","header":"h","options":["a"],"multiSelect":1,"preview":false}]`),
-		questions(`[{"text":"t","header":"h","options":["a"],"multiSelect":false,"preview":false,"more":1}]`),
+		questions(`[{"text":"t","header":"h","options":[{"description":"d"}],"multiSelect":false}]`),
+		questions(`[{"text":"t","header":"h","options":[{"label":"a","description":null}],"multiSelect":false}]`),
+		questions(`[{"text":"t","header":"h","options":[{"label":"a","preview":"p"}],"multiSelect":false}]`),
+		questions(`[{"text":"t","header":"h","options":[{"label":"a"}],"multiSelect":false,"preview":false}]`),
+		questions(`[{"text":"t","header":"h","options":[{"label":"a"}],"multiSelect":1}]`),
+		questions(`[{"text":"t","header":"h","options":[{"label":"a"}],"multiSelect":false,"more":1}]`),
 		label(`{"id":"toolu_1"}`),
 		label(`{"questions":[` + question + `]}`),
 		label(`{"id":"","questions":[` + question + `]}`),
@@ -337,11 +345,11 @@ func TestLabelPromptAgreesWithSchema(t *testing.T) {
 // which separates the parts of an item id.
 func TestLabelEndedAndID(t *testing.T) {
 	s := schema(t, "label")
-	if _, err := ParseLabel(`{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"asks":[]}`); err == nil || !strings.Contains(err.Error(), "ended") {
+	if _, err := ParseLabel(`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"asks":[]}`); err == nil || !strings.Contains(err.Error(), "ended") {
 		t.Errorf("no ended: err = %v, want one naming ended", err)
 	}
 	label := func(id string) string {
-		return `{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":` + id + `}]}`
+		return `{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":` + id + `}]}`
 	}
 	l, err := ParseLabel(label(`"pr-42"`))
 	if err != nil || l.Asks[0].ID != "pr-42" {
@@ -365,7 +373,7 @@ func TestLabelEndedAndID(t *testing.T) {
 func TestLabelHead(t *testing.T) {
 	const sha = "0123456789abcdef0123456789abcdef01234567"
 	label := func(head string) string {
-		return `{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":` + head + `}]}`
+		return `{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":` + head + `}]}`
 	}
 	l, err := ParseLabel(label(`"` + sha + `"`))
 	if err != nil || l.Asks[0].Head != sha {
@@ -385,7 +393,7 @@ func TestLabelMethod(t *testing.T) {
 		`"squash"`: MethodSquash, `"merge"`: MethodMerge, `"rebase"`: MethodRebase,
 		`"Squash"`: "", `"--squash"`: "", `""`: "", `null`: "", `7`: "",
 	} {
-		label := `{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","method":` + method + `}]}`
+		label := `{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","method":` + method + `}]}`
 		l, err := ParseLabel(label)
 		if (err == nil) != (want != "") || err == nil && l.Asks[0].Method != want {
 			t.Errorf("method %s: %+v, %v, want %q", method, l.Asks, err, want)
@@ -401,7 +409,7 @@ func TestLabelMethod(t *testing.T) {
 func TestLabelRequestAndOpen(t *testing.T) {
 	s := schema(t, "label")
 	const (
-		head  = `{"version":6,"writer":"w","time":1766246400000,"pid":7,"turn":9,`
+		head  = `{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":9,`
 		check = `{"kind":"check","text":"t"}`
 	)
 	cases := []struct {

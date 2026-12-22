@@ -12,22 +12,20 @@ import (
 	"github.com/dbaggott/crook/core/herdr"
 )
 
-// shownPrompt returns p, a prompt from the agent's own label, when it is the
-// prompt on screen: one of its pages is on the screen, as h reads it.
-func shownPrompt(h harness, p *Prompt, screen string) (Prompt, bool) {
+// shownPrompt returns the page of p, a prompt from the agent's own label, that
+// is on screen, as h reads it, or false when none is.
+func shownPrompt(h harness, p *Prompt, screen string) (promptPage, bool) {
 	if p == nil {
-		return Prompt{}, false
+		return promptPage{}, false
 	}
-	if _, ok := h.page(screen, p.Questions); !ok {
-		return Prompt{}, false
-	}
-	return *p, true
+	return h.page(screen, p.Questions)
 }
 
-// fillable reports whether one Send can answer all of questions qs: two or
-// more, that differ in their text, each of which h can fill in.
+// fillable reports whether one Send can answer all of questions qs, which
+// differ in their text and each of which h can fill in. One question with one
+// answer needs no Send: its options are buttons.
 func fillable(h harness, qs []PromptQuestion) bool {
-	if len(qs) < 2 {
+	if len(qs) == 0 || len(qs) == 1 && !qs[0].MultiSelect {
 		return false
 	}
 	texts := map[string]bool{}
@@ -49,8 +47,11 @@ func promptKey(p Prompt) string { return KindBlocked + "-" + p.ID }
 func promptCard(p Prompt) card {
 	c := card{source: SourceStatus, key: promptKey(p), prompt: p.Questions}
 	for _, q := range p.Questions {
-		key := digest(append([]string{q.Header, q.Text}, q.Options...)...)
-		c.asks = append(c.asks, Ask{Key: key, Kind: KindBlocked, Text: q.Text, Options: q.Options})
+		parts := []string{q.Header, q.Text}
+		for _, o := range q.Options {
+			parts = append(parts, o.Label)
+		}
+		c.asks = append(c.asks, Ask{Key: digest(parts...), Kind: KindBlocked, Text: q.Text, Options: q.Options, MultiSelect: q.MultiSelect})
 	}
 	return c
 }
@@ -60,8 +61,15 @@ type promptPage struct {
 	// at is the index of the page's question, or the number of questions on
 	// the page that submits the prompt.
 	at int
+	// A question that takes several answers has a button beneath its options,
+	// which goes on to the next page. The cursor is past the typed option when
+	// it is on that button.
 	drawnPicker
 }
+
+// onButton reports whether the cursor is on the button of a question that
+// takes several answers.
+func (p promptPage) onButton() bool { return p.ticks != nil && p.cursor > p.typed }
 
 // box is what the page draws of its typed option, which changes with the
 // draft in it.
@@ -77,38 +85,42 @@ func squash(s string) string {
 	}, s)
 }
 
-// promptAnswer is the answer to one question of a prompt: the number of one of
-// its options, or a text.
+// promptAnswer is the answer to one question of a prompt: the numbers of the
+// options chosen, or a text, or both where it takes several answers.
 type promptAnswer struct {
-	option int
-	text   string
+	options []int
+	text    string
 }
 
+func (a promptAnswer) empty() bool { return len(a.options) == 0 && a.text == "" }
+
 // promptAnswers returns the answer to each ask of item, in order. It fails
-// unless every ask has one answer, either an option or a text.
+// unless every ask has one answer: one option or a text, or for an ask that
+// takes several, any options, a text, or both.
 func promptAnswers(item Item, answers []Answer) ([]promptAnswer, error) {
 	given := make([]promptAnswer, len(item.Asks))
 	for _, a := range answers {
 		i := slices.IndexFunc(item.Asks, func(ask Ask) bool { return ask.Key == a.Ask })
-		n := i + 1
-		typed := strings.TrimSpace(a.Text) != ""
+		n, ask := i+1, item.Asks[i]
 		switch {
-		case given[i] != promptAnswer{}:
+		case !given[i].empty():
 			return nil, fmt.Errorf("two answers to question %d", n)
-		case a.Option != "" && a.Text != "":
-			return nil, fmt.Errorf("question %d has both an option and a text", n)
-		case a.Option != "":
-			o := slices.Index(item.Asks[i].Options, a.Option)
-			if o < 0 {
-				return nil, fmt.Errorf("question %d has no option %q", n, a.Option)
-			}
-			given[i].option = o + 1
-		case typed:
-			given[i].text = a.Text
+		case !ask.MultiSelect && len(a.Options) > 1:
+			return nil, fmt.Errorf("question %d takes one option, not %d", n, len(a.Options))
+		case !ask.MultiSelect && len(a.Options) > 0 && a.Text != "":
+			return nil, fmt.Errorf("question %d has both an option and a text, and takes one answer", n)
 		}
+		for _, label := range a.Options {
+			o := slices.IndexFunc(ask.Options, func(o Option) bool { return o.Label == label })
+			if o < 0 {
+				return nil, fmt.Errorf("question %d has no option %q", n, label)
+			}
+			given[i].options = append(given[i].options, o+1)
+		}
+		given[i].text = strings.TrimSpace(a.Text)
 	}
 	for i, a := range given {
-		if a == (promptAnswer{}) {
+		if a.empty() {
 			return nil, fmt.Errorf("question %d has no answer, and the prompt takes all of them at once", i+1)
 		}
 	}
@@ -173,8 +185,10 @@ func (f *promptFill) run(answers []promptAnswer) (answered int, err error) {
 			return i, err
 		}
 	}
-	if err := f.in.Herdr.Keys(f.ctx, f.t.Address, f.keys.submit); err != nil {
-		return len(answers), err
+	if len(f.qs) > 1 {
+		if err := f.in.Herdr.Keys(f.ctx, f.t.Address, f.keys.submit); err != nil {
+			return len(answers), err
+		}
 	}
 	err = f.in.awaitScreen(f.ctx, f.t, func(screen string) bool {
 		_, shown := f.h.page(screen, f.qs)
@@ -186,9 +200,9 @@ func (f *promptFill) run(answers []promptAnswer) (answered int, err error) {
 	return len(answers), nil
 }
 
-// answer answers the question on the page. A draft in its text box goes first,
-// also when the answer is an option, with which Claude Code would send the
-// draft as a note.
+// answer answers the question on the page and goes on to the next one. A draft
+// in its text box goes first, also when the answer is an option, with which
+// Claude Code would send the draft as a note.
 func (f *promptFill) answer(a promptAnswer) error {
 	next := f.page.at + 1
 	if f.page.draft {
@@ -196,11 +210,14 @@ func (f *promptFill) answer(a promptAnswer) error {
 			return err
 		}
 	}
-	if a.option > 0 {
+	if f.page.ticks != nil {
+		return f.answerSeveral(a)
+	}
+	if len(a.options) > 0 {
 		if err := f.leaveBox(); err != nil {
 			return err
 		}
-		return f.press(strconv.Itoa(a.option), next)
+		return f.press(strconv.Itoa(a.options[0]), next)
 	}
 	if !f.page.open {
 		// A number opens the box only while it is empty.
@@ -214,16 +231,75 @@ func (f *promptFill) answer(a promptAnswer) error {
 	return f.await(f.name(next), func(p promptPage) bool { return p.at == next })
 }
 
-// emptyBox moves the cursor to the page's text box and empties it.
-func (f *promptFill) emptyBox() error {
-	for f.page.cursor != f.page.typed {
+// answerSeveral answers the question on the page, which takes several answers
+// and whose text box holds no draft. A number ticks an option or takes its
+// tick away, so it presses those alone whose tick is not as a has it. A text
+// sent in the box ticks it and moves the cursor to the page's button.
+func (f *promptFill) answerSeveral(a promptAnswer) error {
+	if err := f.leaveBox(); err != nil {
+		return err
+	}
+	want := make([]bool, len(f.page.ticks))
+	for _, o := range a.options {
+		want[o-1] = true
+	}
+	for i := range want {
+		if f.page.ticks[i] == want[i] {
+			continue
+		}
+		ticks := slices.Clone(f.page.ticks)
+		ticks[i] = want[i]
+		if err := f.do(strconv.Itoa(i+1), "the options ticked as chosen", func(p promptPage) bool { return slices.Equal(p.ticks, ticks) }); err != nil {
+			return err
+		}
+	}
+	if a.text != "" {
+		if err := f.moveTo(f.page.typed); err != nil {
+			return err
+		}
+		if f.page.draft {
+			return errors.New("the text box in the agent's terminal is not empty")
+		}
+		if err := f.in.Herdr.Answer(f.ctx, f.t.Address, a.text); err != nil {
+			return err
+		}
+		want[f.page.typed-1] = true
+		at := f.page.at
+		if err := f.await("the text in its box", func(p promptPage) bool { return p.at == at && p.draft && p.onButton() }); err != nil {
+			return err
+		}
+	}
+	if err := f.moveTo(f.page.typed + 1); err != nil {
+		return err
+	}
+	if !slices.Equal(f.page.ticks, want) {
+		return errors.New("the options ticked in the agent's terminal are not the ones chosen")
+	}
+	if len(f.qs) == 1 {
+		return f.in.Herdr.Keys(f.ctx, f.t.Address, f.keys.confirm)
+	}
+	return f.press(f.keys.confirm, f.page.at+1)
+}
+
+// moveTo moves the cursor to option n of the page, or past the typed one to
+// its button.
+func (f *promptFill) moveTo(n int) error {
+	for f.page.cursor != n {
 		key, to := f.keys.down, f.page.cursor+1
-		if f.page.cursor > f.page.typed {
+		if f.page.cursor > n {
 			key, to = f.keys.up, f.page.cursor-1
 		}
 		if err := f.do(key, "the cursor on the next option", func(p promptPage) bool { return p.cursor == to }); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// emptyBox moves the cursor to the page's text box and empties it.
+func (f *promptFill) emptyBox() error {
+	if err := f.moveTo(f.page.typed); err != nil {
+		return err
 	}
 	for range maxDraftKeys {
 		if !f.page.draft {
@@ -237,10 +313,15 @@ func (f *promptFill) emptyBox() error {
 	return errors.New("the text box could not be emptied")
 }
 
-// leaveBox moves the cursor out of the page's text box, if that is open,
-// emptying it first: a key that leaves it moves within a draft of several
-// lines.
+// leaveBox moves the cursor from the page's button or out of its text box, if
+// it is on either, to the options. It empties the box first: a key that leaves
+// it moves within a draft of several lines.
 func (f *promptFill) leaveBox() error {
+	if f.page.onButton() {
+		if err := f.moveTo(f.page.typed); err != nil {
+			return err
+		}
+	}
 	if !f.page.open {
 		return nil
 	}

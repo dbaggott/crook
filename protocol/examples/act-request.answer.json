@@ -3,6 +3,6 @@
   "action": "answer",
   "answers": [
     { "ask": "c4b76bbd", "text": "Teal, if it stays readable" },
-    { "ask": "4afd92ac", "option": "Large" }
+    { "ask": "4afd92ac", "options": ["Large"] }
   ]
 }

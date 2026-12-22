@@ -131,6 +131,9 @@ type card struct {
 	// picker is the picker a blocked agent's screen shows, if its harness's
 	// reader recognised one.
 	picker *Picker
+	// options are the options of the picker's question as their author gave
+	// them, when the agent's label has them.
+	options []Option
 	// prompt are the questions of the prompt the card answers as a whole.
 	prompt []PromptQuestion
 	// unread marks a blocked agent whose screen could not be read.
@@ -224,13 +227,22 @@ func askCard(l Label) card {
 			key = askDigest(a)
 		}
 		taken[key] = true
-		ask := Ask{Key: key, Kind: a.Kind, Text: a.Text, Options: a.Options, Command: quotable(a.Command), pin: MergePin{Head: a.Head, Method: a.Method}}
+		ask := Ask{Key: key, Kind: a.Kind, Text: a.Text, Options: asOptions(a.Options), Command: quotable(a.Command), pin: MergePin{Head: a.Head, Method: a.Method}}
 		if a.Subject != "" {
 			ask.Subject = &Subject{URL: a.Subject}
 		}
 		c.asks = append(c.asks, ask)
 	}
 	return c
+}
+
+// asOptions are the options with labels, which have no description.
+func asOptions(labels []string) []Option {
+	var out []Option
+	for _, l := range labels {
+		out = append(out, Option{Label: l})
+	}
+	return out
 }
 
 // askDigest is a digest of what a asks.
@@ -312,14 +324,16 @@ func fallbackCard(state labelState, labelErr error) card {
 }
 
 // blockedCard is a blocked agent's card: what its status says, with the
-// picker on its screen when its harness's reader recognises one, and the
-// picker's question when it has one, or the card of the whole prompt when the
-// screen shows a page of prompt, the prompt in the agent's own label, and Send
-// can answer its questions together. A card of that prompt on the screen is
-// named by its id, whatever the card shows. A picker's options are its buttons
-// alone, never also the ask's options, so a surface shows each once. The screen is read only for
-// a harness with a reader. A screen that cannot be read costs the card its
-// options, not the card: a blocked agent with no card is stuck unseen.
+// picker on its screen when its harness's reader recognises one. When the
+// screen shows a page of prompt, the prompt in the agent's own label, the card
+// is of the whole prompt if Send can answer its questions together, and
+// otherwise the picker's, with the label's question. Either is named by the
+// prompt's id, whatever the card shows. For any other picker the question is
+// the screen's, when it has one. A picker's options are its buttons
+// alone, never also the ask's options, so a surface shows each once. The
+// screen is read only for a harness with a reader. A screen that cannot be
+// read costs the card its options, not the card: a blocked agent with no card
+// is stuck unseen.
 func (in *Inbox) blockedCard(ctx context.Context, t herdr.Terminal, prompt *Prompt) card {
 	s := t.Status
 	text := s.Msg
@@ -339,13 +353,19 @@ func (in *Inbox) blockedCard(ctx context.Context, t herdr.Terminal, prompt *Prom
 		c.unread = true
 		return c
 	}
-	p, labelled := shownPrompt(h, prompt, screen)
-	if labelled && fillable(h, p.Questions) {
-		return promptCard(p)
+	page, labelled := shownPrompt(h, prompt, screen)
+	if labelled && fillable(h, prompt.Questions) {
+		return promptCard(*prompt)
 	}
 	c := screenCard(h, screen, text)
 	if labelled {
-		c.key = promptKey(p)
+		c.key = promptKey(*prompt)
+		if page.at < len(prompt.Questions) {
+			q := prompt.Questions[page.at]
+			// The screen's text is broken into lines at the terminal's width.
+			c.asks[0].Text = q.Text
+			c.options = q.Options
+		}
 	}
 	return c
 }
@@ -371,7 +391,7 @@ func screenCard(h harness, screen, text string) card {
 func (in *Inbox) item(t herdr.Terminal, turn string, c card) Item {
 	for i := range c.asks {
 		a := &c.asks[i]
-		a.Actions = append(optionActions(c.picker), in.claim(a)...)
+		a.Actions = append(optionActions(c.picker, c.options), in.claim(a)...)
 		if a.isMerge() {
 			// Only a composed command is shown.
 			a.Command = ""
@@ -480,9 +500,10 @@ func (p *Picker) optionID(o PickerOption) string {
 	return optionPrefix + strconv.Itoa(o.Number) + "-" + p.Digest
 }
 
-// optionActions returns one action per option of picker p, none without one.
-// A typed option's takes the text to type.
-func optionActions(p *Picker) []Action {
+// optionActions returns one action per option of picker p, none without one,
+// with the description options has of it. A typed option's takes the text to
+// type.
+func optionActions(p *Picker, options []Option) []Action {
 	out := []Action{}
 	if p == nil {
 		return out
@@ -491,6 +512,8 @@ func optionActions(p *Picker) []Action {
 		a := Action{ID: p.optionID(o), Label: o.Label, Kind: ActionEffect}
 		if o.Typed {
 			a.Input = InputText
+		} else if o.Number <= len(options) {
+			a.Description = options[o.Number-1].Description
 		}
 		out = append(out, a)
 	}

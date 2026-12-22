@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dbaggott/crook/protocol/act-request.schema.json",
   "title": "crook act request",
-  "description": "The body of POST /v2/act on `crook serve`: one press, with what `crook act` takes.",
+  "description": "The body of POST /v3/act on `crook serve`: one press, with what `crook act` takes.",
   "type": "object",
   "required": ["item", "action"],
   "additionalProperties": false,
@@ -12,17 +12,17 @@
     "ask": { "description": "The key of the ask whose button it is. Missing for a button of the card.", "type": "string", "minLength": 1 },
     "text": { "description": "For an action whose input is text.", "type": "string" },
     "answers": {
-      "description": "For an action whose input is answers: the operator's answer to each ask they answered, as a text. For one whose input is choices: the answer to every ask, as one of its options or a text.",
+      "description": "For an action whose input is answers: the operator's answer to each ask they answered, as a text. For one whose input is choices: the answer to every ask, as one of its options or a text, or for an ask with multiSelect as one or more of its options, a text, or both.",
       "type": "array",
       "items": {
         "type": "object",
         "required": ["ask"],
-        "oneOf": [{ "required": ["text"] }, { "required": ["option"] }],
+        "anyOf": [{ "required": ["text"] }, { "required": ["options"] }],
         "additionalProperties": false,
         "properties": {
           "ask": { "description": "The ask's key.", "type": "string", "minLength": 1 },
           "text": { "type": "string" },
-          "option": { "description": "One of the ask's options, as the list has it.", "type": "string", "minLength": 1 }
+          "options": { "description": "The labels of the ask's options chosen, as the list has them.", "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string" } }
         }
       }
     }
