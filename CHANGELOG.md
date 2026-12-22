@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 4.2.0 — 2026-12-22
+
+- Merge works for a pull request into any branch, not only the repository's default one, and a pull request's card shows its base. crook no longer deletes the merged branch: turn on GitHub's "Automatically delete head branches" setting in a repository to have merged branches deleted.
+
 ## 4.1.0 — 2026-12-22
 
 - A new Codex session whose hooks run in Codex's shared daemon now tells you, at its first message, that it will get no inbox cards and that starting Codex with `codex --no-daemon` gets them. It says nothing when Codex runs without the daemon, or when Herdr has no terminals on the machine.
