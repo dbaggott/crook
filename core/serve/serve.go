@@ -20,7 +20,9 @@ import (
 
 	"github.com/dbaggott/crook/core/config"
 	"github.com/dbaggott/crook/core/herdr"
+	"github.com/dbaggott/crook/core/identity"
 	"github.com/dbaggott/crook/core/inbox"
+	"github.com/dbaggott/crook/core/peer"
 	"github.com/dbaggott/crook/core/push"
 )
 
@@ -64,6 +66,10 @@ type Server struct {
 	inbox  *inbox.Inbox
 	events herdr.Streamer
 	access config.Server
+	// identity is this machine's, which a registration's answer carries.
+	identity *identity.Identity
+	// peers are the machines introduced to this one.
+	peers *peer.Store
 	// version is this crook's release version, which its lists name.
 	version string
 	now     func() time.Time
@@ -103,14 +109,15 @@ type press struct {
 }
 
 // New returns the server for in, which follows events and answers only the
-// requests access allows, as crook version. It refuses an access with a part
-// missing. Run runs pusher too.
-func New(in *inbox.Inbox, events herdr.Streamer, access config.Server, pusher *push.Pusher, version string, now func() time.Time, log *slog.Logger) (*Server, error) {
+// requests access allows, as crook version on the machine id names, which
+// keeps its peers in peers. It refuses an access with a part missing. Run runs
+// pusher too.
+func New(in *inbox.Inbox, events herdr.Streamer, access config.Server, id *identity.Identity, peers *peer.Store, pusher *push.Pusher, version string, now func() time.Time, log *slog.Logger) (*Server, error) {
 	if access.Login == "" || access.Host == "" {
 		return nil, errors.New("no operator's Tailscale login and machine name are recorded; run crook setup --phone")
 	}
 	return &Server{
-		inbox: in, events: events, access: access, pusher: pusher, version: version, now: now, log: log,
+		inbox: in, events: events, access: access, identity: id, peers: peers, pusher: pusher, version: version, now: now, log: log,
 		wake:     make(chan struct{}, 1),
 		read:     make(chan struct{}, 1),
 		readings: map[inbox.SubjectRef]inbox.Reading{},
@@ -402,10 +409,22 @@ func (s *Server) publish(time int64) {
 	}
 }
 
-// ServeHTTP answers a request from the operator's own app, and refuses any
-// other.
+// ServeHTTP answers a request from the operator's own app, and the steps of
+// another machine's introduction, and refuses any other.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Server", ServerName(s.version))
+	// Another machine has neither the operator's login nor this machine's
+	// name: the invite's secret, and the confirm's signature, authorize it.
+	if r.Method == http.MethodPost {
+		switch r.URL.Path {
+		case peer.IntroducePath:
+			s.introduce(w, r)
+			return
+		case peer.ConfirmPath:
+			s.confirm(w, r)
+			return
+		}
+	}
 	if err := s.allowed(r); err != nil {
 		s.log.Info("refused a request", "method", r.Method, "path", r.URL.Path, "error", err)
 		fail(w, http.StatusForbidden, err)
@@ -545,7 +564,11 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	s.registered(w, s.pusher.Register(req))
+	if err := s.pusher.Register(req); err != nil {
+		s.failedSave(w, err)
+		return
+	}
+	answer(w, http.StatusOK, inbox.RegisterResult{ActResult: ok(), ID: s.identity.ID, PublicKey: s.identity.PublicKey})
 }
 
 func (s *Server) unregister(w http.ResponseWriter, r *http.Request) {
@@ -554,18 +577,79 @@ func (s *Server) unregister(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	s.registered(w, s.pusher.Unregister(req.Phone))
-}
-
-// registered answers a phone's registration or its end, which failed with err
-// if that is set.
-func (s *Server) registered(w http.ResponseWriter, err error) {
-	if err != nil {
-		s.log.Warn("could not save the registered phones", "error", err)
-		fail(w, http.StatusInternalServerError, err)
+	if err := s.pusher.Unregister(req.Phone); err != nil {
+		s.failedSave(w, err)
 		return
 	}
-	answer(w, http.StatusOK, inbox.ActResult{ProtocolVersion: inbox.ProtocolVersion, Result: inbox.ResultOK})
+	answer(w, http.StatusOK, ok())
+}
+
+// introduce binds this machine's open invite to another machine that
+// introduces itself with its secret, and answers with this machine's
+// identity. It keeps nothing as a peer: confirm does.
+func (s *Server) introduce(w http.ResponseWriter, r *http.Request) {
+	var req inbox.PeerIntroduceRequest
+	if err := readBody(w, r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if req.ID == s.identity.ID {
+		fail(w, http.StatusBadRequest, errors.New("a machine can't be its own peer"))
+		return
+	}
+	address, err := s.peers.Introduce(req.Secret, req.PeerIdentity, s.now())
+	if s.handshakeFailed(w, "introduction", err) {
+		return
+	}
+	s.log.Info("a machine introduced itself", "peer", req.ID, "address", req.Address)
+	answer(w, http.StatusOK, inbox.PeerIntroduceResult{ActResult: ok(), PeerIdentity: inbox.PeerIdentity{ID: s.identity.ID, PublicKey: s.identity.PublicKey, Address: address}})
+}
+
+// confirm keeps the machine this machine's open invite is bound to as a peer,
+// when it confirms with the invite's secret and its key's signature.
+func (s *Server) confirm(w http.ResponseWriter, r *http.Request) {
+	var req inbox.PeerConfirmRequest
+	if err := readBody(w, r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	err := s.peers.Confirm(req.Secret, req.ID, req.Signature, s.identity.ID, s.now())
+	if s.handshakeFailed(w, "confirm", err) {
+		return
+	}
+	s.log.Info("kept a peer", "peer", req.ID)
+	answer(w, http.StatusOK, ok())
+}
+
+// handshakeFailed answers a step of the handshake that err refused or failed,
+// and reports whether it did.
+func (s *Server) handshakeFailed(w http.ResponseWriter, step string, err error) bool {
+	switch {
+	case err == nil:
+		return false
+	case errors.Is(err, peer.ErrNoInvite), errors.Is(err, peer.ErrExpired), errors.Is(err, peer.ErrWrongSecret),
+		errors.Is(err, peer.ErrTaken), errors.Is(err, peer.ErrSignature), errors.Is(err, peer.ErrRemoved):
+		s.log.Info("refused a peer's "+step, "error", err)
+		fail(w, http.StatusForbidden, err)
+	case errors.Is(err, peer.ErrInvalid):
+		s.log.Info("refused a peer's "+step, "error", err)
+		fail(w, http.StatusBadRequest, err)
+	default:
+		s.log.Warn("could not save a peer's "+step, "error", err)
+		fail(w, http.StatusInternalServerError, err)
+	}
+	return true
+}
+
+// failedSave answers a request whose change to the phones file could not be
+// saved.
+func (s *Server) failedSave(w http.ResponseWriter, err error) {
+	s.log.Warn("could not save the registered phones", "error", err)
+	fail(w, http.StatusInternalServerError, err)
+}
+
+func ok() inbox.ActResult {
+	return inbox.ActResult{ProtocolVersion: inbox.ProtocolVersion, Result: inbox.ResultOK}
 }
 
 // readBody reads r's body, one JSON value, into v.

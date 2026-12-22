@@ -276,6 +276,48 @@ type RegisterRequest struct {
 	PublicKey []byte `json:"publicKey"`
 }
 
+// RegisterResult is the server's answer to a registration it took: an
+// ActResult with this machine's identity.
+type RegisterResult struct {
+	ActResult
+	// ID is this machine's id among the operator's machines.
+	ID string `json:"id"`
+	// PublicKey verifies what this machine signs, a Tink public keyset.
+	PublicKey []byte `json:"publicKey"`
+}
+
+// PeerIdentity is one of the operator's machines as another knows it.
+type PeerIdentity struct {
+	ID string `json:"id"`
+	// PublicKey verifies what the machine signs, a Tink public keyset.
+	PublicKey []byte `json:"publicKey"`
+	// Address is where the other machines reach its server.
+	Address string `json:"address"`
+}
+
+// PeerIntroduceRequest is another machine's `crook peer add`, with the secret
+// of this machine's invite.
+type PeerIntroduceRequest struct {
+	Secret string `json:"secret"`
+	PeerIdentity
+}
+
+// PeerIntroduceResult is the server's answer to an introduction it took: an
+// ActResult with this machine's identity, at the address its invite gave.
+type PeerIntroduceResult struct {
+	ActResult
+	PeerIdentity
+}
+
+// PeerConfirmRequest is another machine confirming the introduction it made
+// with the secret of this machine's invite, signed with its key.
+type PeerConfirmRequest struct {
+	Secret string `json:"secret"`
+	ID     string `json:"id"`
+	// Signature is the machine's key's over the confirm's message.
+	Signature []byte `json:"signature"`
+}
+
 // UnregisterRequest is a phone that no longer wants this machine's events.
 type UnregisterRequest struct {
 	Phone string `json:"phone"`

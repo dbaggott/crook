@@ -198,6 +198,8 @@ data class Machine(
     val presence: Presence? = null,
     /** The time of the newest card event newer than [list], whose card a read has yet to bring. */
     val heardCardAt: Long? = null,
+    /** What its last registration answered, or null when it has answered none with an identity. */
+    val identity: Identity? = null,
 ) {
     val items: List<Item> get() = list?.items.orEmpty()
 
@@ -414,7 +416,7 @@ class Inbox(
 
     private val connections = java.util.concurrent.ConcurrentHashMap<String, Connection>()
     private val saved = store.load()
-    private val state = MutableStateFlow(saved.machines.map { Machine(it.host, it.list, it.readAt, unsent = it.unsent, snoozes = it.snoozes, presence = it.presence, heardCardAt = it.heardCardAt) })
+    private val state = MutableStateFlow(saved.machines.map { Machine(it.host, it.list, it.readAt, unsent = it.unsent, snoozes = it.snoozes, presence = it.presence, heardCardAt = it.heardCardAt, identity = it.identity) })
     private val removed = MutableStateFlow(saved.removed)
     private val front = MutableStateFlow(Front())
 
@@ -582,10 +584,12 @@ class Inbox(
      */
     fun quietUntil(awayAfter: Long): Long? = quietUntil(state.value, now(), awayAfter)
 
-    /** Registers the phone with [host]. A failure waits for the next time the app is in front. */
+    /** Registers the phone with [host], and keeps the identity it answers. A failure waits for the next time the app is in front. */
     private suspend fun register(host: String) {
         try {
-            pushes?.registration()?.let { connection(host).server.register(it) }
+            val registration = pushes?.registration() ?: return
+            val identity = connection(host).server.register(registration)
+            change(host) { it.copy(identity = identity) }
         } catch (_: IOException) {
         }
     }
@@ -690,7 +694,7 @@ class Inbox(
     private fun machine(host: String) = state.value.find { it.host == host }
 
     private fun saved(machines: List<Machine>, removed: Set<String>) =
-        Saved(machines.map { SavedMachine(it.host, it.list, it.readAt, it.unsent, it.snoozes, it.presence, it.heardCardAt) }, removed)
+        Saved(machines.map { SavedMachine(it.host, it.list, it.readAt, it.unsent, it.snoozes, it.presence, it.heardCardAt, it.identity) }, removed)
 
     private fun connection(host: String) = connections.getOrPut(host) { Connection(server(host)) }
 

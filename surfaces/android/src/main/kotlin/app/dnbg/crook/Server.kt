@@ -45,8 +45,12 @@ interface Server {
     /** Sends [request] once. */
     suspend fun press(request: ActRequest): Outcome
 
-    /** Asks for the machine's events. Throws [IOException] unless the server took it. */
-    suspend fun register(request: RegisterRequest)
+    /**
+     * Asks for the machine's events, and returns the machine's identity, or
+     * null from a server older than identities. Throws [IOException] unless
+     * the server took it.
+     */
+    suspend fun register(request: RegisterRequest): Identity?
 
     /** Ends them. Throws [IOException] unless the server took it. */
     suspend fun unregister(request: UnregisterRequest)
@@ -122,9 +126,14 @@ class HttpServer(private val base: HttpUrl, client: OkHttpClient = OkHttpClient(
         }
     }
 
-    override suspend fun register(request: RegisterRequest) {
+    override suspend fun register(request: RegisterRequest): Identity? {
         val (status, body) = post("v2/register", wire.encodeToString(RegisterRequest.serializer(), request))
         if (status != 200) throw IOException(errorMessage(status, body))
+        return try {
+            parseRegisterResult(body).identity
+        } catch (e: SerializationException) {
+            throw IOException("Unreadable answer: ${e.message}", e)
+        }
     }
 
     // A server too old to know the request never had the phone.

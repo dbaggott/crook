@@ -68,8 +68,12 @@ func TestExamples(t *testing.T) {
 		"act-request": func() any { return &ActRequest{} },
 		"event":       func() any { return &Event{} },
 
-		"register-request":   func() any { return &RegisterRequest{} },
-		"unregister-request": func() any { return &UnregisterRequest{} },
+		"register-request":       func() any { return &RegisterRequest{} },
+		"unregister-request":     func() any { return &UnregisterRequest{} },
+		"register-result":        func() any { return &RegisterResult{} },
+		"peer-introduce-request": func() any { return &PeerIntroduceRequest{} },
+		"peer-introduce-result":  func() any { return &PeerIntroduceResult{} },
+		"peer-confirm-request":   func() any { return &PeerConfirmRequest{} },
 	}
 	files, err := filepath.Glob(filepath.Join(protocolDir, "examples", "*.json"))
 	if err != nil || len(files) == 0 {

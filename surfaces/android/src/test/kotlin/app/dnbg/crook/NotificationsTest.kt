@@ -412,7 +412,7 @@ class NotificationsTest {
         @Volatile var cards: suspend () -> ItemList = { ItemList(PROTOCOL_VERSION, "dev", items = emptyList(), observedAtMs = 1) }
         override suspend fun cards(fresh: Boolean) = this.cards.invoke().also { reads += fresh }
         override suspend fun press(request: ActRequest) = outcome.also { presses += request }
-        override suspend fun register(request: RegisterRequest) = Unit
+        override suspend fun register(request: RegisterRequest): Identity? = null
         override suspend fun unregister(request: UnregisterRequest) = Unit
     }
 

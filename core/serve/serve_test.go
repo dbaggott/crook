@@ -21,7 +21,9 @@ import (
 
 	"github.com/dbaggott/crook/core/config"
 	"github.com/dbaggott/crook/core/herdr"
+	"github.com/dbaggott/crook/core/identity"
 	"github.com/dbaggott/crook/core/inbox"
+	"github.com/dbaggott/crook/core/peer"
 	"github.com/dbaggott/crook/core/push"
 )
 
@@ -153,18 +155,31 @@ const (
 
 func newServer(t *testing.T, hc *fakeHC, providers ...inbox.SubjectProvider) *Server {
 	t.Helper()
+	s, _ := newServerOn(t, hc, providers...)
+	return s
+}
+
+// newServerOn is newServer, with the peers it keeps.
+func newServerOn(t *testing.T, hc *fakeHC, providers ...inbox.SubjectProvider) (*Server, *peer.Store) {
+	t.Helper()
 	in := inbox.New(herdr.Client{Runner: hc})
 	in.Providers = providers
 	log := slog.New(slog.DiscardHandler)
-	phones, err := push.OpenPhones(filepath.Join(t.TempDir(), "phones.json"))
+	state := t.TempDir()
+	phones, err := push.OpenPhones(filepath.Join(state, "phones.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(in, hc, config.Server{Login: login, Host: host}, push.NewPusher(phones, nil, host, nil, log), testVersion, time.Now, log)
+	id, err := identity.Open(filepath.Join(state, "identity.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return s
+	peers := peer.Open(filepath.Join(state, "peers.json"), filepath.Join(state, "invite.json"))
+	s, err := New(in, hc, config.Server{Login: login, Host: host}, id, peers, push.NewPusher(phones, nil, host, nil, log), testVersion, time.Now, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, peers
 }
 
 // start runs s's list and event stream, without a listener, until the test's
@@ -677,7 +692,7 @@ func TestBadRequestsFailInTheActResultForm(t *testing.T) {
 
 func TestNeedsALoginAndAHost(t *testing.T) {
 	for _, access := range []config.Server{{}, {Login: login}, {Host: host}} {
-		if _, err := New(nil, nil, access, nil, testVersion, time.Now, nil); err == nil || !strings.Contains(err.Error(), "crook setup --phone") {
+		if _, err := New(nil, nil, access, nil, nil, nil, testVersion, time.Now, nil); err == nil || !strings.Contains(err.Error(), "crook setup --phone") {
 			t.Errorf("%+v: err = %v, want one naming the installer", access, err)
 		}
 	}
@@ -827,8 +842,15 @@ func TestRegistering(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w := do(s, request("POST", "/v2/register", string(key))); w.Code != http.StatusOK {
-		t.Errorf("register: %d %s", w.Code, w.Body)
+	w := do(s, request("POST", "/v2/register", string(key)))
+	var res inbox.RegisterResult
+	dec := json.NewDecoder(w.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&res); err != nil || w.Code != http.StatusOK || res.Result != inbox.ResultOK {
+		t.Errorf("register: %d %+v (%v)", w.Code, res, err)
+	}
+	if res.ID != s.identity.ID || !slices.Equal(res.PublicKey, s.identity.PublicKey) || res.ID == "" {
+		t.Errorf("the answer's identity is %s, not the server's %s", res.ID, s.identity.ID)
 	}
 	wantFailure(t, do(s, request("POST", "/v2/register", `{"phone":"p","token":"t","public_key":"AAAA"}`)), http.StatusBadRequest, "")
 	if w := do(s, request("POST", "/v2/unregister", `{"phone":"5b0f2c1e-8d0a-4a39-9a51-7f5a3c3d1e42"}`)); w.Code != http.StatusOK {
@@ -859,5 +881,79 @@ func TestARefusalNamesTheServersVersion(t *testing.T) {
 	w := do(newServer(t, newHC()), r)
 	if got := w.Header().Get("Server"); w.Code != http.StatusForbidden || got != "crook/"+testVersion {
 		t.Errorf("answered %d from %q", w.Code, got)
+	}
+}
+
+// Another machine introduces itself and confirms without the operator's
+// login, this machine's name or the app's header: the invite's secret, and
+// the confirm's signature, let it in.
+func TestTheHandshakeNeedsOnlyTheInvite(t *testing.T) {
+	s, peers := newServerOn(t, newHC())
+	srv := httptest.NewTLSServer(s)
+	t.Cleanup(srv.Close)
+	cremini := inbox.PeerIdentity{ID: s.identity.ID, PublicKey: s.identity.PublicKey, Address: host}
+	text, err := peers.Invite(cremini, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := peer.ParseToken(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	post := func(path string, body any) int {
+		t.Helper()
+		data, _ := json.Marshal(body)
+		resp, err := srv.Client().Post(srv.URL+path, "application/json", strings.NewReader(string(data)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if code := post(peer.IntroducePath, inbox.PeerIntroduceRequest{Secret: token.Secret, PeerIdentity: cremini}); code != http.StatusBadRequest {
+		t.Errorf("introduced the server to itself: %d", code)
+	}
+
+	enokiID, err := identity.Open(filepath.Join(t.TempDir(), "identity.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := enokiID.Signer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	enoki := peer.Joiner{
+		Client: srv.Client(),
+		Store:  peer.Open(filepath.Join(t.TempDir(), "peers.json"), filepath.Join(t.TempDir(), "invite.json")),
+		Self:   inbox.PeerIdentity{ID: enokiID.ID, PublicKey: enokiID.PublicKey, Address: "enoki.example.ts.net"},
+		Signer: signer,
+		Retry:  peer.Retry{For: time.Second, First: 10 * time.Millisecond},
+		Now:    time.Now,
+	}
+	wrong := token
+	wrong.Secret = "wrong"
+	if _, err := peer.Join(t.Context(), enoki, wrong, srv.URL); err == nil {
+		t.Error("joined with a wrong secret")
+	}
+	if _, err := peer.Join(t.Context(), enoki, token, srv.URL); err != nil {
+		t.Fatalf("join: %v", err)
+	}
+	if p, ok, err := peers.Get(enoki.Self.ID); err != nil || !ok || p.Address != enoki.Self.Address {
+		t.Errorf("the inviter kept %+v, %v, %v", p, ok, err)
+	}
+	if _, ok, _ := enoki.Store.Get(cremini.ID); !ok {
+		t.Error("the joiner did not keep the inviter")
+	}
+
+	other, err := identity.Open(filepath.Join(t.TempDir(), "identity.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	shiitake := inbox.PeerIdentity{ID: other.ID, PublicKey: other.PublicKey, Address: "shiitake"}
+	if code := post(peer.IntroducePath, inbox.PeerIntroduceRequest{Secret: token.Secret, PeerIdentity: shiitake}); code != http.StatusForbidden {
+		t.Errorf("another machine with the used secret: %d", code)
+	}
+	if code := post(peer.ConfirmPath, inbox.PeerConfirmRequest{Secret: token.Secret, ID: shiitake.ID, Signature: []byte("x")}); code != http.StatusForbidden {
+		t.Errorf("another machine's confirm: %d", code)
 	}
 }

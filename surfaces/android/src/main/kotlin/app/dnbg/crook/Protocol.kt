@@ -176,6 +176,23 @@ data class RegisterRequest(
     val publicKey: String,
 )
 
+/** What a server answers a registration it took: an ok, with its identity unless it is older than identities. */
+@Serializable
+data class RegisterResult(
+    val protocolVersion: Int,
+    val result: String,
+    val message: String? = null,
+    val id: String? = null,
+    /** A Tink public keyset, in base64 as JSON has it. */
+    val publicKey: String? = null,
+) {
+    val identity: Identity? get() = if (id != null && publicKey != null) Identity(id, publicKey) else null
+}
+
+/** A machine's identity among the operator's machines: its id, and the key that verifies what it signs, in base64. */
+@Serializable
+data class Identity(val id: String, val publicKey: String)
+
 @Serializable
 data class UnregisterRequest(val phone: String)
 
@@ -184,6 +201,8 @@ fun parseEvent(json: String): Event = parseVersioned(json)
 fun parseItemList(json: String): ItemList = parseVersioned(json)
 
 fun parseActResult(json: String): ActResult = parseVersioned(json)
+
+fun parseRegisterResult(json: String): RegisterResult = parseVersioned(json)
 
 /** The part of every document the server sends that every version of the protocol keeps. */
 @Serializable
