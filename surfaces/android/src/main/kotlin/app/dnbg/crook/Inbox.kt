@@ -284,7 +284,7 @@ data class Machine(
         snoozes = snoozes.filter { it.liveAt(at, list.items) }.map { it.listed(list) },
     ).listing(list).seen(at)
 
-    /** The machine with the requests of the cards shown at [now] known to the operator, who reads them in the app. */
+    /** The machine with the requests of the cards shown at [now] known to the operator, who sees them in the app. */
     private fun seen(now: Long): Machine = copy(aware = aware + shown(now).mapNotNull { c -> c.request?.let { c.agent.address to it } })
 
     /** Whether the operator knows that [card]'s request waits on them, or a press of it runs here. A status card has none. */
@@ -752,7 +752,10 @@ class Inbox(
 
     /** Ends the snooze of the card [id] of [host] now, which puts its card back in the queue. */
     fun wake(host: String, id: String) {
-        change(host) { m -> m.copy(snoozes = m.snoozes.filterNot { it.id == id }) }
+        change(host) { m ->
+            val woken = m.snoozes.find { it.id == id }?.card
+            m.copy(snoozes = m.snoozes.filterNot { it.id == id }).let { if (woken != null) it.know(woken) else it }
+        }
     }
 
     /** The snooze of the card [id] of [host] whose time is up, which it takes away, or null when none is. */

@@ -70,7 +70,11 @@ machine. Each server
 publishes every change of an agent's card as an event: `card` when the agent's
 card is another one, `gone` when it has none, `facts` when what was read from
 GitHub for it changed, and, once after the server starts, `current`, which
-names the agents that have one. A Mac's server also publishes `presence`:
+names the agents that have one. A card made from a turn's asks carries the
+request they belong to, which an agent repeating them after its own background
+work keeps, so a `gone` while that work runs followed by a `card` of the same
+request alerts no one again, and a snooze of the request holds over both. A
+Mac's server also publishes `presence`:
 whether someone is at it, which is input within the last 2 minutes and the
 screen unlocked, with when the last input was and whether the screen is
 locked. The phone counts the operator as away only once its own "Away after"
@@ -116,11 +120,11 @@ how it is doing, and the operator can uncover the cards at once.
 
 | Part | What it stores |
 | --- | --- |
-| Herdr's labels | `crook`, the agent's, and `crook.hidden`, the dismissed card's id |
+| Herdr's labels | `crook`, the agent's; `crook.hidden`, what names the dismissed card; and `crook.refused`, the id of the turn's card a press other than Merge was last refused on as stale |
 | Server | Its identity, an id and a signing key pair, in a file of its own, made at its first start. Its peers, each with its id, public key, address and when it was added, in a file of their own, and its open invite, the SHA-256 of its secret, the address it gave, when it expires, and the machine it is bound to once one introduced itself, in another. The registered phones, in a file of their own. Each file is readable by its user only. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, the refused labels it last logged, what its last read said of the Mac, and the latest presence report each peer sent it, all of it a copy it can lose |
-| Herdr mod | Its snoozes, in a value Herdr keeps for it |
+| Herdr mod | Its snoozes, the request of each agent's card the operator knows waits on them, and the requests a press of runs, in values Herdr keeps for it |
 | `crook notify`, on Linux | `$XDG_RUNTIME_DIR/crook/notify/`: a file for each banner posted and not yet closed, an expired one included, named for its group (escaped), holding the notification's id and the pid and bus name of the `crook` process that waits on it, the one process the notification service lets close it. Cleared at logout, with the notifications |
-| Android app | Its machines, their last lists, its snoozes, each with its card, what the operator did not get through, each machine's last presence, the latest presence a machine's card carried of a peer the app has no machine with that id for, with that peer's address, the time of each machine's newest card event newer than its list, each machine's identity as its registration answered, and the machines removed that have yet to drop the phone, in its saved file; its settings (theme, how each category of card notifies and with which sound, each machine's own of those, what a swipe each way does, how long a swiped or notification snooze lasts, and whether to keep quiet while someone is at a Mac, and after how long without input they count as away), in a file of their own; its key pair and id; each notification keeps its own card, the time of its event, and whether it was posted quietly |
+| Android app | Its machines, their last lists, its snoozes, each with its card, the request of each agent's card the operator knows waits on them, what the operator did not get through, each machine's last presence, the latest presence a machine's card carried of a peer the app has no machine with that id for, with that peer's address, the time of each machine's newest card event newer than its list, each machine's identity as its registration answered, and the machines removed that have yet to drop the phone, in its saved file; its settings (theme, how each category of card notifies and with which sound, each machine's own of those, what a swipe each way does, how long a swiped or notification snooze lasts, and whether to keep quiet while someone is at a Mac, and after how long without input they count as away), in a file of their own; its key pair and id; each notification keeps its own card, the time of its event, and whether it was posted quietly |
 
 **What the agents are given**, by crook's own writer, in each harness whose
 hooks, or plugin, `crook setup` installed: at a session's start, the instruction to end
@@ -371,6 +375,10 @@ A card's id is `<address>:<pid>:<turn>:<key>`.
   match.
 - A turn's card has the key `turn`. A writer gives every turn end a number of
   its own, so the turn names the card, and the next turn end makes a new one.
+  It also carries its *request*, `<address>:<pid>:w<request>`, the turn that
+  first raised its asks, which the label's `request` says (the turn's own when
+  absent), and a digest of its distinct asks, each run of whitespace one space.
+  Status cards have neither.
 - A status card's key is its kind, then what names what it shows. For a blocked
   card whose label's `prompt` is the prompt on the screen, that is the
   prompt's `id`, the harness's id of the tool call, whatever the card shows, so
@@ -386,18 +394,45 @@ earlier ask's `id` keys on the hash, so no ask is lost. Identical asks are one
 ask. A picker option's id carries its picker's digest, so that an answer never
 reaches the question after the one it was meant for.
 
-Dismissal lives in one label per agent, `crook.hidden`, which holds the id of
-the dismissed card and nothing else. A card is hidden while its id is that.
-The id carries the pid and the turn, so a dismissal ends with its turn, with
-nothing to prune, and two presses at once cannot lose one (D7). A value an
-older version wrote matches no id, so it hides nothing.
+**A request** is asks an agent repeats with no word from the operator in
+between, named by the turn that first raised them. When a task notification
+starts a turn, the writer carries the asks the operator has not answered in
+the label's `open`, and at the turn's end, asks that repeat them keep its
+`request`; one function in `core/writer/` decides that, by the rule
+`protocol/contract.md` states. Anything the operator says or presses ends it:
+a turn they start, a message they type, a prompt, a dismissal of other asks,
+and a press `act` refused as stale, for which it writes `crook.refused`. So
+does any doubt, such as a turn whose start the writer did not see.
+
+Dismissal lives in one label per agent, `crook.hidden`. For a card with a
+request it holds the request and the digest, `<request>:<digest>`, so a
+dismissal lasts while the agent repeats the same asks, and the same request in
+other words shows again. For any other card it holds the card's id. A card is
+hidden while that value is its own. The value carries the pid and a turn, so
+there is nothing to prune, and two presses at once cannot lose one (D7). A
+value an older version wrote matches no card, so it hides nothing.
+
+**Alerts.** A card of a turn's asks alerts unless the operator knows its
+request waits on them. Each surface keeps, for each agent, the request they
+know of: set when it alerts for it, they see its card arrive, or they wake
+its snooze; cleared when they act on its card there, at the touch, by any
+press but Merge or a snooze. A card a snooze hides, or whose request a press
+runs for, does not alert. On the phone a card that does not alert posts
+silently, so the shade shows the current card; the mod posts no banner. A
+status card alerts as before.
 
 A snooze is the surface's own. A surface keeps the card's id, its agent,
 whether it is a blocked card, and when the snooze ends, and leaves the card
-out of its queue and its count until then. A snooze ends when its time is up,
-when the operator wakes it, or when a list has another card for that agent. A
-card that is only missing ends nothing, because `ls` leaves out a terminal it
-could not read. While a blocked card is snoozed, a blocked card of the same
+out of its queue and its count until then. A snooze of a card with a request
+is of the request, and holds over its repeats with the same end; one with no
+time limit only over the same asks, by the digest. A snooze ends when its time
+is up, when the operator wakes it, or when its agent has a card it does not
+cover: for a request's, a card of another turn's asks, since a status card
+neither ends it nor is hidden by it. A card that is only missing ends nothing,
+because `ls` leaves out a terminal it could not read, and in the app a `gone`,
+or a `current` without the agent, only takes away the card a request's snooze
+holds; one whose time is up with no card posts nothing, and the request's next
+card alerts. While a blocked card is snoozed, a blocked card of the same
 agent whose screen could not be read, which the list marks `unread`, is hidden
 too and ends nothing, since it may be the same prompt. The Herdr mod keeps its
 snoozes in a value Herdr keeps for it, and the app in its saved file.
@@ -664,13 +699,17 @@ retired one leaves a gap.
   by what it shows, never by its position.** A writer numbers every turn end,
   and a dismissal must never land on a card the operator has not seen (D6,
   [304-D20](https://github.com/dbaggott/dnbg-plugins/issues/304#issuecomment-7754546998)).
-- **P8. A dismissal lasts its turn, and a snooze lasts until its time is up,
-  the operator wakes it, or its agent moves on.** A re-raised ask is still
-  needed, and a snooze is the operator choosing a time on the surface where
-  they pressed it (D7, D12,
-  [304-D22](https://github.com/dbaggott/dnbg-plugins/issues/304#issuecomment-7754786423)).
-- **P9. Dismissal lives in one label per agent, holding one card's id; a snooze
-  lives on its surface.** The id carries its turn, so nothing piles up on the
+- **P8. A dismissal lasts while its agent repeats the same asks unanswered,
+  and a snooze until its time is up, the operator wakes it, or its agent asks
+  something else.** An ask re-raised after the operator's word is still
+  needed, the same asks repeated after the agent's own background work are
+  not, and a snooze is the operator choosing a time on the surface where they
+  pressed it (D7, D12,
+  [304-D22](https://github.com/dbaggott/dnbg-plugins/issues/304#issuecomment-7754786423),
+  [crook 83](https://github.com/dbaggott/crook/issues/83)).
+- **P9. Dismissal lives in one label per agent, holding what names the one
+  dismissed card, its request and digest or else its id; a snooze lives on its
+  surface.** The value carries its turn, so nothing piles up on the
   terminal (D8,
   [304-D22](https://github.com/dbaggott/dnbg-plugins/issues/304#issuecomment-7754786423)).
 - **P10. Merge runs no agent-written text, and merges one commit: the core

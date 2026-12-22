@@ -409,6 +409,16 @@ class InboxTest {
         assertEquals(null, inbox.machines.value.cardOrNull("turn"))
     }
 
+    @Test
+    fun `the operator knows of a request that a snooze took away, once they wake it`() = following("enoki") { inbox ->
+        val item = inbox.read().card("turn").item
+        assertTrue(inbox.knows("enoki", item))
+        inbox.snooze("enoki", item, 60_000)
+        assertFalse(inbox.knows("enoki", item))
+        inbox.wake("enoki", item.id)
+        assertTrue(inbox.knows("enoki", item))
+    }
+
     private fun FakeMachine.drop(key: String) {
         list = list!!.copy(items = list!!.items.filter { !it.id.endsWith(":$key") })
     }
