@@ -33,6 +33,7 @@ const prURLText = "https://github.com/o/r.x/pull/57"
 const viewJSON = `{
   "title": "Add the thing",
   "state": "OPEN",
+  "baseRefName": "release/2.x",
   "reviewDecision": "CHANGES_REQUESTED",
   "statusCheckRollup": [
     {"__typename": "CheckRun", "name": "a", "workflowName": "CI", "startedAt": "2026-12-13T10:00:00Z", "status": "COMPLETED", "conclusion": "CANCELLED"},
@@ -96,6 +97,7 @@ func TestFactsPR(t *testing.T) {
 	want := []inbox.Fact{
 		{Name: FactTitle, Value: "Add the thing"},
 		{Name: FactState, Value: "open"},
+		{Name: FactBase, Value: "release/2.x"},
 		{Name: FactReview, Value: "changes requested"},
 		{Name: FactChecks, Value: "3 passing, 3 failing, 3 pending"},
 		{Name: FactMergeable, Value: "mergeable (blocked)"},
@@ -112,13 +114,13 @@ func TestFactsPR(t *testing.T) {
 }
 
 func TestFactsEmptyFields(t *testing.T) {
-	gh := &fakeGH{out: `{"title":"t","state":"MERGED","reviewDecision":"","statusCheckRollup":[],"mergeable":"UNKNOWN","mergeStateStatus":"","additions":0,"deletions":0,"closingIssuesReferences":[]}`}
+	gh := &fakeGH{out: `{"title":"t","state":"MERGED","baseRefName":"main","reviewDecision":"","statusCheckRollup":[],"mergeable":"UNKNOWN","mergeStateStatus":"","additions":0,"deletions":0,"closingIssuesReferences":[]}`}
 	got := map[string]string{}
 	for _, f := range (PRProvider{Runner: gh}).Facts(t.Context(), prURLText) {
 		got[f.Name] = f.Value
 	}
 	want := map[string]string{
-		FactTitle: "t", FactState: "merged", FactReview: "none", FactChecks: "none",
+		FactTitle: "t", FactState: "merged", FactBase: "main", FactReview: "none", FactChecks: "none",
 		FactMergeable: "unknown", FactDiff: "+0 -0", FactCloses: "none",
 	}
 	if !reflect.DeepEqual(got, want) {

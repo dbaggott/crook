@@ -16,6 +16,7 @@
             "facts": [
               { "name": "title", "value": "Rework the login page" },
               { "name": "state", "value": "open" },
+              { "name": "base", "value": "main" },
               { "name": "review", "value": "review required" },
               { "name": "checks", "value": "4 passing, 1 failing, 2 pending" },
               { "name": "mergeable", "value": "mergeable (blocked)" },
