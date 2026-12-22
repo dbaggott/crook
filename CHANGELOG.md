@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 3.9.0 — 2026-12-22
+
+- The phone stays quiet while you are at any of your Macs, whichever machine's agent sent the card: each crook server sends its presence to its peers, and every card carries what its server holds of each. A quiet held by a peer the app has no machine for shows on the Machines tab, on the row of the machine whose card carried it.
+
 ## 3.8.0 — 2026-12-22
 
 - `crook peer` introduces your machines to each other, once per pair: run

@@ -1,1 +1,0 @@
-- The phone stays quiet while you are at any of your Macs, whichever machine's agent sent the card: each crook server sends its presence to its peers, and every card carries what its server holds of each. A quiet held by a peer the app has no machine for shows on the Machines tab, on the row of the machine whose card carried it.
