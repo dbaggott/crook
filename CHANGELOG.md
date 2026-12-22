@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 3.10.0 — 2026-12-22
+
+- The Android app's cards stay in place as others come and go, so another card is never under your thumb: a new card goes at the bottom, a card that goes by itself leaves a space until you scroll, pull to refresh or come back to the Inbox, and a card you answer, dismiss or snooze goes at the tap. One that comes back because the answer did not get through arrives at the bottom, and a notice over the list says so while it is out of view.
+
 ## 3.9.0 — 2026-12-22
 
 - The phone stays quiet while you are at any of your Macs, whichever machine's agent sent the card: each crook server sends its presence to its peers, and every card carries what its server holds of each. A quiet held by a peer the app has no machine for shows on the Machines tab, on the row of the machine whose card carried it.
