@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 6.2.2 — 2026-12-22
+
+- The Herdr inbox's notices no longer move the cards. What was not sent, what a press said, a machine that did not answer and the mod's own warnings are now in a strip at the bottom of the pane, there only while it has something to say, and a notice that goes while the pointer is over the pane leaves its space until the pointer leaves.
+
 ## 6.2.1 — 2026-12-22
 
 - When an agent asks you to merge several pull requests in one sentence, its
