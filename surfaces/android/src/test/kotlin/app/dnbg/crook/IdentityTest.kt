@@ -58,7 +58,7 @@ class IdentityTest {
         following("enoki", "cremini") { inbox ->
             eventually { inbox.machines.value.all { it.identity != null } }
             assertEquals(identityOf("enoki"), inbox.identity("enoki"))
-            eventually { Store(file).load().machines.all { it.identity != null } }
+            eventually { Store(file).load().machines.mapNotNull { it.identity } == listOf(identityOf("enoki"), identityOf("cremini")) }
         }
         val closed = Job()
         val reopened = Inbox(Store(file), CoroutineScope(closed)) { machine(it) }
