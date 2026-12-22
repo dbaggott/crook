@@ -10,7 +10,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, confirms, debugInfo, dismissSaid, dismissUnsent, filledIn, HOLD_MS, inView, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, movedBlocks, navigation, nextAsk, notifierFor, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, pressEnded, pressStarted, pruneMarks, saidAt, sayDone, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectLine, subjectRef, takesChoices, textMarkdown, toCards, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, confirms, debugInfo, dismissSaid, dismissUnsent, filledIn, HOLD_MS, inView, leftUnsent, listPlaces, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, movedBlocks, navigation, nextAsk, notifierFor, openAction, orderActions, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, saidAt, sayDone, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectLine, subjectRef, takesChoices, tellArgs, textMarkdown, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -80,6 +80,37 @@ const emptyKey = (slot) => `${slot.agentKey}-empty`;
 
 // Whether a card's footer, as footer() gives it, has anything to show.
 const footerShown = (footer) => footer.info || footer.messages.length > 0;
+
+// Runs `crook` with args on card's machine, for its outcome.
+async function crookOutcome(card, args) {
+  try {
+    return actOutcome(await exec("crook", args, { on: card.machine, timeout: PRESS_TIMEOUT_MS }));
+  } catch (e) {
+    return { result: "error", refetch: false, message: String(e?.message ?? e) };
+  }
+}
+
+// Runs a press and then tells its agent what the press left untold, keeping the
+// shared values in line. Its task belongs to no view, so that closing the panel
+// does not leave the agent untold. Resolves once the press has ended, with its
+// outcome and, when the agent is still to be told, `told`, that run's.
+function runPress(cx, card, press) {
+  const settle = (...entry) => setShared(SETTLED_KEY, [...settled().filter((s) => s.key !== card.key), ...entry]);
+  if (card.request) setShared(PRESSING_KEY, [...pressing(), { key: card.key, request: card.request }]);
+  return new Promise((resolve) => {
+    cx.spawn(async () => {
+      const outcome = await crookOutcome(card, actArgs(card.item.id, press));
+      const told = outcome.untold ? crookOutcome(card, tellArgs(card.item.id, outcome.untold)) : null;
+      // The card is off while its agent is told, and back if that is cut short.
+      if (told) settle(settledBy(card, Date.now() + PRESS_TIMEOUT_MS));
+      resolve({ outcome, told });
+      const ended = told ? await told : outcome;
+      if (card.request) setShared(PRESSING_KEY, pressing().filter((p) => p.key !== card.key));
+      if (ended.result === "ok") settle(settledBy(card, Date.now()));
+      else if (told) settle();
+    }, { owner: null });
+  });
+}
 
 export default class Inbox extends View {
   init(_props, cx) {
@@ -541,21 +572,16 @@ export default class Inbox extends View {
     this.unsent = pressStarted(this.unsent, card, press);
     // At the touch, whatever comes of the press.
     setShared(AWARE_KEY, unaware(aware(), card));
-    if (card.request) setShared(PRESSING_KEY, [...pressing(), { key: card.key, request: card.request }]);
+    const pressed = runPress(cx, card, press);
     cx.notify();
     cx.spawn(async (cx) => {
-      let outcome;
-      try {
-        outcome = actOutcome(await exec("crook", actArgs(card.item.id, press), { on: card.machine }));
-      } catch (e) {
-        outcome = { result: "error", refetch: false, message: String(e?.message ?? e) };
-      }
-      if (card.request) setShared(PRESSING_KEY, pressing().filter((p) => p.key !== card.key));
+      const { outcome: done, told } = await pressed;
+      if (done.result === "ok") this.said = sayDone(this.said, card, done.message);
+      cx.notify();
+      const outcome = told ? toldOutcome(done, await told) : done;
       if (outcome.result === "ok") {
         this.marks.delete(card.key);
-        this.said = sayDone(this.said, card, outcome.message);
         this.empty(card, press.answers ?? []);
-        setShared(SETTLED_KEY, [...settled().filter((s) => s.key !== card.key), settledBy(card, Date.now())]);
         cx.notify();
         return;
       }

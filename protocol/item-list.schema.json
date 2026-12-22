@@ -132,6 +132,7 @@
           "description": "What the press takes from the operator: text is one text, passed to act as --text; answers is a text for each ask they answer, passed as --answer <key>=<text>; choices is an answer to every ask, one of its options, passed as --choose <key>=<option>, or a text, passed as --answer, and for an ask with multiSelect several options, a --choose each, a text, or both.",
           "enum": ["text", "answers", "choices"]
         },
+        "tellLater": { "description": "Whether `crook act` takes --tell-later for this action, with which the result does not wait for the agent to be told and carries what it has yet to be told as untold.", "type": "boolean" },
         "target": {
           "description": "Where a navigate action goes.",
           "type": "object",

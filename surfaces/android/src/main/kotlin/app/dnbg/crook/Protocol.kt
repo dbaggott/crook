@@ -127,7 +127,13 @@ data class ActRequest(
 )
 
 @Serializable
-data class ActResult(val protocolVersion: Int, val result: String, val message: String? = null)
+data class ActResult(
+    val protocolVersion: Int,
+    val result: String,
+    val message: String? = null,
+    /** What the agent has yet to be told, from a press that asked not to wait for that, as the app's never do. */
+    val untold: String? = null,
+)
 
 /** What a push holds: one change to one machine's cards, or whether someone is at the machine. */
 @Serializable

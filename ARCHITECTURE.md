@@ -116,7 +116,7 @@ how it is doing, and the operator can uncover the cards at once.
 | Server → app | The item list and a press's result, over Tailscale | The app keeps the last list, less the cards an event says are gone, its buttons off, marks its cards as from a machine it can't reach, and on the Machines tab says where the read most likely broke, and why; on coming to the front, it covers the inbox while the machines in play are unsettled |
 | Server → server | Each presence report a server makes, signed with its key, to each of its peers, over Tailscale (`protocol/peer-presence-request.schema.json`) | A peer that is unreachable, or answers with a server error, is tried again with growing pauses until it takes the report or a newer one replaces it. One that refuses it, not knowing the sender or its signature, or runs a crook without the request, is not tried again until the next report, and is logged once. Either way the receiver keeps the last report it took, and the phone ends that report's quiet as it would its own: a failure ends in the card sounding within the 30-minute lease |
 | Server → Google → app | Sealed events, each card event carrying the server's latest report of whether someone is at it, and the latest it holds from each peer, and the phone's registration with each server | No key on the machine: no events, though it still shares its presence with its peers. An idle phone holds back `presence` events, which go at normal priority, but not card events, which go at high, so a card's sound is decided from the reports it carries. A card that does not fit with every peer's report goes without the oldest, rather than not at all. Google keeps an event until the phone can take it, and if it discards some, the app says that cards may have been missed, keeps the cards a lost event would have taken away until the next read, and does not wait for a lost card's machine on coming to the front |
-| Mod → core | `ls` and `act` run on each machine | The mod says which machine failed, above its cards |
+| Mod → core | `ls`, `act` and `tell` run on each machine | The mod says which machine failed, above its cards |
 
 | Part | What it stores |
 | --- | --- |
@@ -449,7 +449,8 @@ snoozes in a value Herdr keeps for it, and the app in its saved file.
 
 ```bash
 crook ls [--json]
-crook act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]...
+crook act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]... [--tell-later]
+crook tell <item-id> <text>
 crook serve
 ```
 
@@ -467,7 +468,8 @@ crook serve
   the action is gone. A
   picker option's id carries its picker's digest, so a press on a picker the
   agent has since replaced is stale. `act` reads no facts, so only a Merge
-  press waits on GitHub, in the merge.
+  press waits on GitHub, in the merge. The mod gives a press as long as the
+  server does.
 - **Reply sends one message for all the answers given.** With one ask on the
   card, it is the text as typed. With several, it starts with a line saying
   these are the operator's answers, then gives, for each answer, the whole text
@@ -678,13 +680,25 @@ by which method: the ask's `head` and `method`. The core decides the rest.
   PR's URL, which say "merged" only when GitHub does: also for a PR already
   merged, whose merge the agent may not know of. It goes to the agent that
   asked, by its pid, whatever its card is by then, since a merge can outlast
-  the card; when that agent has gone, there is no one to tell. The result is
-  `ok` only once the agent is told: a send that fails is an error that says the
-  PR merged and the agent was not told, and pressing Merge again tells it,
-  except for a PR in a merge queue, which GitHub refuses to merge twice, where
-  Reply does. A merge that did not go through, or is unknown, tells the agent
-  nothing. crook does not notice a merge made elsewhere, or the later landing
-  of one GitHub only accepted.
+  the card; when that agent has gone, there is no one to tell. Without
+  `--tell-later`, below, the result is `ok` only once the agent is told: a send
+  that fails is an error that says the PR merged and the agent was not told,
+  and pressing Merge again tells it, except for a PR in a merge queue, which
+  GitHub refuses to merge twice, where Reply does. A merge that did not go
+  through, or is unknown, tells the agent nothing.
+- **The mod shows what came of a merge before the agent is told**, since `hc
+  send` waits for a draft in the agent's terminal, which can take a minute or
+  more. It presses with `--tell-later`, which an action that takes it says as
+  `tellLater`: `act` then returns once the merge is made, with what the agent
+  has yet to be told as `untold`, and `crook tell` sends that by the same rule,
+  also when the panel has closed. The card stays off while `tell` runs. Only
+  when `tell` fails does the operator hear of it: the card comes back, saying
+  what came of the merge and that the agent may not have been told. If the mod
+  stops in between, the card comes back too, and Merge again tells the agent.
+  The app presses without `--tell-later`: the server tells the agent whether or
+  not the phone is still there.
+- **crook does not notice** a merge made elsewhere, or the later landing of one
+  GitHub only accepted.
 
 ## Harnesses
 

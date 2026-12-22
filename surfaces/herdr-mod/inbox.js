@@ -159,6 +159,10 @@ export function awake(cards, snoozes) {
 // turnDelay: until then a list can still have the card as it was.
 export const TURN_DELAY_MS = 1000;
 
+// How long a press, or telling its agent what came of it, may run, the
+// server's pressTimeout.
+export const PRESS_TIMEOUT_MS = 4 * 60000;
+
 // Whether an action is Merge, whose id goes on with the commit when the agent
 // named none.
 export const isMerge = (action) => action.id === "merge" || action.id.startsWith("merge-");
@@ -257,11 +261,13 @@ export function showCommand(terminal, panes) {
 
 // The argv for `crook act`. A press is { ask?, action, text?, answers? }:
 // the key of the ask whose button it is, what the operator typed for a button
-// that takes text, and the answers Send delivers, as filledIn has them.
+// that takes text, and the answers Send delivers, as filledIn has them. An
+// action that can leave telling the agent for later does.
 export function actArgs(itemId, { ask, action, text, answers }) {
   const args = ["act", itemId, action.id];
   if (ask !== undefined) args.push("--ask", ask);
   if (text !== undefined) args.push("--text", text);
+  if (action.tellLater) args.push("--tell-later");
   for (const { ask: key, text: answer, options } of answers ?? []) {
     for (const option of options ?? []) args.push("--choose", `${key}=${option}`);
     if (answer !== undefined) args.push("--answer", `${key}=${answer}`);
@@ -269,11 +275,14 @@ export function actArgs(itemId, { ask, action, text, answers }) {
   return args;
 }
 
+// The argv for `crook tell`, with what an `act` left untold.
+export const tellArgs = (itemId, untold) => ["tell", itemId, untold];
+
 // What an `act` run means for the view: the run's `result`, `refetch` when the
 // list may have changed, which a stale result says outright and an ok one
-// implies, and the message to show, if any. A run that printed no
-// result is an error whose message is what it said on stderr; any result but
-// ok or stale is an error.
+// implies, the message to show, if any, and `untold`, what the agent has yet to
+// be told of it. A run that printed no result is an error whose message is what
+// it said on stderr; any result but ok or stale is an error.
 export function actOutcome({ code, stdout, stderr }) {
   let result;
   try {
@@ -286,7 +295,15 @@ export function actOutcome({ code, stdout, stderr }) {
   }
   if (result.result === "stale") return { result: "stale", refetch: true, message: result.message ?? null };
   const ok = result.result === "ok";
-  return { result: ok ? "ok" : "error", refetch: ok, message: result.message ?? null };
+  return { result: ok ? "ok" : "error", refetch: ok, message: result.message ?? null, ...(ok && result.untold && { untold: result.untold }) };
+}
+
+// The outcome of a press that went through, as `done`, once telling its agent
+// ended as `told`: an error that says both when that failed. A run that was cut
+// short may still deliver its message.
+export function toldOutcome(done, told) {
+  if (told.result === "ok") return done;
+  return { result: "error", refetch: true, message: `${done.message} But the agent may not have been told: ${undoneReason(told)}` };
 }
 
 // Why a press with this outcome did nothing, or null when it went through.

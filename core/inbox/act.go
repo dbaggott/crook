@@ -24,6 +24,9 @@ type Press struct {
 	// Answers are those of an action whose input is InputAnswers or
 	// InputChoices.
 	Answers []Answer
+	// TellLater has a Merge that went through return at once, with what the
+	// agent has yet to be told as the result's Untold, for Tell.
+	TellLater bool
 }
 
 // Press checks a request and returns the press it asks for.
@@ -94,7 +97,7 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 		// Act reads no facts, so the recomputed ask lacks the Merge that
 		// WithReadings adds.
 		if pin, ok := ask.pressedMerge(p.ActionID); ok {
-			return in.merge(ctx, t, item.Asks, *ask, pin)
+			return in.merge(ctx, t, item.Asks, *ask, pin, p.TellLater)
 		}
 	}
 	action := item.button(p.Ask, p.ActionID)
@@ -144,8 +147,8 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 
 // merge merges the PR of ask as pin says, one of the asks on the card of the agent
 // in t, and unless nothing merged, sends that agent what came of it as the
-// operator's answer to ask.
-func (in *Inbox) merge(ctx context.Context, t herdr.Terminal, asks []Ask, ask Ask, pin MergePin) ActResult {
+// operator's answer to ask, or with tellLater leaves that to the caller.
+func (in *Inbox) merge(ctx context.Context, t herdr.Terminal, asks []Ask, ask Ask, pin MergePin, tellLater bool) ActResult {
 	res, err := in.Merger.Merge(ctx, ask.Subject.URL, pin)
 	if err != nil {
 		return Failed(fmt.Errorf("could not confirm the merge: %w", err))
@@ -154,10 +157,19 @@ func (in *Inbox) merge(ctx context.Context, t herdr.Terminal, asks []Ask, ask As
 		return Failed(errors.New("Not merged: " + res.Why))
 	}
 	operator, agent := res.sentences(ask.Subject.URL)
-	if err := in.tell(ctx, t, asks, Answer{Ask: ask.Key, Text: agent}); err != nil {
+	done := ActResult{ProtocolVersion: ProtocolVersion, Result: ResultOK, Message: operator + "."}
+	text, err := replyText(asks, []Answer{{Ask: ask.Key, Text: agent}})
+	if err == nil && tellLater {
+		done.Untold = text
+		return done
+	}
+	if err == nil {
+		err = in.tell(ctx, t.Address, t.Pid(), text)
+	}
+	if err != nil {
 		return Failed(fmt.Errorf("%s, but the agent could not be told: %w", operator, err))
 	}
-	return ActResult{ProtocolVersion: ProtocolVersion, Result: ResultOK, Message: operator + "."}
+	return done
 }
 
 // sentences says what came of a merge that went through: to the operator,
@@ -177,21 +189,33 @@ func (r MergeResult) sentences(prURL string) (operator, agent string) {
 		"I asked GitHub to merge " + prURL + ". GitHub accepted, but it may not be merged yet, as when it waits in a merge queue."
 }
 
-// tell sends answer, to one of asks, to the agent that was in t, whatever its
-// card is now. When that agent has gone, there is no one to tell.
-func (in *Inbox) tell(ctx context.Context, t herdr.Terminal, asks []Ask, answer Answer) error {
-	now, err := in.Herdr.Get(ctx, t.Address)
-	if herdr.IsNotFound(err) || err == nil && now.Pid() != t.Pid() {
+// Tell sends the agent whose card was itemID the text that a press with
+// TellLater left untold.
+func (in *Inbox) Tell(ctx context.Context, itemID, text string) ActResult {
+	address, pid, _, _, err := ParseItemID(itemID)
+	if err == nil && text == "" {
+		err = errors.New("there is no text to tell the agent")
+	}
+	if err == nil {
+		err = in.tell(ctx, address, pid, text)
+	}
+	if err != nil {
+		return Failed(err)
+	}
+	return ActResult{ProtocolVersion: ProtocolVersion, Result: ResultOK}
+}
+
+// tell sends text to the agent with pid at address, whatever its card is now.
+// When that agent has gone, there is no one to tell.
+func (in *Inbox) tell(ctx context.Context, address string, pid int, text string) error {
+	now, err := in.Herdr.Get(ctx, address)
+	if herdr.IsNotFound(err) || err == nil && now.Pid() != pid {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	text, err := replyText(asks, []Answer{answer})
-	if err != nil {
-		return err
-	}
-	return in.Herdr.Send(ctx, t.Address, text)
+	return in.Herdr.Send(ctx, address, text)
 }
 
 // ask returns the item's ask with key, or nil.

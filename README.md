@@ -301,7 +301,8 @@ project the app was built with, as [Notifications](#notifications) says.
 
 ```bash
 crook ls [--json]
-crook act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]...
+crook act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]... [--tell-later]
+crook tell <item-id> <text>
 crook serve
 ```
 
@@ -315,8 +316,10 @@ each ask you answer, and Answer, on a prompt's card, an `--answer` or a
 `--choose` with one of its options for every question. A question that takes
 several answers can have a `--choose` for each, and an `--answer` as well. It prints the result that
 [`protocol/act-result.schema.json`](protocol/act-result.schema.json) describes,
-`"result":"stale"` when the card, the ask or the button is gone. `serve` runs
-[the server](#the-server), which launchd does for you. A surface, such as the
+`"result":"stale"` when the card, the ask or the button is gone. A Merge with
+`--tell-later` returns without telling the agent, and `tell` then tells it what
+the result has as `untold`. `serve` runs [the server](#the-server), which
+launchd does for you. A surface, such as the
 Herdr mod below, runs both for you.
 
 An agent tells crook what it needs from you by writing the contract,
@@ -357,8 +360,8 @@ tells the agent in its terminal, as a Reply does, so the agent goes on and the
 card goes, with any other asks on it. A line at the top of the list says for a
 few seconds what came of it: merged, or only accepted by GitHub, as with
 auto-merge or a merge queue, whose later landing crook does not follow. If the
-agent could not be told, the card stays and says so, and pressing Merge again
-tells it, or, for a pull request waiting in a merge queue, a Reply does. If you
+agent could not be told, the card comes back and says so, and pressing Merge
+again tells it, or, for a pull request waiting in a merge queue, a Reply does. If you
 merged in the browser, press Merge to tell the agent. It merges into the base the pull
 request names, whichever branch that is, and leaves deleting the merged branch
 to the repository's "Automatically delete head branches" setting.
