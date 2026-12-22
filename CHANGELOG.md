@@ -2,6 +2,12 @@
 
 <!-- releases below -->
 
+## 6.2.1 — 2026-12-22
+
+- When an agent asks you to merge several pull requests in one sentence, its
+  card now has each of them, with its own facts, command and Merge. It showed
+  only the first.
+
 ## 6.2.0 — 2026-12-22
 
 - Close terminal, in the Herdr mod and the Android app, no longer asks you to confirm: hold the button down until it fills up, and the terminal closes. Letting go early or sliding off the button closes nothing. With TalkBack or a keyboard, the app still asks.
