@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/dbaggott/crook/core/herdr"
@@ -38,11 +39,14 @@ type Inbox struct {
 	// to the last key or text it sends, so that another one in this process
 	// goes by the screen this one left.
 	picking sync.Mutex
+
+	// terminate asks the processes of a group to end.
+	terminate func(group int) error
 }
 
 // New returns the inbox that reads and writes Herdr through client.
 func New(client herdr.Client) *Inbox {
-	return &Inbox{Herdr: client}
+	return &Inbox{Herdr: client, terminate: func(group int) error { return syscall.Kill(-group, syscall.SIGTERM) }}
 }
 
 // UnreadTerminal is a terminal that could not be read, and why.
@@ -139,7 +143,7 @@ type card struct {
 	// unread marks a blocked agent whose screen could not be read.
 	unread bool
 	// finished marks the card of an agent with nothing left to do, which
-	// offers Close terminal while the agent is stopped.
+	// offers Exit agent and Close terminal while the agent is stopped.
 	finished bool
 	// request is the turn that first raised the asks of a card made from a
 	// turn's asks, and digest a digest of them; a status card has neither.
@@ -432,6 +436,7 @@ const (
 	ActAnswer  = "answer"
 	ActDismiss = "dismiss"
 	ActMerge   = "merge"
+	ActExit    = "exit"
 	ActClose   = "close"
 )
 
@@ -470,6 +475,12 @@ func (a *Ask) pressedMerge(id string) (MergePin, bool) {
 	return MergePin{Head: a.pin.Head + m[1], Method: a.pin.Method + m[2]}, true
 }
 
+// stopped reports whether the agent in t is at its prompt, so that ending it
+// ends no work.
+func stopped(t herdr.Terminal) bool {
+	return t.Status != nil && (t.Status.State == StateDone || t.Status.State == StateIdle)
+}
+
 // cardActions builds a card's own buttons, per ARCHITECTURE.md's card
 // decision.
 func cardActions(t herdr.Terminal, c card) []Action {
@@ -487,7 +498,10 @@ func cardActions(t herdr.Terminal, c card) []Action {
 	default:
 		actions = []Action{jump, dismiss}
 	}
-	if c.finished && (t.Status.State == StateDone || t.Status.State == StateIdle) {
+	if c.finished && stopped(t) {
+		if t.OverProgram() {
+			actions = append(actions, Action{ID: ActExit, Label: "Exit agent", Kind: ActionEffect})
+		}
 		actions = append(actions, Action{ID: ActClose, Label: "Close terminal", Kind: ActionEffect})
 	}
 	return actions

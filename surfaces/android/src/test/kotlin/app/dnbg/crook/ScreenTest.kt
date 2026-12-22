@@ -316,6 +316,13 @@ class ScreenTest {
     }
 
     @Test
+    fun `Exit agent is pressed at once`() {
+        val item = show("item-list.done.json", "w12:turn")
+        click("Exit agent")
+        assertEquals(listOf(listOf(item.id, null, "exit", null)), presses)
+    }
+
+    @Test
     fun `Close terminal asks first, and presses only once confirmed`() {
         val item = show("item-list.done.json", "w12:turn")
         click("Close terminal")

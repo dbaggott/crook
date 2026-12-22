@@ -351,21 +351,23 @@ its pull request ("The merge"). A card has its own
 buttons, and each ask the buttons of that ask alone:
 
 - a turn's card: Reply, which sends an answer to each ask given, Jump and
-  Dismiss, and Close terminal when it holds a `done` ask. Each ask has Open
+  Dismiss, and Exit agent and Close terminal when it holds a `done` ask. Each ask has Open
   for a subject a provider claims, and a `merge` ask whose subject is a GitHub
   PR has Merge, once the commit to merge and the method are known;
 - the blocked card: Jump, and on its ask its picker's options. It has no
   Dismiss, since hiding it would leave the agent stuck unseen;
 - a prompt's card: Answer, which fills in the whole prompt, and Jump;
 - the fallback card: Reply, which sends the agent its next prompt, Jump and
-  Dismiss, and Close terminal when the label is missing. A started or invalid
+  Dismiss, and Exit agent and Close terminal when the label is missing. A started or invalid
   label is a turn cut off before its end, or a writer of another version, and
   its agent may still owe work;
 - the error card: Jump and Dismiss.
 
-Close terminal is offered only while the agent is `done` or `idle`, so that it
-ends no work: never to an agent at work on what its turn started, and never on
-the error card, whose terminal shows what failed.
+Exit agent and Close terminal are offered only while the agent is `done` or `idle`, so that they
+end no work: never to an agent at work on what its turn started, and never on
+the error card, whose terminal shows what failed. Exit agent also needs the
+agent to have been started from a shell: the terminal's own program is then
+another process than its foreground one, and stays when the agent ends.
 
 Snooze is no core button: each surface keeps its own ("Card identity and
 hiding").
@@ -457,8 +459,8 @@ crook serve
   read in time gets a fact saying so, and `ls` still succeeds.
 - **Each button is an action**, either navigate or effect. A surface runs a
   navigate action, such as Jump to a terminal or Open of a URL, itself. An
-  effect action goes to `act`: Reply, Answer, a picker option, Dismiss, Merge
-  and Close terminal. A press names the card, the action, and for an ask's button, that
+  effect action goes to `act`: Reply, Answer, a picker option, Dismiss, Merge,
+  Exit agent and Close terminal. A press names the card, the action, and for an ask's button, that
   ask's `key`.
 - **`act`** recomputes the pressed card first (`core/inbox/act.go`), and prints
   `"result":"stale"` without acting when the card, the ask, an answer's ask or
@@ -514,6 +516,12 @@ crook serve
   submitted. The card stays, and another Answer starts again from the first
   question. Someone at the terminal can still move the prompt between a check
   and its key.
+- **Exit agent ends the agent and leaves its terminal**, back at the shell that
+  started it, with SIGTERM to the terminal's foreground process group, which
+  needs no text typed past a draft. A harness that does not give the terminal back in order on SIGTERM
+  has a quit key in its definition instead, as Codex has, pressed until it
+  ends, and not once it works again. The press is done once Herdr no longer reports the agent, which has no
+  card then. It asks for no confirmation, since the terminal stays.
 - **Close terminal ends the agent's program and removes its terminal**, with
   `hc kill` and then `hc rm`. Nothing brings either back, so a surface has the
   operator confirm the press before it runs it.

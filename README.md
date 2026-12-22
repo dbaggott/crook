@@ -375,15 +375,17 @@ and the card says `method-not-allowed`. How the merge is chosen is in
 A `done` ask says the agent's task is complete and nothing it started still
 runs, and a `limited` ask that it stopped at the account's usage limit, with
 when the limit resets when its harness says. A card with a `done` ask, and the
-card of an agent without the contract that stopped, offer Close terminal
-while the agent is stopped: it ends the agent and removes its
+card of an agent without the contract that stopped, offer Exit agent and
+Close terminal while the agent is stopped. Exit agent ends the agent and leaves
+its terminal at the shell you started it from; an agent that is its terminal's
+own program has no such button. Close terminal ends the agent and removes its
 terminal, after you confirm it.
 
 ## The Herdr mod
 
 `surfaces/herdr-mod/` draws the queue in Herdr: one card per agent, with
 Jump, Snooze and Dismiss beside the agent's name, then each ask with its own
-buttons and answer box, then Close terminal, when the card offers it, and Send.
+buttons and answer box, then Exit agent and Close terminal, when the card offers them, and Send.
 Each card's stripe is the color of its category, as in the Android app. A snooze keeps the card away on this Mac
 until its time is up or the agent asks something else. Jump focuses the agent's pane, or, for an agent with none,
 such as a sub-agent, peeks at it, where Keep gives it a tab. It runs

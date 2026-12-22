@@ -44,6 +44,16 @@ type fakeHC struct {
 	failRemove bool
 	// failAfterKill makes every call on a terminal fail once it is killed.
 	failAfterKill bool
+	// terminated are the pids SIGTERM was sent to, and stuck keeps the agent
+	// running when it is.
+	terminated []int
+	stuck      bool
+	// staleStatus keeps the status of an agent that ended.
+	staleStatus bool
+	// worksAfter makes the agent work once ctrl+c is pressed.
+	worksAfter bool
+	// quitAfter is how many presses of ctrl+c end the agent, if any do.
+	quitAfter int
 	// machines are the machines added to this one, which `ls` lists; with
 	// none, `ls` leaves the key out, as hc does.
 	machines []string
@@ -128,6 +138,14 @@ func (f *fakeHC) Run(_ context.Context, args ...string) ([]byte, error) {
 		}
 		return json.Marshal(t)
 	case "send", "keys":
+		if f.worksAfter {
+			t.Status.State = StateWorking
+		}
+		if args[0] == "keys" && args[4] == "ctrl+c" && f.quitAfter > 0 {
+			if f.quitAfter--; f.quitAfter == 0 {
+				f.exit(t)
+			}
+		}
 		if next, ok := f.redraws[args[4]]; ok && args[0] == "keys" {
 			f.screens[t.Address] = next
 		}
@@ -164,7 +182,37 @@ func (f *fakeHC) writes() [][]string {
 	return out
 }
 
-func (f *fakeHC) inbox() *Inbox { return New(herdr.Client{Runner: f}) }
+// inbox is an inbox over f in which SIGTERM ends the agent whose pid it gets.
+func (f *fakeHC) inbox() *Inbox {
+	in := New(herdr.Client{Runner: f})
+	in.terminate = func(pid int) error {
+		f.terminated = append(f.terminated, pid)
+		for _, t := range f.terms {
+			if t.Pid() == pid && !f.stuck {
+				f.exit(t)
+			}
+		}
+		return nil
+	}
+	return in
+}
+
+// exit ends the agent in t, which leaves the shell that started it.
+func (f *fakeHC) exit(t *herdr.Terminal) {
+	t.Foreground = &herdr.Foreground{Pid: t.Program}
+	if !f.staleStatus {
+		t.Status = nil
+	}
+}
+
+// inShell is t with its agent started from a shell.
+func inShell(t herdr.Terminal) herdr.Terminal {
+	t.Program = shellPid
+	return t
+}
+
+// shellPid is the pid of the shell inShell gives a terminal.
+const shellPid = 50
 
 // agentPid is the foreground pid of every terminal agent makes, and the pid
 // the tests' labels are written for.

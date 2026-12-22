@@ -10,7 +10,7 @@
           "parts": ["subject", "text", "box"]
         }
       ],
-      "bottom": ["close", "reply"],
+      "bottom": ["exit", "close", "reply"],
       "footer": ["message"]
     }
   },

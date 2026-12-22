@@ -768,7 +768,7 @@ export function cardLayout(item) {
       item.actions.some((a) => a.id === "dismiss") && "dismiss",
     ].filter(Boolean),
     asks: item.asks.map(ask),
-    bottom: [item.actions.find(confirms)?.id, send?.id].filter(Boolean),
+    bottom: [...["exit", "close"].filter((id) => item.actions.some((a) => a.id === id)), send?.id].filter(Boolean),
     footer: [item.report && "info", "message"].filter(Boolean),
   };
 }

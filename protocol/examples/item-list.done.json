@@ -20,6 +20,7 @@
         { "id": "reply", "label": "Reply", "kind": "effect", "input": "answers" },
         { "id": "jump", "label": "Jump", "kind": "navigate", "target": { "terminal": "t12" } },
         { "id": "dismiss", "label": "Dismiss", "kind": "effect" },
+        { "id": "exit", "label": "Exit agent", "kind": "effect" },
         { "id": "close", "label": "Close terminal", "kind": "effect" }
       ],
       "source": "label"

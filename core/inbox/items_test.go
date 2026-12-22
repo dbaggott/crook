@@ -256,9 +256,10 @@ func TestButtons(t *testing.T) {
 		agent("t7", StateError, 3, map[string]string{LabelKey: labelJSON(t, Label{Version: LabelVersion, Writer: "test", Pid: agentPid, Turn: 3, Ended: true, Asks: []LabelAsk{{Kind: KindLimited, Text: "limit"}}})}),
 		agent("t8", StateDone, 3, map[string]string{LabelKey: writerLabel(t, 3, false)}),
 		agent("t9", StateIdle, 3, map[string]string{LabelKey: `{"version":2}`}),
+		inShell(agent("ta", StateDone, 3, map[string]string{LabelKey: doneLabel(t, 3)})),
 	)
 	its, _, err := mergeInbox(f, &fakeMerger{}).Items(t.Context())
-	if err != nil || len(its) != 9 {
+	if err != nil || len(its) != 10 {
 		t.Fatalf("ids = %v, %v", ids(its), err)
 	}
 	for i, want := range []struct {
@@ -276,6 +277,8 @@ func TestButtons(t *testing.T) {
 		// The fallback card of a started label, and of an invalid one.
 		{[]string{ActReply, ActJump, ActDismiss}, [][]string{{}}},
 		{[]string{ActReply, ActJump, ActDismiss}, [][]string{{}}},
+		// Started from a shell, which Exit agent leaves.
+		{[]string{ActReply, ActJump, ActDismiss, ActExit, ActClose}, [][]string{{}}},
 	} {
 		it := its[i]
 		var asks [][]string

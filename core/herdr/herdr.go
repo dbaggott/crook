@@ -174,6 +174,9 @@ type Terminal struct {
 	Turn    uint64            `json:"turn"`
 	Labels  map[string]string `json:"labels"`
 	Status  *Status           `json:"status"`
+	// Program is the pid of the program the terminal was started with, such as
+	// a shell. The terminal finishes when it ends.
+	Program int `json:"pid"`
 	// Foreground is nil once the terminal's program has finished.
 	Foreground *Foreground `json:"foreground"`
 }
@@ -184,6 +187,12 @@ func (t Terminal) Pid() int {
 		return 0
 	}
 	return t.Foreground.Pid
+}
+
+// OverProgram reports whether another program, such as a shell, started what
+// the terminal runs in the foreground, and stays when that ends.
+func (t Terminal) OverProgram() bool {
+	return t.Program != 0 && t.Pid() != 0 && t.Pid() != t.Program
 }
 
 // Where is the terminal's place in Herdr ("project / 1"), which Herdr keeps
