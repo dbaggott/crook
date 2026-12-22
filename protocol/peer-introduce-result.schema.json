@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dbaggott/crook/protocol/peer-introduce-result.schema.json",
+  "title": "crook peer introduce result",
+  "description": "What `crook serve` answers to a POST /v2/peer/introduce it took: an ok act result with its own identity, at the address its invite gave. The joining machine keeps it only when the id and key are the invite's. An introduction refused or failed is answered with an act result: 403 for a secret with no open invite, an expired one or a wrong one.",
+  "type": "object",
+  "required": [
+    "protocolVersion",
+    "result",
+    "id",
+    "publicKey",
+    "address"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "protocolVersion": {
+      "const": 4
+    },
+    "result": {
+      "const": "ok"
+    },
+    "message": {
+      "type": "string"
+    },
+    "id": {
+      "description": "The machine's id among the operator's machines, made at its first start.",
+      "type": "string",
+      "minLength": 1
+    },
+    "publicKey": {
+      "description": "The key that verifies what the machine signs: a Tink public keyset for signatures, in its binary form, in base64.",
+      "type": "string",
+      "contentEncoding": "base64",
+      "minLength": 1
+    },
+    "address": {
+      "description": "Where the other machines reach the machine's server: a host, or a host and port. Without a port, the server is at port 8738, where crook setup --phone publishes it.",
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

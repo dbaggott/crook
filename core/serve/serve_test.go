@@ -883,3 +883,51 @@ func TestARefusalNamesTheServersVersion(t *testing.T) {
 		t.Errorf("answered %d from %q", w.Code, got)
 	}
 }
+
+// Another machine introduces itself without the operator's login, this
+// machine's name or the app's header: the invite's secret alone lets it in.
+func TestAnIntroductionNeedsOnlyTheInvitesSecret(t *testing.T) {
+	s, peers := newServerOn(t, newHC())
+	srv := httptest.NewTLSServer(s)
+	t.Cleanup(srv.Close)
+	cremini := inbox.PeerIdentity{ID: s.identity.ID, PublicKey: s.identity.PublicKey, Address: host}
+	text, err := peers.Invite(cremini, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := peer.ParseToken(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enokiID, err := identity.Open(filepath.Join(t.TempDir(), "identity.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	enoki := inbox.PeerIdentity{ID: enokiID.ID, PublicKey: enokiID.PublicKey, Address: "enoki.example.ts.net"}
+	enokiPeers := peer.Open(filepath.Join(t.TempDir(), "peers.json"), filepath.Join(t.TempDir(), "invite.json"))
+
+	wrong := token
+	wrong.Secret = "wrong"
+	if _, err := peer.Join(t.Context(), srv.Client(), enokiPeers, wrong, enoki, srv.URL+peer.IntroducePath, time.Now()); err == nil {
+		t.Error("joined with a wrong secret")
+	}
+	if _, err := peer.Join(t.Context(), srv.Client(), enokiPeers, token, enoki, srv.URL+peer.IntroducePath, time.Now()); err != nil {
+		t.Fatalf("join: %v", err)
+	}
+	if p, ok, err := peers.Get(enoki.ID); err != nil || !ok || p.Address != enoki.Address {
+		t.Errorf("the inviter kept %+v, %v, %v", p, ok, err)
+	}
+	if _, ok, _ := enokiPeers.Get(cremini.ID); !ok {
+		t.Error("the joiner did not keep the inviter")
+	}
+
+	body, _ := json.Marshal(inbox.PeerIntroduceRequest{Secret: token.Secret, PeerIdentity: enoki})
+	resp, err := srv.Client().Post(srv.URL+peer.IntroducePath, "application/json", strings.NewReader(string(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("the same secret again: %d", resp.StatusCode)
+	}
+}

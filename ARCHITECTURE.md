@@ -16,7 +16,9 @@ https://github.com/dbaggott/dnbg-plugins/issues/266.
 inbox core. The core is one command used in two ways: *inbox-cli*, `crook ls`
 and `crook act`, run for one call, and *inbox-server*, `crook serve`, always
 running. Each machine's server serves that machine's agents
-alone (D1). The operator's laptop runs Herdr's app with the Herdr mod, which
+alone (D1). Each server has an identity of its own, an id and a signing key
+pair, and knows its peers: the operator's other machines, introduced to it
+once with `crook peer`. The operator's laptop runs Herdr's app with the Herdr mod, which
 shows the cards of every machine its Herdr has added. The phone runs the
 Android app, which shows the cards of every machine whose server it was given.
 Neither surface needs the other, and the mod does not need the server, so a
@@ -112,10 +114,10 @@ how it is doing, and the operator can uncover the cards at once.
 | Part | What it stores |
 | --- | --- |
 | Herdr's labels | `crook`, the agent's, and `crook.hidden`, the dismissed card's id |
-| Server | The registered phones, in a file of their own. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, the refused labels it last logged, and what its last read said of the Mac, all of it a copy it can lose |
+| Server | Its identity, an id and a signing key pair, in a file of its own, made at its first start. Its peers, each with its id, public key, address and when it was added, in a file of their own, and its open invite, the SHA-256 of its secret, the address it gave and when it expires, in another. The registered phones, in a file of their own. Each file is readable by its user only. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, the refused labels it last logged, and what its last read said of the Mac, all of it a copy it can lose |
 | Herdr mod | Its snoozes, in a value Herdr keeps for it |
 | `crook notify`, on Linux | `$XDG_RUNTIME_DIR/crook/notify/`: a file for each banner posted and not yet closed, an expired one included, named for its group (escaped), holding the notification's id and the pid and bus name of the `crook` process that waits on it, the one process the notification service lets close it. Cleared at logout, with the notifications |
-| Android app | Its machines, their last lists, its snoozes, each with its card, what the operator did not get through, each machine's last presence, the time of each machine's newest card event newer than its list, and the machines removed that have yet to drop the phone, in its saved file; its settings (theme, how each category of card notifies and with which sound, each machine's own of those, what a swipe each way does, how long a swiped or notification snooze lasts, and whether to keep quiet while someone is at a Mac, and after how long without input they count as away), in a file of their own; its key pair and id; each notification keeps its own card, the time of its event, and whether it was posted quietly |
+| Android app | Its machines, their last lists, its snoozes, each with its card, what the operator did not get through, each machine's last presence, the time of each machine's newest card event newer than its list, each machine's identity as its registration answered, and the machines removed that have yet to drop the phone, in its saved file; its settings (theme, how each category of card notifies and with which sound, each machine's own of those, what a swipe each way does, how long a swiped or notification snooze lasts, and whether to keep quiet while someone is at a Mac, and after how long without input they count as away), in a file of their own; its key pair and id; each notification keeps its own card, the time of its event, and whether it was posted quietly |
 
 **What the agents are given**, by crook's own writer, in each harness whose
 hooks, or plugin, `crook setup` installed: at a session's start, the instruction to end
@@ -168,7 +170,7 @@ that writes the contract gets the same cards.
   and buttons, the facts about a card's subject, dismissal, the stale check,
   and every effect a press has, the merge of a pull request included ("The
   merge"). It keeps no state of its own, except that the
-  server stores the phones registered with it: what it needs between runs is
+  server stores its identity, its peers and the phones registered with it: what it needs between runs is
   in Herdr's labels. What differs between harnesses is in each
   harness's definition ("Harnesses" below).
 - **The server**, `crook serve` (`core/serve/`), gives a surface on
@@ -177,8 +179,18 @@ that writes the contract gets the same cards.
   cards. It owns who may ask, when the list it holds is recomputed, which
   cards have a press that list does not reflect yet, and what to publish to the
   phones and when. On a Mac, it also owns reading whether someone is at it,
-  from `ioreg`'s idle time and screen lock, and publishing that. The list is a
-  copy it can lose. While an agent cannot be
+  from `ioreg`'s idle time and screen lock, and publishing that. It owns its
+  identity (`core/identity/`), made at its first start and never replaced: it
+  refuses to start on an identity file it can't use, and says how to fix it.
+  It answers each phone's registration with it. It owns its peers
+  (`core/peer/`), which it alone writes: `crook peer invite` opens a one-time
+  invite carrying its identity, address and a secret; `crook peer add` with
+  that invite on another machine sends that machine's identity to this one,
+  which keeps it once the secret matches and answers with its own, so that
+  each keeps the other. `crook peer ls` and `crook peer remove` read and
+  change this machine's peers only. The server and those commands change the
+  peers file and the invite under one lock. The phone plays no part. The list
+  is a copy it can lose. While an agent cannot be
   read, it keeps the agent's last card and publishes nothing for it.
 - **The surfaces** draw the cards: `surfaces/herdr-mod/` in Herdr, and
   `surfaces/android/` on a phone, from the server of each machine.
@@ -489,12 +501,21 @@ crook serve
   header, with any value. A web page in the operator's browser carries their
   login too, but cannot add the header without a permission the server never
   gives. A program on the agents' own machine can reach the localhost port and
-  forge all three, so every local user and process is trusted.
+  forge all three, so every local user and process is trusted. One request
+  is the exception: `POST /v2/peer/introduce` comes from another machine's
+  `crook peer add`, which has neither the login nor this machine's name, and
+  the secret of this machine's open invite alone authorizes it. That secret
+  is accepted once, within 10 minutes. Tailscale is then the path between the
+  servers, not what trusts them.
 
 What `ls` prints and `act` returns are `protocol/item-list.schema.json` and
 `protocol/act-result.schema.json`. `serve` answers in the same two forms, a
 request it refuses or fails included, and takes a press as
-`protocol/act-request.schema.json`.
+`protocol/act-request.schema.json`. It answers a registration it took as
+`protocol/register-result.schema.json`. An introduction is
+`protocol/peer-introduce-request.schema.json`, answered as
+`protocol/peer-introduce-result.schema.json`, with the invite of
+`protocol/peer-invite.md`.
 
 ## The merge
 

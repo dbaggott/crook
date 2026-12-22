@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/tink-crypto/tink-go/v2/keyset"
@@ -69,8 +70,8 @@ func TestOpenRefusesAFileOthersCanRead(t *testing.T) {
 	if err := os.Chmod(path, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Open(path); err == nil {
-		t.Error("an identity others can read was taken")
+	if _, err := Open(path); err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "chmod 600") {
+		t.Errorf("an identity others can read: %v, want an error naming the file and chmod 600", err)
 	}
 }
 
@@ -79,8 +80,8 @@ func TestOpenNeverReplacesAFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte("not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Open(path); err == nil {
-		t.Error("a file that is not an identity was taken")
+	if _, err := Open(path); err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "move it away") {
+		t.Errorf("a file that is not an identity: %v, want an error naming the file and to move it away", err)
 	}
 	if data, _ := os.ReadFile(path); string(data) != "not json" {
 		t.Errorf("the file was replaced: %q", data)
