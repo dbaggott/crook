@@ -8,43 +8,44 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
-import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.junit4.StateRestorationTester
 import kotlinx.coroutines.flow.receiveAsFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -128,7 +129,7 @@ class ScreenTest {
     /** [item] as another agent's, [n], with its Dismiss named after it. */
     private fun another(item: Item, n: Int, text: String = item.asks.last().text) = item.copy(
         id = "many-$n:1:1:turn",
-        agent = item.agent.copy(address = "many-$n"),
+        agent = item.agent.copy(name = "many-$n"),
         request = item.request?.let { "many-$n:1:w1" },
         asks = item.asks.dropLast(1) + item.asks.last().copy(text = text),
         actions = item.actions.map { if (it.id == "dismiss") it.copy(label = "Dismiss $n") else it },
@@ -415,7 +416,7 @@ class ScreenTest {
     @Test
     fun `a snoozed card waits folded at the bottom, and Wake brings it back`() {
         val item = Examples.list("item-list.json").item("turn")
-        show("item-list.json", "turn") { it.copy(snoozes = listOf(Snooze(item.id, item.agent.address, blocked = false, until = 60_000, card = item))) }
+        show("item-list.json", "turn") { it.copy(snoozes = listOf(Snooze(item.id, item.agent.key, blocked = false, until = 60_000, card = item))) }
         screen.onNodeWithText("Keep the old flag?", substring = true).assertDoesNotExist()
         screen.onNodeWithText(agentTitle(item.agent)).assertDoesNotExist()
         click("Snoozed")
@@ -563,7 +564,7 @@ class ScreenTest {
     @Test
     fun `a card snoozed until it changes says so in Snoozed`() {
         val item = Examples.list("item-list.json").item("turn")
-        show("item-list.json", "turn") { it.copy(snoozes = listOf(Snooze(item.id, item.agent.address, blocked = false, until = UNTIL_CHANGED, card = item))) }
+        show("item-list.json", "turn") { it.copy(snoozes = listOf(Snooze(item.id, item.agent.key, blocked = false, until = UNTIL_CHANGED, card = item))) }
         click("Snoozed")
         screen.onNodeWithText("Until it changes").assertIsDisplayed()
     }
@@ -724,7 +725,7 @@ class ScreenTest {
         machines = machines.map { it.copy(unsent = emptyList()) }
         screen.waitForIdle()
         settle()
-        list(items.first().copy(id = "new:1:1:turn", agent = items.first().agent.copy(address = "new", title = "a new agent")), *items.toTypedArray())
+        list(items.first().copy(id = "new:1:1:turn", agent = items.first().agent.copy(name = "new", title = "a new agent")), *items.toTypedArray())
         // A new agent's card goes at the bottom, so the list keeps its top in view.
         screen.onNodeWithContentDescription("Dismiss 1").assertIsDisplayed()
     }
@@ -793,6 +794,27 @@ class ScreenTest {
     }
 
     @Test
+    fun `a card in no integration names its folder and has no Jump, and options that nothing can answer are text`() {
+        show("item-list.no-integration.json", "blocked-toolu_01Ji5ffsJxUe6PiJp8jKwGQg")
+        screen.onNodeWithText("/Users/me/src/orchard · ", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("Bash: rm -rf build").assertIsDisplayed()
+        screen.onNodeWithText("Green").assertIsDisplayed()
+        screen.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)).assertCountEquals(0)
+        screen.onNodeWithContentDescription("Jump").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a machine whose core can't read Herdr keeps its cards, and the card and the Machines tab say so`() {
+        val unreadable = Examples.list("item-list.upgraded.json").unreadable
+        val item = show("item-list.upgraded.json", "turn") { it.copy(list = it.list!!.copy(unreadable = unreadable)) }
+        screen.onNodeWithText("Keep the old flag?").assertIsDisplayed()
+        screen.onNodeWithText("partly up", substring = true).assertIsDisplayed()
+        assertEquals(listOf("dismiss"), item.actions.map { it.id })
+        icon("Machines")
+        screen.onNodeWithText("Could not read Herdr: hc ls --json: exit status 1: no Herdr is running").assertIsDisplayed()
+    }
+
+    @Test
     fun `a card of a machine that can't be reached says so and when, with its buttons off, and the Machines tab says why`() {
         show("item-list.json", "turn") { it.copy(link = Link.Failed("Unable to resolve host"), retryAt = 40_000) }
         screen.onNodeWithText("enoki unreachable · as of", substring = true).assertIsDisplayed()
@@ -816,7 +838,6 @@ class ScreenTest {
         icon("Help")
         screen.onNodeWithContentDescription("Tailscale configured to publish crook's server: up").assertIsDisplayed()
         screen.onNodeWithContentDescription("crook's server running on the machine: down").assertIsDisplayed()
-        screen.onNodeWithContentDescription("Herdr running on the machine: unknown").assertIsDisplayed()
         screen.onNodeWithText("crook setup --serve", substring = true).assertIsDisplayed()
         icon("Hide help")
         screen.onNodeWithText("HTTP 502").assertDoesNotExist()

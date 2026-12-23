@@ -4,7 +4,7 @@ package app.dnbg.crook
 // surfaces/herdr-mod/inbox.js, so that a card reads the same on
 // both surfaces.
 
-/** Names a card across machines: two can both have a terminal `t2`. */
+/** Names a card across machines: two can both have a process 200. */
 data class Key(val host: String, val id: String)
 
 /** One agent's card, as the queue shows it. */
@@ -51,10 +51,10 @@ fun queue(machines: List<Machine>, now: Long): List<Card> = machines.flatMap { m
 private fun Machine.card(item: Item): Card =
     Card(Key(host, item.id), item, pressable(item), presses[item.id], drafts(item.id))
 
-/** An agent across machines: two can both have a terminal `t2`. */
-data class AgentKey(val host: String, val address: String)
+/** An agent across machines: two can both have a process 200. */
+data class AgentKey(val host: String, val name: String)
 
-val Card.agent: AgentKey get() = AgentKey(key.host, item.agent.address)
+val Card.agent: AgentKey get() = AgentKey(key.host, item.agent.key)
 
 /**
  * One agent's place in the list. [height] is the least room it takes, in
@@ -198,16 +198,19 @@ fun whereLine(title: String, where: String): String {
     return if (tab.isNotEmpty() && tab.all { it in '0'..'9' }) "tab $tab" else tab
 }
 
-fun agentTitle(agent: Agent): String = agent.title.ifEmpty { agent.address }
+/** What an agent is called: its title, or else the place it runs in, or its folder's name. */
+fun agentTitle(agent: Agent): String =
+    agent.title.ifEmpty { agent.address ?: agent.folder?.trimEnd('/')?.substringAfterLast('/')?.ifEmpty { null } ?: agent.key }
 
 /** The machine's own name, without the tailnet's. */
 fun machineName(host: String): String = host.substringBefore('.')
 
-/** Where an agent runs, its machine included. */
-fun placeLine(host: String, agent: Agent): String = placeLine(host, agent.title, agent.where)
+/** Where an agent runs: its integration's place, or else its folder, or nothing when neither is known. */
+fun whereLine(agent: Agent): String = whereLine(agent.title, agent.where).ifEmpty { agent.folder.orEmpty() }
 
-fun placeLine(host: String, title: String, where: String): String =
-    listOf(whereLine(title, where), machineName(host)).filter { it.isNotEmpty() }.joinToString(" · ")
+/** Where an agent runs, its machine included. */
+fun placeLine(host: String, agent: Agent): String =
+    listOf(whereLine(agent), machineName(host)).filter { it.isNotEmpty() }.joinToString(" · ")
 
 /** Why a press did nothing, or null when it did something, may have, or still runs. */
 fun undoneText(outcome: Outcome?): String? = when (outcome) {

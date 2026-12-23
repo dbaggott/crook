@@ -40,11 +40,10 @@ private fun needText(need: Need) = when (need) {
     Need.MACHINE -> "The machine awake and connected to Tailscale"
     Need.PUBLISHED -> "Tailscale configured to publish crook's server"
     Need.SERVER -> "crook's server running on the machine"
-    Need.HERDR -> "Herdr running on the machine"
 }
 
-/** Where to look for [fault], with [phone] as [marks] takes it, or null when the checklist says it all. */
-fun hintText(fault: Fault, phone: Boolean?): String? = when {
+/** Where to look for [fault], with [phone] as [marks] takes it. */
+fun hintText(fault: Fault, phone: Boolean?): String = when {
     phone == false && !fault.answered ->
         "No machine answers, so the trouble is likely on this phone. Check that Tailscale is connected, and that its settings for which apps use it let crook through."
     else -> when (fault) {
@@ -56,7 +55,7 @@ fun hintText(fault: Fault, phone: Boolean?): String? = when {
         Fault.UNPUBLISHED -> "The machine is up, but nothing is published at port $SERVER_PORT. crook setup --serve on it publishes the server."
         Fault.SERVER -> "Tailscale answered for crook's server, which isn't running. crook setup --serve on it starts it again, and its log says why it stopped."
         Fault.STUCK -> "crook's server took the request but didn't answer in time, so it may be stuck. Its log says what it was doing, and crook setup --serve on it restarts it."
-        Fault.HERDR -> null
+        Fault.CARDS -> "crook's server is running but has no cards to give. The error below says why."
         Fault.REFUSED -> "crook serve turned this phone away. It serves only the Tailscale login it was set up with, at the machine's name then: sign this phone in to that login, or after a rename run crook setup --serve on it again."
         Fault.VERSION -> "crook on the machine and this app are of different versions. The error below says which to update."
         Fault.STRANGER -> "Something answered at port $SERVER_PORT that isn't crook's server. Another service on the machine may have the port."
@@ -102,7 +101,7 @@ fun MachineHelp(failed: Link.Failed, phone: Boolean?, modifier: Modifier = Modif
                 )
             }
         }
-        hintText(fault, phone)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        Text(hintText(fault, phone), style = MaterialTheme.typography.bodySmall)
         SelectionContainer {
             Text(failed.reason, Modifier.padding(top = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }

@@ -47,6 +47,7 @@ enum class AskPart {
     @SerialName("subject") SUBJECT,
     @SerialName("text") TEXT,
     @SerialName("choices") CHOICES,
+    @SerialName("options") OPTIONS,
     @SerialName("command") COMMAND,
     @SerialName("facts") FACTS,
     @SerialName("buttons") BUTTONS,
@@ -62,7 +63,7 @@ fun cardLayout(item: Item): CardLayout {
     return CardLayout(
         header = listOfNotNull(
             HeaderPart.TITLE,
-            HeaderPart.WHERE.takeIf { whereLine(item.agent.title, item.agent.where).isNotEmpty() },
+            HeaderPart.WHERE.takeIf { whereLine(item.agent).isNotEmpty() },
             HeaderPart.MACHINE,
         ),
         corner = listOfNotNull("info".takeIf { item.report != null }) +
@@ -77,7 +78,7 @@ fun cardLayout(item: Item): CardLayout {
                 parts = listOfNotNull(
                     AskPart.SUBJECT.takeIf { ask.subject != null },
                     AskPart.TEXT,
-                    AskPart.CHOICES.takeIf { ask.options.isNotEmpty() },
+                    (if (send != null) AskPart.CHOICES else AskPart.OPTIONS).takeIf { ask.options.isNotEmpty() },
                     AskPart.COMMAND.takeIf { ask.command != null },
                     AskPart.FACTS.takeIf { shownFacts(ask.subject).isNotEmpty() },
                     AskPart.BUTTONS.takeIf { buttons.isNotEmpty() },

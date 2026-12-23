@@ -110,9 +110,9 @@ class ServerTest {
             web.enqueue(response)
             return assertThrows(IOException::class.java) { runBlocking { server.cards() } }.message
         }
-        assertEquals("refused: not the operator's Tailscale login", reason(answer(403, """{"protocolVersion":6,"result":"error","message":"refused: not the operator's Tailscale login"}""")))
+        assertEquals("refused: not the operator's Tailscale login", reason(answer(403, """{"protocolVersion":7,"result":"error","message":"refused: not the operator's Tailscale login"}""")))
         assertTrue(reason(answer(404, """{"protocolVersion":4,"result":"error","message":"no request GET /v3/cards"}"""))!!.contains("Update crook"))
-        assertTrue(reason(answer(200, """{"protocolVersion":7,"items":[]}"""))!!.contains("Update the app"))
+        assertTrue(reason(answer(200, """{"protocolVersion":8,"items":[]}"""))!!.contains("Update the app"))
         assertEquals("HTTP 502", reason(answer(502, "")))
         assertTrue(reason(answer(200, "<html>"))!!.startsWith("Unreadable answer"))
     }
@@ -124,8 +124,8 @@ class ServerTest {
             return assertThrows(IOException::class.java) { runBlocking { server.cards() } }.fault
         }
         assertEquals(Fault.SERVER, fault(answer(502, "")))
-        assertEquals(Fault.HERDR, fault(answer(503, """{"protocolVersion":6,"result":"error","message":"could not reach Herdr"}""")))
-        assertEquals(Fault.REFUSED, fault(answer(403, """{"protocolVersion":6,"result":"error","message":"refused: not the operator's Tailscale login"}""")))
+        assertEquals(Fault.CARDS, fault(answer(503, """{"protocolVersion":7,"result":"error","message":"could not read its records"}""")))
+        assertEquals(Fault.REFUSED, fault(answer(403, """{"protocolVersion":7,"result":"error","message":"refused: not the operator's Tailscale login"}""")))
         assertEquals(Fault.VERSION, fault(answer(404, """{"protocolVersion":4,"result":"error","message":"no request GET /v3/cards"}""")))
         assertEquals(Fault.STRANGER, fault(answer(200, "<html>")))
         assertEquals(Fault.STRANGER, fault(answer(404, "not found")))

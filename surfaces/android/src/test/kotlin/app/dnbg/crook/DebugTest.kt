@@ -7,14 +7,16 @@ import org.junit.Test
 import java.time.ZoneOffset
 
 class DebugTest {
+    private val agent = Agent("7-1", "", "claude-code", "idle", 7, 3, integration = "herdr", address = "t1")
+
     private fun item(report: Report?, message: String? = null) =
-        Item("t1:7:w9:turn", Agent("t1", "", "", "claude-code", "idle", 7, 3, message), emptyList(), emptyList(), "label", report = report)
+        Item("7-1:w9:turn", agent.copy(message = message), emptyList(), emptyList(), "report", report = report)
 
     @Test
-    fun `a card's info reads when the agent reported, the crook that listed it, its pid and turn, and shows the label laid out and the card without the report`() {
+    fun `a card's info reads when the agent reported, the crook that listed it, its pid and turn, and shows the report laid out and the card without the report`() {
         val written = 1797768000000 // 2026-12-20 12:00:00 UTC
-        val label = """{"version":7,"writer":"crook","time":$written,"pid":7,"turn":9,"ended":true,"asks":[]}"""
-        val info = debugInfo(item(Report(label, state = "ended")), written + 30_000, "3.0.0", written + 5 * 60_000, ZoneOffset.UTC)!!
+        val report = """{"version":8,"writer":"crook","time":$written,"turn":9,"ended":true,"asks":[]}"""
+        val info = debugInfo(item(Report(report, state = "ended")), written + 30_000, "3.0.0", written + 5 * 60_000, ZoneOffset.UTC)!!
         assertEquals(
             listOf(
                 "Agent reported 2026-12-20 12:00:00, 5m ago",
@@ -24,26 +26,24 @@ class DebugTest {
             ),
             info.lines,
         )
-        assertTrue(info.label!!.startsWith("{\n  \"version\": 7,"))
+        assertTrue(info.report!!.startsWith("{\n  \"version\": 8,"))
         assertEquals(item(null), wire.decodeFromString(Item.serializer(), info.card))
     }
 
     @Test
-    fun `a card's info says when the label is another agent's, refused, or missing, and is null from a crook that sends no report`() {
-        val other = """{"version":7,"writer":"w","time":1,"pid":8,"turn":2,"ended":false,"asks":[]}"""
-        assertTrue("Reported by another agent, pid 8" in debugInfo(item(Report(other, state = "otherAgent")), null, null, 1000)!!.lines)
-        // A refused label is not another agent's, whatever pid it carries.
-        val refusedOther = """{"version":3,"writer":"w","pid":8,"turn":2,"ended":false,"asks":[]}"""
-        assertEquals(
-            listOf("Terminal pid 7, Herdr turn 3, idle", "Report refused: version 3"),
-            debugInfo(item(Report(refusedOther, "version 3", "refused")), null, null, 0)!!.lines,
-        )
+    fun `a card's info says when the report is refused or missing, and is null from a crook that sends none`() {
         val refused = debugInfo(item(Report("not json", "invalid character", "refused"), "Stopped"), null, null, 0)!!
         assertEquals(listOf("Terminal pid 7, Herdr turn 3, idle", "Herdr says: Stopped", "Report refused: invalid character"), refused.lines)
-        assertEquals("not json", refused.label)
+        assertEquals("not json", refused.report)
         val none = debugInfo(item(Report(state = "none")), null, null, 0)!!
         assertEquals(listOf("Terminal pid 7, Herdr turn 3, idle", "The agent has reported nothing"), none.lines)
-        assertNull(none.label)
+        assertNull(none.report)
         assertNull(debugInfo(item(null), null, null, 0))
+    }
+
+    @Test
+    fun `a card's info names no Herdr where Herdr says nothing of the agent`() {
+        val none = item(Report(state = "none")).copy(agent = agent.copy(address = null, integration = null, message = "Overloaded"))
+        assertEquals(listOf("Process 7, turn 3, idle", "Its status says: Overloaded", "The agent has reported nothing"), debugInfo(none, null, null, 0)!!.lines)
     }
 }
