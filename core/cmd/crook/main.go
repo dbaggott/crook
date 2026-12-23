@@ -51,6 +51,9 @@ const usage = `usage: crook <command>
   status        shows details of the current installation
   peer          introduces this machine to your other machines, and lists
                 and removes them. See also: crook peer --help
+  decisions     looks back at what your agents asked of you on this machine
+                and what came of it: crook decisions [<words>...] [--last <n>]
+                [--json], or crook decisions <id> for all of one
   self-upgrade  upgrades crook and runs crook setup
   version       prints crook's version
 
@@ -166,6 +169,8 @@ func run(ctx context.Context, in *inbox.Inbox, args []string, stdin io.Reader, s
 		return wait(ctx, in, args[1:], stdout, stderr)
 	case "withdraw":
 		return withdraw(ctx, in, args[1:], stderr)
+	case "decisions":
+		return lookBack(ctx, in, args[1:], stdout, stderr)
 	case "serve":
 		return serveCards(ctx, in, args[1:], stderr)
 	case "setup":

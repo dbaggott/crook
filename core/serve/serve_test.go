@@ -454,6 +454,10 @@ type fakePRs struct {
 	hold   chan struct{}
 }
 
+func (p *fakePRs) Merged(context.Context, string) (string, time.Time, error) {
+	return "", time.Time{}, nil
+}
+
 func (p *fakePRs) Claim(url string) (string, []inbox.Action, bool) {
 	return inbox.SubjectGitHubPR, nil, url == pr5
 }

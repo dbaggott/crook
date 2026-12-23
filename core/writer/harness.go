@@ -81,6 +81,11 @@ const (
 	turnFailed
 	// sessionEnded is the end of a session, whose asks nobody can answer.
 	sessionEnded
+	// promptAnswered is a prompt of questions the operator answered, and
+	// permissionAsked a permission the harness is about to ask them for. Both
+	// are only for the log of decisions.
+	promptAnswered
+	permissionAsked
 )
 
 // event is a harness's hook event, as every harness's is read.
@@ -92,6 +97,14 @@ type event struct {
 	failure string
 	// prompt is the one about to be shown.
 	prompt *inbox.Prompt
+	// answered is the id of the prompt that was answered, and answers what it
+	// got.
+	answered string
+	answers  []store.LoggedAnswer
+	// permission is what one is asked for.
+	permission string
+	// final is the final message of a turn that ended.
+	final string
 	// message is what the operator started a turn with, and title what the
 	// harness calls the session. Either may be empty.
 	message, title string
@@ -172,9 +185,9 @@ func oneLine(text string) string {
 func endedOn(message string) event {
 	asks, ok := closingAsks(message)
 	if !ok {
-		return event{moment: turnStopped}
+		return event{moment: turnStopped, final: message}
 	}
-	return event{moment: turnEnded, asks: asks}
+	return event{moment: turnEnded, asks: asks, final: message}
 }
 
 // sessionFrom is the start of a session from source: startup, clear, resume,
@@ -216,6 +229,8 @@ type claudeInput struct {
 	Tool      string          `json:"tool_name"`
 	ToolUseID string          `json:"tool_use_id"`
 	ToolInput json.RawMessage `json:"tool_input"`
+	// Response is what the tool gave, after it ran.
+	Response json.RawMessage `json:"tool_response"`
 }
 
 // of is e as an event of the session that in names.
@@ -243,7 +258,8 @@ var claudeCode = Harness{
 	Name: "claude", App: "claude-code",
 	Hooks: []Hook{
 		{Event: "SessionStart"}, {Event: "UserPromptSubmit"}, {Event: "Stop"}, {Event: "StopFailure"},
-		{Event: "PreToolUse", Tool: askTool}, {Event: "SessionEnd", Timeout: sessionEndTimeout},
+		{Event: "PreToolUse", Tool: askTool}, {Event: "PostToolUse", Tool: askTool}, {Event: "PermissionRequest"},
+		{Event: "SessionEnd", Timeout: sessionEndTimeout},
 	},
 	output: plainText,
 	// It is cli in an interactive session, sdk-cli under claude -p, and sdk-ts
@@ -251,7 +267,8 @@ var claudeCode = Harness{
 	unattended: func(s session) bool { return strings.HasPrefix(s.env.Getenv("CLAUDE_CODE_ENTRYPOINT"), "sdk-") },
 	read: func(input []byte) (event, error) {
 		var in claudeInput
-		if err := json.Unmarshal(input, &in); err != nil || in.AgentID != "" {
+		// A subagent's permission is asked of the operator too.
+		if err := json.Unmarshal(input, &in); err != nil || in.AgentID != "" && in.Event != "PermissionRequest" {
 			return event{}, err
 		}
 		return in.of(claudeEvent(in))
@@ -282,8 +299,60 @@ func claudeEvent(in claudeInput) (event, error) {
 		if in.Tool == askTool {
 			return claudePrompt(in)
 		}
+	case "PostToolUse":
+		if in.Tool == askTool {
+			return claudeAnswers(in)
+		}
+	case "PermissionRequest":
+		// The question prompt's own hooks tell of it.
+		if in.Tool != askTool {
+			return event{moment: permissionAsked, permission: claudePermission(in)}, nil
+		}
 	}
 	return event{}, nil
+}
+
+// claudeAnswers are the answers an AskUserQuestion call got.
+func claudeAnswers(in claudeInput) (event, error) {
+	var call struct {
+		Questions []struct {
+			Question string `json:"question"`
+		} `json:"questions"`
+	}
+	var response struct {
+		Answers map[string]string `json:"answers"`
+	}
+	if err := errors.Join(json.Unmarshal(in.ToolInput, &call), json.Unmarshal(in.Response, &response)); err != nil {
+		return event{}, fmt.Errorf("%s's answers: %w", askTool, err)
+	}
+	e := event{moment: promptAnswered, answered: in.ToolUseID}
+	for _, q := range call.Questions {
+		if a := response.Answers[q.Question]; a != "" {
+			e.answers = append(e.answers, store.LoggedAnswer{Ask: q.Question, Text: a})
+		}
+	}
+	return e, nil
+}
+
+// permissionLength is how many characters of a tool's input the log of
+// decisions keeps: enough for a command, and not the whole of a written file.
+const permissionLength = 2000
+
+// claudePermission says what a permission is asked for: the tool, and the
+// command it runs, or else its input as JSON.
+func claudePermission(in claudeInput) string {
+	var command struct {
+		Command string `json:"command"`
+	}
+	_ = json.Unmarshal(in.ToolInput, &command)
+	input := []rune(command.Command)
+	if len(input) == 0 {
+		input = []rune(string(in.ToolInput))
+	}
+	if len(input) > permissionLength {
+		input = append(input[:permissionLength], '…')
+	}
+	return in.Tool + ": " + string(input)
 }
 
 // claudePrompt is the prompt an AskUserQuestion call shows. A call with a

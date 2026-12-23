@@ -35,6 +35,9 @@ func (p MergePin) full() bool { return p.Head != "" && p.Method != "" }
 // Merger is the core's merge of a pull request, ARCHITECTURE.md's "The
 // merge".
 type Merger interface {
+	// Merged returns who merged a pull request and when, a zero time for one
+	// that is not merged.
+	Merged(ctx context.Context, prURL string) (by string, at time.Time, err error)
 	// Compose returns the merge command for a pull request as GitHub's state
 	// stands, held to what pin names, and choosing what it leaves open.
 	Compose(ctx context.Context, prURL string, pin MergePin) (MergeCommand, error)

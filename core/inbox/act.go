@@ -101,6 +101,7 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 		}
 		return in.refuse(ctx, a, p, hidden)
 	}
+	pressed := time.Now()
 	item, ok := in.AgentItem(ctx, a)
 	dismissed := ok && a.record.Dismissed == item.Dismissed()
 	if !ok || item.ID != p.ItemID || dismissed {
@@ -110,7 +111,7 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 		// Act reads no facts, so the recomputed ask lacks the Merge that
 		// WithReadings adds.
 		if pin, ok := ask.pressedMerge(p.ActionID); ok {
-			return in.merge(ctx, a, item.Asks, *ask, pin, p.TellLater)
+			return in.merge(ctx, a, item, *ask, pin, p.TellLater, pressed)
 		}
 	}
 	action := item.button(p.Ask, p.ActionID)
@@ -129,15 +130,19 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 		}
 	}
 	// What the card offers, something can carry out.
+	var logged []store.LoggedAnswer
 	switch action.ID {
 	case ActAnswer:
 		var answers []askAnswer
 		if answers, err = promptAnswers(item, p.Answers); err == nil {
+			logged = loggedAnswers(item.Asks, answers)
 			err = in.fillPrompt(ctx, a, item.prompt, answers)
 		}
 	case ActReply:
 		var text string
 		if text, err = replyText(item.Asks, p.Answers); err == nil {
+			given, _ := askAnswers(item.Asks, p.Answers)
+			logged = loggedAnswers(item.Asks, given)
 			sends, _ := a.carrier(integration.SendText)
 			err = sends.Send(ctx, a.seen, text)
 		}
@@ -153,11 +158,13 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 		if !ok {
 			return Failed(fmt.Errorf("no effect for action %s", action.ID))
 		}
+		logged = optionAnswer(item, o, p.Text)
 		err = in.pressOption(ctx, a, *item.picker, o, p.Text)
 	}
 	if err != nil {
 		return Failed(err)
 	}
+	in.logPress(a, item, pressed, action.Label, logged, "")
 	return ActResult{ProtocolVersion: ProtocolVersion, Result: ResultOK}
 }
 
@@ -177,11 +184,11 @@ func (in *Inbox) dismiss(ctx context.Context, a agent, item Item) error {
 	return err
 }
 
-// merge merges the PR of ask as pin says, one of the asks on the card of agent
-// a, and unless nothing merged, sends the agent what came of it as the
+// merge merges the PR of ask as pin says, one of the asks on item, the card of
+// agent a, which was pressed at the time pressed, and unless nothing merged, sends the agent what came of it as the
 // operator's answer to ask, or with tellLater leaves that to the caller. An
 // agent that nothing can tell is not told, which the result says.
-func (in *Inbox) merge(ctx context.Context, a agent, asks []Ask, ask Ask, pin MergePin, tellLater bool) ActResult {
+func (in *Inbox) merge(ctx context.Context, a agent, item Item, ask Ask, pin MergePin, tellLater bool, pressed time.Time) ActResult {
 	res, err := in.Merger.Merge(ctx, ask.Subject.URL, pin)
 	if err != nil {
 		return Failed(fmt.Errorf("could not confirm the merge: %w", err))
@@ -190,12 +197,13 @@ func (in *Inbox) merge(ctx context.Context, a agent, asks []Ask, ask Ask, pin Me
 		return Failed(errors.New("Not merged: " + res.Why))
 	}
 	operator, agent := res.sentences(ask.Subject.URL)
+	in.logPress(a, item, pressed, "Merge", nil, operator+": "+ask.Subject.URL)
 	done := ActResult{ProtocolVersion: ProtocolVersion, Result: ResultOK, Message: operator + "."}
 	if !a.unreadable && !a.can(integration.SendText) {
 		done.Message = operator + ", and " + errUntellable.Error() + "."
 		return done
 	}
-	text, err := replyText(asks, []Answer{{Ask: ask.Key, Text: agent}})
+	text, err := replyText(item.Asks, []Answer{{Ask: ask.Key, Text: agent}})
 	if err == nil && tellLater {
 		done.Untold = text
 		return done

@@ -162,11 +162,15 @@ func view(ctx context.Context, r Runner, url, fields string) (prView, error) {
 
 // prView is the part of `gh pr view --json` the facts and the merge use.
 type prView struct {
-	Title                   string        `json:"title"`
-	State                   string        `json:"state"`
-	HeadRefOid              string        `json:"headRefOid"`
-	BaseRefName             string        `json:"baseRefName"`
-	ReviewDecision          string        `json:"reviewDecision"`
+	Title          string     `json:"title"`
+	State          string     `json:"state"`
+	HeadRefOid     string     `json:"headRefOid"`
+	BaseRefName    string     `json:"baseRefName"`
+	ReviewDecision string     `json:"reviewDecision"`
+	MergedAt       *time.Time `json:"mergedAt"`
+	MergedBy       struct {
+		Login string `json:"login"`
+	} `json:"mergedBy"`
 	StatusCheckRollup       []rollupCheck `json:"statusCheckRollup"`
 	Mergeable               string        `json:"mergeable"`
 	MergeStateStatus        string        `json:"mergeStateStatus"`

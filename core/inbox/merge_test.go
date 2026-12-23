@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // prProvider claims https://github.com/ URLs whose path holds /pull/ as
@@ -35,6 +36,10 @@ type fakeMerger struct {
 	mu       sync.Mutex
 	composed []string
 	merged   []string
+}
+
+func (m *fakeMerger) Merged(context.Context, string) (string, time.Time, error) {
+	return "", time.Time{}, m.err
 }
 
 func (m *fakeMerger) Compose(_ context.Context, url string, pin MergePin) (MergeCommand, error) {
@@ -485,7 +490,7 @@ func TestMergeEachMethod(t *testing.T) {
 }
 
 // echoMerger composes the method it is held to.
-type echoMerger struct{}
+type echoMerger struct{ Merger }
 
 func (echoMerger) Compose(_ context.Context, _ string, pin MergePin) (MergeCommand, error) {
 	return MergeCommand{Form: "plain", Command: pin.Method, Pin: pin}, nil

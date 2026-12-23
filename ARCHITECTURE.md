@@ -130,6 +130,7 @@ at once.
 | Part | What it stores |
 | --- | --- |
 | crook's records (`core/store/`) | A file for each agent, in a folder beside the server's files, which only the user can read: its last report as written, the harness, title and session that its reports gave, whether crook is off for it, whether its turn runs, stopped or failed, how many reports it made, the prompts that wait, the integration it was last seen in, what names the dismissed card, the id of the turn's card a press was last refused on as stale, and what crook 6 called it, while a surface may still know that. Each write is made under the agent's lock and replaces the file whole. A record goes once its process has ended. In the same folder, for each decision, a file with what was asked, and once it is settled, one with how ("Decisions") |
+| The log of decisions (`core/store/log.go`) | One file beside the records' folder, readable by its user only, with a line for each thing crook saw of a decision that reached the operator ("Looking back"). Nothing drops a line of it |
 | Server | Its identity, an id and a signing key pair, in a file of its own, made at its first start. Its peers, each with its id, public key, address and when it was added, in a file of their own, and its open invite, the SHA-256 of its secret, the address it gave, when it expires, and the machine it is bound to once one introduced itself, in another. The registered phones, in a file of their own. Each file is readable by its user only. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, the refused reports it last logged, what its last read said of the Mac, and the latest presence report each peer sent it, all of it a copy it can lose |
 | Herdr mod | Its snoozes, the request of each agent's card the operator knows waits on them, and the requests a press of runs, in values Herdr keeps for it |
 | `crook notify`, on Linux | `$XDG_RUNTIME_DIR/crook/notify/`: a file for each banner posted and not yet closed, an expired one included, named for its group (escaped), holding the notification's id and the pid and bus name of the `crook` process that waits on it, the one process the notification service lets close it. Cleared at logout, with the notifications |
@@ -468,6 +469,37 @@ and a snooze of its own on every surface. When its agent has ended, the mod
 hears that a decision was settled elsewhere only at its next list, within a
 minute, and one that just started asks another machine for its decisions only
 once an agent runs there. The app has neither limit.
+
+## Looking back
+
+Every decision that reaches the operator leaves a trace in the log of decisions,
+which `crook decisions` reads, with nothing asked of them or of the agents for
+it. The log is of one machine, as its records are.
+
+- **It holds what was seen, as events, and no conclusion.** What was asked, by
+  whom and in which words; then a press that did what it does, the answers a
+  harness says its prompt got, the operator's next message to the agent, how a
+  `crook ask` decision was settled, or that the agent no longer asks.
+- **One function finds what waits on the operator in a record** (`waiting` in
+  `core/inbox/log.go`): the asks of a request, but `done` and `limited`, which
+  want nothing decided; a prompt; and a turn that ended without saying what it
+  needs. Where a report is taken, what waited before and what waits after are
+  compared, so any writer's agents are in the log, and asks an agent repeats are
+  one decision. A press logs itself in `act`, and a decision where the store
+  keeps it.
+- **What only a harness knows comes from its hooks**: crook's writer also gives
+  the operator's message and the agent's final one, and from Claude Code, the
+  answers to a question prompt and what each permission is asked for. Claude
+  Code does not say how a permission was answered. In any other harness, a prompt
+  is in the log only by a press on its card.
+- **The reader guesses nothing** (`core/decisions/`). A message is "the next
+  message to the agent" and no answer, since it may be about something else. Why
+  the decision needed the operator is "not stated", beside the agent's own
+  words. Who merged a pull request that no press merged is asked of GitHub when
+  the operator looks.
+- **It decides nothing.** No card, button or dismissal comes from it, and one
+  that can't be written stops neither a hook nor a press, and is told in the
+  program's log.
 
 ## Card identity and hiding
 
@@ -919,6 +951,7 @@ retired one leaves a gap.
   dismissed card, its request and digest or else its id; a snooze lives on its
   surface. Dismissing a decision settles it.** The record goes with its agent, so nothing piles up (D8,
   [304-D22](https://github.com/dbaggott/dnbg-plugins/issues/304#issuecomment-7754786423)).
+  Only the log of decisions outlives its agents, since looking back is its use.
 - **P10. Merge runs no agent-written text, and merges one commit by one
   method: the core composes the merge itself, taking from the ask only the PR
   URL and, when it names them, the head and the method, the first two checked

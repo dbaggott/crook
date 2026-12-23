@@ -1,6 +1,7 @@
 package github
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -418,3 +419,16 @@ func (m Merger) applyRules(ctx context.Context, repo, branch string, r *repoSett
 }
 
 var _ inbox.Merger = Merger{}
+
+// Merged returns who merged the pull request at prURL and when, a zero time for
+// one that is not merged.
+func (m Merger) Merged(ctx context.Context, prURL string) (by string, at time.Time, err error) {
+	if !IsPR(prURL) {
+		return "", at, fmt.Errorf("%q is not a pull request URL", prURL)
+	}
+	pr, err := view(ctx, m.Runner, prURL, "state,mergedAt,mergedBy")
+	if err != nil || pr.MergedAt == nil {
+		return "", at, err
+	}
+	return cmp.Or(pr.MergedBy.Login, "someone GitHub does not name"), *pr.MergedAt, nil
+}
