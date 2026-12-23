@@ -9,9 +9,12 @@ A change follows `ARCHITECTURE.md`'s principles, and keeps its descriptions and
 Departures true: a change that removes a departure deletes its bullet, and one
 that changes a part, the decision table, card identity, hiding, the press model
 or the merge edits it there. Each fact stays in the one home that
-document names, and other documents link to it. Changing a principle needs the
-operator's sign-off, recorded in the issue or PR that makes it: a change that
-can't follow one is a question for the operator, not a principle to edit.
+document names, and other documents link to it.
+
+A principle changes knowingly, never in passing: when the design a change needs
+can't follow one, the PR edits the principle and its description says which, and
+why. Ask the operator first only when that would go against their intent, or when
+their intent isn't clear.
 
 ## dnbg-workflow writes closing lines
 
