@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -101,5 +102,20 @@ func TestOnlyDecisionsSettledLongAgoAreDropped(t *testing.T) {
 func TestADecisionsIDIsNoPath(t *testing.T) {
 	if _, err := Open(t.TempDir()).Decision("../x", askedAt); err == nil {
 		t.Error("read it")
+	}
+}
+
+// One that never can be read must not hold up the list for good.
+func TestADamagedDecisionHidesNoOther(t *testing.T) {
+	s := Open(t.TempDir())
+	good, bad := mustAsk(t, s, Decision{Question: "a"}), mustAsk(t, s, Decision{Question: "b"})
+	if err := os.WriteFile(s.decisionFile(bad), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if open, err := s.OpenDecisions(askedAt); err != nil || len(open) != 1 || open[0].ID != good {
+		t.Errorf("open = %+v, %v", open, err)
+	}
+	if _, err := s.Decision(bad, askedAt); err == nil {
+		t.Error("read a damaged one")
 	}
 }

@@ -20,8 +20,7 @@ type Decision struct {
 	// free.
 	ID       string `json:"id"`
 	Question string `json:"question"`
-	// About is the piece of work it is about, a URL or the operator's words
-	// for it.
+	// About is the piece of work it is about, a URL or a few words.
 	About   string   `json:"about"`
 	Options []string `json:"options,omitempty"`
 	// Recommended is the answer the agent recommends, if any, and GoingAhead
@@ -77,6 +76,9 @@ type Settlement struct {
 // ErrSettled is why a decision that is settled can't be settled again.
 var ErrSettled = errors.New("the decision is settled already")
 
+// errNotJSON is why a file that can be read holds nothing crook wrote.
+var errNotJSON = errors.New("its file is damaged")
+
 // settledKept is how long a settled decision stays for an agent to read.
 const settledKept = 30 * 24 * time.Hour
 
@@ -115,7 +117,8 @@ func (s *Store) create(path string, v any) error {
 	}
 	defer os.Remove(f.Name())
 	_, err = f.Write(append(data, '\n'))
-	if err := errors.Join(err, f.Close()); err != nil {
+	// Synced, so that a power loss leaves no file without its content.
+	if err := errors.Join(err, f.Sync(), f.Close()); err != nil {
 		return err
 	}
 	return os.Link(f.Name(), path)
@@ -183,7 +186,8 @@ func (s *Store) Decision(id string, now time.Time) (Decision, error) {
 }
 
 // OpenDecisions returns the decisions that are open, oldest first, and why any
-// other can't be read. It settles those whose time is up, and drops those
+// other can't be read, but for one whose file holds none: that stays so, and
+// only who waits on it is told. It settles those whose time is up, and drops those
 // settled long ago.
 func (s *Store) OpenDecisions(now time.Time) ([]Decision, error) {
 	entries, err := os.ReadDir(s.dir)
@@ -203,6 +207,7 @@ func (s *Store) OpenDecisions(now time.Time) ([]Decision, error) {
 		}
 		d, err := s.Decision(id, now)
 		switch {
+		case errors.Is(err, errNotJSON):
 		case err != nil:
 			failed = errors.Join(failed, err)
 		case d.State == Unsettled:
@@ -229,5 +234,8 @@ func readJSON(path string, v any) error {
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(data, v)
+	if err := json.Unmarshal(data, v); err != nil {
+		return fmt.Errorf("%w: %w", errNotJSON, err)
+	}
+	return nil
 }

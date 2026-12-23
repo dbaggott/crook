@@ -18,7 +18,7 @@
         {
           "key": "decision",
           "kind": "question",
-          "text": "Where should the cache live?\n\nRecommended: Files. The agent goes ahead with that until you answer.",
+          "text": "Where should the cache live?\n\nRecommended: Files\nThe agent goes ahead with that until you answer.",
           "options": [
             {
               "label": "SQLite"

@@ -70,9 +70,9 @@ when a record, an agent's status or turn changes, or a terminal ends. It also
 looks every few seconds whether the processes of the records still run, of those
 agents whose end no integration reports. The mod watches Herdr's terminals, on
 which crook sets the label `crook.changed` to another number whenever the record
-of the agent there changes, and runs `ls` on each machine that has an agent, or
-still has cards in its list and is among Herdr's machines, when they change, and
-once a minute for GitHub's facts, so a card leaves its list only when its own
+of the agent there changes, and runs `ls` on this computer, and on each machine
+that has an agent, or still has cards in its list and is among Herdr's machines,
+when they change, and once a minute for GitHub's facts, so a card leaves its list only when its own
 machine's answer no longer has it or Herdr no longer has the machine. Each
 server publishes every change of an agent's card as an event: `card` when the
 agent's card is another one, `gone` when it has none, `facts` when what was read
@@ -462,7 +462,8 @@ Where a card names its agent, a decision's has `0-<id>`, which is no agent's
 name, since no process has pid 0. So each decision has a slot, a notification
 and a snooze of its own on every surface. When its agent has ended, the mod
 hears that a decision was settled elsewhere only at its next list, within a
-minute.
+minute, and one that just started asks another machine for its decisions only
+once an agent runs there. The app has neither limit.
 
 ## Card identity and hiding
 

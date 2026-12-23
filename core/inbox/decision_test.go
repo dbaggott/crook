@@ -70,7 +70,7 @@ func TestADecisionHasACardBesideItsAgents(t *testing.T) {
 		t.Fatalf("%+v, %v", l, err)
 	}
 	it := decisionCard(t, in)
-	if it.Agent.Integration != "herdr" || it.Agent.Title != "the cache" || it.button("", ActJump) == nil || !strings.Contains(it.Asks[0].Text, "Recommended: Files. The agent goes ahead") {
+	if it.Agent.Integration != "herdr" || it.Agent.Title != "the cache" || it.button("", ActJump) == nil || !strings.Contains(it.Asks[0].Text, "Recommended: Files\nThe agent goes ahead") {
 		t.Errorf("card %+v", it)
 	}
 	data, err := json.Marshal(ItemList{ProtocolVersion: ProtocolVersion, CrookVersion: "dev", Items: l.Items})

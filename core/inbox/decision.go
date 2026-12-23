@@ -146,9 +146,9 @@ func (in *Inbox) decisionItem(d store.Decision, a agent) Item {
 func decisionText(d store.Decision) string {
 	switch {
 	case d.GoingAhead:
-		return d.Question + "\n\nRecommended: " + d.Recommended + ". The agent goes ahead with that until you answer."
+		return d.Question + "\n\nRecommended: " + d.Recommended + "\nThe agent goes ahead with that until you answer."
 	case d.Recommended != "":
-		return d.Question + "\n\nRecommended: " + d.Recommended + ". The agent waits for your answer."
+		return d.Question + "\n\nRecommended: " + d.Recommended + "\nThe agent waits for your answer."
 	}
 	return d.Question + "\n\nThe agent waits for your answer."
 }
