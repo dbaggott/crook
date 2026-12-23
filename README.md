@@ -43,8 +43,9 @@ the line a turn ends on
 agent of when its session starts. They report for the agent whose process group
 ran the hook, in Herdr or in any other terminal. They do nothing for a
 subagent, nor, outside Herdr, for a session that its harness says has no
-operator: `claude -p`, one of the Claude Agent SDK, `codex exec` and `agy -p`.
-Other scripted runs count as sessions with one. Outside Herdr, a prompt that
+operator: `claude -p`, one of the Claude Agent SDK, `codex exec`, `codex review`
+and `agy -p`. Other scripted runs count as sessions with one, `codex exec
+--remote` into Codex's shared daemon among them. Outside Herdr, a prompt that
 waits in the middle of a turn makes no card yet
 (https://github.com/dbaggott/crook/issues/149).
 

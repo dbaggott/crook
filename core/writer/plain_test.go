@@ -189,27 +189,23 @@ func TestASessionWithNoOperatorIsNotServedOutsideAnIntegration(t *testing.T) {
 		d       driver
 		env     map[string]string
 		args    []string
-		fields  map[string]any
 		nothing bool
 	}{
-		{"claude", ds[0], map[string]string{"CLAUDE_CODE_ENTRYPOINT": "cli"}, nil, nil, false},
-		{"an entry point not known", ds[0], map[string]string{"CLAUDE_CODE_ENTRYPOINT": "claude-vscode"}, nil, nil, false},
-		{"claude -p", ds[0], map[string]string{"CLAUDE_CODE_ENTRYPOINT": "sdk-cli"}, nil, nil, true},
-		{"the Agent SDK", ds[0], map[string]string{"CLAUDE_CODE_ENTRYPOINT": "sdk-py"}, nil, nil, true},
-		{"codex", ds[1], nil, nil, map[string]any{"transcript_path": transcript(t, `"cli"`)}, false},
-		{"codex with another source", ds[1], nil, nil, map[string]any{"transcript_path": transcript(t, `{"custom":"x"}`)}, false},
-		{"codex with no transcript yet", ds[1], nil, nil, map[string]any{"transcript_path": "/nonexistent"}, false},
-		{"codex exec", ds[1], nil, nil, map[string]any{"transcript_path": transcript(t, `"exec"`)}, true},
-		{"codex exec --ephemeral", ds[1], nil, nil, map[string]any{"transcript_path": nil}, true},
-		{"agy", ds[2], nil, []string{"agy", "--model", "p"}, nil, false},
-		{"agy -p", ds[2], nil, []string{"agy", "-p", "hi"}, nil, true},
-		{"agy --print=hi", ds[2], nil, []string{"agy", "--print=hi"}, nil, true},
+		{"claude", ds[0], map[string]string{"CLAUDE_CODE_ENTRYPOINT": "cli"}, nil, false},
+		{"an entry point not known", ds[0], map[string]string{"CLAUDE_CODE_ENTRYPOINT": "claude-vscode"}, nil, false},
+		{"claude -p", ds[0], map[string]string{"CLAUDE_CODE_ENTRYPOINT": "sdk-cli"}, nil, true},
+		{"the Agent SDK", ds[0], map[string]string{"CLAUDE_CODE_ENTRYPOINT": "sdk-py"}, nil, true},
+		{"codex", ds[1], nil, []string{"codex", "--no-daemon"}, false},
+		{"codex exec", ds[1], nil, []string{"codex", "exec", "hi"}, true},
+		{"agy", ds[2], nil, []string{"agy", "--model", "p"}, false},
+		{"agy -p", ds[2], nil, []string{"agy", "-p", "hi"}, true},
+		{"agy --print=hi", ds[2], nil, []string{"agy", "--print=hi"}, true},
 	} {
 		run := func(f *fakeHC) (out string) {
 			f.env, f.args = c.env, c.args
-			out = f.run(t, c.d.name, with(t, c.d.session("startup"), c.fields))
-			f.run(t, c.d.name, with(t, c.d.start, c.fields))
-			f.run(t, c.d.name, with(t, c.d.end(t, "**Your move:** merge."), c.fields))
+			out = f.run(t, c.d.name, c.d.session("startup"))
+			f.run(t, c.d.name, c.d.start)
+			f.run(t, c.d.name, c.d.end(t, "**Your move:** merge."))
 			return out
 		}
 		f := newPlain(t)
@@ -220,6 +216,58 @@ func TestASessionWithNoOperatorIsNotServedOutsideAnIntegration(t *testing.T) {
 		if out := run(f); out == "" || f.record(t).Integration == "" {
 			t.Errorf("%s in Herdr: printed %q and kept %+v", c.name, out, f.record(t))
 		}
+	}
+}
+
+// Each source is what the transcript was seen to say of such a run, which can be
+// how the session was first started.
+func TestACodexRunIsScriptedByItsArguments(t *testing.T) {
+	d := drivers(t)[1]
+	daemon := []string{"/x/codex", "app-server", "--listen", "unix://", "--managed-daemon"}
+	for _, c := range []struct {
+		name, source string
+		args         []string
+		detached     bool
+		scripted     bool
+	}{
+		{"exec", "exec", []string{"codex", "exec", "hi"}, false, true},
+		{"exec --ephemeral", "", []string{"codex", "exec", "--ephemeral", "hi"}, false, true},
+		{"an option first, and the alias", "exec", []string{"codex", "-m", "exec", "e", "hi"}, false, true},
+		{"an option with its value attached", "exec", []string{"codex", "--model=x", "exec", "hi"}, false, true},
+		{"an image, then another option", "exec", []string{"codex", "-i", "a.png", "--search", "exec", "hi"}, false, true},
+		{"exec resume of an interactive session", "cli", []string{"codex", "exec", "resume", "id", "hi"}, false, true},
+		{"review", "exec", []string{"codex", "review", "--uncommitted"}, false, true},
+		{"exec while the daemon runs", "exec", []string{"codex", "exec", "hi"}, false, true},
+		{"exec in no terminal", "exec", []string{"codex", "exec", "hi"}, true, true},
+		{"interactive", "cli", []string{"codex", "--no-daemon"}, false, false},
+		{"resume of an exec session", "exec", []string{"codex", "--no-daemon", "resume", "id"}, false, false},
+		{"resume with the prompt exec", "exec", []string{"codex", "resume", "--no-daemon", "id", "exec"}, false, false},
+		{"the prompt exec", "cli", []string{"codex", "--no-daemon", "--", "exec"}, false, false},
+		{"an option whose value is exec", "cli", []string{"codex", "-m", "exec"}, false, false},
+		{"images, the last named exec", "cli", []string{"codex", "-i", "a.png", "exec"}, false, false},
+		{"an option not known", "exec", []string{"codex", "--new", "value", "exec", "hi"}, false, false},
+		{"arguments that can't be read", "exec", nil, false, false},
+		{"in the daemon", "vscode", daemon, true, false},
+		{"resume of an exec session in the daemon", "exec", daemon, true, false},
+		{"exec --remote, in the daemon", "vscode", daemon, true, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			fields := map[string]any{"transcript_path": nil}
+			if c.source != "" {
+				fields["transcript_path"] = transcript(t, `"`+c.source+`"`)
+			}
+			f := newPlain(t)
+			f.args, f.detached = c.args, c.detached
+			out := f.run(t, d.name, with(t, d.session("startup"), fields))
+			f.run(t, d.name, with(t, d.end(t, "**Your move:** merge."), fields))
+			if told := strings.Contains(out, "additionalContext"); told == c.scripted {
+				t.Errorf("printed %q", out)
+			}
+			// A session in no terminal has no record either way.
+			if kept := f.record(t).Report != ""; kept != (!c.scripted && !c.detached) {
+				t.Errorf("kept %+v", f.record(t))
+			}
+		})
 	}
 }
 

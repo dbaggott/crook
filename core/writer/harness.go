@@ -1,7 +1,6 @@
 package writer
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -357,32 +356,48 @@ var codex = Harness{
 	},
 }
 
-// codexUnattended goes by the source in the first line of the session's
-// transcript, exec for codex exec and cli or vscode for others, and by there
-// being none, which only a run of codex exec can ask for (observed with Codex
-// 0.179.0).
-func codexUnattended(s session) bool {
-	if s.event.session == nil {
-		return false
+// codexTakesValue are the options of codex that take the argument after them,
+// and codexImages those that take every one up to the next option (codex --help
+// and observed, Codex 0.179.0).
+var (
+	codexTakesValue = []string{
+		"-c", "--config", "--enable", "--disable", "--remote", "--remote-auth-token-env", "--env", "-m", "--model",
+		"--local-provider", "-p", "--profile", "-s", "--sandbox", "-C", "--cd", "--add-dir", "-a", "--ask-for-approval",
 	}
-	path := s.event.session.Transcript
-	if path == "" {
+	codexImages = []string{"-i", "--image"}
+)
+
+// codexUnattended goes by the subcommand its process was started with, and not
+// by the transcript, which says how the session was first started and not how it
+// was resumed. The daemon's arguments say nothing of a session.
+func codexUnattended(s session) bool {
+	switch codexSubcommand(s.env.Args(s.pid)) {
+	case "exec", "e", "review":
 		return true
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return false
+	return false
+}
+
+// codexSubcommand is the first of args, codex's own, that is neither an option
+// nor an option's value: its subcommand or its prompt, or "" when it has neither.
+// After an option not known here to take a value, that value is taken for it.
+func codexSubcommand(args []string) string {
+	for i := 1; i < len(args); i++ {
+		switch arg := args[i]; {
+		case arg == "--":
+			// Only a prompt can follow.
+			return ""
+		case slices.Contains(codexTakesValue, arg):
+			i++
+		case slices.Contains(codexImages, arg):
+			for i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+				i++
+			}
+		case !strings.HasPrefix(arg, "-"):
+			return arg
+		}
 	}
-	defer f.Close()
-	line, err := bufio.NewReader(f).ReadBytes('\n')
-	if err != nil {
-		return false
-	}
-	var first struct {
-		// Payload's source is an object for a subagent.
-		Payload struct{ Source any }
-	}
-	return json.Unmarshal(line, &first) == nil && first.Payload.Source == "exec"
+	return ""
 }
 
 func codexEvent(in claudeInput) event {
