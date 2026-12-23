@@ -879,7 +879,7 @@ retired one leaves a gap.
   the operator, and its status cannot tell an agent that stopped from one
   waiting on its own background work (D1). A decision need not stop the agent,
   and may outlive it, so it can't share the agent's one card ([operator's
-  sign-off](https://github.com/dbaggott/crook/pull/PRNUM)).
+  sign-off](https://github.com/dbaggott/crook/pull/159)).
 - **P2. Its status makes a card only where the agent cannot declare: blocked at
   a prompt, failed, or stopped after a turn without the contract.** A blocked or
   failed agent needs the operator whatever its report says, so blocked and error
