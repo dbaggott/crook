@@ -45,6 +45,9 @@ interface Server {
     /** Sends [request] once. */
     suspend fun press(request: ActRequest): Outcome
 
+    /** Keeps a reaction. Throws [IOException] unless the server took it. */
+    suspend fun react(request: ReactRequest)
+
     /**
      * Asks for the machine's events, and returns the machine's identity, or
      * null from a server older than identities. Throws [IOException] unless
@@ -124,6 +127,11 @@ class HttpServer(private val base: HttpUrl, client: OkHttpClient = OkHttpClient(
             "stale" -> Outcome.Stale
             else -> Outcome.Failed(result.message ?: "HTTP $status")
         }
+    }
+
+    override suspend fun react(request: ReactRequest) {
+        val (status, body) = post("v3/react", wire.encodeToString(ReactRequest.serializer(), request))
+        if (status != 200) throw IOException(errorMessage(status, body))
     }
 
     override suspend fun register(request: RegisterRequest): Identity? {

@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
@@ -92,9 +94,13 @@ data class Unsent(
     val filled: Boolean get() = text != null || answers.isNotEmpty()
 }
 
-/** What a press on the card [on] that went through said, shown once that card has left the list. */
+/**
+ * What a press on the card [on] that went through said, shown once that card
+ * has left the list, or, when [unkept], why a reaction to it was not kept,
+ * shown on the card before that too.
+ */
 @Serializable
-data class Said(val number: Int, val on: String, val agent: String, val text: String)
+data class Said(val number: Int, val on: String, val agent: String, val text: String, val unkept: Boolean = false)
 
 /**
  * A snooze of the card [id] until [until], in Unix milliseconds. [blocked] is
@@ -255,6 +261,8 @@ data class Machine(
     val relayed: List<Relayed> = emptyList(),
     /** The request of each agent's card that the operator knows waits on them, by agent: they were alerted for it, or saw it arrive, and have not acted on it since. */
     val aware: Map<String, String> = emptyMap(),
+    /** The ids of the operator's reactions to the listed cards, by [reactKey]. */
+    val reacted: Map<String, Set<String>> = emptyMap(),
 ) {
     val items: List<Item> get() = list?.items.orEmpty()
 
@@ -329,14 +337,31 @@ data class Machine(
             list = list,
             presses = presses.filter { (id, p) -> !p.settled || id in shown },
             unsent = unsent.map { if (it.on in shown) it else it.copy(on = null) },
+            reacted = reacted - (reacted.keys - list.items.map { it.reactKey }.toSet()),
         )
+    }
+
+    /** The machine with [reaction] to [item] set, or taken back. */
+    fun react(item: Item, reaction: String, on: Boolean): Machine {
+        val set = reacted[item.reactKey].orEmpty().let { if (on) it + reaction else it - reaction }
+        return copy(
+            reacted = if (set.isEmpty()) reacted - item.reactKey else reacted + (item.reactKey to set),
+            said = said.filterNot { it.on == item.id && it.unkept },
+        )
+    }
+
+    /** The machine with [reaction] to [item], which its core did not keep for [reason], as it was before. */
+    fun unreact(item: Item, reaction: Reaction, on: Boolean, reason: String): Machine {
+        val text = "Your reaction \"${reaction.label}\" was not ${if (on) "kept" else "taken back"}: $reason"
+        val back = if (items.any { it.reactKey == item.reactKey }) react(item, reaction.id, !on) else this
+        return back.copy(said = back.said + Said((back.said.maxOfOrNull { it.number } ?: 0) + 1, item.id, agentTitle(item.agent), text, unkept = true))
     }
 
     /** The machine with [press] running. Its input is no longer unsent, and what came of an earlier press on its card is past. */
     fun start(press: Press): Machine = copy(
         presses = presses + (press.item.id to press),
         unsent = unsent.filterNot { it.on == press.item.id && (it.isFor(press.ask, press.action) || !it.filled) },
-        said = said.filterNot { it.on == press.item.id },
+        said = said.filterNot { it.on == press.item.id && !it.unkept },
     )
 
     fun end(press: Press, outcome: Outcome): Machine {
@@ -493,13 +518,16 @@ class Inbox(
         /** Whether the next reads follow a press. */
         @Volatile var pressed = false
 
+        /** Held by each reaction on its way, so that the last made is the last kept. */
+        val reacting = Mutex()
+
         /** How many follow the machine now. */
         val following = java.util.concurrent.atomic.AtomicInteger()
     }
 
     private val connections = java.util.concurrent.ConcurrentHashMap<String, Connection>()
     private val saved = store.load()
-    private val state = MutableStateFlow(saved.machines.map { Machine(it.host, it.list, it.readAt, unsent = it.unsent, snoozes = it.snoozes, presence = it.presence, heardCardAt = it.heardCardAt, identity = it.identity, relayed = it.relayed, aware = it.aware, said = it.said) })
+    private val state = MutableStateFlow(saved.machines.map { Machine(it.host, it.list, it.readAt, unsent = it.unsent, snoozes = it.snoozes, presence = it.presence, heardCardAt = it.heardCardAt, identity = it.identity, relayed = it.relayed, aware = it.aware, said = it.said, reacted = it.reacted) })
     private val removed = MutableStateFlow(saved.removed)
     private val front = MutableStateFlow(Front())
 
@@ -717,6 +745,22 @@ class Inbox(
         }
     }
 
+    /** Sets [reaction] to the card [item] of [host], or takes it back. It presses nothing, and leaves the card and its buttons as they are. */
+    fun react(host: String, item: Item, reaction: Reaction) {
+        val on = reaction.id !in machine(host)?.reacted?.get(item.reactKey).orEmpty()
+        change(host) { it.react(item, reaction.id, on) }
+        val connection = connection(host)
+        scope.launch {
+            connection.reacting.withLock {
+                try {
+                    connection.server.react(reactRequest(item, reaction.id, on))
+                } catch (e: IOException) {
+                    change(host) { it.unreact(item, reaction, on, e.text()) }
+                }
+            }
+        }
+    }
+
     /**
      * Whether the operator knows that [card] of [host] waits on them: its
      * request has alerted or they saw it arrive, and they have not acted on it
@@ -807,7 +851,7 @@ class Inbox(
     private fun machine(host: String) = state.value.find { it.host == host }
 
     private fun saved(machines: List<Machine>, removed: Set<String>) =
-        Saved(machines.map { SavedMachine(it.host, it.list, it.readAt, it.unsent, it.snoozes, it.presence, it.heardCardAt, it.identity, it.relayed, it.aware, it.said) }, removed)
+        Saved(machines.map { SavedMachine(it.host, it.list, it.readAt, it.unsent, it.snoozes, it.presence, it.heardCardAt, it.identity, it.relayed, it.aware, it.said, it.reacted) }, removed)
 
     private fun connection(host: String) = connections.getOrPut(host) { Connection(server(host)) }
 

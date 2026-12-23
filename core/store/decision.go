@@ -143,13 +143,13 @@ func (s *Store) Ask(d Decision, now time.Time) (string, error) {
 	}
 }
 
-// logged is what the log of decisions calls the decision with id.
-func logged(id string) string { return decisionPrefix + id }
+// LogName is what the log of decisions calls the decision with id.
+func LogName(id string) string { return decisionPrefix + id }
 
 // asked is d as the log of decisions has it.
 func (d Decision) asked(now time.Time) Event {
 	return Event{
-		TimeMs: now.UnixMilli(), Decision: logged(d.ID), Kind: EventAsked, From: FromAsk, Asker: &d.Asker,
+		TimeMs: now.UnixMilli(), Decision: LogName(d.ID), Kind: EventAsked, From: FromAsk, Asker: &d.Asker,
 		Asks: []LoggedAsk{{Kind: "question", Text: d.Question, Options: d.Options, Recommended: d.Recommended, Subject: d.About}},
 	}
 }
@@ -187,7 +187,7 @@ func (s *Store) settle(id string, as Settlement, now time.Time) error {
 		return ErrSettled
 	}
 	if err == nil {
-		s.Log(Event{TimeMs: as.SettledAtMs, Decision: logged(id), Kind: EventSettled, Settlement: &as})
+		s.Log(Event{TimeMs: as.SettledAtMs, Decision: LogName(id), Kind: EventSettled, Settlement: &as})
 	}
 	return err
 }

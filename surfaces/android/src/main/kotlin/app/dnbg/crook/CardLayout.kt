@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
 /**
  * What an item's card shows and in what order, by id and kind, which the card
  * draws in its own look: the [header]'s lines; the [corner] row's entries,
- * `info`, the card's navigate actions by id, `snooze` and `dismiss`; each ask's
+ * `react`, `info`, the card's navigate actions by id, `snooze` and `dismiss`; each ask's
  * parts; the [bottom] row's buttons by action id; and the [footer], under every
  * button, so a press's message moves none. surfaces/card-layout/ holds it in
  * common with herdr-mod/inbox.js's cardLayout.
@@ -66,7 +66,7 @@ fun cardLayout(item: Item): CardLayout {
             HeaderPart.WHERE.takeIf { whereLine(item.agent).isNotEmpty() },
             HeaderPart.MACHINE,
         ),
-        corner = listOfNotNull("info".takeIf { item.report != null }) +
+        corner = listOfNotNull("react", "info".takeIf { item.report != null }) +
             item.actions.filter { it.kind == "navigate" }.map { it.id } +
             listOfNotNull("snooze", "dismiss".takeIf { item.actions.any { it.id == "dismiss" } }),
         asks = item.asks.mapIndexed { i, ask ->

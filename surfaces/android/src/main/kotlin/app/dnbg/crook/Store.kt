@@ -12,7 +12,7 @@ import kotlinx.serialization.json.JsonObject
  * What outlives the app: the machines, each with its last cards, what the
  * operator did not get through, their snoozes, their presence and the peers'
  * presence their cards carried, the request of each agent's card the operator
- * knows waits on them, what their presses said and has yet to be seen, and the
+ * knows waits on them, what their presses said and has yet to be seen, their reactions, and the
  * hosts of the removed machines that have yet to drop this phone.
  */
 data class Saved(val machines: List<SavedMachine> = emptyList(), val removed: Set<String> = emptySet())
@@ -29,6 +29,7 @@ data class SavedMachine(
     val relayed: List<Relayed> = emptyList(),
     val aware: Map<String, String> = emptyMap(),
     val said: List<Said> = emptyList(),
+    val reacted: Map<String, Set<String>> = emptyMap(),
 )
 
 class Store(private val file: File) {
@@ -53,6 +54,7 @@ class Store(private val file: File) {
         val relayed: List<Relayed> = emptyList(),
         val aware: Map<String, String> = emptyMap(),
         val said: List<Said> = emptyList(),
+        val reacted: Map<String, Set<String>> = emptyMap(),
     )
 
     /** What was saved, without the cards an earlier version of the app wrote that this one can't read. */
@@ -60,13 +62,13 @@ class Store(private val file: File) {
         if (!file.exists()) return Saved()
         val stored = wire.decodeFromString(Stored.serializer(), file.readText())
         return Saved(
-            stored.machines.map { (host, cards, readAt, unsent, snoozes, presence, heardCardAt, identity, relayed, aware, said) ->
+            stored.machines.map { (host, cards, readAt, unsent, snoozes, presence, heardCardAt, identity, relayed, aware, said, reacted) ->
                 val list = try {
                     cards?.let(::parseItemList)
                 } catch (_: SerializationException) {
                     null
                 }
-                SavedMachine(host, list, readAt.takeIf { list != null }, unsent, snoozes.mapNotNull(::snoozeOf), presence, heardCardAt, identity, relayed, aware, said)
+                SavedMachine(host, list, readAt.takeIf { list != null }, unsent, snoozes.mapNotNull(::snoozeOf), presence, heardCardAt, identity, relayed, aware, said, reacted)
             },
             stored.removed,
         )
@@ -76,8 +78,8 @@ class Store(private val file: File) {
     @Synchronized
     fun save(saved: Saved) {
         val stored = Stored(
-            saved.machines.map { (host, list, readAt, unsent, snoozes, presence, heardCardAt, identity, relayed, aware, said) ->
-                StoredMachine(host, list?.let { wire.encodeToString(ItemList.serializer(), it) }, readAt, unsent, snoozes.map { wire.encodeToJsonElement(Snooze.serializer(), it) }, presence, heardCardAt, identity, relayed, aware, said)
+            saved.machines.map { (host, list, readAt, unsent, snoozes, presence, heardCardAt, identity, relayed, aware, said, reacted) ->
+                StoredMachine(host, list?.let { wire.encodeToString(ItemList.serializer(), it) }, readAt, unsent, snoozes.map { wire.encodeToJsonElement(Snooze.serializer(), it) }, presence, heardCardAt, identity, relayed, aware, said, reacted)
             },
             saved.removed,
         )

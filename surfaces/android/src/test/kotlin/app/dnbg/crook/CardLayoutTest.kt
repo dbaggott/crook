@@ -34,6 +34,6 @@ class CardLayoutTest {
     fun `a card-level link is in the corner row, in the card's order among its navigate actions`() {
         val item = Examples.list("item-list.json").items.first()
         val link = Action("docs", "Docs", "navigate", target = Target(url = "https://example.com/docs"))
-        assertEquals(listOf("info", "docs", "jump", "snooze"), cardLayout(item.copy(actions = listOf(link) + item.actions)).corner)
+        assertEquals(listOf("react", "info", "docs", "jump", "snooze"), cardLayout(item.copy(actions = listOf(link) + item.actions)).corner)
     }
 }

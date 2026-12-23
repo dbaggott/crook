@@ -3,7 +3,7 @@
     "item": "48810-1766246000000000:w9:turn",
     "layout": {
       "header": ["title", "where", "machine"],
-      "corner": ["jump", "snooze", "dismiss"],
+      "corner": ["react", "jump", "snooze", "dismiss"],
       "asks": [
         {
           "key": "463d3892",

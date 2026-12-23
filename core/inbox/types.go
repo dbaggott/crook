@@ -27,6 +27,8 @@ type ItemList struct {
 	// "dev" for an unreleased build.
 	CrookVersion string `json:"crookVersion"`
 	Items        []Item `json:"items"`
+	// Reactions are those the core takes for a card.
+	Reactions []Reaction `json:"reactions,omitempty"`
 	// Pressed are the ids of the cards with a press this list does not
 	// reflect yet. Only the server sets it.
 	Pressed []string `json:"pressed,omitempty"`

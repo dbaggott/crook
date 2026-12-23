@@ -5,6 +5,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -53,7 +54,8 @@ const usage = `usage: crook <command>
                 and removes them. See also: crook peer --help
   decisions     looks back at what your agents asked of you on this machine
                 and what came of it: crook decisions [<words>...] [--last <n>]
-                [--json], or crook decisions <id> for all of one
+                [--reacted] [--json], or crook decisions <id> for all of one.
+                --reacted has those whose card you reacted to, and counts them
   self-upgrade  upgrades crook and runs crook setup
   version       prints crook's version
 
@@ -82,6 +84,9 @@ Low-level commands, used by crook itself and by scripts:
       presses a card's button, both named as in ls --json
   tell <item-id> <text>
       tells a card's agent what act --tell-later left untold
+  react <request>
+      keeps a reaction to a card for crook decisions, and tells no agent: the
+      JSON of protocol/react-request.schema.json
   serve
       serves the cards to your phone; setup runs it as a service
   report <pid> [--session <id>]
@@ -165,6 +170,8 @@ func run(ctx context.Context, in *inbox.Inbox, args []string, stdin io.Reader, s
 			return 2
 		}
 		return writeResult(stdout, stderr, in.Tell(ctx, args[1], args[2]))
+	case "react":
+		return react(in, args[1:], stdout, stderr)
 	case "ask":
 		return ask(ctx, in, args[1:], stdout, stderr)
 	case "wait":
@@ -252,7 +259,7 @@ func ls(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.W
 	}
 	if *asJSON {
 		items := inbox.WithReadings(l.Items, in.Read(ctx, inbox.Subjects(l.Items)))
-		return writeJSON(stdout, stderr, inbox.ItemList{ProtocolVersion: inbox.ProtocolVersion, CrookVersion: version, Items: items, Unreadable: l.Unreadable})
+		return writeJSON(stdout, stderr, inbox.ItemList{ProtocolVersion: inbox.ProtocolVersion, CrookVersion: version, Items: items, Unreadable: l.Unreadable, Reactions: inbox.Reactions})
 	}
 	for _, it := range l.Items {
 		for _, a := range it.Asks {
@@ -374,6 +381,27 @@ func act(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.
 		return 2
 	}
 	return writeResult(stdout, stderr, in.Act(ctx, inbox.Press{ItemID: pos[0], ActionID: pos[1], Ask: *ask, Text: *text, Answers: answers, TellLater: *tellLater}))
+}
+
+// react keeps the operator's reaction to a card.
+func react(in *inbox.Inbox, args []string, stdout, stderr io.Writer) int {
+	if len(args) != 1 {
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	var r inbox.ReactRequest
+	var e store.Event
+	err := json.Unmarshal([]byte(args[0]), &r)
+	if err == nil {
+		e, err = r.Event(time.Now())
+	}
+	if err == nil {
+		err = in.Store.Append(e)
+	}
+	if err != nil {
+		return writeResult(stdout, stderr, inbox.Failed(err))
+	}
+	return writeResult(stdout, stderr, inbox.ActResult{ProtocolVersion: inbox.ProtocolVersion, Result: inbox.ResultOK})
 }
 
 // writeResult prints res and returns the exit code it calls for.

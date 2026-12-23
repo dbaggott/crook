@@ -1,6 +1,11 @@
 {
   "protocolVersion": 7,
   "crookVersion": "3.0.0",
+  "reactions": [
+    { "id": "unneeded", "label": "Didn't need me" },
+    { "id": "context", "label": "Needed more context" },
+    { "id": "format", "label": "Card format could be improved" }
+  ],
   "items": [
     {
       "id": "51234-1766246000000000:22:blocked-b8140e27",

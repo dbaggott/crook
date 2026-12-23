@@ -25,6 +25,7 @@ import (
 	"github.com/dbaggott/crook/core/peer"
 	"github.com/dbaggott/crook/core/presence"
 	"github.com/dbaggott/crook/core/push"
+	"github.com/dbaggott/crook/core/store"
 )
 
 // Port is the localhost port the server listens on. `crook setup --phone`
@@ -511,6 +512,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.cards(w)
 	case "POST /v3/act":
 		s.act(w, r)
+	case "POST /v3/react":
+		s.react(w, r)
 	case "POST /v3/register":
 		s.register(w, r)
 	case "POST /v3/unregister":
@@ -542,7 +545,7 @@ func (s *Server) allowed(r *http.Request) error {
 
 func (s *Server) cards(w http.ResponseWriter) {
 	s.mu.Lock()
-	list := inbox.ItemList{ProtocolVersion: inbox.ProtocolVersion, CrookVersion: s.version, Items: inbox.WithReadings(s.items, s.readings), Pressed: s.pressed(), ObservedAtMs: s.time, Unreadable: s.listing.Unreadable}
+	list := inbox.ItemList{ProtocolVersion: inbox.ProtocolVersion, CrookVersion: s.version, Items: inbox.WithReadings(s.items, s.readings), Pressed: s.pressed(), ObservedAtMs: s.time, Unreadable: s.listing.Unreadable, Reactions: inbox.Reactions}
 	err := s.listErr
 	s.mu.Unlock()
 	if err != nil {
@@ -624,6 +627,28 @@ func (s *Server) settle(p *press) {
 	p.settled = true
 	s.mu.Unlock()
 	s.changed()
+}
+
+// react keeps a reaction to a card, which changes no card, so no list waits on
+// it.
+func (s *Server) react(w http.ResponseWriter, r *http.Request) {
+	var req inbox.ReactRequest
+	var e store.Event
+	err := readBody(w, r, &req)
+	if err == nil {
+		e, err = req.Event(s.now())
+	}
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	err = s.inbox.Store.Append(e)
+	s.log.Info("reaction", "card", req.Item, "reaction", req.Reaction, "on", req.On, "error", err)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	answer(w, http.StatusOK, ok())
 }
 
 func (s *Server) register(w http.ResponseWriter, r *http.Request) {

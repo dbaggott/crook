@@ -129,11 +129,14 @@ func operatorSpoke(last, now store.Record) bool {
 	return err == nil && state == reportStarted && now.Turn == store.Running && is.Turn > was.Turn && is.Open == nil
 }
 
+// permissionPrefix starts the id of every permission's prompt.
+const permissionPrefix = "permission-"
+
 // LogPermission logs that the agent's harness is about to ask the operator for
 // permission: for what, in text. It returns an id for that prompt.
 func (in *Inbox) LogPermission(r Reporter, text string) (id string) {
 	at, by := time.Now().UnixMilli(), r.asker()
-	id = "permission-" + CountedTurn(uint64(at)) + "-" + digest(text)
+	id = permissionPrefix + CountedTurn(uint64(at)) + "-" + digest(text)
 	in.Store.Log(store.Event{
 		TimeMs: at, Decision: promptID(r.Name(), id),
 		Kind: store.EventAsked, From: store.FromPermission, Asker: &by,
@@ -176,6 +179,7 @@ func (in *Inbox) logPress(a agent, item Item, at time.Time, button string, answe
 	case kind == KindBlocked:
 		// Nothing told crook of this prompt, so the press says what it was.
 		by := a.asker()
+		e.Card = item.ID
 		e.Decision, e.From, e.Asker = promptID(a.name.String(), key+"-"+CountedTurn(uint64(at.UnixMilli()))), store.FromScreen, &by
 		for _, k := range item.Asks {
 			options := labels(k.Options)

@@ -57,6 +57,22 @@ class ProtocolTest {
     }
 
     @Test
+    fun `a reaction is sent in the form of its example`() {
+        val example = wire.decodeFromString(ReactRequest.serializer(), Examples.text("react-request.json"))
+        val ask = example.card.asks.single()
+        val item = Examples.list("item-list.json").items.first().let { item ->
+            item.copy(
+                id = example.item,
+                request = example.request,
+                agent = item.agent.copy(title = example.card.title, folder = example.card.folder, harness = example.card.harness, integration = example.card.integration),
+                asks = listOf(Ask(ask.key, ask.kind, ask.text, ask.options.map { Option(it) }, subject = Subject(ask.subject!!), actions = emptyList())),
+            )
+        }
+        val sent = wire.encodeToJsonElement(ReactRequest.serializer(), reactRequest(item, example.reaction, example.on))
+        assertEquals(wire.parseToJsonElement(Examples.text("react-request.json")), sent)
+    }
+
+    @Test
     fun `another version of the protocol is refused, saying which side to update`() {
         val older = assertThrows(SerializationException::class.java) { parseItemList("""{"protocolVersion": 4, "items": []}""") }
         assertTrue(older.message!!.contains("Update crook"))

@@ -32,6 +32,9 @@ type Decision struct {
 	Message string `json:"message,omitempty"`
 	// Events are what came after, in the order it happened.
 	Events []store.Event `json:"events,omitempty"`
+	// Reactions are the ids of the operator's reactions to its card, in the
+	// order they are offered.
+	Reactions []string `json:"reactions,omitempty"`
 	// Merges are what GitHub says of the pull requests it asks to merge, but
 	// those that a press on its card merged.
 	Merges []Merge `json:"merges,omitempty"`
@@ -59,24 +62,97 @@ func From(events []store.Event) []Decision {
 	slices.SortStableFunc(events, func(a, b store.Event) int { return cmp.Compare(a.TimeMs, b.TimeMs) })
 	at := map[string]int{}
 	var out []Decision
+	var reactions []store.Event
 	for _, e := range events {
+		if e.Kind == store.EventReacted {
+			reactions = append(reactions, e)
+			continue
+		}
 		i, known := at[e.Decision]
 		if !known {
 			if e.Asker == nil {
 				continue
 			}
-			sum := sha256.Sum256([]byte(e.Decision))
 			i, at[e.Decision] = len(out), len(out)
-			out = append(out, Decision{
-				ID: hex.EncodeToString(sum[:])[:idLength], AskedAtMs: e.TimeMs, From: e.From, Asker: *e.Asker,
-				Asks: e.Asks, Message: e.Message,
-			})
+			out = append(out, begin(e.Decision, e))
 		}
 		if e.Kind != store.EventAsked {
 			out[i].Events = append(out[i].Events, e)
 		}
 	}
+	out = react(out, at, events, reactions)
+	slices.SortStableFunc(out, func(a, b Decision) int { return cmp.Compare(a.AskedAtMs, b.AskedAtMs) })
 	slices.Reverse(out)
+	return out
+}
+
+// begin is the decision that the log calls name, as e, its first event, has it.
+func begin(name string, e store.Event) Decision {
+	sum := sha256.Sum256([]byte(name))
+	return Decision{
+		ID: hex.EncodeToString(sum[:])[:idLength], AskedAtMs: e.TimeMs, From: e.From, Asker: *e.Asker,
+		Asks: e.Asks, Message: e.Message,
+	}
+}
+
+// react puts reactions, in the order they were made, with the decisions they
+// are about: out, by the names in at, which events tell of. One about a card
+// that the log knows no decision of is a decision of its own.
+func react(out []Decision, at map[string]int, events, reactions []store.Event) []Decision {
+	// A press names its prompt by when it was pressed, so what ties a reaction
+	// to it is the card: the last press before the reaction, or else the first
+	// after it.
+	pressed := func(r store.Event) (int, bool) {
+		found := ""
+		for _, e := range events {
+			if e.From == store.FromScreen && e.Card == r.Card && (found == "" || e.TimeMs <= r.TimeMs) {
+				found = e.Decision
+			}
+		}
+		i, ok := at[found]
+		return i, ok
+	}
+	on := map[int]map[string]bool{}
+	for _, r := range reactions {
+		i, known := at[r.Decision]
+		if !known {
+			i, known = pressed(r)
+		}
+		if !known {
+			// The same prompt can be shown again in a later turn.
+			name := r.Decision
+			if r.Asks[0].Kind == inbox.KindBlocked {
+				name = r.Card
+			}
+			if i, known = at[name]; !known {
+				i, at[name] = len(out), len(out)
+				out = append(out, begin(name, r))
+			}
+		}
+		if on[i] == nil {
+			on[i] = map[string]bool{}
+		}
+		on[i][r.Reaction] = r.On
+	}
+	for i, set := range on {
+		for _, r := range inbox.Reactions {
+			if set[r.ID] {
+				out[i].Reactions = append(out[i].Reactions, r.ID)
+			}
+		}
+	}
+	// A card known only from a reaction since taken back tells nothing.
+	return slices.DeleteFunc(out, func(d Decision) bool { return d.From == store.FromReaction && len(d.Reactions) == 0 })
+}
+
+// reacted are the labels of d's reactions.
+func (d Decision) reacted() []string {
+	var out []string
+	for _, r := range inbox.Reactions {
+		if slices.Contains(d.Reactions, r.ID) {
+			out = append(out, r.Label)
+		}
+	}
 	return out
 }
 
@@ -122,6 +198,8 @@ func (d Decision) Came() []Came {
 	if len(out) == 0 {
 		none := "no answer seen"
 		switch {
+		case d.From == store.FromReaction:
+			none = "not known: crook has this card only from your reaction to it"
 		case d.From == store.FromPermission:
 			none = "answer not known: the harness doesn't say, and one given on a card is listed apart"
 		case left:
@@ -193,7 +271,7 @@ func (d Decision) about() string {
 
 // Matches reports whether d has every one of words, in any case.
 func (d Decision) Matches(words []string) bool {
-	parts := []string{d.ID, d.about(), d.Asker.Folder, d.Message}
+	parts := append([]string{d.ID, d.about(), d.Asker.Folder, d.Message}, d.reacted()...)
 	for _, c := range d.Came() {
 		parts = append(parts, c.What)
 	}

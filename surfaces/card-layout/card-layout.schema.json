@@ -24,7 +24,7 @@
           "items": { "enum": ["title", "where", "machine"] }
         },
         "corner": {
-          "description": "The corner row's entries, left to right: `info` when the item has debug, each card-level navigate action by id, `snooze`, and `dismiss` when the card has one. A surface draws Jump and the fixed entries as icons, and a navigate action to a URL as a text button.",
+          "description": "The corner row's entries, left to right: `react`, which a surface leaves out for a machine that takes no reactions, `info` when the item has debug, each card-level navigate action by id, `snooze`, and `dismiss` when the card has one. A surface draws Jump and the fixed entries as icons, and a navigate action to a URL as a text button.",
           "type": "array",
           "items": { "type": "string", "minLength": 1 }
         },

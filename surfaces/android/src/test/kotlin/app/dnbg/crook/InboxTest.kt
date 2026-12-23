@@ -103,6 +103,32 @@ class InboxTest {
     }
 
     @Test
+    fun `a reaction reaches its machine also when the card was pressed at once after it, and goes with the card`() = following("enoki") { inbox ->
+        val card = inbox.read().card("turn").item
+        val (_, context) = server("enoki").list!!.reactions
+        inbox.react("enoki", card, context)
+        assertEquals(setOf("context"), inbox.machines.value.single().reacted[card.reactKey])
+        inbox.press("enoki", card, null, card.actions.first { it.id == "reply" }, Input(answers = answers))
+        server("enoki").list = server("enoki").list!!.let { it.copy(items = it.items - card) }
+        inbox.until { it.single().reacted.isEmpty() }
+        withTimeout(5.seconds) { while (server("enoki").presses.size < 2) delay(10) }
+        val sent = server("enoki").presses.first { "reaction" in it }
+        assertEquals(reactRequest(card, "context", on = true), wire.decodeFromString(ReactRequest.serializer(), sent))
+        assertTrue(inbox.machines.value.single().said.none { it.unkept })
+    }
+
+    @Test
+    fun `a reaction the machine does not take is off again`() = following("enoki") { inbox ->
+        val card = inbox.read().card("turn").item
+        server("enoki").press = MockResponse.Builder().code(500).body("""{"protocolVersion":7,"result":"error","message":"the disk is full"}""").build()
+        inbox.react("enoki", card, Reaction("context", "Needed more context"))
+        val machine = inbox.until { it.single().said.isNotEmpty() }.single()
+        assertTrue(machine.reacted.isEmpty())
+        assertTrue("the disk is full" in machine.said.single().text)
+        assertEquals(listOf(card.id), queue(listOf(machine), clock).filter { it.enabled }.map { it.item.id }.filter { it == card.id })
+    }
+
+    @Test
     fun `the open app reads nothing while nothing happens`() = following("enoki") { inbox ->
         inbox.read()
         delay(3_000)

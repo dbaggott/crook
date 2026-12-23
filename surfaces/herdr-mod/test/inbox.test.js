@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   aboveKey, actArgs, actionWeight, actOutcome, agentMachines, agentTitle, answerText, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, chooseOption, debugInfo, categoryColor, categoryOf, needsHold, outside, dismissSaid, dismissUnsent, filledIn, inHerdr, inView, leftUnsent, listPlaces, messageText, needsAll, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, moveFormer, navigation, nextAsk,
-  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, placeSlots, pressEnded, pressStarted, pruneMarks, SAID_MS, saidAt, sayDone, ScrollArea, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, tellArgs, textMarkdown, toCards, toldOutcome, TURN_DELAY_MS, unaware, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
+  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, placeSlots, pressEnded, pressStarted, pruneMarks, pruneReacted, reactArgs, reactKey, setReaction, SAID_MS, saidAt, sayDone, ScrollArea, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, tellArgs, textMarkdown, toCards, toldOutcome, TURN_DELAY_MS, unaware, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
 } from "../inbox.js";
 
 const examples = fileURLToPath(new URL("../../../protocol/examples/", import.meta.url));
@@ -52,7 +52,7 @@ for (const file of itemLists) {
 test("a card-level link is in the corner row, in the card's order among its navigate actions", () => {
   const [item] = parseItemList(read("item-list.json")).items;
   const link = { id: "docs", label: "Docs", kind: "navigate", target: { url: "https://example.com/docs" } };
-  assert.deepEqual(cardLayout({ ...item, actions: [link, ...item.actions] }).corner, ["info", "docs", "jump", "snooze"]);
+  assert.deepEqual(cardLayout({ ...item, actions: [link, ...item.actions] }).corner, ["react", "info", "docs", "jump", "snooze"]);
 });
 
 test("a press's message is led by its ask's number only on a card that numbers its asks", () => {
@@ -1199,4 +1199,23 @@ test("a card's request is qualified by its machine, as its key is", () => {
   const [c] = toCards([{ machine: "vps", items: [{ id: "t1:7:w2:turn", agent: { name: "t1", address: "t1" }, asks: [], actions: [], request: "t1:7:w1" }] }]);
   assert.equal(c.request, "vps/t1:7:w1");
   assert.equal(cardOf("3:error-a").request, null);
+});
+
+test("reactions are set and taken back beside each other, and go with their card", () => {
+  let reacted = setReaction(setReaction({}, "a", "context", true), "a", "format", true);
+  assert.deepEqual(reacted, { a: ["context", "format"] });
+  reacted = setReaction(reacted, "a", "context", false);
+  assert.deepEqual(reacted, { a: ["format"] });
+  assert.deepEqual(setReaction(reacted, "a", "format", false), {});
+  assert.deepEqual(pruneReacted({ a: ["format"], b: ["format"] }, [{ key: "a" }]), { a: ["format"] });
+});
+
+test("a reaction says what its card was, under the id its own core gave it", () => {
+  const card = toCards([{ machine: "vps", items: parseItemList(read("item-list.json")).items }]).find((c) => c.item.request && c.item.asks.some((a) => a.options));
+  const [command, json] = reactArgs(card, "context", true);
+  const sent = JSON.parse(json);
+  assert.equal(command, "react");
+  assert.deepEqual([sent.item, sent.request, sent.reaction, sent.on], [card.item.id, card.item.request, "context", true]);
+  assert.deepEqual(sent.card.asks.map((a) => a.key), card.item.asks.map((a) => a.key));
+  assert.ok(sent.card.asks.some((a) => a.options?.every((o) => typeof o === "string")));
 });

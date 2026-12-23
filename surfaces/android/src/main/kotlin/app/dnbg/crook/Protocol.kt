@@ -26,6 +26,8 @@ data class ItemList(
     val observedAtMs: Long = 0,
     /** The integrations its core could not read, whose agents it may have left out. */
     val unreadable: List<Unreadable> = emptyList(),
+    /** The reactions its core takes, none from one older than them. */
+    val reactions: List<Reaction> = emptyList(),
 )
 
 /** An integration that a machine's core could not read, named by [title], and why. */
@@ -238,6 +240,37 @@ data class Identity(val id: String, val publicKey: String)
 
 @Serializable
 data class UnregisterRequest(val phone: String)
+
+/** A reaction to a card that a core takes. */
+@Serializable
+data class Reaction(val id: String, val label: String)
+
+/** One reaction to a card, set or taken back. It says what the card was, since it can leave meanwhile. */
+@Serializable
+data class ReactRequest(val item: String, val request: String? = null, val reaction: String, val on: Boolean, val card: ReactedCard)
+
+@Serializable
+data class ReactedCard(val title: String, val folder: String? = null, val harness: String, val integration: String? = null, val asks: List<ReactedAsk>)
+
+@Serializable
+data class ReactedAsk(val key: String, val kind: String, val text: String, val options: List<String> = emptyList(), val subject: String? = null)
+
+fun reactRequest(item: Item, reaction: String, on: Boolean) = ReactRequest(
+    item.id,
+    item.request,
+    reaction,
+    on,
+    ReactedCard(
+        item.agent.title,
+        item.agent.folder,
+        item.agent.harness,
+        item.agent.integration,
+        item.asks.map { ask -> ReactedAsk(ask.key, ask.kind, ask.text, ask.options.map { it.label }, ask.subject?.url) },
+    ),
+)
+
+/** What a reaction to the card is of: its request, which the repeats of its asks keep, or else the card. */
+val Item.reactKey: String get() = request ?: id
 
 fun parseEvent(json: String): Event = parseVersioned(json)
 

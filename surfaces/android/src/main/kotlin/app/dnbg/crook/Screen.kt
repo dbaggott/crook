@@ -157,6 +157,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
@@ -200,6 +202,8 @@ class Handlers(
     val wake: (host: String, id: String) -> Unit = { _, _ -> },
     /** Takes away what a press said. */
     val dismissSaid: (host: String, said: Said) -> Unit = { _, _ -> },
+    /** Sets a reaction to a card, or takes it back. */
+    val react: (host: String, item: Item, reaction: Reaction) -> Unit = { _, _, _ -> },
 )
 
 /** The settings as they are, and what changes them. */
@@ -918,7 +922,7 @@ private fun QueueList(
             }
             items(said, key = ::saidKey) { of ->
                 val (host, what) = of
-                LeftLine(what.agent, host, MaterialTheme.colorScheme.primaryContainer, rememberButtonMoves(moves, saidKey(of), setOf("dismiss")), { on.dismissSaid(host, what) }) {
+                LeftLine(what.agent, host, if (what.unkept) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer, rememberButtonMoves(moves, saidKey(of), setOf("dismiss")), { on.dismissSaid(host, what) }) {
                     Text(what.text, style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -1284,6 +1288,7 @@ private class Places {
             on.wake(host, id)
         },
         dismissSaid = on.dismissSaid,
+        react = on.react,
     )
 }
 
@@ -1353,6 +1358,7 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
         item.actions.forEach { add(it.id) }
         add("snooze")
         add("info")
+        add("react")
         item.asks.forEach { ask ->
             ask.actions.forEach { add(buttonId(ask, it)) }
             if (ask.command != null) add(copyId(ask))
@@ -1391,10 +1397,12 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
                     if (HeaderPart.TITLE in layout.header) Text(agentTitle(item.agent), style = MaterialTheme.typography.titleMedium)
                     PlaceLine(host, item.agent, machine, layout.header)
                 }
-                for (entry in layout.corner) {
+                val reactions = machine.list?.reactions.orEmpty()
+                for (entry in layout.corner.filter { it != "react" || reactions.isNotEmpty() }) {
                     key(entry) {
                         val action = item.actions.find { it.id == entry }
                         when {
+                            entry == "react" -> ReactButton(reactions, machine.reacted[item.reactKey].orEmpty(), buttons.button("react")) { on.react(host, item, it) }
                             entry == "info" -> {
                                 val label = if (showInfo) "Hide what crook read" else "What crook read"
                                 CloseIconButton({ showInfo = !showInfo }, buttons.button("info")) {
@@ -1474,6 +1482,9 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.error,
                                 )
+                            }
+                            for (said in machine.said.filter { it.unkept && it.on == item.id }) {
+                                Text(said.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                             }
                             card.press?.let { press -> PressText(press, layout.asks.find { it.key == press.ask?.key }?.number) }
                         }
@@ -1711,6 +1722,28 @@ private fun HerdrIcon(description: String, enabled: Boolean) {
         Image(icon, description, Modifier.size(ICON).alpha(if (enabled) 1f else 0.38f))
     } else {
         Icon(painterResource(R.drawable.jump), description, Modifier.size(ICON))
+    }
+}
+
+/** A card's React, lit while the card has a reaction, and its [choices] as a menu under it, which stays open for more than one. */
+@Composable
+private fun ReactButton(choices: List<Reaction>, set: Set<String>, modifier: Modifier, onReact: (Reaction) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        CloseIconButton({ open = true }, modifier) {
+            Icon(painterResource(R.drawable.react), "React", Modifier.size(ICON), tint = if (set.isEmpty()) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary)
+        }
+        DropdownMenu(open, { open = false }) {
+            Text("Only crook sees it", Modifier.padding(horizontal = 12.dp, vertical = 8.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+            for (choice in choices) {
+                DropdownMenuItem(
+                    text = { Text(choice.label) },
+                    leadingIcon = { Checkbox(choice.id in set, onCheckedChange = null) },
+                    onClick = { onReact(choice) },
+                    modifier = Modifier.semantics { toggleableState = ToggleableState(choice.id in set) },
+                )
+            }
+        }
     }
 }
 

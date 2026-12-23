@@ -24,6 +24,20 @@
       "type": "integer",
       "minimum": 1
     },
+    "reactions": {
+      "description": "The reactions to a card that the core takes, by react-request.schema.json, in the order to offer them. A surface offers none for a machine whose list has none, whose core is older than them.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "label"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "label": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
     "unreadable": {
       "description": "The integrations that could not be read, each with why. The cards of the agents in one are then those that crook's own records make, without what the integration adds to a card. A surface shows it as it shows a machine it can't read.",
       "type": "array",

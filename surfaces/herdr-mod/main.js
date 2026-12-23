@@ -8,9 +8,9 @@
 // draw; a copy with no part does both, as a block of its own.
 
 import { View, div, image, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, ScrollHandle, TextView } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, Popover, ScrollHandle, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, debugInfo, dismissSaid, dismissUnsent, filledIn, hasChoices, HOLD_MS, inHerdr, leftUnsent, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, saidAt, sayDone, ScrollArea, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, debugInfo, dismissSaid, dismissUnsent, filledIn, hasChoices, HOLD_MS, inHerdr, leftUnsent, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, pruneReacted, reactArgs, reactKey, saidAt, sayDone, ScrollArea, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, setReaction, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -40,10 +40,11 @@ const NOT_STARTED_HINT = "If crook is not installed there, install it there with
 const STAMP_FILE = "mods/crook/version";
 const HERDR_APP_MISSING = "Banners can't show their agent: herdr-app is not on the login-shell PATH.";
 // The running copy's last fetch, for the drawing copies: { cards, failures,
-// notices, asked, read, crook, machines, version }, or null before its first,
+// notices, asked, read, crook, reactions, machines, version }, or null before its first,
 // where asked is the refresh request the fetch started after, read is when the
 // last good one of each machine began, by machineKey, crook the version of the
-// crook that answered it, machines is { total,
+// crook that answered it, reactions those its core takes, both by machineKey
+// too, machines is { total,
 // unavailable }: how many machines were asked and how many could not be read
 // or not whole, and
 // version is the stamp the pane prints.
@@ -66,6 +67,13 @@ const AWARE_KEY = "crook.aware";
 // keep their request from alerting until they end.
 const PRESSING_KEY = "crook.pressing";
 
+// The operator's reactions, as setReaction keeps them.
+const REACTED_KEY = "crook.reacted";
+
+// How long keeping a reaction may take.
+const REACT_TIMEOUT_MS = 20000;
+
+const reacted = () => shared(REACTED_KEY) ?? {};
 const snoozes = () => shared(SNOOZES_KEY) ?? [];
 const settled = () => shared(SETTLED_KEY) ?? [];
 const aware = () => shared(AWARE_KEY) ?? {};
@@ -123,6 +131,35 @@ function runPress(cx, card, press) {
   });
 }
 
+// The reactions on their way to each card's core, by reactKey: one waits for
+// the one before it, so that the last pressed is the last kept.
+const reacting = new Map();
+
+// Sets a reaction on a card, or takes it back, and resolves with why it was not
+// kept, or null. As with a press, closing the panel does not stop it.
+function runReaction(cx, card, id, on) {
+  const key = reactKey(card);
+  setShared(REACTED_KEY, setReaction(reacted(), key, id, on));
+  return new Promise((resolve) => {
+    const before = reacting.get(key);
+    const run = (async () => {
+      await before;
+      let failed = null;
+      try {
+        const done = actOutcome(await exec("crook", reactArgs(card, id, on), { on: card.machine, timeout: REACT_TIMEOUT_MS }));
+        if (done.result !== "ok") failed = done.message;
+      } catch (e) {
+        failed = String(e?.message ?? e);
+      }
+      if (failed !== null) setShared(REACTED_KEY, setReaction(reacted(), key, id, !on));
+      if (reacting.get(key) === run) reacting.delete(key);
+      resolve(failed);
+    })();
+    reacting.set(key, run);
+    cx.spawn(() => run, { owner: null });
+  });
+}
+
 export default class Inbox extends View {
   init(_props, cx) {
     this.part = part(props());
@@ -152,6 +189,10 @@ export default class Inbox extends View {
       this.choices = new Map();
       // The keys of the cards whose info is open.
       this.info = new Set();
+      // The key of the card whose reactions are open, or null, and, by
+      // reactKey, those not kept, each { agent, machine, reason }.
+      this.choosing = null;
+      this.unkept = new Map();
       // The ask whose command was just copied, { key }, or null.
       this.copied = null;
       // The button waiting on the operator: { card, ask?, action, input? }, a
@@ -210,6 +251,7 @@ export default class Inbox extends View {
     this.asked = 0;
     this.read = {};
     this.crook = {};
+    this.reactions = {};
     // When the last fetch began.
     this.fetchedAt = 0;
     this.badge = undefined;
@@ -260,6 +302,12 @@ export default class Inbox extends View {
     const now = moveFormer(this.cards, was.snoozes, was.aware);
     if (JSON.stringify(now.snoozes) !== JSON.stringify(was.snoozes)) setShared(SNOOZES_KEY, now.snoozes);
     if (JSON.stringify(now.aware) !== JSON.stringify(was.aware)) setShared(AWARE_KEY, now.aware);
+  }
+
+  // Drops the reactions shown on the cards that left.
+  keepReacted() {
+    const kept = pruneReacted(reacted(), this.cards);
+    if (JSON.stringify(kept) !== JSON.stringify(reacted())) setShared(REACTED_KEY, kept);
   }
 
   // Takes out the snoozes that are over, and the settled cards that the list
@@ -325,12 +373,14 @@ export default class Inbox extends View {
         const failed = answers.filter((a) => a.error || a.unread);
         this.failures = failed.map(({ machine, error, unread }) => ({ machine, error: error ?? unread }));
         this.takeFormer();
+        this.keepReacted();
         this.machines = { total: answers.length, unavailable: failed.length };
         this.asked = asked;
         for (const a of answers) {
           if (a.error) continue;
           this.read[machineKey(a.machine)] = began;
           this.crook[machineKey(a.machine)] = a.crookVersion;
+          this.reactions[machineKey(a.machine)] = a.reactions;
         }
         this.publish();
         this.endAway();
@@ -385,6 +435,7 @@ export default class Inbox extends View {
       asked: this.asked,
       read: { ...this.read },
       crook: { ...this.crook },
+      reactions: { ...this.reactions },
       machines: this.machines,
       version: this.stamp === undefined ? null : modVersion(this.stamp),
     };
@@ -597,6 +648,7 @@ export default class Inbox extends View {
   }
 
   act(cx, card, press) {
+    this.choosing = null;
     this.marks.set(card.key, { action: press.action.id, pressing: true });
     this.unsent = pressStarted(this.unsent, card, press);
     // At the touch, whatever comes of the press.
@@ -746,10 +798,53 @@ export default class Inbox extends View {
       .child(svg(`mods/crook/${copied ? "copied" : "copy"}.svg`).size(14));
   }
 
+  // Sets a reaction on a card or takes it back. The card and its buttons stay
+  // as they are.
+  react(cx, card, { id, label }) {
+    const key = reactKey(card);
+    const on = !(reacted()[key] ?? []).includes(id);
+    this.unkept.delete(key);
+    const run = runReaction(cx, card, id, on);
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const failed = await run;
+      if (failed !== null) this.unkept.set(key, { agent: agentTitle(card.item.agent), machine: card.machine, reason: `Your reaction "${label}" was not ${on ? "kept" : "taken back"}: ${failed}` });
+      cx.notify();
+    });
+  }
+
+  // A card's React, lit while the card has a reaction, and its choices, in a
+  // layer over the list, so that opening them moves nothing.
+  reactButton(card, choices) {
+    const t = theme();
+    const id = `${card.key}-react`;
+    const set = reacted()[reactKey(card)] ?? [];
+    const row = (r) => {
+      const on = set.includes(r.id);
+      return h_flex().id(`${id}-${r.id}`).gap(8).px(8).py(5).items_center().rounded(6).text_size(12).text_color(t.foreground)
+        .accessibility_label(r.label).cursor_pointer().hover((s) => s.bg(t.selected))
+        .on_click((_e, cx) => { cx.stop_propagation(); this.react(cx, card, r); })
+        .child(div().size(12).flex_none().rounded(3).border_1().border_color(on ? t.accent : t.muted).when(on, (el) => el.bg(t.accent)))
+        .child(r.label);
+    };
+    return Popover.new(id).anchor("top_right").open(this.choosing === card.key)
+      .on_open_change((open, cx) => {
+        this.heldAt = Date.now();
+        if (open && Date.now() - (this.movedAt.get(card.key) ?? 0) < SETTLE_MS) return;
+        this.choosing = open ? card.key : null;
+        cx.notify();
+      })
+      .trigger(div().id(`${id}-icon`).size(20).flex().items_center().justify_center().rounded(5)
+        .accessibility_label("React").tooltip("React: only crook sees it").text_color(set.length > 0 ? t.accent : t.muted).cursor_pointer()
+        .hover((s) => s.bg(t.selected))
+        .child(svg("mods/crook/react.svg").size(14)))
+      .content(v_flex().p(4).gap(1).rounded(8).border_1().border_color(t.input).bg(t.popover).shadow_md().children(choices.map(row)));
+  }
+
   // The card's corner row, its layout's `entries`, each icon named by a
-  // tooltip: its info, quieter than the rest, which shows what crook read of
+  // tooltip: React; its info, quieter than the rest, which shows what crook read of
   // the agent; Jump; a link, as a text button; Snooze; and Dismiss.
-  corner(card, entries) {
+  corner(card, entries, reactions) {
     const t = theme();
     const icon = (id, label, busy, onClick, glyph = id, color = t.foreground) => div().id(`${card.key}-${id}`).size(20).flex().items_center().justify_center().rounded(5)
       .accessibility_label(label).tooltip(label).text_color(busy ? t.dim : color)
@@ -758,6 +853,7 @@ export default class Inbox extends View {
       .child(svg(`mods/crook/${glyph}.svg`).size(14));
     const open = this.info.has(card.key);
     const entry = (id) => {
+      if (id === "react") return this.reactButton(card, reactions);
       if (id === "info") {
         return icon("info", open ? "Hide what crook read" : "What crook read", false, (cx) => {
           if (open) this.info.delete(card.key); else this.info.add(card.key);
@@ -773,7 +869,7 @@ export default class Inbox extends View {
       }
       return icon(a.id, a.label, this.busy(card), press, a.target ? "jump" : a.id);
     };
-    return h_flex().flex_none().items_center().children(entries.map(entry));
+    return h_flex().flex_none().items_center().children(entries.filter((id) => id !== "react" || reactions.length > 0).map(entry));
   }
 
   // What the pending button of a card's header, or of one of its asks, waits
@@ -922,8 +1018,8 @@ export default class Inbox extends View {
   // its machine's dot, which says whether the last read of it failed, beside
   // the corner row; what it asks; the bottom row, with Send for all the
   // answers given; and its footer, what crook read and what its presses said.
-  // read and crook are the published state's; least is its slot's.
-  card({ shown: card, least }, read, crook, failing) {
+  // read, crook and reactions are the published state's; least is its slot's.
+  card({ shown: card, least }, read, crook, reactions, failing) {
     const t = theme();
     const { agent, asks, actions } = card.item;
     const layout = cardLayout(card.item);
@@ -940,7 +1036,7 @@ export default class Inbox extends View {
           .when(layout.header.includes("title"), (el) => el.child(div().truncate().text_size(13).font_semibold().text_color(t.foreground).child(agentTitle(agent))))
           .child(h_flex().min_w_0().gap(4).items_center().text_size(11).text_color(t.muted)
             .children(layout.header.filter((p) => p !== "title").flatMap((p) => place[p]()))))
-        .child(this.corner(card, layout.corner)))
+        .child(this.corner(card, layout.corner, reactions[machineKey(card.machine)] ?? [])))
       .when(pending !== null, (el) => el.child(pending));
     const send = sendOf(card);
     const ready = !needsAll(card) || canSend(card, this.given(card));
@@ -1047,7 +1143,7 @@ export default class Inbox extends View {
     if (this.runs) this.check(cx);
     if (this.part === "button") return this.renderButton();
     this.keepHold();
-    const { cards: all, failures, notices, read, crook = {}, machines = { total: 0, unavailable: 0 }, version = null } = this.sync(cx);
+    const { cards: all, failures, notices, read, crook = {}, reactions = {}, machines = { total: 0, unavailable: 0 }, version = null } = this.sync(cx);
     const cards = shown(all, read);
     const held = this.holding();
     this.slots = placeCards(this.slots, cards, held ? this.cardHeights : null);
@@ -1062,6 +1158,8 @@ export default class Inbox extends View {
     const notes = [
       ...left.map((e) => ({ key: `unsent-${e.number}`, draw: () => this.unsentLine(e, `unsent-${e.number}`) })),
       ...this.said.map((e) => ({ key: saidKey(e), draw: () => this.saidLine(e, saidKey(e)) })),
+      ...[...this.unkept].map(([of, e]) => ({ key: `unkept-${of}`, draw: () => this.leftLine(e, `unkept-${of}`, t.blocked,
+        [div().text_size(11.5).text_color(t.blocked).child(e.reason)], () => { this.unkept.delete(of); }) })),
       ...failures.map((f) => line(`failure-${f.machine ?? ""}`, `${where(f.machine)}: ${f.error}`)),
       ...notices.map((text) => line(`notice-${text}`, text)),
     ];
@@ -1108,7 +1206,7 @@ export default class Inbox extends View {
           .child(div().text_size(13).font_semibold().text_color(t.foreground).child("Crook"))
           .when(count > 0, (el) => el.child(div().text_size(12).text_color(t.muted).child(String(count)))))
       .child(list.flex_1().min_h(0).px(bare ? 14 : 10).pb(LIST_PAD.beneath).gap(CARD_GAP).overflow_y_scrollbar().when(this.list.scroll !== null, (el) => el.track_scroll(this.list.scroll))
-        .children(this.slots.map((s) => (s.shown ? this.card(s, read, crook, failing) : this.measured(div().id(emptyKey(s)), emptyKey(s)).h(s.least).flex_none())))
+        .children(this.slots.map((s) => (s.shown ? this.card(s, read, crook, reactions, failing) : this.measured(div().id(emptyKey(s)), emptyKey(s)).h(s.least).flex_none())))
         .when(!cards.length, (el) => el.child(this.emptyState(machines))))
       .when(strip.length > 0, (el) => el.child(v_flex().id("crook-notices").flex_none().max_h(this.stripCap()).px(bare ? 14 : 10).pt(STRIP_PAD.above).pb(STRIP_PAD.beneath).gap(CARD_GAP)
         .overflow_y_scroll().when(this.strip.scroll !== null, (el) => el.track_scroll(this.strip.scroll))
