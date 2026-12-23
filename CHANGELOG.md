@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 7.3.0 — 2026-12-23
+
+- `crook decisions` looks back at what your agents asked of you and what came of it: questions, checks and merges at the end of a turn, question prompts, `crook ask` and Claude Code's permissions, with the work, the recommendation, the answer and how long it waited. You and your agents do nothing extra for it, and it says so where crook can't tell something. It starts empty, on each machine, once you upgrade crook there and run `crook setup`.
+
 ## 7.2.0 — 2026-12-23
 
 - An agent can ask you for a decision and keep working: `crook ask` puts it on a card of its own, with what the agent recommends and whether it waits or goes ahead meanwhile, and `crook wait` gives the agent your answer. The card stays until it is settled, also when the agent has ended, and another agent can pick up the answer. Agents are told of this at the start of a session, once crook is upgraded on the machine they run on.
