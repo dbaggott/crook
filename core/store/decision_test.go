@@ -88,8 +88,8 @@ func TestOnlyDecisionsSettledLongAgoAreDropped(t *testing.T) {
 	for _, c := range []struct {
 		after time.Duration
 		kept  bool
-	}{{settledKept, true}, {settledKept + time.Second, false}} {
-		now := askedAt.Add(c.after)
+	}{{settledKept - time.Minute, true}, {settledKept + time.Minute, false}} {
+		now := time.Now().Add(c.after)
 		if all, _, err := s.OpenDecisions(now); err != nil || len(all) != 1 || all[0].ID != open {
 			t.Errorf("open = %+v, %v", all, err)
 		}
@@ -120,17 +120,50 @@ func TestADamagedDecisionHidesNoOther(t *testing.T) {
 	}
 }
 
-func TestADecisionThatCantBeReadIsNamed(t *testing.T) {
+// unreadable has the file at path be one that can't be read as a file.
+func unreadable(t *testing.T, path string) {
+	t.Helper()
+	if err := errors.Join(os.Remove(path), os.Mkdir(path, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestADecisionOnceListedNeedsNoOtherRead(t *testing.T) {
+	s := Open(t.TempDir())
+	id := mustAsk(t, s, Decision{Question: "a", ExpiresAtMs: askedAt.Add(time.Hour).UnixMilli()})
+	listed := func(s *Store, now time.Time) (open, unread int) {
+		t.Helper()
+		o, u, err := s.OpenDecisions(now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(o), len(u)
+	}
+	if open, unread := listed(s, askedAt); open != 1 || unread != 0 {
+		t.Fatalf("%d open, %d unread", open, unread)
+	}
+	unreadable(t, s.decisionFile(id))
+	if open, unread := listed(s, askedAt); open != 1 || unread != 0 {
+		t.Errorf("one listed before: %d open, %d unread", open, unread)
+	}
+	if open, unread := listed(Open(s.dir), askedAt); open != 0 || unread != 1 {
+		t.Errorf("one never listed: %d open, %d unread", open, unread)
+	}
+	if open, unread := listed(s, askedAt.Add(time.Hour)); open != 0 || unread != 0 {
+		t.Errorf("its time up: %d open, %d unread", open, unread)
+	}
+}
+
+// That it was settled is known from the settlement's name alone.
+func TestASettledDecisionIsNotOpenWhateverCanBeRead(t *testing.T) {
 	s := Open(t.TempDir())
 	id := mustAsk(t, s, Decision{Question: "a"})
-	if err := os.Remove(s.decisionFile(id)); err != nil {
+	if err := s.Settle(id, Settlement{State: Answered}, askedAt); err != nil {
 		t.Fatal(err)
 	}
-	// A folder can't be read as a file.
-	if err := os.Mkdir(s.decisionFile(id), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if open, unread, err := s.OpenDecisions(askedAt); err != nil || len(open) != 0 || unread[id] == nil {
+	unreadable(t, s.decisionFile(id))
+	unreadable(t, s.settledFile(id))
+	if open, unread, err := s.OpenDecisions(askedAt); err != nil || len(open) != 0 || len(unread) != 0 {
 		t.Errorf("open = %v, unread = %v, %v", open, unread, err)
 	}
 }

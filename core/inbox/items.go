@@ -69,8 +69,8 @@ func New(s *store.Store, integrations []integration.Integration) *Inbox {
 type Listing struct {
 	// Items are the cards, leaving out dismissed ones, with no facts.
 	Items []Item
-	// Unread are the places, the records and the decisions, by their cards'
-	// name, that could not be read, which are left out.
+	// Unread are the places, the records and the decisions that could not be
+	// read, whose cards are left out.
 	Unread []integration.Unread
 	// Unreadable are the integrations that could not be read at all. Items has
 	// the cards that the records of their agents alone make.
@@ -103,8 +103,9 @@ func (in *Inbox) Items(ctx context.Context) (Listing, error) {
 	if err != nil {
 		return l, err
 	}
-	for id, err := range unread {
-		l.Unread = append(l.Unread, integration.Unread{Address: decisionName(id).String(), Err: err})
+	for _, err := range unread {
+		// No agent is in an integration of that name, so none is taken for it.
+		l.Unread = append(l.Unread, integration.Unread{Integration: "decisions", Address: "crook's store", Err: err})
 	}
 	live := map[string]agent{}
 	add := func(a agent) {

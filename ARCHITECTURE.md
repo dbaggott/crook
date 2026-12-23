@@ -449,7 +449,9 @@ has ended, and any agent that has its id can read how it was settled.
   That is a record and no proof, since any process of the user can press.
 - **The first to settle it wins.** What was asked is a file written once, and
   how it was settled another, which can be made only once (`core/store/`), so it
-  takes no lock. Whichever command or server first reads a decision whose time
+  takes no lock. The files' names alone say which are open, and what was asked
+  is read once by a server, so a file that can't be read for a moment takes no
+  card away. Whichever command or server first reads a decision whose time
   is up settles it, and the server looks every few seconds. A settled one goes
   after 30 days, and an open one never does.
 - **Its card** has one `question` ask, with the recommendation and what the

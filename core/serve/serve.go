@@ -424,15 +424,17 @@ func (s *Server) logRefused(items []inbox.Item) {
 	s.refused = refused
 }
 
-// keepUnread returns l's items with the last card kept of each decision that
-// could not be read, and of each agent that could not: one whose place is
-// unread, and a blocked one whose screen could not be read and whose last card
-// was a blocked one. A blocked agent with no such card keeps its unread card, so
-// that it is not missed.
+// keepUnread returns l's items with the last card kept of each agent that could
+// not be read: one whose place is unread, and a blocked one whose screen could
+// not be read and whose last card was a blocked one. A blocked agent with no
+// such card keeps its unread card, so that it is not missed.
 func keepUnread(last []inbox.Item, l inbox.Listing) []inbox.Item {
 	lastOf := map[string]inbox.Item{}
 	for _, it := range last {
-		lastOf[it.Agent.Name] = it
+		// A decision is no agent, and leaves the list only once it is settled.
+		if !inbox.IsDecision(it) {
+			lastOf[it.Agent.Name] = it
+		}
 	}
 	out := []inbox.Item{}
 	for _, it := range l.Items {
@@ -445,12 +447,7 @@ func keepUnread(last []inbox.Item, l inbox.Listing) []inbox.Item {
 	for _, u := range l.Unread {
 		for name, was := range lastOf {
 			// A card made while its integration could not be read names no place.
-			kept := was.Agent.Integration == u.Integration && (was.Agent.Address == u.Address || was.Agent.Address == "")
-			if inbox.IsDecision(was) {
-				// Its agent's place says nothing of it.
-				kept = name == u.Address
-			}
-			if kept {
+			if was.Agent.Integration == u.Integration && (was.Agent.Address == u.Address || was.Agent.Address == "") {
 				out = append(out, was)
 				delete(lastOf, name)
 			}

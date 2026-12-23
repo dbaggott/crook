@@ -138,6 +138,19 @@ func (s *Store) Ask(d Decision, now time.Time) (string, error) {
 	}
 }
 
+// expired is whether the time of d, if it has one, is up.
+func (d Decision) expired(now time.Time) bool {
+	return d.ExpiresAtMs != 0 && now.UnixMilli() >= d.ExpiresAtMs
+}
+
+// decisionIn returns the id of the decision whose file with the given ending is
+// called name, or false for any other file.
+func decisionIn(name, ending string) (string, bool) {
+	id, ok := strings.CutPrefix(name, decisionPrefix)
+	id, ends := strings.CutSuffix(id, ending)
+	return id, ok && ends && decisionID.MatchString(id)
+}
+
 // Settle settles the decision with id, unless it is settled, which fails with
 // ErrSettled.
 func (s *Store) Settle(id string, as Settlement, now time.Time) error {
@@ -175,7 +188,7 @@ func (s *Store) Decision(id string, now time.Time) (Decision, error) {
 	}
 	err := readJSON(s.settledFile(id), &d.Settlement)
 	if errors.Is(err, fs.ErrNotExist) {
-		if d.ExpiresAtMs == 0 || now.UnixMilli() < d.ExpiresAtMs {
+		if !d.expired(now) {
 			return d, nil
 		}
 		if err = s.settle(id, Settlement{State: Expired, SettledBy: ByTime}, now); err == nil || errors.Is(err, ErrSettled) {
@@ -188,40 +201,57 @@ func (s *Store) Decision(id string, now time.Time) (Decision, error) {
 	return d, nil
 }
 
-// OpenDecisions returns the decisions that are open, oldest first, and by id,
-// why any other can't be read, but for one whose file holds none: that stays
-// so, and only who waits on it is told. It settles those whose time is up, and
-// drops those settled long ago.
-func (s *Store) OpenDecisions(now time.Time) (open []Decision, unread map[string]error, err error) {
+// OpenDecisions returns the decisions that are open, oldest first, and why any
+// other can't be read, but for one whose file holds none: that stays so, and
+// only who waits on it is told. The names of the files alone say which are open.
+// It settles those whose time is up, and drops those settled long ago.
+func (s *Store) OpenDecisions(now time.Time) (open []Decision, unread []error, err error) {
+	s.asking.Lock()
+	defer s.asking.Unlock()
 	entries, err := os.ReadDir(s.dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, nil
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, nil, err
 	}
-	unread = map[string]error{}
+	settled := map[string]fs.DirEntry{}
 	for _, e := range entries {
-		id, ok := strings.CutPrefix(e.Name(), decisionPrefix)
-		id, isFile := strings.CutSuffix(id, suffix)
-		if !ok || !isFile || !decisionID.MatchString(id) {
-			continue
-		}
-		d, err := s.Decision(id, now)
-		switch {
-		case errors.Is(err, errNotJSON), errors.Is(err, ErrNoDecision):
-		case err != nil:
-			unread[id] = err
-		case d.State == Unsettled:
-			open = append(open, d)
-		case now.Sub(time.UnixMilli(d.SettledAtMs)) > settledKept:
-			// The settlement last: without it the decision would be open again.
-			// What can't be removed is no open decision either way.
-			if os.Remove(s.decisionFile(id)) == nil {
-				_ = os.Remove(s.settledFile(id))
-			}
+		if id, ok := decisionIn(e.Name(), settledSuffix); ok {
+			settled[id] = e
 		}
 	}
+	asked := map[string]Decision{}
+	for _, e := range entries {
+		id, ok := decisionIn(e.Name(), suffix)
+		if !ok {
+			continue
+		}
+		if as := settled[id]; as != nil {
+			// The settlement last: without it the decision would be open again.
+			// What can't be removed is no open decision either way.
+			if info, err := as.Info(); err == nil && now.Sub(info.ModTime()) > settledKept && os.Remove(s.decisionFile(id)) == nil {
+				_ = os.Remove(s.settledFile(id))
+			}
+			continue
+		}
+		d, known := s.asked[id]
+		if !known {
+			err := readJSON(s.decisionFile(id), &d)
+			if errors.Is(err, errNotJSON) || errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				unread = append(unread, fmt.Errorf("decision %s: %w", id, err))
+				continue
+			}
+		}
+		asked[id] = d
+		if d.expired(now) {
+			// One that can't be settled is tried again, and is open no longer.
+			_ = s.settle(id, Settlement{State: Expired, SettledBy: ByTime}, now)
+			continue
+		}
+		open = append(open, d)
+	}
+	s.asked = asked
 	slices.SortFunc(open, func(a, b Decision) int {
 		if len(a.ID) != len(b.ID) {
 			return len(a.ID) - len(b.ID)
