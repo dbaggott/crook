@@ -33,6 +33,10 @@ var (
 	InviteFile = filepath.Join("crook", "invite.json")
 )
 
+// AgentsDir is the path of the folder of the agents' records, under the user's
+// state directory.
+var AgentsDir = filepath.Join("crook", "agents")
+
 // Config is the config file. A key nobody has recorded is empty.
 type Config struct {
 	// Server is who may use this machine's inbox server, and where.
@@ -47,13 +51,14 @@ type Config struct {
 	// phone, or nil when they have not said.
 	Phone *bool `json:"phone,omitempty"`
 	// ClosingLine is which sessions crook's hooks tell to end turns on a
-	// closing line: InHerdr, or, when empty, every one.
+	// closing line: InIntegrations, or, when empty, every one.
 	ClosingLine string `json:"closingLine,omitempty"`
 }
 
-// InHerdr is the ClosingLine of an operator whose scripts run agents outside
-// Herdr, where crook reads no closing line.
-const InHerdr = "herdr"
+// InIntegrations is the ClosingLine of an operator whose scripts run agents
+// outside any integration, where crook reads no closing line. Its value is from
+// when Herdr was the only one.
+const InIntegrations = "herdr"
 
 // Server is what the inbox server checks each request against.
 type Server struct {
@@ -93,6 +98,12 @@ func PeersPath(getenv func(string) string, home string) string {
 // InvitePath returns this machine's open invite's path, beside its peers.
 func InvitePath(getenv func(string) string, home string) string {
 	return filepath.Join(base(getenv, "XDG_STATE_HOME", home, ".local", "state"), InviteFile)
+}
+
+// AgentsPath returns the path of the folder of the agents' records, beside the
+// phones.
+func AgentsPath(getenv func(string) string, home string) string {
+	return filepath.Join(base(getenv, "XDG_STATE_HOME", home, ".local", "state"), AgentsDir)
 }
 
 // base returns the folder the variable names, or the one under home when it

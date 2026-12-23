@@ -5,12 +5,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dbaggott/crook/core/herdr"
+	"github.com/dbaggott/crook/core/integration"
 )
 
 // A stale press writes nothing, except that one on a turn's card leaves the
-// card's id in RefusedKey: the operator's word on its
-// request, which the writer reads.
+// card's id in the agent's record: the operator's word on its request, which
+// the writer reads.
 func TestActStale(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -19,7 +19,7 @@ func TestActStale(t *testing.T) {
 	}{
 		{"turn moved on", Press{ItemID: id("t1", "w6", askCardKey), ActionID: ActDismiss}, true},
 		{"no such card", Press{ItemID: id("t1", "w7", "zz"), ActionID: ActDismiss}, false},
-		{"another agent in the terminal", Press{ItemID: ItemID("t1", agentPid+1, "w7", askCardKey), ActionID: ActDismiss}, true},
+		{"another agent in the terminal", Press{ItemID: ItemID("101-5000", "w7", askCardKey), ActionID: ActDismiss}, false},
 		{"no such action", Press{ItemID: id("t1", "w7", askCardKey), ActionID: "nope"}, true},
 		{"an ask's action pressed on the card", Press{ItemID: id("t1", "w7", askCardKey), ActionID: ActMerge}, true},
 		{"the card's action pressed on an ask", Press{ItemID: id("t1", "w7", askCardKey), Ask: "m", ActionID: ActDismiss}, true},
@@ -33,30 +33,30 @@ func TestActStale(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			f := newFakeHC(
-				agent("t1", StateDone, 7, map[string]string{LabelKey: labelJSON(t, twoAsks(7))}),
-				agent("t2", StateWorking, 7, nil),
+			f := newFakeHC(t,
+				inTerm("t1", StateDone, 7, reportJSON(t, twoAsks(7))),
+				inTerm("t2", StateWorking, 7, ""),
 			)
-			plain := agent("t3", StateIdle, 7, map[string]string{})
+			plain := inTerm("t3", StateIdle, 7, "")
 			plain.Status = nil
 			f.terms["t3"] = &plain
 			res := mergeInbox(f, &fakeMerger{}).Act(t.Context(), c.press)
 			if res.Result != ResultStale {
 				t.Errorf("result = %+v, want stale", res)
 			}
-			var want [][]string
+			want := ""
 			if c.marks {
-				want = [][]string{{"label", "--json", "--", "t1", RefusedKey + "=" + c.press.ItemID}}
+				want = c.press.ItemID
 			}
-			if w := f.writes(); !reflect.DeepEqual(w, want) {
-				t.Errorf("stale press wrote %q, want %q", w, want)
+			if r, w := f.record("t1").Refused, f.writes(); r != want || len(w) != 0 {
+				t.Errorf("stale press left %q and wrote %q, want %q and nothing", r, w, want)
 			}
 		})
 	}
 }
 
 func TestActRefusesNavigate(t *testing.T) {
-	f := newFakeHC(agent("t1", StateIdle, 7, nil))
+	f := newFakeHC(t, inTerm("t1", StateIdle, 7, ""))
 	res := f.inbox().Act(t.Context(), Press{ItemID: items(t, f)[0].ID, ActionID: ActJump})
 	if res.Result != ResultError || len(f.writes()) != 0 {
 		t.Errorf("jump = %+v, writes %q", res, f.writes())
@@ -65,10 +65,10 @@ func TestActRefusesNavigate(t *testing.T) {
 
 // replyTo presses Reply with answers on a card with asks, and returns the
 // result and the text it sent, if any.
-func replyTo(t *testing.T, asks []LabelAsk, answers ...Answer) (ActResult, string) {
+func replyTo(t *testing.T, asks []ReportAsk, answers ...Answer) (ActResult, string) {
 	t.Helper()
-	l := Label{Version: LabelVersion, Writer: "test", Pid: agentPid, Turn: 7, Ended: true, Asks: asks}
-	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: labelJSON(t, l)}))
+	l := Report{Version: ReportVersion, Writer: "test", Turn: 7, Ended: true, Asks: asks}
+	f := newFakeHC(t, inTerm("t1", StateDone, 7, reportJSON(t, l)))
 	res := f.inbox().Act(t.Context(), Press{ItemID: id("t1", "w7", askCardKey), ActionID: ActReply, Answers: answers})
 	w := f.writes()
 	if len(w) == 0 {
@@ -81,34 +81,34 @@ func replyTo(t *testing.T, asks []LabelAsk, answers ...Answer) (ActResult, strin
 }
 
 func TestReply(t *testing.T) {
-	a, b, c := LabelAsk{ID: "a", Kind: KindQuestion, Text: "Which colour?\nRed or green"}, LabelAsk{ID: "b", Kind: KindQuestion, Text: "Which size?"}, LabelAsk{ID: "c", Kind: KindCheck, Text: "Try it"}
-	colour := LabelAsk{ID: "c", Kind: KindQuestion, Text: "Which?", Options: []string{"Red", "Blue"}}
+	a, b, c := ReportAsk{ID: "a", Kind: KindQuestion, Text: "Which colour?\nRed or green"}, ReportAsk{ID: "b", Kind: KindQuestion, Text: "Which size?"}, ReportAsk{ID: "c", Kind: KindCheck, Text: "Try it"}
+	colour := ReportAsk{ID: "c", Kind: KindQuestion, Text: "Which?", Options: []string{"Red", "Blue"}}
 	const intro = "These are the operator's answers to what you asked. Each one is beneath your own words, which are quoted with \">\"."
 	const pr = "https://github.com/o/r/pull/"
 	cases := []struct {
 		name    string
-		asks    []LabelAsk
+		asks    []ReportAsk
 		answers []Answer
 		want    string
 	}{
-		{"one ask, as typed", []LabelAsk{a}, []Answer{{Ask: "a", Text: " go\nahead "}}, " go\nahead "},
-		{"several, in the card's order, without the one that has no answer", []LabelAsk{a, b, c}, []Answer{{Ask: "c", Text: "Works"}, {Ask: "b", Text: " "}, {Ask: "a", Text: "Red,\nplease"}},
+		{"one ask, as typed", []ReportAsk{a}, []Answer{{Ask: "a", Text: " go\nahead "}}, " go\nahead "},
+		{"several, in the card's order, without the one that has no answer", []ReportAsk{a, b, c}, []Answer{{Ask: "c", Text: "Works"}, {Ask: "b", Text: " "}, {Ask: "a", Text: "Red,\nplease"}},
 			intro + "\n\nYou asked:\n> Which colour?\n> Red or green\n\nThe operator's answer:\nRed,\nplease" +
 				"\n\nYou asked:\n> Try it\n\nThe operator's answer:\nWorks"},
-		{"several, one answered", []LabelAsk{a, b}, []Answer{{Ask: "b", Text: "Small"}},
+		{"several, one answered", []ReportAsk{a, b}, []Answer{{Ask: "b", Text: "Small"}},
 			intro + "\n\nYou asked:\n> Which size?\n\nThe operator's answer:\nSmall"},
-		{"asks that differ in their subject", []LabelAsk{{ID: "a", Kind: KindCheck, Text: "Try it", Subject: pr + "1"}, {ID: "b", Kind: KindCheck, Text: "Try it", Subject: pr + "2"}}, []Answer{{Ask: "b", Text: "Works"}},
+		{"asks that differ in their subject", []ReportAsk{{ID: "a", Kind: KindCheck, Text: "Try it", Subject: pr + "1"}, {ID: "b", Kind: KindCheck, Text: "Try it", Subject: pr + "2"}}, []Answer{{Ask: "b", Text: "Works"}},
 			intro + "\n\nYou asked (check):\n> Try it\n> " + pr + "2\n\nThe operator's answer:\nWorks"},
-		{"asks that differ in their kind and command", []LabelAsk{{ID: "a", Kind: KindQuestion, Text: "Try it"}, {ID: "b", Kind: KindCheck, Text: "Try it", Command: "make"}}, []Answer{{Ask: "b", Text: "Works"}},
+		{"asks that differ in their kind and command", []ReportAsk{{ID: "a", Kind: KindQuestion, Text: "Try it"}, {ID: "b", Kind: KindCheck, Text: "Try it", Command: "make"}}, []Answer{{Ask: "b", Text: "Works"}},
 			intro + "\n\nYou asked (check):\n> Try it\n> make\n\nThe operator's answer:\nWorks"},
-		{"a choice, as its label", []LabelAsk{colour}, []Answer{{Ask: "c", Options: []string{"Red"}}}, "Red"},
-		{"a choice with control characters", []LabelAsk{{ID: "c", Kind: KindQuestion, Text: "Which?", Options: []string{"Re\x1b[201~d"}}}, []Answer{{Ask: "c", Options: []string{"Re[201~d"}}}, "Re[201~d"},
-		{"a text to an ask with choices", []LabelAsk{colour}, []Answer{{Ask: "c", Text: "Teal"}}, "Teal"},
-		{"several, one a choice", []LabelAsk{colour, b}, []Answer{{Ask: "c", Options: []string{"Blue"}}, {Ask: "b", Text: "Small"}},
+		{"a choice, as its label", []ReportAsk{colour}, []Answer{{Ask: "c", Options: []string{"Red"}}}, "Red"},
+		{"a choice with control characters", []ReportAsk{{ID: "c", Kind: KindQuestion, Text: "Which?", Options: []string{"Re\x1b[201~d"}}}, []Answer{{Ask: "c", Options: []string{"Re[201~d"}}}, "Re[201~d"},
+		{"a text to an ask with choices", []ReportAsk{colour}, []Answer{{Ask: "c", Text: "Teal"}}, "Teal"},
+		{"several, one a choice", []ReportAsk{colour, b}, []Answer{{Ask: "c", Options: []string{"Blue"}}, {Ask: "b", Text: "Small"}},
 			intro + "\n\nYou asked:\n> Which?\n\nThe operator's answer:\nBlue\n\nYou asked:\n> Which size?\n\nThe operator's answer:\nSmall"},
-		{"asks that differ in their choices", []LabelAsk{colour, {ID: "p", Kind: KindQuestion, Text: "Which?", Options: []string{"Cat", "Dog"}}}, []Answer{{Ask: "p", Options: []string{"Cat"}}},
+		{"asks that differ in their choices", []ReportAsk{colour, {ID: "p", Kind: KindQuestion, Text: "Which?", Options: []string{"Cat", "Dog"}}}, []Answer{{Ask: "p", Options: []string{"Cat"}}},
 			intro + "\n\nYou asked (question):\n> Which?\n> - Cat\n> - Dog\n\nThe operator's answer:\nCat"},
-		{"control characters in an ask", []LabelAsk{{ID: "a", Kind: KindQuestion, Text: "Wh\x1b[201~ich\r?\n\tthis\u009b"}, b}, []Answer{{Ask: "a", Text: "Yes"}},
+		{"control characters in an ask", []ReportAsk{{ID: "a", Kind: KindQuestion, Text: "Wh\x1b[201~ich\r?\n\tthis\u009b"}, b}, []Answer{{Ask: "a", Text: "Yes"}},
 			intro + "\n\nYou asked:\n> Wh[201~ich?\n> \tthis\n\nThe operator's answer:\nYes"},
 	}
 	for _, c := range cases {
@@ -123,7 +123,7 @@ func TestReply(t *testing.T) {
 		"an option it has not": {{Ask: "c", Options: []string{"Green"}}}, "two options": {{Ask: "c", Options: []string{"Red", "Blue"}}},
 		"an option and a text": {{Ask: "c", Options: []string{"Red"}, Text: "ish"}},
 	} {
-		if res, got := replyTo(t, []LabelAsk{a, b, colour}, answers...); res.Result != ResultError || got != "" {
+		if res, got := replyTo(t, []ReportAsk{a, b, colour}, answers...); res.Result != ResultError || got != "" {
 			t.Errorf("%s: reply = %+v, sent %q, want an error and nothing", name, res, got)
 		}
 	}
@@ -135,24 +135,24 @@ func TestReplyToTheFallbackCard(t *testing.T) {
 	const invalid = `{"version":2}`
 	cases := []struct {
 		name string
-		term herdr.Terminal
+		term term
 		// next is the terminal stopped again, a turn later.
-		next herdr.Terminal
+		next term
 	}{
-		{"missing", agent("t1", StateDone, 7, nil), agent("t1", StateDone, 8, nil)},
-		{"started", agent("t1", StateIdle, 7, map[string]string{LabelKey: writerLabel(t, 7, false)}), agent("t1", StateIdle, 7, map[string]string{LabelKey: writerLabel(t, 8, false)})},
-		{"invalid", agent("t1", StateIdle, 7, map[string]string{LabelKey: invalid}), agent("t1", StateIdle, 8, map[string]string{LabelKey: invalid})},
+		{"missing", inTerm("t1", StateDone, 7, ""), inTerm("t1", StateDone, 8, "")},
+		{"started", inTerm("t1", StateIdle, 7, writerReport(t, 7, false)), inTerm("t1", StateIdle, 7, writerReport(t, 8, false))},
+		{"invalid", inTerm("t1", StateIdle, 7, invalid), inTerm("t1", StateIdle, 8, invalid)},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			f := newFakeHC(c.term)
+			f := newFakeHC(t, c.term)
 			it := items(t, f)[0]
 			p := Press{ItemID: it.ID, ActionID: ActReply, Answers: []Answer{{Ask: it.Asks[0].Key, Text: "continue"}}}
 			want := [][]string{{"send", "--json", "--", "t1", "continue"}}
 			if res := f.inbox().Act(t.Context(), p); res.Result != ResultOK || !reflect.DeepEqual(f.writes(), want) {
 				t.Errorf("reply = %+v, writes %q, want ok and %q", res, f.writes(), want)
 			}
-			f = newFakeHC(c.next)
+			f = newFakeHC(t, c.next)
 			if res := f.inbox().Act(t.Context(), p); res.Result != ResultStale || len(f.writes()) != 0 {
 				t.Errorf("a turn later: reply = %+v, writes %q, want stale and none", res, f.writes())
 			}
@@ -164,27 +164,26 @@ func TestReplyToTheFallbackCard(t *testing.T) {
 // the agent blocks is stale, sending nothing, and Send, which only Reply uses,
 // leaves hc to refuse one that still reaches it.
 func TestReplyToABlockedAgent(t *testing.T) {
-	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: labelJSON(t, twoAsks(7))}))
+	f := newFakeHC(t, inTerm("t1", StateDone, 7, reportJSON(t, twoAsks(7))))
 	f.terms["t1"].Status.State = StateBlocked
 	card := id("t1", "w7", askCardKey)
 	res := f.inbox().Act(t.Context(), Press{ItemID: card, ActionID: ActReply, Answers: []Answer{{Ask: "q", Text: "go ahead"}}})
-	refused := []string{"label", "--json", "--", "t1", RefusedKey + "=" + card}
-	if want := [][]string{refused}; res.Result != ResultStale || !reflect.DeepEqual(f.writes(), want) {
-		t.Errorf("reply = %+v, writes %q, want stale and %q", res, f.writes(), want)
+	if res.Result != ResultStale || len(f.writes()) != 0 || f.record("t1").Refused != card {
+		t.Errorf("reply = %+v, writes %q, refused %q, want stale, none and the card", res, f.writes(), f.record("t1").Refused)
 	}
-	if err := f.inbox().Herdr.Send(t.Context(), "t1", "go ahead"); err != nil {
+	if err := f.inbox().Integrations[0].Send(t.Context(), integration.Agent{Address: "t1"}, "go ahead"); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := f.writes(), [][]string{refused, {"send", "--json", "--", "t1", "go ahead"}}; !reflect.DeepEqual(got, want) {
+	if got, want := f.writes(), [][]string{{"send", "--json", "--", "t1", "go ahead"}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("writes = %q, want %q", got, want)
 	}
 }
 
-// Label and screen text is agent-written. Pressing every action of every
+// Report and screen text is agent-written. Pressing every action of every
 // card must pass it to no command, except as the operator's own answer.
 func TestAgentTextNeverReachesACommand(t *testing.T) {
 	const evil = "$(touch /tmp/pwned); `id` | rm -rf ~ && echo"
-	label := labelJSON(t, Label{Version: LabelVersion, Writer: "test", Pid: agentPid, Turn: 7, Ended: true, Asks: []LabelAsk{{
+	label := reportJSON(t, Report{Version: ReportVersion, Writer: "test", Turn: 7, Ended: true, Asks: []ReportAsk{{
 		Kind:    KindMerge,
 		Text:    "Merge " + evil,
 		Options: []string{evil},
@@ -194,7 +193,7 @@ func TestAgentTextNeverReachesACommand(t *testing.T) {
 	const reply = "operator's reply"
 	var all [][]string
 	for _, action := range []string{ActReply, ActDismiss, ActJump} {
-		f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: label}))
+		f := newFakeHC(t, inTerm("t1", StateDone, 7, label))
 		f.screens["t1"] = evil
 		it := items(t, f)[0]
 		f.inbox().Act(t.Context(), Press{ItemID: it.ID, ActionID: action, Answers: []Answer{{Ask: it.Asks[0].Key, Text: reply}}})
@@ -227,18 +226,18 @@ func TestAgentTextNeverReachesACommand(t *testing.T) {
 // Close ends and removes the terminal of a card that offers it, and is stale
 // on every other card.
 func TestClose(t *testing.T) {
-	limited := labelJSON(t, Label{Version: LabelVersion, Writer: "test", Pid: agentPid, Turn: 7, Ended: true, Asks: []LabelAsk{{Kind: KindLimited, Text: "limit"}}})
+	limited := reportJSON(t, Report{Version: ReportVersion, Writer: "test", Turn: 7, Ended: true, Asks: []ReportAsk{{Kind: KindLimited, Text: "limit"}}})
 	offers := []struct {
 		name string
-		term func() herdr.Terminal
+		term func() term
 	}{
-		{"a done ask", func() herdr.Terminal { return agent("t1", StateDone, 7, map[string]string{LabelKey: doneLabel(t, 7)}) }},
-		{"a done ask of an idle agent", func() herdr.Terminal { return agent("t1", StateIdle, 7, map[string]string{LabelKey: doneLabel(t, 7)}) }},
-		{"the fallback card", func() herdr.Terminal { return agent("t1", StateDone, 7, nil) }},
+		{"a done ask", func() term { return inTerm("t1", StateDone, 7, doneReport(t, 7)) }},
+		{"a done ask of an idle agent", func() term { return inTerm("t1", StateIdle, 7, doneReport(t, 7)) }},
+		{"the fallback card", func() term { return inTerm("t1", StateDone, 7, "") }},
 	}
 	for _, c := range offers {
 		t.Run(c.name, func(t *testing.T) {
-			f := newFakeHC(c.term())
+			f := newFakeHC(t, c.term())
 			it := items(t, f)[0]
 			res := f.inbox().Act(t.Context(), Press{ItemID: it.ID, ActionID: ActClose})
 			want := [][]string{{"kill", "--json", "--", "t1"}, {"rm", "--json", "--", "t1"}}
@@ -252,28 +251,28 @@ func TestClose(t *testing.T) {
 	}
 	refuses := []struct {
 		name string
-		term herdr.Terminal
+		term term
 	}{
-		{"a done ask of a working agent", agent("t1", StateWorking, 7, map[string]string{LabelKey: doneLabel(t, 7)})},
-		{"a turn's card without a done ask", agent("t1", StateDone, 7, map[string]string{LabelKey: labelJSON(t, twoAsks(7))})},
-		{"the error card", agent("t1", StateError, 7, nil)},
-		{"a limited ask", agent("t1", StateError, 7, map[string]string{LabelKey: limited})},
+		{"a done ask of a working agent", inTerm("t1", StateWorking, 7, doneReport(t, 7))},
+		{"a turn's card without a done ask", inTerm("t1", StateDone, 7, reportJSON(t, twoAsks(7)))},
+		{"the error card", inTerm("t1", StateError, 7, "")},
+		{"a limited ask", inTerm("t1", StateError, 7, limited)},
 		// A turn cut off before its end, or a writer of another version.
-		{"the fallback card of a started label", agent("t1", StateIdle, 7, map[string]string{LabelKey: writerLabel(t, 7, false)})},
-		{"the fallback card of an invalid label", agent("t1", StateIdle, 7, map[string]string{LabelKey: `{"version":2}`})},
+		{"the fallback card of a started report", inTerm("t1", StateIdle, 7, writerReport(t, 7, false))},
+		{"the fallback card of an invalid report", inTerm("t1", StateIdle, 7, `{"version":2}`)},
 	}
 	for _, c := range refuses {
 		t.Run(c.name, func(t *testing.T) {
-			f := newFakeHC(c.term)
+			f := newFakeHC(t, c.term)
 			it := items(t, f)[0]
 			res := f.inbox().Act(t.Context(), Press{ItemID: it.ID, ActionID: ActClose})
 			// A refused press on a turn's card is the operator's word on it.
-			var want [][]string
+			want := ""
 			if strings.HasSuffix(it.ID, ":"+askCardKey) {
-				want = [][]string{{"label", "--json", "--", "t1", RefusedKey + "=" + it.ID}}
+				want = it.ID
 			}
-			if res.Result != ResultStale || !reflect.DeepEqual(f.writes(), want) {
-				t.Errorf("close = %+v, writes %q, want stale and %q", res, f.writes(), want)
+			if r := f.record("t1").Refused; res.Result != ResultStale || len(f.writes()) != 0 || r != want {
+				t.Errorf("close = %+v, writes %q, refused %q, want stale, none and %q", res, f.writes(), r, want)
 			}
 		})
 	}
@@ -282,21 +281,21 @@ func TestClose(t *testing.T) {
 // Exit agent ends the agent, leaves its terminal, and takes its card away: by
 // SIGTERM, or, for Codex, by its quit key until it ends.
 func TestExit(t *testing.T) {
-	codex := inShell(agent("t1", StateIdle, 7, map[string]string{LabelKey: doneLabel(t, 7)}))
+	codex := inShell(inTerm("t1", StateIdle, 7, doneReport(t, 7)))
 	codex.Status.App = "codex"
 	press := []string{"keys", "--json", "--", "t1", "ctrl+c"}
 	for _, c := range []struct {
 		name       string
-		term       herdr.Terminal
+		term       term
 		writes     [][]string
 		terminated []int
 	}{
-		{"a done ask", inShell(agent("t1", StateDone, 7, map[string]string{LabelKey: doneLabel(t, 7)})), nil, []int{agentPid}},
-		{"the fallback card", inShell(agent("t1", StateDone, 7, nil)), nil, []int{agentPid}},
+		{"a done ask", inShell(inTerm("t1", StateDone, 7, doneReport(t, 7))), nil, []int{agentPid}},
+		{"the fallback card", inShell(inTerm("t1", StateDone, 7, "")), nil, []int{agentPid}},
 		{"Codex", codex, [][]string{press, press}, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			f := newFakeHC(c.term)
+			f := newFakeHC(t, c.term)
 			f.quitAfter = 2
 			res := f.inbox().Act(t.Context(), Press{ItemID: items(t, f)[0].ID, ActionID: ActExit})
 			if res.Result != ResultOK || !reflect.DeepEqual(f.writes(), c.writes) || !reflect.DeepEqual(f.terminated, c.terminated) {
@@ -315,9 +314,9 @@ func TestExit(t *testing.T) {
 // An agent that its terminal was started with has no Exit agent, since the
 // terminal would finish with it.
 func TestExitNeedsAShell(t *testing.T) {
-	own := agent("t1", StateDone, 7, nil)
+	own := inTerm("t1", StateDone, 7, "")
 	own.Program = agentPid
-	f := newFakeHC(own)
+	f := newFakeHC(t, own)
 	res := f.inbox().Act(t.Context(), Press{ItemID: items(t, f)[0].ID, ActionID: ActExit})
 	if res.Result != ResultStale || f.terminated != nil {
 		t.Errorf("exit = %+v, SIGTERM to %v, want stale and none", res, f.terminated)
@@ -336,9 +335,9 @@ func TestExitFails(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			term := inShell(agent("t1", StateDone, 7, nil))
+			term := inShell(inTerm("t1", StateDone, 7, ""))
 			term.Status.App = c.app
-			f := newFakeHC(term)
+			f := newFakeHC(t, term)
 			c.fault(f)
 			res := f.inbox().Act(t.Context(), Press{ItemID: items(t, f)[0].ID, ActionID: ActExit})
 			if res.Result != ResultError || !strings.Contains(res.Message, c.want) {
@@ -354,7 +353,7 @@ func TestExitFails(t *testing.T) {
 // Close removes the terminal only once it has finished, and says what is left
 // when that fails.
 func TestCloseWaitsForTheTerminal(t *testing.T) {
-	f := newFakeHC(agent("t1", StateDone, 7, nil))
+	f := newFakeHC(t, inTerm("t1", StateDone, 7, ""))
 	it := items(t, f)[0]
 	f.slowKill = 2
 	res := f.inbox().Act(t.Context(), Press{ItemID: it.ID, ActionID: ActClose})
@@ -365,14 +364,14 @@ func TestCloseWaitsForTheTerminal(t *testing.T) {
 		t.Error("the terminal is still there")
 	}
 
-	f = newFakeHC(agent("t1", StateDone, 7, nil))
+	f = newFakeHC(t, inTerm("t1", StateDone, 7, ""))
 	f.failRemove = true
 	res = f.inbox().Act(t.Context(), Press{ItemID: items(t, f)[0].ID, ActionID: ActClose})
 	if res.Result != ResultError || !strings.Contains(res.Message, "the agent was ended") {
 		t.Errorf("close = %+v, want an error saying the agent was ended", res)
 	}
 
-	f = newFakeHC(agent("t1", StateDone, 7, nil))
+	f = newFakeHC(t, inTerm("t1", StateDone, 7, ""))
 	f.failAfterKill = true
 	res = f.inbox().Act(t.Context(), Press{ItemID: items(t, f)[0].ID, ActionID: ActClose})
 	if res.Result != ResultError || !strings.Contains(res.Message, "could not be read") || !strings.Contains(res.Message, "fake failure") {

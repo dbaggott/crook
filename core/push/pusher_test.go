@@ -109,20 +109,25 @@ func startWith(t *testing.T, ph testPhone, read presence.Reader, held func() []i
 	return harness{p, fcm, path, ph, &clock}
 }
 
-// list publishes items with the agents unread, as a list a second after the
-// last, and returns what each send that came of it told the phone.
+// list publishes items, with the agents unread that may still have their card,
+// as a list a second after the last, and returns what each send that came of it told the phone.
 func (h harness) list(t *testing.T, items []inbox.Item, unread ...string) []string {
 	t.Helper()
 	*h.time += 1000
-	h.Listed(items, unread, *h.time)
+	h.Listed(cards(items, unread...), *h.time)
 	synctest.Wait()
 	return h.told(t)
+}
+
+// cards are items with the agents unread that may still have their card.
+func cards(items []inbox.Item, unread ...string) Cards {
+	return Cards{Items: items, Whole: len(unread) == 0, MayBe: func(it inbox.Item) bool { return slices.Contains(unread, it.Agent.Name) }}
 }
 
 // told returns what the messages sent since the last call told the phone:
 // `card <id>`, with ` unread` when its card says so, ending in ! when sent at
 // high priority, `gone <agent>`, `facts
-// <agent>`, `current <agents> unread <agents>`, or `present until <+ms> input
+// <agent>`, `current <agents>`, or `present until <+ms> input
 // <-ms>` or `away input <-ms>`, with ` locked` when it says so.
 func (h harness) told(t *testing.T) []string {
 	t.Helper()
@@ -143,7 +148,8 @@ func (h harness) told(t *testing.T) []string {
 				s += " unread"
 			}
 		case inbox.EventCurrent:
-			s = fmt.Sprintf("current %v unread %v", e.Agents, e.Unread)
+			slices.Sort(e.Agents)
+			s = fmt.Sprintf("current %v", e.Agents)
 		case inbox.EventPresence:
 			s = fmt.Sprintf("away input %+d", e.LastInputAtMs-e.ObservedAtMs)
 			if *e.Present {
@@ -175,16 +181,16 @@ func want(t *testing.T, name string, got []string, want ...string) {
 // card returns the card of agent with this turn, changed.
 func card(agent, turn string, change ...func(*inbox.Item)) inbox.Item {
 	it := inbox.Item{
-		ID:    inbox.ItemID(agent, 7, turn, "card"),
-		Agent: inbox.Agent{Address: agent, Where: "orchard / 1", Title: "orchard", Harness: "claude-code", Status: "done"},
+		ID:    inbox.ItemID(agent, turn, "card"),
+		Agent: inbox.Agent{Name: agent, Integration: "herdr", Pid: 101, Address: "at " + agent, Where: "orchard / 1", Title: "orchard", Harness: "claude-code", Status: "done"},
 		Asks: []inbox.Ask{{Key: "q", Kind: inbox.KindQuestion, Text: "Keep the old flag?\nIt is unused.", Actions: []inbox.Action{
 			{ID: "reply", Label: "Reply", Kind: inbox.ActionEffect, Input: inbox.InputText},
 		}}},
 		Actions: []inbox.Action{
-			{ID: "jump", Label: "Jump", Kind: inbox.ActionNavigate, Target: &inbox.Target{Terminal: agent}},
+			{ID: "jump", Label: "Jump", Kind: inbox.ActionNavigate, Target: &inbox.Target{Terminal: "at " + agent}},
 			{ID: inbox.ActDismiss, Label: "Dismiss", Kind: inbox.ActionEffect},
 		},
-		Source: inbox.SourceLabel,
+		Source: inbox.SourceReport,
 	}
 	for _, c := range change {
 		c(&it)
@@ -204,20 +210,20 @@ func withFacts(facts ...string) func(*inbox.Item) {
 func TestPublishesEachChange(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := start(t, newPhone(t, "p"))
-		want(t, "the first list", h.list(t, []inbox.Item{card("t1", "w1"), card("t2", "w1")}),
-			"card t1:7:w1:card!", "card t2:7:w1:card!", "current [t1 t2] unread []")
-		want(t, "the same list", h.list(t, []inbox.Item{card("t1", "w1"), card("t2", "w1")}))
-		want(t, "another card of an agent", h.list(t, []inbox.Item{card("t1", "w2"), card("t2", "w1")}), "card t1:7:w2:card!")
-		want(t, "facts read", h.list(t, []inbox.Item{card("t1", "w2", withFacts("pending")), card("t2", "w1")}), "facts t1")
-		want(t, "facts that changed", h.list(t, []inbox.Item{card("t1", "w2", withFacts("passed")), card("t2", "w1")}), "facts t1")
+		want(t, "the first list", h.list(t, []inbox.Item{card("101-5", "w1"), card("102-5", "w1")}),
+			"card 101-5:w1:card!", "card 102-5:w1:card!", "current [101-5 102-5]")
+		want(t, "the same list", h.list(t, []inbox.Item{card("101-5", "w1"), card("102-5", "w1")}))
+		want(t, "another card of an agent", h.list(t, []inbox.Item{card("101-5", "w2"), card("102-5", "w1")}), "card 101-5:w2:card!")
+		want(t, "facts read", h.list(t, []inbox.Item{card("101-5", "w2", withFacts("pending")), card("102-5", "w1")}), "facts 101-5")
+		want(t, "facts that changed", h.list(t, []inbox.Item{card("101-5", "w2", withFacts("passed")), card("102-5", "w1")}), "facts 101-5")
 		cmd := func(it *inbox.Item) { it.Asks[0].Command = "gh pr merge 5" }
-		want(t, "a command that changed", h.list(t, []inbox.Item{card("t1", "w2", withFacts("passed"), cmd), card("t2", "w1")}), "facts t1")
-		want(t, "an agent with no card", h.list(t, []inbox.Item{card("t1", "w2", withFacts("passed"), cmd)}), "gone t2")
-		kept := card("t1", "w2", withFacts("passed"), cmd)
-		want(t, "an agent that could not be read, its card kept", h.list(t, []inbox.Item{kept}, "t1"))
+		want(t, "a command that changed", h.list(t, []inbox.Item{card("101-5", "w2", withFacts("passed"), cmd), card("102-5", "w1")}), "facts 101-5")
+		want(t, "an agent with no card", h.list(t, []inbox.Item{card("101-5", "w2", withFacts("passed"), cmd)}), "gone 102-5")
+		kept := card("101-5", "w2", withFacts("passed"), cmd)
+		want(t, "an agent that could not be read, its card kept", h.list(t, []inbox.Item{kept}, "101-5"))
 		unread := func(it *inbox.Item) { it.Unread = true }
-		want(t, "an unread card", h.list(t, []inbox.Item{kept, card("t2", "w3", unread)}, "t2"), "card t2:7:w3:card unread!")
-		want(t, "a new agent", h.list(t, []inbox.Item{card("t3", "w1")}), "card t3:7:w1:card!", "gone t1", "gone t2")
+		want(t, "an unread card", h.list(t, []inbox.Item{kept, card("102-5", "w3", unread)}, "102-5"), "card 102-5:w3:card unread!")
+		want(t, "a new agent", h.list(t, []inbox.Item{card("103-5", "w1")}), "card 103-5:w1:card!", "gone 101-5", "gone 102-5")
 	})
 }
 
@@ -265,7 +271,7 @@ func TestACardCarriesTheLatestPresence(t *testing.T) {
 		}
 		last := h.ph.event(t, reports[1].Data)
 		*h.time += 1000
-		h.Listed([]inbox.Item{card("t1", "w1")}, nil, *h.time)
+		h.Listed(cards([]inbox.Item{card("101-5", "w1")}), *h.time)
 		synctest.Wait()
 		got := h.fcm.take()
 		if len(got) != 2 {
@@ -300,7 +306,7 @@ func TestARetriedCardCarriesTheReportOfItsTry(t *testing.T) {
 			return nil
 		})
 		*h.time += 1000
-		h.Listed([]inbox.Item{card("t1", "w1")}, nil, *h.time)
+		h.Listed(cards([]inbox.Item{card("101-5", "w1")}), *h.time)
 		synctest.Wait()
 		set(presence.Reading{Idle: time.Second, Locked: true})
 		time.Sleep(presence.ReadEvery)
@@ -338,7 +344,7 @@ func TestACardCarriesEachPeersReportHeldHoweverOld(t *testing.T) {
 		h := startWith(t, newPhone(t, "p"), read, func() []inbox.PresenceEntry { return slices.Clone(peers) })
 		h.list(t, nil)
 		*h.time += 1000
-		h.Listed([]inbox.Item{card("t1", "w1")}, nil, *h.time)
+		h.Listed(cards([]inbox.Item{card("101-5", "w1")}), *h.time)
 		synctest.Wait()
 		got := h.fcm.take()
 		if len(got) != 1 {
@@ -362,7 +368,7 @@ func TestPeersReportsThatDoNotFitGoOldestFirstAndTheCardIsSent(t *testing.T) {
 		h.list(t, nil)
 		*h.time += 1000
 		long := func(it *inbox.Item) { it.Asks[0].Text = strings.Repeat("long text ", 500) }
-		h.Listed([]inbox.Item{card("t1", "w1", long)}, nil, *h.time)
+		h.Listed(cards([]inbox.Item{card("101-5", "w1", long)}), *h.time)
 		synctest.Wait()
 		got := h.fcm.take()
 		if len(got) != 1 || size(got[0]) > maxPayload {
@@ -385,7 +391,7 @@ func TestACardBeforeAnyReportCarriesNoPresence(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := start(t, newPhone(t, "p"))
 		*h.time += 1000
-		h.Listed([]inbox.Item{card("t1", "w1")}, nil, *h.time)
+		h.Listed(cards([]inbox.Item{card("101-5", "w1")}), *h.time)
 		synctest.Wait()
 		for _, m := range h.fcm.take() {
 			if e := h.ph.event(t, m.Data); e.Presence != nil {
@@ -410,10 +416,14 @@ func TestNoKeyQueuesNoPresence(t *testing.T) {
 	}
 }
 
-func TestAtTheStartCurrentNamesTheUnread(t *testing.T) {
+// A phone takes away the notification of each agent that `current` leaves out, so
+// it waits for a list that has read them all.
+func TestCurrentComesOnceWithTheFirstWholeList(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := start(t, newPhone(t, "p"))
-		want(t, "the first list", h.list(t, nil, "t4"), "current [] unread [t4]")
+		want(t, "the first list", h.list(t, []inbox.Item{card("101-5", "w1")}, "104-5"), "card 101-5:w1:card!")
+		want(t, "the first whole list", h.list(t, []inbox.Item{card("101-5", "w1"), card("104-5", "w1")}), "card 104-5:w1:card!", "current [101-5 104-5]")
+		want(t, "the next one", h.list(t, []inbox.Item{card("101-5", "w1"), card("104-5", "w1")}))
 	})
 }
 
@@ -423,55 +433,55 @@ func TestAFailedSendIsTriedAgainAndHoldsUpNoOther(t *testing.T) {
 		h.list(t, nil)
 		down := errors.New("Firebase is down")
 		h.fcm.setRefuse(func(m Message) error {
-			if m.High && h.ph.event(t, m.Data).Card.Agent.Address == "t1" {
+			if m.High && h.ph.event(t, m.Data).Card.Agent.Name == "101-5" {
 				return down
 			}
 			return nil
 		})
-		want(t, "one send failing", h.list(t, []inbox.Item{card("t1", "w1"), card("t2", "w1")}), "card t2:7:w1:card!")
+		want(t, "one send failing", h.list(t, []inbox.Item{card("101-5", "w1"), card("102-5", "w1")}), "card 102-5:w1:card!")
 		time.Sleep(time.Minute)
 		synctest.Wait()
 		want(t, "still failing", h.told(t))
 		h.fcm.setRefuse(nil)
 		time.Sleep(time.Hour)
 		synctest.Wait()
-		want(t, "once Firebase is back", h.told(t), "card t1:7:w1:card!")
+		want(t, "once Firebase is back", h.told(t), "card 101-5:w1:card!")
 	})
 }
 
 func TestANewerEventOfItsAgentEndsARetry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := start(t, newPhone(t, "p"))
-		h.list(t, []inbox.Item{card("t1", "w1")})
+		h.list(t, []inbox.Item{card("101-5", "w1")})
 		h.fcm.setRefuse(func(Message) error { return errors.New("Firebase is down") })
-		h.list(t, []inbox.Item{card("t1", "w2")})
+		h.list(t, []inbox.Item{card("101-5", "w2")})
 		h.list(t, nil)
 		h.fcm.setRefuse(nil)
 		time.Sleep(time.Hour)
 		synctest.Wait()
-		want(t, "a card, then gone", h.told(t), "gone t1")
+		want(t, "a card, then gone", h.told(t), "gone 101-5")
 	})
 }
 
 func TestOnlyAFactsEventEndsTheRetryOfAFactsEvent(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := start(t, newPhone(t, "p"))
-		h.list(t, []inbox.Item{card("t1", "w1")})
+		h.list(t, []inbox.Item{card("101-5", "w1")})
 		h.fcm.setRefuse(func(Message) error { return errors.New("Firebase is down") })
-		h.list(t, []inbox.Item{card("t1", "w1", withFacts("pending"))})
-		h.list(t, []inbox.Item{card("t1", "w2", withFacts("pending"))})
+		h.list(t, []inbox.Item{card("101-5", "w1", withFacts("pending"))})
+		h.list(t, []inbox.Item{card("101-5", "w2", withFacts("pending"))})
 		h.fcm.setRefuse(nil)
 		time.Sleep(time.Hour)
 		synctest.Wait()
-		want(t, "facts, then a card", h.told(t), "facts t1", "card t1:7:w2:card!")
+		want(t, "facts, then a card", h.told(t), "facts 101-5", "card 101-5:w2:card!")
 
 		h.fcm.setRefuse(func(Message) error { return errors.New("Firebase is down") })
-		h.list(t, []inbox.Item{card("t1", "w2", withFacts("passed"))})
-		h.list(t, []inbox.Item{card("t1", "w2", withFacts("failed"))})
+		h.list(t, []inbox.Item{card("101-5", "w2", withFacts("passed"))})
+		h.list(t, []inbox.Item{card("101-5", "w2", withFacts("failed"))})
 		h.fcm.setRefuse(nil)
 		time.Sleep(time.Hour)
 		synctest.Wait()
-		want(t, "facts, then facts", h.told(t), "facts t1")
+		want(t, "facts, then facts", h.told(t), "facts 101-5")
 	})
 }
 
@@ -479,7 +489,7 @@ func TestAnUnregisteredPhoneIsDropped(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := start(t, newPhone(t, "p"))
 		h.fcm.setRefuse(func(Message) error { return ErrUnregistered })
-		h.list(t, []inbox.Item{card("t1", "w1")})
+		h.list(t, []inbox.Item{card("101-5", "w1")})
 		if kept := h.phones.list(); len(kept) != 0 {
 			t.Errorf("kept %+v", kept)
 		}
@@ -492,7 +502,7 @@ func TestARefusedSendOrADroppedPhoneEndsTheRetry(t *testing.T) {
 		h.list(t, nil)
 		tries := 0
 		h.fcm.setRefuse(func(Message) error { tries++; return fmt.Errorf("%w: HTTP 400", ErrRefused) })
-		h.list(t, []inbox.Item{card("t1", "w1")})
+		h.list(t, []inbox.Item{card("101-5", "w1")})
 		time.Sleep(time.Hour)
 		synctest.Wait()
 		if tries != 1 {
@@ -501,7 +511,7 @@ func TestARefusedSendOrADroppedPhoneEndsTheRetry(t *testing.T) {
 
 		tries = 0
 		h.fcm.setRefuse(func(Message) error { tries++; return errors.New("Firebase is down") })
-		h.list(t, []inbox.Item{card("t1", "w2")})
+		h.list(t, []inbox.Item{card("101-5", "w2")})
 		if err := h.Unregister("p"); err != nil {
 			t.Fatal(err)
 		}
@@ -515,7 +525,7 @@ func TestARefusedSendOrADroppedPhoneEndsTheRetry(t *testing.T) {
 
 func TestNoKeyNoSends(t *testing.T) {
 	p := NewPusher(&Phones{}, nil, machine, nil, slog.New(slog.DiscardHandler))
-	p.Listed([]inbox.Item{card("t1", "w1")}, nil, 1)
+	p.Listed(cards([]inbox.Item{card("101-5", "w1")}), 1)
 	p.Run(t.Context())
 }
 
@@ -537,7 +547,7 @@ func TestRegistering(t *testing.T) {
 		if err := h.Unregister("p"); err != nil {
 			t.Fatal(err)
 		}
-		h.list(t, []inbox.Item{card("t1", "w1")})
+		h.list(t, []inbox.Item{card("101-5", "w1")})
 		if got := h.fcm.take(); len(got) != 0 {
 			t.Errorf("a phone that unregistered was sent %d", len(got))
 		}
@@ -569,7 +579,7 @@ func TestAnEarlierFormatIsRead(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "phones.json")
 	reg := newPhone(t, "p").RegisterRequest
 	old, _ := json.Marshal(map[string]any{"revision": 5, "phones": []any{map[string]any{
-		"phone": reg.Phone, "token": reg.Token, "public_key": reg.PublicKey, "cards": map[string]any{"t1:7:w1:card": map[string]any{"brought": true}},
+		"phone": reg.Phone, "token": reg.Token, "public_key": reg.PublicKey, "cards": map[string]any{"101-5:w1:card": map[string]any{"brought": true}},
 	}}})
 	if err := os.WriteFile(path, old, 0o600); err != nil {
 		t.Fatal(err)
@@ -672,6 +682,17 @@ func TestAnEventFits(t *testing.T) {
 			},
 			func(c *inbox.Item) bool { return c.Unread && buttons(c) == 0 },
 		},
+		"what names the agent, its request and its old name go along": {
+			func(it *inbox.Item) {
+				it.Agent.Folder = "/src/" + strings.Repeat("deep/", 60) + "api"
+				it.Request, it.Digest = "101-5:w1", "5d1e7c42"
+				it.Former = &inbox.Former{ID: "109-5:7:w1:card", Agent: "109-5", Request: "109-5:7:w1"}
+			},
+			func(c *inbox.Item) bool {
+				return c.Agent.Name == "101-5" && c.Agent.Integration == "herdr" && strings.HasSuffix(c.Agent.Folder, "/deep/api") && len(c.Agent.Folder) < 200 &&
+					c.Request == "101-5:w1" && c.Digest == "5d1e7c42" && c.Former != nil && c.Former.Request == "109-5:7:w1"
+			},
+		},
 		"buttons that do not fit go": {
 			func(it *inbox.Item) {
 				for i := range 100 {
@@ -689,7 +710,7 @@ func TestAnEventFits(t *testing.T) {
 				h := startReading(t, newPhone(t, "p"), read)
 				h.list(t, nil)
 				*h.time += 1000
-				h.Listed([]inbox.Item{card("t1", "w1", c.change)}, nil, *h.time)
+				h.Listed(cards([]inbox.Item{card("101-5", "w1", c.change)}), *h.time)
 				synctest.Wait()
 				got := h.fcm.take()
 				if len(got) != 1 || size(got[0]) > maxPayload {
@@ -711,14 +732,14 @@ func TestThePayloadShowsNothingInTheClear(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		other := newPhone(t, "other")
 		h := start(t, newPhone(t, "p"))
-		h.Listed([]inbox.Item{card("t1", "w1")}, nil, 1)
+		h.Listed(cards([]inbox.Item{card("101-5", "w1")}), 1)
 		synctest.Wait()
 		for _, m := range h.fcm.take() {
 			sealed, err := base64.StdEncoding.DecodeString(m.Data)
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, secret := range []string{"Keep the old flag?", "orchard", machine, "t1:7:w1:card"} {
+			for _, secret := range []string{"Keep the old flag?", "orchard", machine, "101-5:w1:card"} {
 				if bytes.Contains(sealed, []byte(secret)) || strings.Contains(m.Data, secret) {
 					t.Errorf("the payload shows %q", secret)
 				}
@@ -774,11 +795,11 @@ func TestEventsFollowTheSchema(t *testing.T) {
 			events = append(events, h.ph.event(t, m.Data))
 		}
 		for _, items := range [][]inbox.Item{
-			{card("t1", "w1"), card("t2", "w1")},
-			{card("t1", "w1", withFacts("passed"))},
+			{card("101-5", "w1"), card("102-5", "w1")},
+			{card("101-5", "w1", withFacts("passed"))},
 		} {
 			*h.time += 1000
-			h.Listed(items, nil, *h.time)
+			h.Listed(cards(items), *h.time)
 			synctest.Wait()
 			for _, m := range h.fcm.take() {
 				events = append(events, h.ph.event(t, m.Data))

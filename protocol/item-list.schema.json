@@ -7,7 +7,7 @@
   "required": ["protocolVersion", "crookVersion", "items"],
   "additionalProperties": false,
   "properties": {
-    "protocolVersion": { "const": 6 },
+    "protocolVersion": { "const": 7 },
     "crookVersion": {
       "description": "The release version of the crook that made the list, such as 2.1.2, or dev for an unreleased build.",
       "type": "string",
@@ -23,13 +23,34 @@
       "description": "When the server began to compute the list, in Unix milliseconds, on the clock of its events: a surface compares it with an event's observedAtMs. Only the server sets it.",
       "type": "integer",
       "minimum": 1
+    },
+    "unreadable": {
+      "description": "The integrations that could not be read, each with why. The cards of the agents in one are then those that crook's own records make, without what the integration adds to a card. A surface shows it as it shows a machine it can't read.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["integration", "title", "error"],
+        "additionalProperties": false,
+        "properties": {
+          "integration": { "$ref": "#/$defs/integration" },
+          "title": { "description": "Its name as the operator knows it, such as Herdr.", "type": "string", "minLength": 1 },
+          "error": { "type": "string", "minLength": 1 }
+        }
+      }
     }
   },
   "$defs": {
-    "id": {
-      "description": "<address>:<pid>:<turn>:<key>; pid is the terminal's foreground pid; turn is w and the label's turn number when the agent has a valid label, or its host's turn count otherwise; key is turn for a card made from the asks of a turn end, and otherwise names the prompt, error or stop the card shows (ARCHITECTURE.md, \"Card identity and hiding\").",
+    "agentName": {
+      "description": "Names an agent: <pid>-<start>, its process and when that started, and in a process that runs several sessions at once also -<session>. No other agent of the machine ever has it.",
       "type": "string",
-      "pattern": "^.+:[0-9]+:w?[0-9]+:[A-Za-z0-9._-]+$"
+      "pattern": "^[0-9]+-[0-9]+(-[A-Za-z0-9._-]{1,64})?$"
+    },
+    "integration": { "description": "The name of an integration, a program that agents run in, such as herdr.", "type": "string", "minLength": 1 },
+    "id": {
+      "description": "<agent>:<turn>:<key>; agent is the agent's name; turn is w and the turn number of the agent's report when that is valid, or otherwise the turn count of its integration, or without one the number of its reports; key is turn for a card made from the asks of a turn end, and otherwise names the prompt, error or stop the card shows (ARCHITECTURE.md, \"Card identity and hiding\").",
+      "type": "string",
+      "pattern": "^[0-9]+-[0-9]+(-[A-Za-z0-9._-]{1,64})?:w?[0-9]+:[A-Za-z0-9._-]+$"
     },
     "item": {
       "type": "object",
@@ -38,40 +59,55 @@
       "properties": {
         "id": { "$ref": "#/$defs/id" },
         "agent": { "$ref": "#/$defs/agent" },
-        "asks": { "description": "What the card asks. An error or stopped card has one ask, and so does a blocked one, but for a prompt whose questions are answered together, which has one for each.", "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/ask" } },
+        "asks": { "description": "What the card asks. An error or stopped card has one ask, and so does a blocked one, but for a prompt whose questions are answered together, and an agent in no integration that waits on several prompts, which have one for each.", "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/ask" } },
         "actions": { "description": "The card's own buttons.", "type": "array", "items": { "$ref": "#/$defs/action" } },
-        "source": { "description": "label for a card made from the asks in the agent's label, status for one made from its host's status.", "enum": ["label", "status"] },
+        "source": { "description": "report for a card made from the asks in the agent's report, status for one made from its status.", "enum": ["report", "status"] },
         "unread": { "description": "True on a blocked card whose screen could not be read, which may be any prompt of its agent.", "type": "boolean" },
         "report": { "$ref": "#/$defs/report" },
-        "request": { "description": "On a card made from a turn's asks: the request they belong to, <address>:<pid>:w<turn>, the turn being the one that first raised them. Repeats of the same asks, with no word from the operator in between, keep it, so a surface alerts for a request rather than for each card.", "type": "string", "minLength": 1 },
-        "digest": { "description": "On a card made from a turn's asks: a short hash of its asks, the same for the same asks laid out again.", "type": "string", "minLength": 1 }
+        "request": { "description": "On a card made from a turn's asks: the request they belong to, <agent>:w<turn>, the turn being the one that first raised them. Repeats of the same asks, with no word from the operator in between, keep it, so a surface alerts for a request rather than for each card.", "type": "string", "minLength": 1 },
+        "digest": { "description": "On a card made from a turn's asks: a short hash of its asks, the same for the same asks laid out again.", "type": "string", "minLength": 1 },
+        "former": { "$ref": "#/$defs/former" }
+      }
+    },
+    "former": {
+      "description": "What crook 6 and earlier named the card, given while a surface may still know it by that: a surface moves what it holds under these names, such as a notification or a snooze, to the card's own, and alerts for nothing it had already.",
+      "type": "object",
+      "required": ["id", "agent"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "description": "The card's id then: <address>:<pid>:<turn>:<key>, the turn and the key being those of its id now.", "type": "string", "pattern": "^.+:[0-9]+:w?[0-9]+:[A-Za-z0-9._-]+$" },
+        "agent": { "description": "The address that named the agent then.", "type": "string", "minLength": 1 },
+        "request": { "description": "The card's request then, when it has one.", "type": "string", "minLength": 1 }
       }
     },
     "report": {
-      "description": "What the core made of the agent's crook label to decide the card, for the operator looking into a card that is not what they expect. A surface shows it on request and decides nothing by it.",
+      "description": "What the core made of the agent's report to decide the card, for the operator looking into a card that is not what they expect. A surface shows it on request and decides nothing by it.",
       "type": "object",
       "required": ["state"],
       "additionalProperties": false,
       "properties": {
-        "raw": { "description": "The agent's crook label as read, also when it is not valid or is another pid's.", "type": "string" },
-        "error": { "description": "Why the label is not valid.", "type": "string" },
-        "state": { "description": "What the card decision made of the label: none, when the agent has none; refused, when it is not valid; otherAgent, when it is valid and another pid's, which the decision counts as none; started or ended, the turn it reports.", "enum": ["none", "refused", "otherAgent", "started", "ended"] }
+        "raw": { "description": "The agent's last report as written, also when it is not valid.", "type": "string" },
+        "error": { "description": "Why the report is not valid.", "type": "string" },
+        "state": { "description": "What the card decision made of the report: none, when the agent has made none; refused, when it is not valid; started or ended, the turn it reports.", "enum": ["none", "refused", "started", "ended"] }
       }
     },
     "agent": {
       "type": "object",
-      "description": "The agent's terminal, as the agent's host reports it. Herdr is today's host.",
-      "required": ["address", "where", "title", "harness", "status", "pid", "turn"],
+      "description": "The agent, as crook's record and the integration it is in tell of it.",
+      "required": ["name", "title", "harness", "status", "pid", "turn"],
       "additionalProperties": false,
       "properties": {
-        "address": { "type": "string", "minLength": 1 },
-        "where": { "type": "string" },
-        "title": { "type": "string" },
-        "harness": { "description": "The app the agent's status names, such as claude-code.", "type": "string" },
-        "status": { "description": "The host's status for the agent. It is working only for an agent whose label says its turn has ended while background work it started runs.", "enum": ["blocked", "done", "idle", "error", "working"] },
-        "pid": { "description": "The terminal's foreground pid.", "type": "integer", "minimum": 0 },
-        "turn": { "description": "The host's turn count.", "type": "integer", "minimum": 0 },
-        "message": { "description": "The host's status message.", "type": "string" }
+        "name": { "$ref": "#/$defs/agentName" },
+        "integration": { "description": "The integration the agent is in, or was when that could last be read. Without it, the agent is in none.", "$ref": "#/$defs/integration" },
+        "address": { "description": "Where the agent is in its integration, such as a Herdr terminal's address, while that can be read. It names no card.", "type": "string", "minLength": 1 },
+        "where": { "description": "What the operator calls that place.", "type": "string" },
+        "folder": { "description": "The path of the folder the agent's session works in, when it reported one.", "type": "string", "minLength": 1 },
+        "title": { "description": "What the agent is about, empty when nothing says.", "type": "string" },
+        "harness": { "description": "The app the agent runs, such as claude-code, empty when nothing says.", "type": "string" },
+        "status": { "description": "The agent's status: its integration's, or without one, what its reports say. It is working only for an agent whose report says its turn has ended while background work it started runs.", "enum": ["blocked", "done", "idle", "error", "working"] },
+        "pid": { "description": "The agent's process.", "type": "integer", "minimum": 1 },
+        "turn": { "description": "The turn count of the agent's integration, or without one, the number of its reports.", "type": "integer", "minimum": 0 },
+        "message": { "description": "What the agent's status says.", "type": "string" }
       }
     },
     "ask": {
@@ -80,9 +116,9 @@
       "additionalProperties": false,
       "properties": {
         "key": { "description": "Names the ask on its card.", "type": "string", "pattern": "^[A-Za-z0-9._-]+$" },
-        "kind": { "description": "blocked, error and stopped are the cards the host's status makes; question, check, merge, done and limited are an ask's.", "enum": ["blocked", "error", "stopped", "question", "check", "merge", "done", "limited"] },
+        "kind": { "description": "blocked, error and stopped are the cards a status makes; question, check, merge, done and limited are an ask's.", "enum": ["blocked", "error", "stopped", "question", "check", "merge", "done", "limited"] },
         "text": { "type": "string" },
-        "options": { "description": "The answers to choose from. Under a card action whose input is answers or choices, an answer can be one of them, or several where multiSelect is true.", "type": "array", "items": { "$ref": "#/$defs/option" } },
+        "options": { "description": "The answers to choose from. Under a card action whose input is answers or choices, an answer can be one of them, or several where multiSelect is true. Without such an action nothing here can give the answer, and a surface shows them as text.", "type": "array", "items": { "$ref": "#/$defs/option" } },
         "multiSelect": { "description": "True when an answer can be several of the options, and a text with them.", "type": "boolean" },
         "command": { "description": "Shown to the operator, never run.", "type": "string" },
         "subject": { "$ref": "#/$defs/subject" },

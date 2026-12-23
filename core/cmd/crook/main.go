@@ -1,8 +1,9 @@
-// Command crook lists what each agent under Herdr asks of the operator,
-// and carries out the operator's presses on those asks.
+// Command crook lists what each agent asks of the operator, takes the agents'
+// reports of it, and carries out the operator's presses on those asks.
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -14,15 +15,16 @@ import (
 	"os/signal"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/dbaggott/crook/core/config"
 	"github.com/dbaggott/crook/core/github"
-	"github.com/dbaggott/crook/core/herdr"
 	"github.com/dbaggott/crook/core/identity"
 	"github.com/dbaggott/crook/core/inbox"
+	"github.com/dbaggott/crook/core/integration"
 	"github.com/dbaggott/crook/core/notify"
 	"github.com/dbaggott/crook/core/peer"
 	"github.com/dbaggott/crook/core/presence"
@@ -30,6 +32,7 @@ import (
 	"github.com/dbaggott/crook/core/selfupgrade"
 	"github.com/dbaggott/crook/core/serve"
 	"github.com/dbaggott/crook/core/setup"
+	"github.com/dbaggott/crook/core/store"
 	"github.com/dbaggott/crook/core/writer"
 	herdrmod "github.com/dbaggott/crook/surfaces/herdr-mod"
 	"github.com/tink-crypto/tink-go/v2/tink"
@@ -61,6 +64,12 @@ Low-level commands, used by crook itself and by scripts:
       tells a card's agent what act --tell-later left untold
   serve
       serves the cards to your phone; setup runs it as a service
+  report <pid> [--session <id>]
+      tells crook what the agent whose process has that pid needs: a report
+      on standard input, as protocol/contract.md says. --session names one
+      session of a process that runs several at once
+  report --last <pid> [--session <id>]
+      prints what crook has of the agent, for the next report to go on from
   hook <harness> <pid>
       tells crook what an agent needs, from the agent's hooks
   notify post --group <group> --title <title> --message <message>
@@ -98,13 +107,18 @@ an upgrade.
 `
 
 func main() {
-	in := newInbox(herdr.ExecRunner{}, github.ExecRunner{})
-	os.Exit(run(context.Background(), in, os.Args[1:], os.Stdout, os.Stderr))
+	home, err := os.UserHomeDir()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "crook: %v\n", err)
+		os.Exit(1)
+	}
+	in := newInbox(store.Open(config.AgentsPath(os.Getenv, home)), integration.Integrations(), github.ExecRunner{})
+	os.Exit(run(context.Background(), in, os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
 // newInbox is the inbox with every subject provider registered, and the merge.
-func newInbox(hc herdr.Runner, gh github.Runner) *inbox.Inbox {
-	in := inbox.New(herdr.Client{Runner: hc})
+func newInbox(s *store.Store, integrations []integration.Integration, gh github.Runner) *inbox.Inbox {
+	in := inbox.New(s, integrations)
 	in.Providers = []inbox.SubjectProvider{github.PRProvider{Runner: gh}}
 	in.Merger = github.Merger{Runner: gh}
 	return in
@@ -113,7 +127,7 @@ func newInbox(hc herdr.Runner, gh github.Runner) *inbox.Inbox {
 // run is the command with its dependencies passed in; it returns the exit
 // code: 0 when it did what was asked, or found the item stale; 1 on an
 // error; 2 on a usage error.
-func run(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.Writer) int {
+func run(ctx context.Context, in *inbox.Inbox, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprint(stderr, usage)
 		return 2
@@ -135,14 +149,17 @@ func run(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.
 		return setUp(ctx, args[1:], stdout, stderr)
 	case "status":
 		return status(ctx, args[1:], stdout, stderr)
+	case "report":
+		return report(ctx, in, args[1:], stdin, stdout, stderr)
 	case "hook":
 		// A hook goes on without a config it cannot read.
 		home, _ := os.UserHomeDir()
 		c, _ := config.Read(config.Path(os.Getenv, home))
+		hosted := in.Hosted(os.Getenv)
 		writer.Main(ctx, writer.Env{
-			In: os.Stdin, Out: stdout, Err: stderr,
-			Herdr: herdr.Client{Runner: herdr.ExecRunner{}}, Group: writer.ProcessGroup, Detached: writer.Detached,
-			Settle: writer.Settle(os.Getenv), Instruct: writer.Instruct(os.Getenv, c.ClosingLine), Now: time.Now,
+			In: stdin, Out: stdout, Err: stderr,
+			Inbox: in, Group: writer.ProcessGroup, Detached: writer.Detached,
+			Settle: writer.Settle(hosted), Instruct: writer.Instruct(hosted, c.ClosingLine), Now: time.Now,
 		}, args[1:])
 		return 0
 	case "notify":
@@ -178,25 +195,94 @@ func ls(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.W
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return 2
 	}
-	items, unread, err := in.Items(ctx)
+	l, err := in.Items(ctx)
 	if err != nil {
 		fmt.Fprintf(stderr, "crook ls: %v\n", err)
 		return 1
 	}
-	for _, u := range unread {
+	for _, u := range l.Unread {
 		fmt.Fprintf(stderr, "crook ls: could not read a terminal: %v\n", u)
 	}
-	if *asJSON {
-		items = inbox.WithReadings(items, in.Read(ctx, inbox.Subjects(items)))
-		return writeJSON(stdout, stderr, inbox.ItemList{ProtocolVersion: inbox.ProtocolVersion, CrookVersion: version, Items: items})
+	for _, u := range l.Unreadable {
+		fmt.Fprintf(stderr, "crook ls: could not read %s: %s\n", u.Title, u.Error)
 	}
-	for _, it := range items {
+	if *asJSON {
+		items := inbox.WithReadings(l.Items, in.Read(ctx, inbox.Subjects(l.Items)))
+		return writeJSON(stdout, stderr, inbox.ItemList{ProtocolVersion: inbox.ProtocolVersion, CrookVersion: version, Items: items, Unreadable: l.Unreadable})
+	}
+	for _, it := range l.Items {
 		for _, a := range it.Asks {
 			first, _, _ := strings.Cut(a.Text, "\n")
-			fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\t%s\n", it.ID, it.Agent.Where, a.Key, a.Kind, first)
+			fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\t%s\n", it.ID, cmp.Or(it.Agent.Where, it.Agent.Folder), a.Key, a.Kind, first)
 		}
 	}
 	return 0
+}
+
+// lastReport is what report --last prints: the agent's last report as it was
+// written, and what the operator's presses left since.
+type lastReport struct {
+	Report    string `json:"report,omitempty"`
+	Dismissed string `json:"dismissed,omitempty"`
+	Refused   string `json:"refused,omitempty"`
+}
+
+// report takes an agent's report, or prints its last one.
+func report(ctx context.Context, in *inbox.Inbox, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("report", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	session := fs.String("session", "", "the session, in a process that runs several at once")
+	last := fs.Bool("last", false, "print the agent's last report")
+	pos, ok := parse(fs, args)
+	if !ok {
+		return 2
+	}
+	pid := 0
+	if len(pos) == 1 {
+		pid, _ = strconv.Atoi(pos[0])
+	}
+	if pid <= 0 {
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	failed := func(err error) int {
+		fmt.Fprintf(stderr, "crook report: %v\n", err)
+		return 1
+	}
+	r, err := in.Reporter(ctx, pid, *session)
+	if r.Name() == "" {
+		return failed(err)
+	}
+	if *last {
+		rec := r.Record()
+		return writeJSON(stdout, stderr, lastReport{rec.Report, rec.Dismissed, rec.Refused})
+	}
+	// An integration that can't be read costs the report nothing: it is kept
+	// all the same.
+	text, err := io.ReadAll(stdin)
+	if err != nil {
+		return failed(err)
+	}
+	if err := in.Take(ctx, r, func(store.Record) (string, error) { return strings.TrimSpace(string(text)), nil }); err != nil {
+		return failed(err)
+	}
+	return 0
+}
+
+// parse parses args with fs, whose flags may follow the positional arguments,
+// which the flag package alone would not parse, and returns those.
+func parse(fs *flag.FlagSet, args []string) (pos []string, ok bool) {
+	for len(args) > 0 {
+		if err := fs.Parse(args); err != nil {
+			return nil, false
+		}
+		if fs.NArg() == 0 {
+			break
+		}
+		pos = append(pos, fs.Arg(0))
+		args = fs.Args()[1:]
+	}
+	return pos, true
 }
 
 func act(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.Writer) int {
@@ -233,18 +319,9 @@ func act(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.
 			a.Options = append(a.Options, option)
 			return nil
 		}))
-	// The flags may follow the two positional arguments, which the flag
-	// package alone would not parse.
-	var pos []string
-	for len(args) > 0 {
-		if err := fs.Parse(args); err != nil {
-			return 2
-		}
-		if fs.NArg() == 0 {
-			break
-		}
-		pos = append(pos, fs.Arg(0))
-		args = fs.Args()[1:]
+	pos, ok := parse(fs, args)
+	if !ok {
+		return 2
 	}
 	if len(pos) != 2 {
 		fmt.Fprint(stderr, usage)
@@ -300,7 +377,7 @@ func serveCards(ctx context.Context, in *inbox.Inbox, args []string, stderr io.W
 	peers := peerStore(home)
 	relay := peer.NewRelay(peers, id.ID, signer, &http.Client{Timeout: 10 * time.Second}, setup.HTTPSPort, log)
 	pusher := newPusher(config.PhonesPath(os.Getenv, home), config.KeyPath(os.Getenv, home), c.Server.Host, relay.Held, log)
-	srv, err := serve.New(in, herdr.ExecRunner{}, c.Server, id, peers, pusher, presence.IOReg(), relay, version, time.Now, log)
+	srv, err := serve.New(in, c.Server, id, peers, pusher, presence.IOReg(), relay, version, time.Now, log)
 	if err != nil {
 		return failed(err)
 	}

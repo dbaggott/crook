@@ -1,0 +1,304 @@
+// Package store keeps what crook knows of each agent, one record in a file of
+// its own. Every command and the server read and write it directly, so that an
+// agent never waits on a server.
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+
+	"github.com/dbaggott/crook/core/process"
+	"github.com/fsnotify/fsnotify"
+)
+
+// Agent names an agent: a process, and, only in a process that runs several
+// sessions at once, one session of it.
+type Agent struct {
+	process.Process
+	// Session is the harness's id of the session, or empty.
+	Session string
+}
+
+// agentName matches an agent's name: its pid, its process's start and its
+// session, if it has one. It holds no `:` and no `/`, so that a card's id can
+// go on after it and a file can have it as its name.
+var agentName = regexp.MustCompile(`^([0-9]+)-([0-9]+)(?:-([A-Za-z0-9._-]{1,64}))?$`)
+
+func (a Agent) String() string {
+	if a.Session == "" {
+		return a.Process.String()
+	}
+	return a.Process.String() + "-" + a.Session
+}
+
+// Name returns the agent that is session of p, or p itself when that is empty.
+// It fails on a session that no name can hold.
+func Name(p process.Process, session string) (Agent, error) {
+	a := Agent{Process: p, Session: session}
+	if !agentName.MatchString(a.String()) {
+		return Agent{}, fmt.Errorf("%q can't name a session: want 1 to 64 letters, digits, dots, underscores or hyphens", session)
+	}
+	return a, nil
+}
+
+// ParseAgent reads a name as String writes it.
+func ParseAgent(name string) (Agent, error) {
+	m := agentName.FindStringSubmatch(name)
+	if m == nil {
+		return Agent{}, fmt.Errorf("%q is not an agent's <pid>-<start> or <pid>-<start>-<session>", name)
+	}
+	pid, err := strconv.Atoi(m[1])
+	if err != nil {
+		return Agent{}, fmt.Errorf("%q: %w", name, err)
+	}
+	return Agent{Process: process.Process{Pid: pid, Start: m[2]}, Session: m[3]}, nil
+}
+
+// Turn is whether an agent's turn runs, as crook was told, whatever its report
+// declares.
+type Turn string
+
+const (
+	Running Turn = "running"
+	Stopped Turn = "stopped"
+	Failed  Turn = "failed"
+)
+
+// Session is the harness's session that an agent shows.
+type Session struct {
+	ID         string `json:"id"`
+	Folder     string `json:"folder,omitempty"`
+	Transcript string `json:"transcript,omitempty"`
+}
+
+// Waiting is a prompt that waits on the operator.
+type Waiting struct {
+	Text    string   `json:"text"`
+	Options []string `json:"options,omitempty"`
+}
+
+// Record is what crook keeps of one agent.
+type Record struct {
+	// Report is the agent's last report as it was written, also one that
+	// crook could not read. It is empty for an agent that has made none.
+	Report string `json:"report,omitempty"`
+	// Harness, Title and Session are those of the last readable report that
+	// gave them.
+	Harness string  `json:"harness,omitempty"`
+	Title   string  `json:"title,omitempty"`
+	Session Session `json:"session,omitzero"`
+	// Turn is whether the agent's turn runs, Message what a failed one said,
+	// and Reports how many reports the agent has made.
+	Turn    Turn   `json:"turn,omitempty"`
+	Message string `json:"message,omitempty"`
+	Reports uint64 `json:"reports,omitempty"`
+	// Waiting are the prompts that wait on the operator.
+	Waiting []Waiting `json:"waiting,omitempty"`
+	// Integration names the integration the agent was last seen in, empty for
+	// an agent seen in none.
+	Integration string `json:"integration,omitempty"`
+	// Dismissed names the one card the operator dismissed.
+	Dismissed string `json:"dismissed,omitempty"`
+	// Refused is the id of the turn's card that a press was last refused on
+	// as stale: the operator's word on that turn's request.
+	Refused string `json:"refused,omitempty"`
+	// Former is what the ids of the agent's cards began with before it had a
+	// record, while a surface may still know the card it has by such an id.
+	Former string `json:"former,omitempty"`
+}
+
+// Store is the records in a folder that only this user can read.
+type Store struct {
+	dir string
+	// aside holds the locks and the files not yet in place, apart from the
+	// records, so that a change of the folder is a change of a record.
+	aside string
+}
+
+// Open returns the store in the folder dir, which need not exist yet.
+func Open(dir string) *Store { return &Store{dir: dir, aside: filepath.Join(dir, ".aside")} }
+
+const suffix = ".json"
+
+func (s *Store) file(a Agent) string { return filepath.Join(s.dir, a.String()+suffix) }
+
+// make makes the store's folders.
+func (s *Store) make() error { return os.MkdirAll(s.aside, 0o700) }
+
+// Get returns a's record, and whether it has one.
+func (s *Store) Get(a Agent) (Record, bool, error) {
+	var r Record
+	data, err := os.ReadFile(s.file(a))
+	if errors.Is(err, fs.ErrNotExist) {
+		return r, false, nil
+	}
+	if err == nil {
+		err = json.Unmarshal(data, &r)
+	}
+	if err != nil {
+		return Record{}, false, fmt.Errorf("the record of agent %s: %w", a, err)
+	}
+	return r, true, nil
+}
+
+// All returns every record that can be read, by agent, and why each other one
+// can't.
+func (s *Store) All() (map[Agent]Record, error) {
+	entries, err := os.ReadDir(s.dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	all := map[Agent]Record{}
+	var failed error
+	for _, e := range entries {
+		name, ok := strings.CutSuffix(e.Name(), suffix)
+		if !ok {
+			continue
+		}
+		a, err := ParseAgent(name)
+		if err != nil {
+			continue
+		}
+		r, ok, err := s.Get(a)
+		if ok {
+			all[a] = r
+		}
+		failed = errors.Join(failed, err)
+	}
+	return all, failed
+}
+
+// Update has change alter a's record, which is empty when it has none, and
+// writes it whole, unless change fails or leaves it as it was. No other Update
+// or Remove of the agent runs meanwhile, in any process. A record that can't be
+// read counts as none, since nothing else would ever put it right.
+func (s *Store) Update(a Agent, change func(r *Record, exists bool) error) error {
+	return s.locked(a, func() error {
+		r, exists, _ := s.Get(a)
+		before, err := json.Marshal(r)
+		if err != nil {
+			return err
+		}
+		if err := change(&r, exists); err != nil {
+			return err
+		}
+		after, err := json.Marshal(r)
+		if err != nil || slices.Equal(before, after) {
+			return err
+		}
+		// Under the lock no other process has this name, so one that a killed
+		// process left is written over.
+		next := filepath.Join(s.aside, a.String()+suffix)
+		if err := os.WriteFile(next, append(after, '\n'), 0o600); err != nil {
+			return err
+		}
+		return os.Rename(next, s.file(a))
+	})
+}
+
+// Remove drops a's record, unless keep says otherwise once no other process
+// writes it.
+func (s *Store) Remove(a Agent, keep func() bool) error {
+	return s.locked(a, func() error {
+		if keep() {
+			return nil
+		}
+		if err := os.Remove(s.file(a)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		// Whoever waits on the lock finds that its file is gone, and makes
+		// another.
+		return os.Remove(s.lock(a))
+	})
+}
+
+func (s *Store) lock(a Agent) string { return filepath.Join(s.aside, a.String()+".lock") }
+
+// locked runs f while holding a's lock.
+func (s *Store) locked(a Agent, f func() error) error {
+	if err := s.make(); err != nil {
+		return err
+	}
+	for {
+		lock, err := os.OpenFile(s.lock(a), os.O_CREATE|os.O_RDWR, 0o600)
+		if err != nil {
+			return err
+		}
+		held, err := hold(lock)
+		if err != nil || !held {
+			lock.Close()
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		defer lock.Close()
+		return f()
+	}
+}
+
+// hold locks the file until it is closed. It reports false for a file that
+// Remove took away meanwhile, whose lock another process can't see.
+func hold(lock *os.File) (bool, error) {
+	for {
+		err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, syscall.EINTR) {
+			return false, err
+		}
+	}
+	mine, err := lock.Stat()
+	if err != nil {
+		return false, err
+	}
+	now, err := os.Stat(lock.Name())
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil && os.SameFile(mine, now), err
+}
+
+// Watch calls changed once it follows the store, and then whenever a record
+// may have changed, until ctx ends.
+func (s *Store) Watch(ctx context.Context, changed func()) error {
+	if err := s.make(); err != nil {
+		return err
+	}
+	w, err := fsnotify.NewWatcher()
+	if err != nil {
+		return err
+	}
+	defer w.Close()
+	if err := w.Add(s.dir); err != nil {
+		return err
+	}
+	changed()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case e := <-w.Events:
+			if filepath.Clean(e.Name) == s.dir && e.Has(fsnotify.Remove|fsnotify.Rename) {
+				return errors.New("the store's folder was removed")
+			}
+			changed()
+		case err := <-w.Errors:
+			return err
+		}
+	}
+}

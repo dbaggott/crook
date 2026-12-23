@@ -1,5 +1,5 @@
-// Package inbox computes what each agent under Herdr asks of the operator,
-// and carries out the operator's presses on those asks.
+// Package inbox computes what each agent asks of the operator, takes the
+// agents' reports of it, and carries out the operator's presses on those asks.
 //
 // The JSON shapes here are the ones in protocol/, and the tests
 // decode every example file there into them.
@@ -8,15 +8,17 @@ package inbox
 import (
 	"encoding/json"
 	"io"
+
+	"github.com/dbaggott/crook/core/store"
 )
 
 // ProtocolVersion is the version of the JSON shapes in protocol/
 // that the core and its surfaces exchange.
-const ProtocolVersion = 6
+const ProtocolVersion = 7
 
-// LabelVersion is the version of the `crook` label, which is the contract's
-// version: a change to any part of the label changes it.
-const LabelVersion = 7
+// ReportVersion is the version of an agent's report, which is the contract's
+// version: a change to any part of the report changes it.
+const ReportVersion = 8
 
 // ItemList is what `crook ls --json` prints and the server answers.
 type ItemList struct {
@@ -31,30 +33,44 @@ type ItemList struct {
 	// ObservedAtMs is when the server began to compute the list, in Unix
 	// milliseconds, on the clock of its events. Only the server sets it.
 	ObservedAtMs int64 `json:"observedAtMs,omitempty"`
+	// Unreadable are the integrations that could not be read. The items then
+	// hold only what the records of their agents alone make.
+	Unreadable []Unreadable `json:"unreadable,omitempty"`
+}
+
+// Unreadable is an integration that could not be read, and why.
+type Unreadable struct {
+	// Integration is its name as cards have it, and Title as the operator
+	// knows it.
+	Integration string `json:"integration"`
+	Title       string `json:"title"`
+	Error       string `json:"error"`
 }
 
 // Item is one agent's card.
 type Item struct {
-	// ID is ItemID's "<address>:<pid>:<turn>:<key>".
+	// ID is ItemID's "<agent>:<turn>:<key>".
 	ID    string `json:"id"`
 	Agent Agent  `json:"agent"`
 	// Asks are what the card asks, at least one.
 	Asks []Ask `json:"asks"`
 	// Actions are the card's own buttons.
 	Actions []Action `json:"actions"`
-	// Source is SourceLabel or SourceStatus.
+	// Source is SourceReport or SourceStatus.
 	Source string `json:"source"`
 	// Unread marks a blocked agent's card whose screen could not be read, so it
 	// may be any of the agent's prompts.
 	Unread bool `json:"unread,omitempty"`
-	// Report is what the core made of the agent's `crook` label.
-	Report *Report `json:"report,omitempty"`
+	// Report is what the core made of the agent's report.
+	Report *ReportState `json:"report,omitempty"`
 	// Request, on a card made from a turn's asks, names the request its asks
-	// belong to, which their repeats keep: "<address>:<pid>:w<turn>", the
-	// turn being the one that first raised them. Digest is a short hash of
-	// its asks.
+	// belong to, which their repeats keep: "<agent>:w<turn>", the turn being
+	// the one that first raised them. Digest is a short hash of its asks.
 	Request string `json:"request,omitempty"`
 	Digest  string `json:"digest,omitempty"`
+	// Former is what an earlier crook named the card, while a surface may
+	// still know it by that.
+	Former *Former `json:"former,omitempty"`
 
 	// picker is the picker whose options are the ask's actions, if any.
 	picker *Picker
@@ -63,42 +79,59 @@ type Item struct {
 	prompt []PromptQuestion
 }
 
-// Report is what the core made of an agent's `crook` label to decide its
-// card, shown to the operator looking into a card that is not what they
-// expect. No decision reads it.
-type Report struct {
-	// Raw is the label as read, also when it is not valid or is another pid's,
-	// and Error why it is not valid.
+// Former is what crook 6 and earlier named a card: its id, its agent, which
+// was the address of its terminal, and its request, if it has one.
+type Former struct {
+	ID      string `json:"id"`
+	Agent   string `json:"agent"`
+	Request string `json:"request,omitempty"`
+}
+
+// ReportState is what the core made of an agent's report to decide its card,
+// shown to the operator looking into a card that is not what they expect. No
+// decision reads it.
+type ReportState struct {
+	// Raw is the report as written, also when it is not valid, and Error why
+	// it is not valid.
 	Raw   string `json:"raw,omitempty"`
 	Error string `json:"error,omitempty"`
-	// State is what the decision made of the label: none, refused, otherAgent,
-	// started or ended.
+	// State is what the decision made of the report: none, refused, started or
+	// ended.
 	State string `json:"state"`
 }
 
-// Agent is the terminal an item belongs to, as the agent's host reports it.
+// Agent is the agent an item belongs to.
 type Agent struct {
-	Address string `json:"address"`
-	Where   string `json:"where"`
+	// Name is its name everywhere, store.Agent's.
+	Name string `json:"name"`
+	// Integration names the integration the agent is in, and Address and Where
+	// its place there. They are empty for an agent in none, and Address and
+	// Where also while the integration can't be read.
+	Integration string `json:"integration,omitempty"`
+	Address     string `json:"address,omitempty"`
+	Where       string `json:"where,omitempty"`
+	// Folder is the one the agent's session works in, when it reported one.
+	Folder  string `json:"folder,omitempty"`
 	Title   string `json:"title"`
 	Harness string `json:"harness"`
 	Status  string `json:"status"`
-	// Pid is the terminal's foreground pid, and Turn the host's turn count.
+	// Pid is the agent's process, and Turn how many turns its integration has
+	// counted, or without one, how many reports crook has.
 	Pid  int    `json:"pid"`
 	Turn uint64 `json:"turn"`
-	// Message is the host's status message.
+	// Message is what the agent's status says, if anything.
 	Message string `json:"message,omitempty"`
 }
 
-// Item sources: a card made from the asks of the agent's label, or from
-// Herdr's status.
+// Item sources: a card made from the asks of the agent's report, or from its
+// status.
 const (
-	SourceLabel  = "label"
+	SourceReport = "report"
 	SourceStatus = "status"
 )
 
 // Ask kinds. Blocked, error and stopped are the status cards'; the rest come
-// from a label.
+// from a report.
 const (
 	KindBlocked  = "blocked"
 	KindError    = "error"
@@ -127,7 +160,7 @@ type Ask struct {
 	Subject *Subject `json:"subject,omitempty"`
 	// Actions are the buttons of this ask alone.
 	Actions []Action `json:"actions"`
-	// pin is what the label names of its merge, which Merge keeps to.
+	// pin is what the report names of its merge, which Merge keeps to.
 	pin MergePin
 }
 
@@ -196,43 +229,47 @@ type Target struct {
 	URL      string `json:"url,omitempty"`
 }
 
-// Label is the JSON an agent's workflow writes to the `crook` label.
-type Label struct {
+// Report is what an agent's workflow gives `crook report`, for the agent that
+// the command names.
+type Report struct {
 	Version int    `json:"version"`
 	Writer  string `json:"writer"`
-	// Time is when the writer wrote the label, in Unix milliseconds.
+	// Time is when the writer wrote the report, in Unix milliseconds.
 	Time int64 `json:"time"`
-	// Pid is the terminal's foreground pid when the writer wrote the label:
-	// the agent's process. A label with another pid is another agent's.
-	Pid int `json:"pid"`
+	// Harness is the agent's harness, named as its status would name it, Title
+	// what the agent is about, and Session the session it shows, each when the
+	// writer knows it.
+	Harness string         `json:"harness,omitempty"`
+	Title   string         `json:"title,omitempty"`
+	Session *store.Session `json:"session,omitempty"`
 	// Turn is the writer's own turn number, and Ended whether that turn has
 	// ended.
-	Turn  uint64     `json:"turn"`
-	Ended bool       `json:"ended"`
-	Asks  []LabelAsk `json:"asks"`
+	Turn  uint64      `json:"turn"`
+	Ended bool        `json:"ended"`
+	Asks  []ReportAsk `json:"asks"`
 	// Prompt is the prompt the agent's harness showed in turn Turn, if any.
 	Prompt *Prompt `json:"prompt,omitempty"`
-	// Request, on an ended label with asks, is the turn that first raised
+	// Request, on an ended report with asks, is the turn that first raised
 	// them. Nil means Turn.
 	Request *uint64 `json:"request,omitempty"`
-	// Open, on a started label, is the asks the operator has not answered,
-	// carried from the ended label before it, for the writer alone.
+	// Open, on a started report, is the asks the operator has not answered,
+	// carried from the ended report before it, for the writer alone.
 	Open *Open `json:"open,omitempty"`
 }
 
-// RequestTurn is the turn that first raised the asks of an ended label.
-func (l Label) RequestTurn() uint64 {
-	if l.Request != nil {
-		return *l.Request
+// RequestTurn is the turn that first raised the asks of an ended report.
+func (r Report) RequestTurn() uint64 {
+	if r.Request != nil {
+		return *r.Request
 	}
-	return l.Turn
+	return r.Turn
 }
 
 // Open is the asks of an earlier turn that the operator has not answered, and
 // the turn that first raised them.
 type Open struct {
-	Request uint64     `json:"request"`
-	Asks    []LabelAsk `json:"asks"`
+	Request uint64      `json:"request"`
+	Asks    []ReportAsk `json:"asks"`
 }
 
 // Merge methods.
@@ -247,8 +284,8 @@ func IsMethod(s string) bool {
 	return s == MethodSquash || s == MethodMerge || s == MethodRebase
 }
 
-// LabelAsk is one ask in a `crook` label.
-type LabelAsk struct {
+// ReportAsk is one ask in a report.
+type ReportAsk struct {
 	Kind    string   `json:"kind"`
 	Text    string   `json:"text"`
 	Options []string `json:"options,omitempty"`
@@ -264,7 +301,7 @@ type LabelAsk struct {
 	ID string `json:"id,omitempty"`
 }
 
-// Prompt is a prompt's questions, which a writer puts in its label just before
+// Prompt is a prompt's questions, which a writer puts in its report just before
 // its harness shows the prompt.
 type Prompt struct {
 	// ID is the harness's id of the tool call that shows the prompt.
@@ -399,7 +436,8 @@ const (
 	EventCard = "card"
 	// EventGone is an agent that has no card any more.
 	EventGone = "gone"
-	// EventCurrent names the agents that have a card, after the server starts.
+	// EventCurrent names the agents that have a card, once after the server
+	// starts, when it has read every agent.
 	EventCurrent = "current"
 	// EventFacts is a change in what was read from GitHub for an agent's card.
 	EventFacts = "facts"
@@ -420,12 +458,10 @@ type Event struct {
 	// Card is the agent's card, its texts cut short to fit a push, for
 	// EventCard.
 	Card *Item `json:"card,omitempty"`
-	// Agent is the agent's address, for EventGone and EventFacts.
+	// Agent is the agent's name, for EventGone and EventFacts.
 	Agent string `json:"agent,omitempty"`
-	// Agents are those with a card, and Unread those that could not be read,
-	// for EventCurrent.
+	// Agents are the names of those with a card, for EventCurrent.
 	Agents []string `json:"agents,omitempty"`
-	Unread []string `json:"unread,omitempty"`
 	// Present is whether someone is at the machine, PresentUntilMs when that
 	// ends unless renewed, LastInputAtMs when the last input was, and Locked
 	// whether nobody is because the screen is locked, for EventPresence. The

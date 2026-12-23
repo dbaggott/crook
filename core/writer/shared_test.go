@@ -29,7 +29,7 @@ func codexStart(t *testing.T, out string) (notice, told string) {
 func TestANewSessionInCodexsDaemonTellsTheOperator(t *testing.T) {
 	d := drivers(t)[1]
 	for _, untold := range []bool{false, true} {
-		f := newHC(at(5, false))
+		f := newHC(t, at(5, false))
 		f.detached, f.untold = true, untold
 		// Herdr would never know a terminal for it, and it does not wait for one.
 		f.late, f.settle = 1<<30, time.Hour
@@ -52,27 +52,27 @@ func TestOnlyANewSessionInASharedProcessIsNoticed(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		set  func(f *fakeHC)
-		// labelled is whether the agent's terminal gets its label.
-		labelled bool
+		// reports is whether the agent's start is reported.
+		reports bool
 	}{
-		{name: "--no-daemon in Herdr", set: func(*fakeHC) {}, labelled: true},
+		{name: "--no-daemon in Herdr", set: func(*fakeHC) {}, reports: true},
 		{name: "--no-daemon outside Herdr", set: func(f *fakeHC) { f.foreground = `{"pid":1}` }},
 		{name: "hc fails", set: func(f *fakeHC) { f.detached, f.fail = true, "ls" }},
 		{name: "no terminal on this machine", set: func(f *fakeHC) { f.detached, f.addresses = true, []string{"m/t3"} }},
 	} {
-		f := newHC(at(5, false))
+		f := newHC(t, at(5, false))
 		c.set(f)
 		if out := f.run(t, "codex", d.session("startup")); !sameOutput(out, d.told) {
 			t.Errorf("%s: printed %q", c.name, out)
 		}
-		if c.labelled {
+		if c.reports {
 			f.written(t)
 		} else {
 			f.wantNothing(t)
 		}
 	}
 	for _, source := range []string{"clear", "resume", "compact", "fork"} {
-		f := newHC(at(5, false))
+		f := newHC(t, at(5, false))
 		f.detached, f.late, f.settle = true, 1<<30, time.Hour
 		if out := f.run(t, "codex", d.session(source)); !sameOutput(out, d.told) {
 			t.Errorf("%s: printed %q", source, out)
@@ -80,14 +80,14 @@ func TestOnlyANewSessionInASharedProcessIsNoticed(t *testing.T) {
 		f.wantNothing(t)
 	}
 	// The instruction goes out without the notice when Herdr does not answer.
-	f := newHC(at(5, false))
+	f := newHC(t, at(5, false))
 	f.detached, f.hang = true, "ls"
-	defer func(within time.Duration) { herdrAnswersWithin = within }(herdrAnswersWithin)
-	herdrAnswersWithin = 10 * time.Millisecond
+	defer func(within time.Duration) { answersWithin = within }(answersWithin)
+	answersWithin = 10 * time.Millisecond
 	if out := f.run(t, "codex", d.session("startup")); !sameOutput(out, d.told) {
 		t.Errorf("Herdr hangs: printed %q", out)
 	}
-	f = newHC(at(5, false))
+	f = newHC(t, at(5, false))
 	f.detached = true
 	if out := f.run(t, "codex", d.dispatched(t, d.session("startup"))); out != "" {
 		t.Errorf("a subagent's start printed %q", out)
@@ -96,7 +96,7 @@ func TestOnlyANewSessionInASharedProcessIsNoticed(t *testing.T) {
 		if d.name == "codex" {
 			t.Skip("its hooks can run in a shared process")
 		}
-		f := newHC(at(5, false))
+		f := newHC(t, at(5, false))
 		f.detached = true
 		if out := f.run(t, d.name, d.session("startup")); !sameOutput(out, d.told) {
 			t.Errorf("printed %q", out)

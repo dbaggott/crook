@@ -1,10 +1,10 @@
 package writer
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/dbaggott/crook/core/inbox"
+	"github.com/dbaggott/crook/core/store"
 )
 
 // Claude Code's hook inputs at the moments a request turns on.
@@ -19,39 +19,36 @@ const (
 	another  = "**Your move:** may I deploy the build to staging now?"
 )
 
-// agentSession runs Claude Code's hooks one after another on one terminal,
-// whose label each write replaces.
+// agentSession runs Claude Code's hooks one after another for one agent.
 type agentSession struct {
 	t *testing.T
 	f *fakeHC
 }
 
-func newSession(t *testing.T) *agentSession { return &agentSession{t, newHC("")} }
+func newSession(t *testing.T) *agentSession { return &agentSession{t, newHC(t, "")} }
 
-// hook runs one hook and returns the label it wrote.
-func (s *agentSession) hook(input string) inbox.Label {
+// hook runs one hook and returns the report it made.
+func (s *agentSession) hook(input string) inbox.Report {
 	s.t.Helper()
-	s.f.wrote = nil
+	s.f.had = s.f.record(s.t).Reports
 	s.f.run(s.t, "claude", input)
-	l := s.f.written(s.t)
-	s.f.label = strings.TrimPrefix(s.f.wrote[0], "t3 crook=")
-	return l
+	return s.f.written(s.t)
 }
 
-func (s *agentSession) end(message string) inbox.Label {
+func (s *agentSession) end(message string) inbox.Report {
 	s.t.Helper()
 	return s.hook(drivers(s.t)[0].end(s.t, message))
 }
 
-// wantRequest checks an ended label's request: of turn want, or its own turn
+// wantRequest checks an ended report's request: of turn want, or its own turn
 // when want is 0.
-func wantRequest(t *testing.T, l inbox.Label, want uint64) {
+func wantRequest(t *testing.T, l inbox.Report, want uint64) {
 	t.Helper()
 	if want == 0 {
 		want = l.Turn
 	}
 	if l.RequestTurn() != want || l.Request != nil && *l.Request == l.Turn {
-		t.Errorf("turn %d: request %v, want %d, written only when it is not the label's own turn", l.Turn, l.Request, want)
+		t.Errorf("turn %d: request %v, want %d, written only when it is not the report's own turn", l.Turn, l.Request, want)
 	}
 }
 
@@ -138,18 +135,9 @@ func TestDoubtStartsANewRequest(t *testing.T) {
 		}
 		wantRequest(t, s.end(asked), 0)
 	})
-	t.Run("another pid's label", func(t *testing.T) {
+	t.Run("a report that is not valid", func(t *testing.T) {
 		s := newSession(t)
-		s.end(asked)
-		s.f.label = strings.Replace(s.f.label, `"pid":4242`, `"pid":99`, 1)
-		if l := s.hook(byTask); l.Open != nil {
-			t.Errorf("open = %+v, want none", l.Open)
-		}
-		wantRequest(t, s.end(asked), 0)
-	})
-	t.Run("a label that is not valid", func(t *testing.T) {
-		s := newSession(t)
-		s.f.label = "{"
+		s.f.set(t, func(r *store.Record) { r.Report = "{" })
 		if l := s.hook(byTask); l.Open != nil {
 			t.Errorf("open = %+v, want none", l.Open)
 		}
@@ -157,7 +145,7 @@ func TestDoubtStartsANewRequest(t *testing.T) {
 	t.Run("a harness that does not say who started the turn", func(t *testing.T) {
 		s := newSession(t)
 		s.end(asked)
-		s.f.wrote = nil
+		s.f.had = s.f.record(t).Reports
 		s.f.run(t, "codex", read(t, "testdata/codex-prompt.json"))
 		if l := s.f.written(t); l.Open != nil {
 			t.Errorf("open = %+v, want none", l.Open)
@@ -166,59 +154,55 @@ func TestDoubtStartsANewRequest(t *testing.T) {
 }
 
 // A press the operator made, on whichever surface, is their word on the
-// request: the terminal records it, and the writer reads it at the turn's end.
-func TestThePressesRecordedOnTheTerminal(t *testing.T) {
-	// repeatAfter ends a task's turn on message, with others set on the
-	// terminal as that turn ends, after a first turn that asked.
-	repeatAfter := func(t *testing.T, message string, others func(first inbox.Label) map[string]string) (inbox.Label, inbox.Label) {
+// request: the agent's record keeps it, and the writer reads it at the turn's end.
+func TestThePressesTheRecordKeeps(t *testing.T) {
+	// repeatAfter ends a task's turn on message, with press made in the
+	// record as that turn ends, after a first turn that asked.
+	repeatAfter := func(t *testing.T, message string, press func(first inbox.Report, r *store.Record)) (inbox.Report, inbox.Report) {
 		t.Helper()
 		s := newSession(t)
 		first := s.end(asked)
 		s.hook(byTask)
-		s.f.others = others(first)
+		s.f.set(t, func(r *store.Record) { press(first, r) })
 		return first, s.end(message)
 	}
-	refused := func(pid int, turn uint64) func(inbox.Label) map[string]string {
-		return func(inbox.Label) map[string]string {
-			return map[string]string{inbox.RefusedKey: inbox.ItemID("t3", pid, inbox.WriterTurn(turn), "turn")}
+	refused := func(later int64) func(inbox.Report, *store.Record) {
+		return func(first inbox.Report, r *store.Record) {
+			r.Refused = inbox.ItemID(agent.String(), inbox.WriterTurn(uint64(int64(first.Turn)+later)), "turn")
 		}
 	}
-	dismissed := func(request uint64, message string) func(inbox.Label) map[string]string {
-		return func(first inbox.Label) map[string]string {
-			asks, _ := closingAsks(message)
-			return map[string]string{inbox.HiddenKey: inbox.RequestID("t3", group, request) + ":" + inbox.AsksDigest(asks)}
+	dismissed := func(earlier uint64) func(inbox.Report, *store.Record) {
+		return func(first inbox.Report, r *store.Record) {
+			asks, _ := closingAsks(asked)
+			r.Dismissed = inbox.RequestID(agent.String(), first.Turn-earlier) + ":" + inbox.AsksDigest(asks)
 		}
 	}
 
 	t.Run("a press refused on the request's card makes the repeat a new request", func(t *testing.T) {
-		first, l := repeatAfter(t, asked, func(first inbox.Label) map[string]string { return refused(group, first.Turn)(first) })
+		first, l := repeatAfter(t, asked, refused(0))
 		wantRequest(t, l, 0)
 		if l.Turn == first.Turn {
 			t.Fatal("no new turn")
 		}
 	})
 	t.Run("so does one refused on a later card of the request", func(t *testing.T) {
-		_, l := repeatAfter(t, asked, func(first inbox.Label) map[string]string { return refused(group, first.Turn+1)(first) })
+		_, l := repeatAfter(t, asked, refused(1))
 		wantRequest(t, l, 0)
 	})
 	t.Run("one refused on a card before the request changes nothing", func(t *testing.T) {
-		first, l := repeatAfter(t, asked, func(first inbox.Label) map[string]string { return refused(group, first.Turn-1)(first) })
-		wantRequest(t, l, first.Turn)
-	})
-	t.Run("one of another agent's changes nothing", func(t *testing.T) {
-		first, l := repeatAfter(t, asked, func(first inbox.Label) map[string]string { return refused(99, first.Turn)(first) })
+		first, l := repeatAfter(t, asked, refused(-1))
 		wantRequest(t, l, first.Turn)
 	})
 	t.Run("identical asks keep a dismissed request, which keeps them hidden", func(t *testing.T) {
-		first, l := repeatAfter(t, asked, func(first inbox.Label) map[string]string { return dismissed(first.Turn, asked)(first) })
+		first, l := repeatAfter(t, asked, dismissed(0))
 		wantRequest(t, l, first.Turn)
 	})
 	t.Run("asks other than the dismissed ones start a new request", func(t *testing.T) {
-		_, l := repeatAfter(t, reworded, func(first inbox.Label) map[string]string { return dismissed(first.Turn, asked)(first) })
+		_, l := repeatAfter(t, reworded, dismissed(0))
 		wantRequest(t, l, 0)
 	})
 	t.Run("a dismissal of an earlier request changes nothing", func(t *testing.T) {
-		first, l := repeatAfter(t, reworded, func(first inbox.Label) map[string]string { return dismissed(first.Turn-1, asked)(first) })
+		first, l := repeatAfter(t, reworded, dismissed(1))
 		wantRequest(t, l, first.Turn)
 	})
 }

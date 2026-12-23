@@ -11,7 +11,7 @@ bats_require_minimum_version 1.5.0
 setup() {
   R="$BATS_TEST_TMPDIR/repo"
   local f
-  for f in .github/major-check.sh core/inbox/types.go protocol/label.schema.json core/serve/serve.go; do
+  for f in .github/major-check.sh core/inbox/types.go protocol/report.schema.json core/serve/serve.go; do
     mkdir -p "$R/$(dirname "$f")"
     cp "$SRC/$f" "$R/$f"
   done
@@ -61,23 +61,23 @@ check() { cd "$R" && run .github/major-check.sh main; }
   [ "$status" -eq 0 ]
 }
 
-@test "changing the label contract's version in the core or the schema fails without a major fragment" {
-  edit core/inbox/types.go 's/^(const LabelVersion = )[0-9]+/\199/'
-  commit "Label version in the core"
+@test "changing the report contract's version in the core or the schema fails without a major fragment" {
+  edit core/inbox/types.go 's/^(const ReportVersion = )[0-9]+/\199/'
+  commit "Report version in the core"
   check
   [ "$status" -eq 1 ]
-  [[ "$output" == *"'const LabelVersion = [0-9]+': "*" -> 99"* ]]
+  [[ "$output" == *"'const ReportVersion = [0-9]+': "*" -> 99"* ]]
 
   git -C "$R" reset -q --hard main
-  edit protocol/label.schema.json 's/("version": \{[^}]*"const": )[0-9]+/\199/'
-  commit "Label version in the schema"
+  edit protocol/report.schema.json 's/("version": \{[^}]*"const": )[0-9]+/\199/'
+  commit "Report version in the schema"
   check
   [ "$status" -eq 1 ]
-  [[ "$output" == *"protocol/label.schema.json, "*" -> 99"* ]]
+  [[ "$output" == *"protocol/report.schema.json, "*" -> 99"* ]]
 }
 
-@test "editing the text around the label contract's version, but not the number, passes" {
-  edit protocol/label.schema.json 's/("version": \{ "description": ")[^"]*/\1Edited 42 times./'
+@test "editing the text around the report contract's version, but not the number, passes" {
+  edit protocol/report.schema.json 's/("version": \{ "description": ")[^"]*/\1Edited 42 times./'
   commit "Version's description"
   check
   [ "$status" -eq 0 ]

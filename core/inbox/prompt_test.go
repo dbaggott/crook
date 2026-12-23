@@ -45,26 +45,26 @@ func named(labels ...string) []Option { return asOptions(labels) }
 // promptCall is the id of the call that shows the prompt in a test.
 const promptCall = "toolu_01"
 
-func promptLabel(t *testing.T, pid int, qs []PromptQuestion) string {
+func promptReport(t *testing.T, qs []PromptQuestion) string {
 	t.Helper()
-	return promptLabelOf(t, pid, promptCall, qs)
+	return promptReportOf(t, promptCall, qs)
 }
 
 // promptTurn is the writer's turn in which a test's prompt is shown.
 const promptTurn = 4
 
-// promptLabelOf is the label of turn promptTurn, still running, in which the
+// promptReportOf is the label of turn promptTurn, still running, in which the
 // tool call id shows the prompt of qs.
-func promptLabelOf(t *testing.T, pid int, id string, qs []PromptQuestion) string {
+func promptReportOf(t *testing.T, id string, qs []PromptQuestion) string {
 	t.Helper()
-	return labelJSON(t, Label{Version: LabelVersion, Writer: "test", Pid: pid, Turn: promptTurn, Asks: []LabelAsk{}, Prompt: &Prompt{ID: id, Questions: qs}})
+	return reportJSON(t, Report{Version: ReportVersion, Writer: "test", Turn: promptTurn, Asks: []ReportAsk{}, Prompt: &Prompt{ID: id, Questions: qs}})
 }
 
 // promptOn is an agent at the prompt of qs, whose terminal shows screen.
 func promptOn(t *testing.T, qs []PromptQuestion, screen string) *fakeHC {
 	t.Helper()
-	f := blockedOn(screen)
-	f.terms["t1"].Labels[LabelKey] = promptLabel(t, agentPid, qs)
+	f := blockedOn(t, screen)
+	f.report("t1", promptReport(t, qs))
 	return f
 }
 
@@ -111,8 +111,8 @@ func TestPromptCard(t *testing.T) {
 	if !strings.HasSuffix(first.ID, ":"+KindBlocked+"-"+promptCall) {
 		t.Errorf("id = %s, want the label's id to name the card", first.ID)
 	}
-	f := blockedOn(readScreen(t, "screen-claude-code-prompt-second.txt"))
-	f.terms["t1"].Labels[LabelKey] = promptLabelOf(t, agentPid, "toolu_02", colourAndSize)
+	f := blockedOn(t, readScreen(t, "screen-claude-code-prompt-second.txt"))
+	f.report("t1", promptReportOf(t, "toolu_02", colourAndSize))
 	if its := items(t, f); its[0].ID == first.ID || len(its[0].Asks) != 2 {
 		t.Errorf("the same prompt under another call has card %+v, want another one with both questions", its[0])
 	}
@@ -133,7 +133,7 @@ func TestPromptIDNamesTheScreensCard(t *testing.T) {
 	} {
 		t.Run(screen, func(t *testing.T) {
 			s := readScreen(t, "screen-claude-code-"+screen+".txt")
-			want := items(t, blockedOn(s))[0]
+			want := items(t, blockedOn(t, s))[0]
 			got := items(t, promptOn(t, qs, s))[0]
 			if !strings.HasSuffix(got.ID, ":"+KindBlocked+"-"+promptCall) {
 				t.Errorf("id = %s, want the label's id to name the card", got.ID)
@@ -141,6 +141,7 @@ func TestPromptIDNamesTheScreensCard(t *testing.T) {
 			// The two agents' labels differ, so what was read of them does.
 			want.ID, got.ID = "", ""
 			want.Report, got.Report = nil, nil
+			want.Former, got.Former = nil, nil
 			want.Asks[0].Text = qs[0].Text
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("card = %+v, want the screen's with the label's question, %+v", got, want)
@@ -180,25 +181,24 @@ func TestPromptCardOnAnOlderClaudeCode(t *testing.T) {
 
 // In each of these the card is the one the screen alone makes. Where the label
 // holds this prompt, its id names the card, and otherwise the screen's digest.
-// The turn in the card's id is the label's when the label is the agent's and
-// valid, and Herdr's otherwise.
+// The turn in the card's id is the report's when that is valid, and Herdr's
+// otherwise.
 func TestPromptCardFromTheScreen(t *testing.T) {
 	screen := readScreen(t, "screen-claude-code-prompt-first.txt")
-	want := items(t, blockedOn(screen))[0]
+	want := items(t, blockedOn(t, screen))[0]
 	if len(want.Asks) != 1 || len(want.Asks[0].Actions) != 3 {
 		t.Fatalf("the screen's own card = %+v, want one ask with its options as buttons", want)
 	}
-	notTheAgents := map[string]bool{"not valid": true, "no id": true, "another pid": true, "an ask not valid": true}
+	notTheAgents := map[string]bool{"not valid": true, "no id": true, "an ask not valid": true}
 	notThisPrompt := map[string]string{
 		"not valid":        "{",
-		"no id":            strings.Replace(promptLabel(t, agentPid, colourAndSize), `"id":"`+promptCall+`",`, "", 1),
-		"another pid":      promptLabel(t, agentPid+1, colourAndSize),
-		"an ask not valid": strings.Replace(promptLabel(t, agentPid, colourAndSize), `"asks":[]`, `"asks":[{"kind":"check","text":""}]`, 1),
-		"no prompt":        labelJSON(t, Label{Version: LabelVersion, Writer: "test", Pid: agentPid, Turn: promptTurn, Asks: []LabelAsk{}}),
-		"one question":     promptLabel(t, agentPid, colourAndSize[:1]),
+		"no id":            strings.Replace(promptReport(t, colourAndSize), `"id":"`+promptCall+`",`, "", 1),
+		"an ask not valid": strings.Replace(promptReport(t, colourAndSize), `"asks":[]`, `"asks":[{"kind":"check","text":""}]`, 1),
+		"no prompt":        reportJSON(t, Report{Version: ReportVersion, Writer: "test", Turn: promptTurn, Asks: []ReportAsk{}}),
+		"one question":     promptReport(t, colourAndSize[:1]),
 	}
 	thisPrompt := map[string]string{
-		"same texts": promptLabel(t, agentPid, changed(func(qs []PromptQuestion) { qs[1].Text = qs[0].Text })),
+		"same texts": promptReport(t, changed(func(qs []PromptQuestion) { qs[1].Text = qs[0].Text })),
 	}
 	for name, change := range map[string]func(qs []PromptQuestion){
 		"an earlier prompt, by its text":    func(qs []PromptQuestion) { qs[0].Text = "Which colour?" },
@@ -206,22 +206,22 @@ func TestPromptCardFromTheScreen(t *testing.T) {
 		"an earlier prompt, by its length":  func(qs []PromptQuestion) { qs[0].Options = qs[0].Options[:1] },
 		"an earlier prompt, by its headers": func(qs []PromptQuestion) { qs[1].Header = "Weight" },
 	} {
-		notThisPrompt[name] = promptLabel(t, agentPid, changed(change))
+		notThisPrompt[name] = promptReport(t, changed(change))
 	}
 	for name, change := range map[string]func(qs []PromptQuestion){
 		"several answers, where the screen has no check boxes": func(qs []PromptQuestion) { qs[0].MultiSelect = true },
 	} {
-		notThisPrompt[name] = promptLabel(t, agentPid, changed(change))
+		notThisPrompt[name] = promptReport(t, changed(change))
 	}
 	for named, labels := range map[bool]map[string]string{false: notThisPrompt, true: thisPrompt} {
 		for name, label := range labels {
 			t.Run(name, func(t *testing.T) {
-				f := blockedOn(screen)
-				f.terms["t1"].Labels[LabelKey] = label
+				f := blockedOn(t, screen)
+				f.report("t1", label)
 				got, want := items(t, f)[0], want
 				turn, key := WriterTurn(promptTurn), want.Asks[0].Key
 				if notTheAgents[name] {
-					turn = HerdrTurn(7)
+					turn = CountedTurn(7)
 				}
 				if named {
 					key = KindBlocked + "-" + promptCall
@@ -236,6 +236,7 @@ func TestPromptCardFromTheScreen(t *testing.T) {
 					want.Asks[0].Actions[0].Description, want.Asks[0].Actions[1].Description = "Warm", "Calm"
 				}
 				got.Report, want.Report = nil, nil
+				got.Former, want.Former = nil, nil
 				if !reflect.DeepEqual(got, want) {
 					t.Errorf("card = %+v, want %+v", got, want)
 				}
@@ -836,7 +837,7 @@ func TestPromptCardWithSeveralAnswers(t *testing.T) {
 // prompt of a Claude Code whose buttons were not seen to work has no card of
 // its own from its first page on.
 func TestSeveralAnswersWithoutACard(t *testing.T) {
-	if it := items(t, blockedOn(readScreen(t, "screen-claude-code-multi-first.txt")))[0]; len(it.Asks) != 1 || len(it.Asks[0].Actions) != 0 {
+	if it := items(t, blockedOn(t, readScreen(t, "screen-claude-code-multi-first.txt")))[0]; len(it.Asks) != 1 || len(it.Asks[0].Actions) != 0 {
 		t.Errorf("without a label: card = %+v, want no options", it)
 	}
 	color := PromptQuestion{Text: "Which color?", Header: "Color", Options: named("Red", "Green")}
@@ -856,7 +857,7 @@ func TestPromptPressIsStaleAtAnotherCall(t *testing.T) {
 	it := items(t, f)[0]
 	other := toppings
 	other.Options = []Option{{"Cheese", "Blue"}, {"Olives", "Black"}, {"Basil", "Dried"}}
-	f.terms["t1"].Labels[LabelKey] = promptLabelOf(t, agentPid, "toolu_02", []PromptQuestion{other})
+	f.report("t1", promptReportOf(t, "toolu_02", []PromptQuestion{other}))
 	f.screens["t1"] = newForm([]PromptQuestion{other}).draw()
 	res := f.inbox().Act(t.Context(), Press{ItemID: it.ID, ActionID: ActAnswer, Answers: []Answer{{Ask: it.Asks[0].Key, Options: []string{"Cheese"}}}})
 	if res.Result != ResultStale || len(f.writes()) != 0 {

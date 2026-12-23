@@ -1,0 +1,68 @@
+package process
+
+import (
+	"os"
+	"os/exec"
+	"syscall"
+	"testing"
+	"time"
+)
+
+func start(t *testing.T, script string) *exec.Cmd {
+	t.Helper()
+	cmd := exec.Command("sh", "-c", script)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); cmd.Wait() })
+	return cmd
+}
+
+func TestProcess(t *testing.T) {
+	var s System
+	self, ok := s.Of(os.Getpid())
+	if again, _ := s.Of(os.Getpid()); !ok || self.Start == Unknown || again != self || !s.Runs(self) {
+		t.Fatalf("this process is %v, then %v", self, again)
+	}
+	if s.Runs(Process{self.Pid, self.Start + "1"}) {
+		t.Error("another process that had this pid runs")
+	}
+
+	cmd := start(t, "sleep 60")
+	p, ok := s.Of(cmd.Process.Pid)
+	if !ok || !s.Runs(p) {
+		t.Fatalf("a running process is %v, %v", p, ok)
+	}
+	if err := syscall.Kill(-p.Pid, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	// Before its parent has asked for its result.
+	for deadline := time.Now().Add(5 * time.Second); s.Runs(p); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("a killed process still runs")
+		}
+	}
+	cmd.Wait()
+	if _, ok := s.Of(p.Pid); ok || s.Runs(p) {
+		t.Error("an ended process runs")
+	}
+	if _, ok := s.Of(0); ok {
+		t.Error("there is a process 0")
+	}
+}
+
+// An agent at the end of a pipeline outlives the program that leads its
+// process group, by whose pid it is known.
+func TestLeaderEnded(t *testing.T) {
+	var s System
+	cmd := start(t, "sleep 60 & sleep 0.3")
+	led, ok := s.Of(cmd.Process.Pid)
+	if !ok || led.Start == Unknown {
+		t.Fatalf("the leader is %v, %v", led, ok)
+	}
+	cmd.Wait()
+	if p, ok := s.Of(led.Pid); !ok || p.Start != Unknown || !s.Runs(p) || !s.Runs(led) {
+		t.Errorf("once its leader ended the group is %v, %v, and runs as it was named: %v", p, ok, s.Runs(led))
+	}
+}

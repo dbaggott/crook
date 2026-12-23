@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"reflect"
 	"slices"
 	"sync"
@@ -45,6 +46,8 @@ type Pusher struct {
 	mu sync.Mutex
 	// cards are the published cards by agent, nil before the first list.
 	cards map[string]inbox.Item
+	// whole is whether a list of every agent has been published.
+	whole bool
 	// queue are the sends that Run has yet to start.
 	queue []delivery
 	// latest counts the events of each stream, so that a send can tell that a
@@ -83,28 +86,35 @@ func (p *Pusher) Register(r inbox.RegisterRequest) error { return p.phones.Regis
 // Unregister drops a phone.
 func (p *Pusher) Unregister(id string) error { return p.phones.Unregister(id) }
 
-// Listed publishes what changed from the cards last published to items, as of
-// time: an agent missing from items is gone, so items keeps the cards of the
-// agents that could not be read. The first call publishes every card and then
-// which agents have one, with unread, the agents that could not be read.
-func (p *Pusher) Listed(items []inbox.Item, unread []string, time int64) {
+// Cards are the cards of a list to publish.
+type Cards struct {
+	Items []inbox.Item
+	// Whole is whether every agent was read.
+	Whole bool
+	// MayBe reports whether an agent missing from Items may still have it, the
+	// card last published for it, because it could not be read.
+	MayBe func(it inbox.Item) bool
+}
+
+// Listed publishes what changed from the cards last published to c, as of
+// time. It publishes nothing for an agent that could not be read. The first
+// call publishes every card, and the first whole list also which agents have
+// one.
+func (p *Pusher) Listed(c Cards, time int64) {
 	if p.sender == nil {
 		return
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	first := p.cards == nil
 	before := p.cards
 	p.cards = map[string]inbox.Item{}
 	var events []inbox.Event
 	event := func(kind string) inbox.Event {
 		return inbox.Event{ProtocolVersion: inbox.ProtocolVersion, Machine: p.machine, ObservedAtMs: time, Kind: kind}
 	}
-	var agents []string
-	for _, it := range items {
-		a := it.Agent.Address
+	for _, it := range c.Items {
+		a := it.Agent.Name
 		p.cards[a] = it
-		agents = append(agents, a)
 		was, had := before[a]
 		switch {
 		case !had || was.ID != it.ID:
@@ -117,16 +127,22 @@ func (p *Pusher) Listed(items []inbox.Item, unread []string, time int64) {
 			events = append(events, e)
 		}
 	}
-	for a := range before {
-		if _, listed := p.cards[a]; !listed {
-			e := event(inbox.EventGone)
-			e.Agent = a
-			events = append(events, e)
+	for a, was := range before {
+		if _, listed := p.cards[a]; listed {
+			continue
 		}
+		if c.MayBe(was) {
+			p.cards[a] = was
+			continue
+		}
+		e := event(inbox.EventGone)
+		e.Agent = a
+		events = append(events, e)
 	}
-	if first {
+	if c.Whole && !p.whole {
+		p.whole = true
 		e := event(inbox.EventCurrent)
-		e.Agents, e.Unread = agents, unread
+		e.Agents = slices.Collect(maps.Keys(p.cards))
 		events = append(events, e)
 	}
 	p.queueLocked(events)
@@ -172,7 +188,7 @@ func (p *Pusher) queueLocked(events []inbox.Event) {
 func streamOf(e inbox.Event) string {
 	switch e.Kind {
 	case inbox.EventCard:
-		return "agent " + e.Card.Agent.Address
+		return "agent " + e.Card.Agent.Name
 	case inbox.EventGone:
 		return "agent " + e.Agent
 	case inbox.EventFacts:

@@ -1,10 +1,10 @@
 {
-  "protocolVersion": 6,
+  "protocolVersion": 7,
   "crookVersion": "3.0.0",
   "items": [
     {
-      "id": "t3:7301:w12:turn",
-      "agent": { "address": "t3", "where": "plugins / 2", "title": "plugins", "harness": "claude-code", "status": "done", "pid": 7301, "turn": 31 },
+      "id": "7301-1766246000000000:w12:turn",
+      "agent": { "name": "7301-1766246000000000", "integration": "herdr", "address": "t3", "where": "plugins / 2", "title": "plugins", "harness": "claude-code", "status": "done", "pid": 7301, "turn": 31 },
       "asks": [
         {
           "key": "92cb8ccc",
@@ -36,11 +36,11 @@
         { "id": "jump", "label": "Jump", "kind": "navigate", "target": { "terminal": "t3" } },
         { "id": "dismiss", "label": "Dismiss", "kind": "effect" }
       ],
-      "source": "label"
+      "source": "report"
     },
     {
-      "id": "t5:7420:w3:turn",
-      "agent": { "address": "t5", "where": "api / 1", "title": "api", "harness": "codex", "status": "idle", "pid": 7420, "turn": 31 },
+      "id": "7420-1766246000000000:w3:turn",
+      "agent": { "name": "7420-1766246000000000", "integration": "herdr", "address": "t5", "where": "api / 1", "title": "api", "harness": "codex", "status": "idle", "pid": 7420, "turn": 31 },
       "asks": [
         {
           "key": "merge-pr-581",
@@ -72,11 +72,11 @@
         { "id": "jump", "label": "Jump", "kind": "navigate", "target": { "terminal": "t5" } },
         { "id": "dismiss", "label": "Dismiss", "kind": "effect" }
       ],
-      "source": "label"
+      "source": "report"
     },
     {
-      "id": "t6:7502:w4:turn",
-      "agent": { "address": "t6", "where": "web / 1", "title": "web", "harness": "claude-code", "status": "done", "pid": 7502, "turn": 6 },
+      "id": "7502-1766246000000000:w4:turn",
+      "agent": { "name": "7502-1766246000000000", "integration": "herdr", "address": "t6", "where": "web / 1", "title": "web", "harness": "claude-code", "status": "done", "pid": 7502, "turn": 6 },
       "asks": [
         {
           "key": "5d0c71fe",
@@ -110,7 +110,7 @@
         { "id": "jump", "label": "Jump", "kind": "navigate", "target": { "terminal": "t6" } },
         { "id": "dismiss", "label": "Dismiss", "kind": "effect" }
       ],
-      "source": "label"
+      "source": "report"
     }
   ]
 }

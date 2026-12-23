@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,18 +23,60 @@ import (
 	"github.com/dbaggott/crook/core/config"
 	"github.com/dbaggott/crook/core/github"
 	"github.com/dbaggott/crook/core/inbox"
+	"github.com/dbaggott/crook/core/integration"
 	"github.com/dbaggott/crook/core/peer"
+	"github.com/dbaggott/crook/core/process"
 	"github.com/dbaggott/crook/core/push"
 	"github.com/dbaggott/crook/core/serve"
+	"github.com/dbaggott/crook/core/store"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
-// stubHC is one idle agent, t1 at turn 4 with foreground pid 4242, carrying
-// label as its crook label, or an unreadable one when label is empty.
+// stubHC is one idle agent, t1 at turn 4 with foreground pid 4242, whose last
+// report is report, or an unreadable one when that is empty. It is the table
+// of the processes too.
 type stubHC struct {
-	label string
+	report string
+	// store holds the agent's record, once keep has made it.
+	store *store.Store
 	mu    sync.Mutex
 	calls [][]string
+}
+
+// agent is the stub's agent.
+var agent = store.Agent{Process: process.Process{Pid: 4242, Start: "5000"}}
+
+// keep is the inbox of hc's agent, whose record it makes at the first call.
+func (s *stubHC) keep(t *testing.T, gh *stubGH) *inbox.Inbox {
+	t.Helper()
+	if s.store == nil {
+		s.store = store.Open(t.TempDir())
+		s.reset(t)
+	}
+	in := newInbox(s.store, []integration.Integration{integration.NewHerdr(s)}, gh)
+	in.Processes = s
+	return in
+}
+
+// reset has the agent's record be only its report.
+func (s *stubHC) reset(t *testing.T) {
+	t.Helper()
+	if err := s.store.Update(agent, func(r *store.Record, _ bool) error {
+		*r = store.Record{Report: cmp.Or(s.report, "{oops"), Turn: store.Stopped, Integration: "herdr"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (s *stubHC) Of(pid int) (process.Process, bool) { return agent.Process, pid == agent.Pid }
+
+func (s *stubHC) Runs(p process.Process) bool { return p == agent.Process }
+
+// Stream reports nothing.
+func (s *stubHC) Stream(ctx context.Context, _ func([]byte), _ ...string) error {
+	<-ctx.Done()
+	return ctx.Err()
 }
 
 func (s *stubHC) Run(_ context.Context, args ...string) ([]byte, error) {
@@ -44,12 +87,8 @@ func (s *stubHC) Run(_ context.Context, args ...string) ([]byte, error) {
 	case "ls":
 		return []byte(`{"terminals":[{"address":"t1"}]}`), nil
 	case "get":
-		label := s.label
-		if label == "" {
-			label = "{oops"
-		}
 		return json.Marshal(map[string]any{
-			"address": "t1", "turn": 4, "labels": map[string]string{"crook": label},
+			"address": "t1", "turn": 4,
 			"status":     map[string]string{"app": "codex", "state": "idle"},
 			"foreground": map[string]int{"pid": 4242},
 		})
@@ -67,16 +106,20 @@ type stubGH struct {
 	out, repo string
 	hang      bool
 	merged    bool
+	mu        sync.Mutex
 	calls     [][]string
 }
 
 func (s *stubGH) Run(ctx context.Context, args ...string) ([]byte, error) {
+	if args[0] == "api" && s.hang {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.calls = append(s.calls, args)
 	answer := s.out
 	switch {
-	case args[0] == "api" && s.hang:
-		<-ctx.Done()
-		return nil, ctx.Err()
 	case args[0] == "api" && args[1] != "graphql":
 		// No rule applies to any branch.
 		answer = "[]"
@@ -102,7 +145,7 @@ func runCmd(t *testing.T, hc *stubHC, args ...string) (int, string, string) {
 func runWith(t *testing.T, hc *stubHC, gh *stubGH, args ...string) (int, string, string) {
 	t.Helper()
 	var out, errOut strings.Builder
-	code := run(t.Context(), newInbox(hc, gh), args, &out, &errOut)
+	code := run(t.Context(), hc.keep(t, gh), args, strings.NewReader(""), &out, &errOut)
 	return code, out.String(), errOut.String()
 }
 
@@ -120,8 +163,8 @@ func lsOne(t *testing.T, hc *stubHC) inbox.Item {
 	return l.Items[0]
 }
 
-func TestLsExitsZeroOnBadLabel(t *testing.T) {
-	if it := lsOne(t, &stubHC{}); !strings.HasPrefix(it.ID, "t1:4242:4:stopped-") {
+func TestLsExitsZeroOnABadReport(t *testing.T) {
+	if it := lsOne(t, &stubHC{}); !strings.HasPrefix(it.ID, "4242-5000:4:stopped-") {
 		t.Errorf("id = %s, want the fallback card at Herdr's turn", it.ID)
 	}
 }
@@ -137,33 +180,33 @@ func TestActFlags(t *testing.T) {
 	if code != 0 || !strings.Contains(out, `"result":"ok"`) {
 		t.Fatalf("exit %d, out %s, stderr %s", code, out, errOut)
 	}
-	if got, want := last(hc), "label crook.hidden="+stopped.ID; got != want {
-		t.Errorf("dismiss ran %q, want %q", got, want)
+	if r, _, err := hc.store.Get(agent); r.Dismissed != stopped.ID {
+		t.Errorf("dismissed %q, %v, want %s", r.Dismissed, err, stopped.ID)
 	}
 
-	hc = &stubHC{label: prLabel}
-	runCmd(t, hc, "act", "--answer", "m=a=b, hello there", "t1:4242:w4:turn", "reply")
+	hc = &stubHC{report: prReport}
+	runCmd(t, hc, "act", "--answer", "m=a=b, hello there", "4242-5000:w4:turn", "reply")
 	if got, want := last(hc), "send a=b, hello there"; got != want {
 		t.Errorf("reply ran %q, want %q", got, want)
 	}
 
-	hc = &stubHC{label: `{"version":7,"writer":"test","time":1766246400000,"pid":4242,"turn":4,"ended":true,"asks":[{"kind":"question","text":"One?","id":"1"},{"kind":"question","text":"Two?","id":"2"}]}`}
-	runCmd(t, hc, "act", "t1:4242:w4:turn", "reply", "--answer", "1=first", "--answer", "2=second")
+	hc = &stubHC{report: `{"version":8,"writer":"test","time":1766246400000,"turn":4,"ended":true,"asks":[{"kind":"question","text":"One?","id":"1"},{"kind":"question","text":"Two?","id":"2"}]}`}
+	runCmd(t, hc, "act", "4242-5000:w4:turn", "reply", "--answer", "1=first", "--answer", "2=second")
 	if got := last(hc); !strings.Contains(got, "first") || !strings.Contains(got, "second") {
 		t.Errorf("reply to two ran %q, want both answers", got)
 	}
 }
 
 func TestLsPrintsALineForEachAsk(t *testing.T) {
-	_, out, _ := runCmd(t, &stubHC{label: prLabel}, "ls")
-	if want := "t1:4242:w4:turn\t\tm\tcheck\tLook at it\n"; out != want {
+	_, out, _ := runCmd(t, &stubHC{report: prReport}, "ls")
+	if want := "4242-5000:w4:turn\t\tm\tcheck\tLook at it\n"; out != want {
 		t.Errorf("ls = %q, want %q", out, want)
 	}
 }
 
 func TestActStalePrintsStale(t *testing.T) {
 	hc := &stubHC{}
-	code, out, _ := runCmd(t, hc, "act", "t1:4242:3:stopped-00000000", "dismiss")
+	code, out, _ := runCmd(t, hc, "act", "4242-5000:3:stopped-00000000", "dismiss")
 	if code != 0 || !strings.Contains(out, `"result":"stale"`) {
 		t.Errorf("exit %d, out %s", code, out)
 	}
@@ -175,7 +218,7 @@ func TestActStalePrintsStale(t *testing.T) {
 }
 
 func TestUsage(t *testing.T) {
-	for _, args := range [][]string{{}, {"nope"}, {"act", "t1:4242:w4:m"}, {"act", "t1:4242:w4:m", "reply", "extra"}, {"ls", "x"}, {"act", "a", "b", "--for", "1h"}, {"act", "a", "b", "--answer", "no key"}, {"act", "a", "b", "--choose", "no key"}, {"serve", "x"}, {"version", "x"}, {"setup", "x"}, {"setup", "--bogus"}, {"setup", "--hooks", "--no-hooks"}, {"setup", "--phone", "--no-phone"}, {"setup", "--serve", "--no-phone"}, {"status", "x"}} {
+	for _, args := range [][]string{{}, {"nope"}, {"act", "4242-5000:w4:m"}, {"act", "4242-5000:w4:m", "reply", "extra"}, {"ls", "x"}, {"act", "a", "b", "--for", "1h"}, {"act", "a", "b", "--answer", "no key"}, {"act", "a", "b", "--choose", "no key"}, {"serve", "x"}, {"version", "x"}, {"setup", "x"}, {"setup", "--bogus"}, {"setup", "--hooks", "--no-hooks"}, {"setup", "--phone", "--no-phone"}, {"setup", "--serve", "--no-phone"}, {"status", "x"}, {"report"}, {"report", "x"}, {"report", "0"}, {"report", "1", "2"}, {"report", "1", "--bogus"}} {
 		if code, _, _ := runCmd(t, &stubHC{}, args...); code != 2 {
 			t.Errorf("%q: exit %d, want 2", args, code)
 		}
@@ -208,21 +251,11 @@ func TestTheConfigSaysWhichSessionsAreInstructed(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("HC_TERMINAL_ID", "")
-	stdin := os.Stdin
-	t.Cleanup(func() { os.Stdin = stdin })
 	told := func() bool {
-		in := filepath.Join(dir, "in")
-		if err := os.WriteFile(in, []byte(`{"hook_event_name":"SessionStart","source":"resume"}`), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		f, err := os.Open(in)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer f.Close()
-		os.Stdin = f
-		_, out, _ := runCmd(t, &stubHC{}, "hook", "claude", "1")
-		return out != ""
+		var out strings.Builder
+		in := strings.NewReader(`{"hook_event_name":"SessionStart","source":"resume"}`)
+		run(t.Context(), (&stubHC{}).keep(t, &stubGH{}), []string{"hook", "claude", "1"}, in, &out, io.Discard)
+		return out.String() != ""
 	}
 	if !told() {
 		t.Error("with no config, printed nothing")
@@ -255,14 +288,14 @@ func TestVersion(t *testing.T) {
 
 const prSubject = "https://github.com/o/r/pull/5"
 
-// prLabel is a label for t1's turn 4 whose one ask is about prSubject.
-const prLabel = `{"version":7,"writer":"test","time":1766246400000,"pid":4242,"turn":4,"ended":true,"asks":[{"kind":"check","text":"Look at it","subject":"` + prSubject + `","id":"m"}]}`
+// prReport is the report of t1's turn 4 whose one ask is about prSubject.
+const prReport = `{"version":8,"writer":"test","time":1766246400000,"turn":4,"ended":true,"asks":[{"kind":"check","text":"Look at it","subject":"` + prSubject + `","id":"m"}]}`
 
-// lsPRItem runs `ls --json` on prLabel and returns its one item, after
+// lsPRItem runs `ls --json` on prReport and returns its one item, after
 // checking the output against the item-list schema.
 func lsPRItem(t *testing.T, gh *stubGH) inbox.Item {
 	t.Helper()
-	code, out, errOut := runWith(t, &stubHC{label: prLabel}, gh, "ls", "--json")
+	code, out, errOut := runWith(t, &stubHC{report: prReport}, gh, "ls", "--json")
 	if code != 0 {
 		t.Fatalf("exit %d, stderr %s", code, errOut)
 	}
@@ -332,9 +365,9 @@ func TestLsGitHubUnreachable(t *testing.T) {
 }
 
 func TestLsNonPRSubjectRunsNoGH(t *testing.T) {
-	label := `{"version":7,"writer":"test","time":1766246400000,"pid":4242,"turn":4,"ended":true,"asks":[{"kind":"check","text":"Look","subject":"https://github.com/o/r/issues/5"}]}`
+	report := `{"version":8,"writer":"test","time":1766246400000,"turn":4,"ended":true,"asks":[{"kind":"check","text":"Look","subject":"https://github.com/o/r/issues/5"}]}`
 	gh := &stubGH{}
-	code, out, errOut := runWith(t, &stubHC{label: label}, gh, "ls", "--json")
+	code, out, errOut := runWith(t, &stubHC{report: report}, gh, "ls", "--json")
 	if code != 0 || strings.Contains(out, `"kind":"github-pr"`) || strings.Contains(out, `"facts"`) {
 		t.Errorf("exit %d, out %s, stderr %s", code, out, errOut)
 	}
@@ -345,7 +378,7 @@ func TestLsNonPRSubjectRunsNoGH(t *testing.T) {
 
 func TestActRunsNoGH(t *testing.T) {
 	gh := &stubGH{}
-	code, out, errOut := runWith(t, &stubHC{label: prLabel}, gh, "act", "t1:4242:w4:turn", "dismiss")
+	code, out, errOut := runWith(t, &stubHC{report: prReport}, gh, "act", "4242-5000:w4:turn", "dismiss")
 	if code != 0 || !strings.Contains(out, `"result":"ok"`) {
 		t.Fatalf("exit %d, out %s, stderr %s", code, out, errOut)
 	}
@@ -354,15 +387,15 @@ func TestActRunsNoGH(t *testing.T) {
 	}
 }
 
-// mergeHead is the head mergeLabel asks to merge.
+// mergeHead is the head mergeReport asks to merge.
 const mergeHead = "1111111111111111111111111111111111111111"
 
-// mergeLabel is a label for t1's turn 4, from a writer other than crook,
+// mergeReport is the report of t1's turn 4, from a writer other than crook,
 // asking for prSubject's squash merge at mergeHead, with a command of its own.
-const mergeLabel = `{"version":7,"writer":"test","time":1766246400000,"pid":4242,"turn":4,"ended":true,"asks":[{"kind":"merge","text":"Merge it","subject":"` + prSubject + `","command":"$(rm -rf ~)","head":"` + mergeHead + `","method":"squash","id":"m"}]}`
+const mergeReport = `{"version":8,"writer":"test","time":1766246400000,"turn":4,"ended":true,"asks":[{"kind":"merge","text":"Merge it","subject":"` + prSubject + `","command":"$(rm -rf ~)","head":"` + mergeHead + `","method":"squash","id":"m"}]}`
 
-// noHeadLabel is mergeLabel without its head.
-var noHeadLabel = strings.Replace(mergeLabel, `"head":"`+mergeHead+`",`, "", 1)
+// noHeadReport is mergeReport without its head.
+var noHeadReport = strings.Replace(mergeReport, `"head":"`+mergeHead+`",`, "", 1)
 
 // mergeRepo is the answer to `gh api graphql` for a repo that allows squash and
 // auto-merge.
@@ -376,15 +409,15 @@ func mergePR(head string) string {
 // mergeGH is gh for a clean prSubject at head.
 func mergeGH(head string) *stubGH { return &stubGH{out: mergePR(head), repo: mergeRepo} }
 
-// lsMerge runs `ls --json` on label with gh, its subject reads bounded by
+// lsMerge runs `ls --json` on report with gh, its subject reads bounded by
 // timeout, and returns its one item, after checking the output against the
 // item-list schema.
-func lsMerge(t *testing.T, label string, gh *stubGH, timeout time.Duration) inbox.Item {
+func lsMerge(t *testing.T, report string, gh *stubGH, timeout time.Duration) inbox.Item {
 	t.Helper()
-	in := newInbox(&stubHC{label: label}, gh)
+	in := (&stubHC{report: report}).keep(t, gh)
 	in.ReadTimeout = timeout
 	var out, errOut strings.Builder
-	if code := run(t.Context(), in, []string{"ls", "--json"}, &out, &errOut); code != 0 {
+	if code := run(t.Context(), in, []string{"ls", "--json"}, strings.NewReader(""), &out, &errOut); code != 0 {
 		t.Fatalf("exit %d, stderr %s", code, errOut.String())
 	}
 	return checkedItem(t, out.String())
@@ -425,7 +458,7 @@ func TestLsComposesTheMergeCommand(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			it := lsMerge(t, mergeLabel, c.gh, 0)
+			it := lsMerge(t, mergeReport, c.gh, 0)
 			if it.Asks[0].Command != c.command {
 				t.Errorf("command = %q, want %q", it.Asks[0].Command, c.command)
 			}
@@ -448,12 +481,12 @@ func TestMergeWithNoHeadOnTheAsk(t *testing.T) {
 	const moved = "2222222222222222222222222222222222222222"
 	want := "gh pr merge 5 --repo o/r --squash --match-head-commit " + mergeHead
 	action := "merge-" + mergeHead
-	if it := lsMerge(t, noHeadLabel, mergeGH(mergeHead), 0); !hasAction(it, action) || it.Asks[0].Command != want {
+	if it := lsMerge(t, noHeadReport, mergeGH(mergeHead), 0); !hasAction(it, action) || it.Asks[0].Command != want {
 		t.Errorf("actions %+v, command %q, want %s and %q", it.Asks[0].Actions, it.Asks[0].Command, action, want)
 	}
 	for head, result := range map[string]string{mergeHead: "Merged into main.", moved: "reason head-moved"} {
 		gh := mergeGH(head)
-		_, out, _ := runWith(t, &stubHC{label: noHeadLabel}, gh, "act", "t1:4242:w4:turn", action, "--ask", "m")
+		_, out, _ := runWith(t, &stubHC{report: noHeadReport}, gh, "act", "4242-5000:w4:turn", action, "--ask", "m")
 		merged := slices.ContainsFunc(gh.calls, func(c []string) bool { return "gh "+strings.Join(c, " ") == want })
 		if !strings.Contains(out, result) || merged != (head == mergeHead) {
 			t.Errorf("head %s: out %s, gh calls %q", head, out, gh.calls)
@@ -465,7 +498,7 @@ func TestLsComposeOutOfTime(t *testing.T) {
 	start := time.Now()
 	gh := mergeGH(mergeHead)
 	gh.hang = true
-	it := lsMerge(t, mergeLabel, gh, 200*time.Millisecond)
+	it := lsMerge(t, mergeReport, gh, 200*time.Millisecond)
 	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("ls took %s", d)
 	}
@@ -493,9 +526,9 @@ func TestActMerge(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			hc := &stubHC{label: mergeLabel}
+			hc := &stubHC{report: mergeReport}
 			gh := mergeGH(c.head)
-			code, out, errOut := runWith(t, hc, gh, "act", "t1:4242:w4:turn", "merge", "--ask", "m")
+			code, out, errOut := runWith(t, hc, gh, "act", "4242-5000:w4:turn", "merge", "--ask", "m")
 			var res inbox.ActResult
 			if err := json.Unmarshal([]byte(out), &res); err != nil || code != c.code || res.Result != c.result || !strings.Contains(res.Message, c.has) {
 				t.Errorf("exit %d, out %s, stderr %s", code, out, errOut)
@@ -532,8 +565,8 @@ func TestActTellLater(t *testing.T) {
 		}
 		return sent
 	}
-	hc := &stubHC{label: mergeLabel}
-	const id, untold = "t1:4242:w4:turn", "I merged https://github.com/o/r/pull/5."
+	hc := &stubHC{report: mergeReport}
+	const id, untold = "4242-5000:w4:turn", "I merged https://github.com/o/r/pull/5."
 	code, out, errOut := runWith(t, hc, mergeGH(mergeHead), "act", id, "merge", "--ask", "m", "--tell-later")
 	var res inbox.ActResult
 	if err := json.Unmarshal([]byte(out), &res); err != nil || code != 0 || res.Untold != untold || len(sends(hc)) != 0 {
@@ -547,19 +580,11 @@ func TestActTellLater(t *testing.T) {
 	}
 }
 
-// quiet is an `hc events` that reports nothing.
-type quiet struct{}
-
 // observedAt returns the time a served list carries, as its JSON has it.
 func observedAt(list string) string {
 	var l struct{ ObservedAtMs json.Number }
 	_ = json.Unmarshal([]byte(list), &l)
 	return l.ObservedAtMs.String()
-}
-
-func (quiet) Stream(ctx context.Context, _ func([]byte), _ ...string) error {
-	<-ctx.Done()
-	return ctx.Err()
 }
 
 // The server answers what `ls --json` and `act` print for the same Herdr,
@@ -568,10 +593,10 @@ func TestServeAnswersWhatTheCommandsPrint(t *testing.T) {
 	was := version
 	version = "1.2.3"
 	t.Cleanup(func() { version = was })
-	hc := &stubHC{label: prLabel}
-	in := newInbox(hc, &stubGH{})
+	hc := &stubHC{report: prReport}
+	in := hc.keep(t, &stubGH{})
 	log := slog.New(slog.DiscardHandler)
-	srv, err := serve.New(in, quiet{}, config.Server{Login: "me@example.com", Host: "mac.example.ts.net"}, nil, nil, push.NewPusher(&push.Phones{}, nil, "mac.example.ts.net", nil, log), nil, peer.NewRelay(nil, "", nil, nil, 0, log), version, time.Now, log)
+	srv, err := serve.New(in, config.Server{Login: "me@example.com", Host: "mac.example.ts.net"}, nil, nil, push.NewPusher(&push.Phones{}, nil, "mac.example.ts.net", nil, log), nil, peer.NewRelay(nil, "", nil, nil, 0, log), version, time.Now, log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -610,7 +635,7 @@ func TestServeAnswersWhatTheCommandsPrint(t *testing.T) {
 	}
 
 	_, want, _ := runCmd(t, hc, "ls", "--json")
-	if !strings.HasPrefix(want, `{"protocolVersion":6,"crookVersion":"1.2.3",`) {
+	if !strings.HasPrefix(want, `{"protocolVersion":7,"crookVersion":"1.2.3",`) {
 		t.Errorf("ls --json does not name the versions: %s", want)
 	}
 	var code int
@@ -637,16 +662,18 @@ func TestServeAnswersWhatTheCommandsPrint(t *testing.T) {
 		code int
 		has  string
 	}{
-		{`{"item":"t1:4242:w4:turn","action":"dismiss"}`, []string{"t1:4242:w4:turn", "dismiss"}, 200, `"result":"ok"`},
-		{`{"item":"t1:4242:w4:turn","action":"reply","answers":[{"ask":"m","text":"yes"}]}`, []string{"t1:4242:w4:turn", "reply", "--answer", "m=yes"}, 200, `"result":"ok"`},
-		{`{"item":"t1:4242:w4:turn","action":"reply","answers":[{"ask":"m","options":["yes"]}]}`, []string{"t1:4242:w4:turn", "reply", "--choose", "m=yes"}, 500, `no option`},
-		{`{"item":"t1:4242:w3:turn","action":"dismiss"}`, []string{"t1:4242:w3:turn", "dismiss"}, 200, `"result":"stale"`},
-		{`{"item":"t1:4242:w4:turn","action":"reply"}`, []string{"t1:4242:w4:turn", "reply"}, 500, `"result":"error"`},
+		{`{"item":"4242-5000:w4:turn","action":"dismiss"}`, []string{"4242-5000:w4:turn", "dismiss"}, 200, `"result":"ok"`},
+		{`{"item":"4242-5000:w4:turn","action":"reply","answers":[{"ask":"m","text":"yes"}]}`, []string{"4242-5000:w4:turn", "reply", "--answer", "m=yes"}, 200, `"result":"ok"`},
+		{`{"item":"4242-5000:w4:turn","action":"reply","answers":[{"ask":"m","options":["yes"]}]}`, []string{"4242-5000:w4:turn", "reply", "--choose", "m=yes"}, 500, `no option`},
+		{`{"item":"4242-5000:w3:turn","action":"dismiss"}`, []string{"4242-5000:w3:turn", "dismiss"}, 200, `"result":"stale"`},
+		{`{"item":"4242-5000:w4:turn","action":"reply"}`, []string{"4242-5000:w4:turn", "reply"}, 500, `"result":"error"`},
 	} {
 		_, want, _ := runCmd(t, hc, append([]string{"act"}, c.args...)...)
+		hc.reset(t)
 		code, got := ask("POST", "/v3/act", c.body)
 		if code != c.code || got != want || !strings.Contains(got, c.has) {
 			t.Errorf("%s: %d %s\nact prints %s", c.body, code, got, want)
 		}
+		hc.reset(t)
 	}
 }

@@ -4,20 +4,40 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"os"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dbaggott/crook/core/herdr"
+	"github.com/dbaggott/crook/core/integration"
+	"github.com/dbaggott/crook/core/process"
+	"github.com/dbaggott/crook/core/store"
 )
 
+// term is a terminal, and the last report of the agent in it.
+type term struct {
+	herdr.Terminal
+	made string
+}
+
 // fakeHC answers `hc` calls from an in-memory set of terminals, applies
-// labels to them, and records every argv it was given.
+// labels to them, and records every argv it was given. It is the table of the
+// processes too: those in its terminals run, and those in running.
 type fakeHC struct {
-	terms   map[string]*herdr.Terminal
+	t     testing.TB
+	terms map[string]*term
+	store *store.Store
+	// running are the agents in no terminal.
+	running map[int]bool
+	// down is why every call fails, if they do.
+	down error
+	// madeUp has the terminals be those of madeUp in place of Herdr.
+	madeUp  bool
 	screens map[string]string
 	// redraws are the screens the agents show once a key is pressed, by key.
 	redraws map[string]string
@@ -59,21 +79,81 @@ type fakeHC struct {
 	machines []string
 }
 
-func newFakeHC(terms ...herdr.Terminal) *fakeHC {
-	f := &fakeHC{terms: map[string]*herdr.Terminal{}, screens: map[string]string{}, fail: map[string]bool{}, unreadable: map[string]string{}}
+func newFakeHC(t testing.TB, terms ...term) *fakeHC {
+	t.Helper()
+	f := &fakeHC{
+		t: t, terms: map[string]*term{}, store: store.Open(t.TempDir()), running: map[int]bool{},
+		screens: map[string]string{}, fail: map[string]bool{}, unreadable: map[string]string{},
+	}
 	for i := range terms {
-		t := terms[i]
-		if t.Labels == nil {
-			t.Labels = map[string]string{}
+		one := terms[i]
+		one.Labels = map[string]string{}
+		f.terms[one.Address] = &one
+		if one.made != "" {
+			f.report(one.Address, one.made)
 		}
-		f.terms[t.Address] = &t
 	}
 	return f
+}
+
+// report has the agent at address report raw.
+func (f *fakeHC) report(address, raw string) {
+	f.t.Helper()
+	f.reportAs(f.nameOf(address), "herdr", raw)
+}
+
+func (f *fakeHC) reportAs(name store.Agent, integration, raw string) {
+	f.t.Helper()
+	err := f.store.Update(name, func(r *store.Record, _ bool) error {
+		_ = take(r, raw)
+		r.Integration = integration
+		return nil
+	})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// record is what crook has of the agent at address.
+func (f *fakeHC) record(address string) store.Record {
+	f.t.Helper()
+	r, _, err := f.store.Get(f.nameOf(address))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return r
+}
+
+func (f *fakeHC) nameOf(address string) store.Agent {
+	return store.Agent{Process: process.Process{Pid: f.terms[address].Pid(), Start: agentStart}}
+}
+
+func (f *fakeHC) Of(pid int) (process.Process, bool) {
+	for _, t := range f.terms {
+		if pid > 0 && t.Pid() == pid {
+			return process.Process{Pid: pid, Start: agentStart}, true
+		}
+	}
+	return process.Process{Pid: pid, Start: agentStart}, f.running[pid]
+}
+
+func (f *fakeHC) Runs(p process.Process) bool {
+	now, ok := f.Of(p.Pid)
+	return ok && now == p
+}
+
+// Stream sends no event.
+func (f *fakeHC) Stream(ctx context.Context, _ func([]byte), _ ...string) error {
+	<-ctx.Done()
+	return ctx.Err()
 }
 
 func (f *fakeHC) Run(_ context.Context, args ...string) ([]byte, error) {
 	time.Sleep(f.delay)
 	f.calls = append(f.calls, append([]string(nil), args...))
+	if f.down != nil {
+		return nil, f.down
+	}
 	// Every call the client makes is `<cmd> --json -- <terminal> ...`, but ls,
 	// and `send --json --force -- <terminal> <text>`.
 	if args[0] == "ls" {
@@ -116,7 +196,7 @@ func (f *fakeHC) Run(_ context.Context, args ...string) ([]byte, error) {
 				t.Foreground = nil
 			}
 		}
-		return json.Marshal(t)
+		return json.Marshal(t.Terminal)
 	case "read":
 		if kind, ok := f.unreadable[t.Address]; ok {
 			return nil, &herdr.Error{Command: args[0], Kind: kind, Message: "fake read failure"}
@@ -130,13 +210,16 @@ func (f *fakeHC) Run(_ context.Context, args ...string) ([]byte, error) {
 	case "label":
 		for _, kv := range args[4:] {
 			k, v, _ := strings.Cut(kv, "=")
+			if old := k == "crook" || k == "crook.hidden" || k == "crook.refused"; k != "crook.changed" && (!old || v != "") {
+				f.t.Errorf("wrote the label %q", kv)
+			}
 			if v == "" {
 				delete(t.Labels, k)
 			} else {
 				t.Labels[k] = v
 			}
 		}
-		return json.Marshal(t)
+		return json.Marshal(t.Terminal)
 	case "send", "keys":
 		if f.worksAfter {
 			t.Status.State = StateWorking
@@ -159,7 +242,7 @@ func (f *fakeHC) Run(_ context.Context, args ...string) ([]byte, error) {
 		if f.slowKill == 0 {
 			t.Foreground = nil
 		}
-		return json.Marshal(t)
+		return json.Marshal(t.Terminal)
 	case "rm":
 		if f.failRemove || t.Foreground != nil {
 			return nil, &herdr.Error{Command: args[0], Kind: "invalid", Message: "the terminal is still live"}
@@ -171,11 +254,11 @@ func (f *fakeHC) Run(_ context.Context, args ...string) ([]byte, error) {
 }
 
 // writes returns the calls that change something: label, send, keys, kill
-// and rm.
+// and rm, but not the label that says a record changed.
 func (f *fakeHC) writes() [][]string {
 	var out [][]string
 	for _, c := range f.calls {
-		if slices.Contains([]string{"label", "send", "keys", "kill", "rm"}, c[0]) {
+		if slices.Contains([]string{"label", "send", "keys", "kill", "rm"}, c[0]) && !strings.HasPrefix(c[len(c)-1], "crook.changed=") {
 			out = append(out, c)
 		}
 	}
@@ -184,7 +267,12 @@ func (f *fakeHC) writes() [][]string {
 
 // inbox is an inbox over f in which SIGTERM ends the agent whose pid it gets.
 func (f *fakeHC) inbox() *Inbox {
-	in := New(herdr.Client{Runner: f})
+	var host integration.Integration = integration.NewHerdr(f)
+	if f.madeUp {
+		host = madeUp{host, f.t}
+	}
+	in := New(f.store, []integration.Integration{host})
+	in.Processes = f
 	in.terminate = func(pid int) error {
 		f.terminated = append(f.terminated, pid)
 		for _, t := range f.terms {
@@ -197,8 +285,57 @@ func (f *fakeHC) inbox() *Inbox {
 	return in
 }
 
+// madeUp is an integration that can do only one thing for an agent: give it a
+// text.
+type madeUp struct {
+	integration.Integration
+	t testing.TB
+}
+
+func (madeUp) Name() string  { return "made-up" }
+func (madeUp) Title() string { return "Made Up" }
+
+func (madeUp) seen(a integration.Agent) integration.Agent {
+	a.Can, a.Former = integration.SendText, nil
+	return a
+}
+
+func (m madeUp) Agents(ctx context.Context) ([]integration.Agent, []integration.Unread, error) {
+	agents, unread, err := m.Integration.Agents(ctx)
+	for i := range agents {
+		agents[i] = m.seen(agents[i])
+	}
+	return agents, unread, err
+}
+
+func (m madeUp) Find(ctx context.Context, pid int) (integration.Agent, bool, error) {
+	a, ok, err := m.Integration.Find(ctx, pid)
+	return m.seen(a), ok, err
+}
+
+func (m madeUp) Screen(context.Context, integration.Agent) (string, error) {
+	m.t.Error("read a screen it can't")
+	return "", nil
+}
+
+func (m madeUp) Keys(context.Context, integration.Agent, ...string) error {
+	m.t.Error("pressed a key it can't")
+	return nil
+}
+
+func (m madeUp) Close(context.Context, integration.Agent) error {
+	m.t.Error("closed a place it can't")
+	return nil
+}
+
+// onEach runs test for agents in Herdr, and for ones in madeUp.
+func onEach(t *testing.T, test func(t *testing.T, madeUp bool)) {
+	t.Run("Herdr", func(t *testing.T) { test(t, false) })
+	t.Run("made up", func(t *testing.T) { test(t, true) })
+}
+
 // exit ends the agent in t, which leaves the shell that started it.
-func (f *fakeHC) exit(t *herdr.Terminal) {
+func (f *fakeHC) exit(t *term) {
 	t.Foreground = &herdr.Foreground{Pid: t.Program}
 	if !f.staleStatus {
 		t.Status = nil
@@ -206,7 +343,7 @@ func (f *fakeHC) exit(t *herdr.Terminal) {
 }
 
 // inShell is t with its agent started from a shell.
-func inShell(t herdr.Terminal) herdr.Terminal {
+func inShell(t term) term {
 	t.Program = shellPid
 	return t
 }
@@ -214,37 +351,56 @@ func inShell(t herdr.Terminal) herdr.Terminal {
 // shellPid is the pid of the shell inShell gives a terminal.
 const shellPid = 50
 
-// agentPid is the foreground pid of every terminal agent makes, and the pid
-// the tests' labels are written for.
-const agentPid = 100
+// agentPid is the pid of the agent at t1, and agentStart when every process
+// started.
+const (
+	agentPid   = 100
+	agentStart = "5000"
+)
 
-func agent(address, state string, turn uint64, labels map[string]string) herdr.Terminal {
-	return herdr.Terminal{
+// pidAt is the pid of the agent that inTerm puts at address.
+func pidAt(address string) int {
+	if address == "t1" {
+		return agentPid
+	}
+	h := fnv.New32a()
+	h.Write([]byte(address))
+	return 1000 + int(h.Sum32()%30000)
+}
+
+// nameAt is the name of the agent that inTerm puts at address.
+func nameAt(address string) string { return strconv.Itoa(pidAt(address)) + "-" + agentStart }
+
+// inTerm is a terminal with an agent that made the report made, or none.
+func inTerm(address, state string, turn uint64, made string) term {
+	return term{herdr.Terminal{
 		Address:    address,
 		Title:      "title " + address,
 		Turn:       turn,
-		Labels:     labels,
 		Status:     &herdr.Status{App: "claude-code", State: state},
-		Foreground: &herdr.Foreground{Pid: agentPid},
+		Foreground: &herdr.Foreground{Pid: pidAt(address)},
+	}, made}
+}
+
+// listed is what in lists, all of which it could read.
+func listed(t *testing.T, in *Inbox) []Item {
+	t.Helper()
+	l, err := in.Items(context.Background())
+	if err != nil || len(l.Unread) != 0 || len(l.Unreadable) != 0 {
+		t.Fatalf("Items: %v, %+v", err, l)
 	}
+	return l.Items
 }
 
 func items(t *testing.T, f *fakeHC) []Item {
 	t.Helper()
-	its, errs, err := f.inbox().Items(context.Background())
-	if err != nil || len(errs) != 0 {
-		t.Fatalf("Items: %v %v", err, errs)
-	}
-	return its
+	return listed(t, f.inbox())
 }
 
 // withFacts lists the cards of in as `ls --json` does, with their facts.
 func withFacts(t *testing.T, in *Inbox) []Item {
 	t.Helper()
-	its, errs, err := in.Items(t.Context())
-	if err != nil || len(errs) != 0 {
-		t.Fatalf("Items: %v %v", err, errs)
-	}
+	its := listed(t, in)
 	return WithReadings(its, in.Read(t.Context(), Subjects(its)))
 }
 
@@ -256,10 +412,10 @@ func ids(its []Item) []string {
 	return out
 }
 
-func labelJSON(t *testing.T, l Label) string {
+func reportJSON(t *testing.T, l Report) string {
 	t.Helper()
 	if l.Time == 0 {
-		l.Time = labelTime
+		l.Time = reportTime
 	}
 	b, err := json.Marshal(l)
 	if err != nil {
@@ -268,8 +424,8 @@ func labelJSON(t *testing.T, l Label) string {
 	return string(b)
 }
 
-// labelTime is the time labelJSON gives a label that has none.
-const labelTime = 1766246400000
+// reportTime is the time reportJSON gives a report that has none.
+const reportTime = 1766246400000
 
 // readScreen returns testdata/<name>, an `hc read` of an agent's screen
 // captured from Herdr.

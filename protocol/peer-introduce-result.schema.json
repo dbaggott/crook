@@ -14,7 +14,7 @@
   "additionalProperties": false,
   "properties": {
     "protocolVersion": {
-      "const": 6
+      "const": 7
     },
     "result": {
       "const": "ok"

@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -31,11 +32,14 @@ type fakeMerger struct {
 	res      MergeResult
 	mergeErr error
 	during   func()
+	mu       sync.Mutex
 	composed []string
 	merged   []string
 }
 
 func (m *fakeMerger) Compose(_ context.Context, url string, pin MergePin) (MergeCommand, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.composed = append(m.composed, at(url, pin))
 	return m.compose, m.err
 }
@@ -59,10 +63,10 @@ const (
 // pin1 leaves nothing open.
 var pin1 = MergePin{Head: head1, Method: MethodSquash}
 
-// mergeLabel is the label of one ask, m, that names head, when it is not empty,
+// mergeReport is the label of one ask, m, that names head, when it is not empty,
 // and squash.
-func mergeLabel(t *testing.T, writer, kind, subject, head string) string {
-	return labelJSON(t, Label{Version: LabelVersion, Writer: writer, Pid: agentPid, Turn: 7, Ended: true, Asks: []LabelAsk{
+func mergeReport(t *testing.T, writer, kind, subject, head string) string {
+	return reportJSON(t, Report{Version: ReportVersion, Writer: writer, Turn: 7, Ended: true, Asks: []ReportAsk{
 		{Kind: kind, Text: "Merge it", Subject: subject, Head: head, Method: MethodSquash, ID: "m"},
 	}})
 }
@@ -91,7 +95,7 @@ func TestMergeOffered(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: mergeLabel(t, c.writer, c.kind, c.subject, c.head)}))
+			f := newFakeHC(t, inTerm("t1", StateDone, 7, mergeReport(t, c.writer, c.kind, c.subject, c.head)))
 			m := &fakeMerger{compose: MergeCommand{Form: "plain", Command: "gh pr merge"}}
 			its := withFacts(t, mergeInbox(f, m))
 			if len(its) != 1 {
@@ -112,7 +116,7 @@ func TestMergeOffered(t *testing.T) {
 // reason as a fact, and pressing it gives the Merger's reason.
 func TestMergeNotReady(t *testing.T) {
 	m := &fakeMerger{compose: MergeCommand{Form: FormNone, Reason: "head-moved"}, res: MergeResult{Why: "head-moved"}}
-	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: mergeLabel(t, writer, KindMerge, mergePR, head1)}))
+	f := newFakeHC(t, inTerm("t1", StateDone, 7, mergeReport(t, writer, KindMerge, mergePR, head1)))
 	in := mergeInbox(f, m)
 	a := withFacts(t, in)[0].Asks[0]
 	if want := []Fact{{Name: FactMerge, Value: "nothing to merge: head-moved"}}; !reflect.DeepEqual(a.Subject.Facts, want) || a.Command != "" {
@@ -130,10 +134,10 @@ func TestMergeNotReady(t *testing.T) {
 // and offers Merge at the commit the command was composed for, which the
 // press names. A press that names none, or something else, is stale.
 func TestMergeWithoutHead(t *testing.T) {
-	label := labelJSON(t, Label{Version: LabelVersion, Writer: writer, Pid: agentPid, Turn: 7, Ended: true, Asks: []LabelAsk{
+	label := reportJSON(t, Report{Version: ReportVersion, Writer: writer, Turn: 7, Ended: true, Asks: []ReportAsk{
 		{Kind: KindMerge, Text: "Merge it", Subject: mergePR, Command: "$(rm -rf ~)", Method: MethodSquash, ID: "m"},
 	}})
-	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: label}))
+	f := newFakeHC(t, inTerm("t1", StateDone, 7, label))
 	m := &fakeMerger{compose: MergeCommand{Form: "plain", Command: "gh pr merge 1", Pin: pin1}, res: MergeResult{State: MergeDone}}
 	in := mergeInbox(f, m)
 	a := withFacts(t, in)[0].Asks[0]
@@ -170,7 +174,7 @@ func TestMergeWithoutHeadNotReady(t *testing.T) {
 		{&fakeMerger{compose: MergeCommand{Form: FormNone, Reason: "dirty", Pin: pin1}}, []string{"merge-" + head1}, []string{FactMerge, FactCommit}},
 		{&fakeMerger{err: errors.New("boom")}, []string{}, []string{FactMerge}},
 	} {
-		f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: mergeLabel(t, writer, KindMerge, mergePR, "")}))
+		f := newFakeHC(t, inTerm("t1", StateDone, 7, mergeReport(t, writer, KindMerge, mergePR, "")))
 		a := withFacts(t, mergeInbox(f, c.m))[0].Asks[0]
 		if got := actionIDs(a.Actions); !slices.Equal(got, c.want) {
 			t.Errorf("actions = %q, want %q", got, c.want)
@@ -188,7 +192,7 @@ func TestMergeWithoutHeadNotReady(t *testing.T) {
 // A merge ask without a method says which one Merge uses, also where there is no
 // command to show it.
 func TestMergeWithoutMethodSaysWhich(t *testing.T) {
-	label := labelJSON(t, Label{Version: LabelVersion, Writer: writer, Pid: agentPid, Turn: 7, Ended: true, Asks: []LabelAsk{
+	label := reportJSON(t, Report{Version: ReportVersion, Writer: writer, Turn: 7, Ended: true, Asks: []ReportAsk{
 		{Kind: KindMerge, Text: "Merge it", Subject: mergePR, Head: head1, ID: "m"},
 	}})
 	for _, c := range []struct {
@@ -198,7 +202,7 @@ func TestMergeWithoutMethodSaysWhich(t *testing.T) {
 		{MergeCommand{Form: FormNone, Reason: "indeterminate", Pin: pin1}, []string{FactMerge, FactMethod}},
 		{MergeCommand{Form: "plain", Command: "gh pr merge 1", Pin: pin1}, []string{FactMethod}},
 	} {
-		f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: label}))
+		f := newFakeHC(t, inTerm("t1", StateDone, 7, label))
 		a := withFacts(t, mergeInbox(f, &fakeMerger{compose: c.compose}))[0].Asks[0]
 		if got, want := actionIDs(a.Actions), []string{"merge-" + MethodSquash}; !slices.Equal(got, want) {
 			t.Errorf("%s: actions = %q, want %q", c.compose.Form, got, want)
@@ -219,7 +223,7 @@ func TestMergeWithoutMethodSaysWhich(t *testing.T) {
 // A press cannot merge another commit than the one its ask names.
 func TestMergePressKeepsTheAsksHead(t *testing.T) {
 	m := &fakeMerger{}
-	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: mergeLabel(t, writer, KindMerge, mergePR, head1)}))
+	f := newFakeHC(t, inTerm("t1", StateDone, 7, mergeReport(t, writer, KindMerge, mergePR, head1)))
 	res := mergeInbox(f, m).Act(t.Context(), Press{ItemID: id("t1", "w7", askCardKey), Ask: "m", ActionID: "merge-" + strings.Repeat("2", 40)})
 	if res.Result != ResultStale || len(m.merged) != 0 {
 		t.Errorf("result = %+v, merged %q, want stale and nothing", res, m.merged)
@@ -229,7 +233,7 @@ func TestMergePressKeepsTheAsksHead(t *testing.T) {
 // An inbox with no Merger offers no Merge, and says why in place of the
 // command.
 func TestMergeWithoutMerger(t *testing.T) {
-	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: mergeLabel(t, writer, KindMerge, mergePR, head1)}))
+	f := newFakeHC(t, inTerm("t1", StateDone, 7, mergeReport(t, writer, KindMerge, mergePR, head1)))
 	a := withFacts(t, mergeInbox(f, nil))[0].Asks[0]
 	if len(a.Actions) != 0 || a.Command != "" {
 		t.Errorf("actions %+v, command %q, want neither", a.Actions, a.Command)
@@ -242,7 +246,7 @@ func TestMergeWithoutMerger(t *testing.T) {
 // A composition that fails shows its error as a fact, and keeps Merge, whose
 // press reads GitHub again.
 func TestMergeComposeFails(t *testing.T) {
-	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: mergeLabel(t, writer, KindMerge, mergePR, head1)}))
+	f := newFakeHC(t, inTerm("t1", StateDone, 7, mergeReport(t, writer, KindMerge, mergePR, head1)))
 	a := withFacts(t, mergeInbox(f, &fakeMerger{err: errors.New("boom")}))[0].Asks[0]
 	if want := []Fact{{Name: FactMerge, Value: "could not compose the merge command: boom"}}; !reflect.DeepEqual(a.Subject.Facts, want) {
 		t.Errorf("facts = %+v, want %+v", a.Subject.Facts, want)
@@ -256,11 +260,11 @@ func TestMergeComposeFails(t *testing.T) {
 // and merged at its own head.
 func TestMergeEachHead(t *testing.T) {
 	const head2 = "2222222222222222222222222222222222222222"
-	label := labelJSON(t, Label{Version: LabelVersion, Writer: writer, Pid: agentPid, Turn: 7, Ended: true, Asks: []LabelAsk{
+	label := reportJSON(t, Report{Version: ReportVersion, Writer: writer, Turn: 7, Ended: true, Asks: []ReportAsk{
 		{Kind: KindMerge, Text: "Merge it", Subject: mergePR, Head: head1, Method: MethodSquash, ID: "a"},
 		{Kind: KindMerge, Text: "Merge it", Subject: mergePR, Head: head2, Method: MethodSquash, ID: "b"},
 	}})
-	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: label}))
+	f := newFakeHC(t, inTerm("t1", StateDone, 7, label))
 	m := &fakeMerger{compose: MergeCommand{Form: "plain", Command: "gh pr merge"}}
 	in := mergeInbox(f, m)
 	if its := withFacts(t, in); len(its[0].Asks) != 2 {
@@ -294,31 +298,34 @@ func pressMerge(t *testing.T, f *fakeHC, m *fakeMerger) (ActResult, []string) {
 
 // A merge that went through is the operator's answer to its ask, in words that
 // say merged only when GitHub does; any other merge tells the agent nothing.
-func TestMergePress(t *testing.T) {
+func TestMergePress(t *testing.T) { onEach(t, testMergePress) }
+
+func testMergePress(t *testing.T, madeUp bool) {
 	cases := []struct {
 		name string
-		m    fakeMerger
+		m    *fakeMerger
 		want ActResult
 		sent []string
 	}{
-		{"merged", fakeMerger{res: MergeResult{State: MergeDone, Base: "develop"}}, ActResult{Result: ResultOK, Message: "Merged into develop."},
+		{"merged", &fakeMerger{res: MergeResult{State: MergeDone, Base: "develop"}}, ActResult{Result: ResultOK, Message: "Merged into develop."},
 			[]string{"I merged " + mergePR + "."}},
-		{"already merged", fakeMerger{res: MergeResult{State: MergeAlready, Base: "main"}}, ActResult{Result: ResultOK, Message: "Already merged."},
+		{"already merged", &fakeMerger{res: MergeResult{State: MergeAlready, Base: "main"}}, ActResult{Result: ResultOK, Message: "Already merged."},
 			[]string{mergePR + " is already merged."}},
-		{"auto-merge on", fakeMerger{res: MergeResult{State: MergeAuto, Base: "main"}},
+		{"auto-merge on", &fakeMerger{res: MergeResult{State: MergeAuto, Base: "main"}},
 			ActResult{Result: ResultOK, Message: "Auto-merge is on: GitHub merges the PR once its required checks pass."},
 			[]string{"I turned on auto-merge for " + mergePR + ". It is not merged yet: GitHub merges it once its required checks pass."}},
-		{"accepted", fakeMerger{res: MergeResult{State: MergeAccepted, Base: "main"}},
+		{"accepted", &fakeMerger{res: MergeResult{State: MergeAccepted, Base: "main"}},
 			ActResult{Result: ResultOK, Message: "GitHub accepted the merge into main, but crook has not seen it merged yet."},
 			[]string{"I asked GitHub to merge " + mergePR + ". GitHub accepted, but it may not be merged yet, as when it waits in a merge queue."}},
-		{"not merged", fakeMerger{res: MergeResult{State: MergeNone, Why: "dirty"}}, ActResult{Result: ResultError, Message: "Not merged: dirty"}, nil},
-		{"unknown", fakeMerger{mergeErr: errors.New("boom")}, ActResult{Result: ResultError, Message: "could not confirm the merge: boom"}, nil},
+		{"not merged", &fakeMerger{res: MergeResult{State: MergeNone, Why: "dirty"}}, ActResult{Result: ResultError, Message: "Not merged: dirty"}, nil},
+		{"unknown", &fakeMerger{mergeErr: errors.New("boom")}, ActResult{Result: ResultError, Message: "could not confirm the merge: boom"}, nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: mergeLabel(t, writer, KindMerge, mergePR, head1)}))
+			f := newFakeHC(t, inTerm("t1", StateDone, 7, mergeReport(t, writer, KindMerge, mergePR, head1)))
+			f.madeUp = madeUp
 			c.want.ProtocolVersion = ProtocolVersion
-			res, sent := pressMerge(t, f, &c.m)
+			res, sent := pressMerge(t, f, c.m)
 			if !reflect.DeepEqual(res, c.want) || !slices.Equal(sent, c.sent) {
 				t.Errorf("result = %+v, sent %q, want %+v and %q", res, sent, c.want, c.sent)
 			}
@@ -331,11 +338,11 @@ func TestMergePress(t *testing.T) {
 
 // On a card with several asks, what the agent is told quotes the merge ask.
 func TestMergeQuotesItsAsk(t *testing.T) {
-	label := labelJSON(t, Label{Version: LabelVersion, Writer: writer, Pid: agentPid, Turn: 7, Ended: true, Asks: []LabelAsk{
+	label := reportJSON(t, Report{Version: ReportVersion, Writer: writer, Turn: 7, Ended: true, Asks: []ReportAsk{
 		{Kind: KindQuestion, Text: "Which colour?", ID: "q"},
 		{Kind: KindMerge, Text: "Merge it", Subject: mergePR, Head: head1, Method: MethodSquash, ID: "m"},
 	}})
-	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: label}))
+	f := newFakeHC(t, inTerm("t1", StateDone, 7, label))
 	res, sent := pressMerge(t, f, &fakeMerger{res: MergeResult{State: MergeDone, Base: "main"}})
 	if res.Result != ResultOK || len(sent) != 1 || !strings.HasSuffix(sent[0], "\n\nYou asked:\n> Merge it\n\nThe operator's answer:\nI merged "+mergePR+".") || strings.Contains(sent[0], "colour") {
 		t.Errorf("result = %+v, sent %q, want the merge ask alone quoted", res, sent)
@@ -350,14 +357,15 @@ func TestMergeTellsTheAgentThatAsked(t *testing.T) {
 		during func(f *fakeHC)
 		told   bool
 	}{
-		{"its card replaced", func(f *fakeHC) { f.terms["t1"].Labels[LabelKey] = labelJSON(t, twoAsks(8)) }, true},
+		{"its card replaced", func(f *fakeHC) { f.report("t1", reportJSON(t, twoAsks(8))) }, true},
 		{"its card gone, working", func(f *fakeHC) { f.terms["t1"].Status.State = StateWorking }, true},
 		{"another agent in the terminal", func(f *fakeHC) { f.terms["t1"].Foreground.Pid = agentPid + 1 }, false},
+		{"behind another program", func(f *fakeHC) { f.running[agentPid] = true; f.terms["t1"].Foreground.Pid = agentPid + 1 }, false},
 		{"the terminal gone", func(f *fakeHC) { delete(f.terms, "t1") }, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: mergeLabel(t, writer, KindMerge, mergePR, head1)}))
+			f := newFakeHC(t, inTerm("t1", StateDone, 7, mergeReport(t, writer, KindMerge, mergePR, head1)))
 			res, sent := pressMerge(t, f, &fakeMerger{res: MergeResult{State: MergeDone, Base: "main"}, during: func() { c.during(f) }})
 			if res.Result != ResultOK || (len(sent) == 1) != c.told {
 				t.Errorf("result = %+v, sent %q, want ok and told %v", res, sent, c.told)
@@ -369,7 +377,7 @@ func TestMergeTellsTheAgentThatAsked(t *testing.T) {
 // A merge whose agent could not be told is an error that says both, and
 // another press tells it.
 func TestMergeNotTold(t *testing.T) {
-	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: mergeLabel(t, writer, KindMerge, mergePR, head1)}))
+	f := newFakeHC(t, inTerm("t1", StateDone, 7, mergeReport(t, writer, KindMerge, mergePR, head1)))
 	res, sent := pressMerge(t, f, &fakeMerger{res: MergeResult{State: MergeDone, Base: "main"}, during: func() { f.fail["t1"] = true }})
 	if res.Result != ResultError || !strings.HasPrefix(res.Message, "Merged into main, but the agent could not be told: ") || len(sent) != 0 {
 		t.Errorf("result = %+v, sent %q, want an error saying it merged", res, sent)
@@ -385,7 +393,7 @@ func TestMergeNotTold(t *testing.T) {
 // press would have told the agent, and Tell sends it to the agent that asked,
 // whatever its card is by then.
 func TestMergeTellLater(t *testing.T) {
-	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: mergeLabel(t, writer, KindMerge, mergePR, head1)}))
+	f := newFakeHC(t, inTerm("t1", StateDone, 7, mergeReport(t, writer, KindMerge, mergePR, head1)))
 	f.calls = nil
 	press := Press{ItemID: id("t1", "w7", askCardKey), Ask: "m", ActionID: ActMerge, TellLater: true}
 	in := mergeInbox(f, &fakeMerger{res: MergeResult{State: MergeDone, Base: "main"}})
@@ -393,7 +401,7 @@ func TestMergeTellLater(t *testing.T) {
 	if res.Result != ResultOK || res.Message != "Merged into main." || res.Untold != "I merged "+mergePR+"." || len(f.writes()) != 0 {
 		t.Fatalf("result = %+v, wrote %q, want merged and untold", res, f.writes())
 	}
-	f.terms["t1"].Labels[LabelKey] = labelJSON(t, twoAsks(8))
+	f.report("t1", reportJSON(t, twoAsks(8)))
 	if told := in.Tell(t.Context(), press.ItemID, res.Untold); told.Result != ResultOK || !reflect.DeepEqual(f.writes(), [][]string{{"send", "--json", "--", "t1", res.Untold}}) {
 		t.Errorf("told = %+v, wrote %q", told, f.writes())
 	}
@@ -414,7 +422,7 @@ func TestMergeTellLater(t *testing.T) {
 
 func TestMergeStaleRunsNothing(t *testing.T) {
 	m := &fakeMerger{}
-	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: mergeLabel(t, writer, KindMerge, mergePR, head1)}))
+	f := newFakeHC(t, inTerm("t1", StateDone, 7, mergeReport(t, writer, KindMerge, mergePR, head1)))
 	res := mergeInbox(f, m).Act(t.Context(), Press{ItemID: id("t1", "w6", askCardKey), Ask: "m", ActionID: ActMerge})
 	if res.Result != ResultStale || len(m.merged) != 0 {
 		t.Errorf("result = %+v, merged %q", res, m.merged)
@@ -435,12 +443,12 @@ func TestMergeCarriesWhatTheAskLeavesOpen(t *testing.T) {
 		{MergePin{head1, ""}, "merge-rebase"},
 		{MergePin{}, "merge-" + head1 + "-rebase"},
 	} {
-		label := labelJSON(t, Label{Version: LabelVersion, Writer: writer, Pid: agentPid, Turn: 7, Ended: true, Asks: []LabelAsk{
+		label := reportJSON(t, Report{Version: ReportVersion, Writer: writer, Turn: 7, Ended: true, Asks: []ReportAsk{
 			{Kind: KindMerge, Text: "Merge it", Subject: mergePR, Head: c.named.Head, Method: c.named.Method, ID: "m"},
 		}})
 		composed := MergePin{head1, MethodRebase}
 		m := &fakeMerger{compose: MergeCommand{Form: "plain", Command: "gh pr merge 1", Pin: composed}, res: MergeResult{State: MergeDone}}
-		in := mergeInbox(newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: label})), m)
+		in := mergeInbox(newFakeHC(t, inTerm("t1", StateDone, 7, label)), m)
 		if got := actionIDs(withFacts(t, in)[0].Asks[0].Actions); !slices.Equal(got, []string{c.action}) {
 			t.Errorf("%+v: actions = %q, want %s", c.named, got, c.action)
 		}
@@ -461,23 +469,23 @@ func TestMergeCarriesWhatTheAskLeavesOpen(t *testing.T) {
 
 // Two asks that differ only in their method are two, each with its own command.
 func TestMergeEachMethod(t *testing.T) {
-	label := labelJSON(t, Label{Version: LabelVersion, Writer: writer, Pid: agentPid, Turn: 7, Ended: true, Asks: []LabelAsk{
+	label := reportJSON(t, Report{Version: ReportVersion, Writer: writer, Turn: 7, Ended: true, Asks: []ReportAsk{
 		{Kind: KindMerge, Text: "Merge it", Subject: mergePR, Head: head1, Method: MethodSquash},
 		{Kind: KindMerge, Text: "Merge it", Subject: mergePR, Head: head1, Method: MethodRebase},
 	}})
-	in := mergeInbox(newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: label})), echoMerger{})
+	in := mergeInbox(newFakeHC(t, inTerm("t1", StateDone, 7, label)), echoMerger{})
 	asks := withFacts(t, in)[0].Asks
 	if len(asks) != 2 || asks[0].Key == asks[1].Key || asks[0].Command != "squash" || asks[1].Command != "rebase" {
 		t.Errorf("asks = %+v, want two, each with its own key and command", asks)
 	}
-	squash, rebase := []LabelAsk{{Kind: KindMerge, Text: "t", Method: MethodSquash}}, []LabelAsk{{Kind: KindMerge, Text: "t", Method: MethodRebase}}
+	squash, rebase := []ReportAsk{{Kind: KindMerge, Text: "t", Method: MethodSquash}}, []ReportAsk{{Kind: KindMerge, Text: "t", Method: MethodRebase}}
 	if AsksDigest(squash) == AsksDigest(rebase) {
 		t.Error("the asks of two methods have one digest")
 	}
 }
 
 // echoMerger composes the method it is held to.
-type echoMerger struct{ fakeMerger }
+type echoMerger struct{}
 
 func (echoMerger) Compose(_ context.Context, _ string, pin MergePin) (MergeCommand, error) {
 	return MergeCommand{Form: "plain", Command: pin.Method, Pin: pin}, nil

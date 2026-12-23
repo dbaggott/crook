@@ -19,9 +19,9 @@ import (
 	"time"
 
 	"github.com/dbaggott/crook/core/config"
-	"github.com/dbaggott/crook/core/herdr"
 	"github.com/dbaggott/crook/core/identity"
 	"github.com/dbaggott/crook/core/inbox"
+	"github.com/dbaggott/crook/core/integration"
 	"github.com/dbaggott/crook/core/peer"
 	"github.com/dbaggott/crook/core/presence"
 	"github.com/dbaggott/crook/core/push"
@@ -43,15 +43,18 @@ const (
 const FreshParam = "fresh"
 
 const (
-	// listTimeout bounds one recompute, so that a Herdr that hangs fails the
-	// list instead of leaving an old one served as current.
+	// listTimeout bounds one recompute, so that an integration that hangs
+	// counts as unreadable instead of leaving an old list served as current.
 	listTimeout = 30 * time.Second
 	// turnDelay is how long an agent may take to start its turn after a press
-	// that types into its terminal.
+	// that types to it.
 	turnDelay = time.Second
-	// retryDelay is the wait before following Herdr's events again, or listing
-	// the cards again after a failure.
+	// retryDelay is the wait before following what changes the cards again, or
+	// listing them again after a failure.
 	retryDelay = 5 * time.Second
+	// endedPoll is how often the server looks for agents that ended with
+	// nothing to report it.
+	endedPoll = 3 * time.Second
 	// pressTimeout ends a press that hangs. It is far longer than a merge
 	// takes, and shorter than the time `crook setup` has the service manager allow a
 	// stopping server, so that its client still gets an answer.
@@ -65,7 +68,6 @@ const (
 // Server keeps the list of cards up to date and answers requests from it.
 type Server struct {
 	inbox  *inbox.Inbox
-	events herdr.Streamer
 	access config.Server
 	// identity is this machine's, which a registration's answer carries.
 	identity *identity.Identity
@@ -89,12 +91,12 @@ type Server struct {
 
 	mu sync.Mutex
 	// items are the cards as last listed, without facts, as of time on the
-	// clock of stamp, and unread the agents that list could not read.
+	// clock of stamp, and listing what else that list says.
 	items   []inbox.Item
 	time    int64
-	unread  []string
+	listing inbox.Listing
 	listErr error
-	// refused are the validation errors of the labels the last list refused,
+	// refused are the validation errors of the reports the last list refused,
 	// by agent, each logged once.
 	refused map[string]string
 	// stamped is the last time stamp returned.
@@ -114,18 +116,17 @@ type press struct {
 	settled bool
 }
 
-// New returns the server for in, which follows events and answers only the
-// requests access allows, as crook version on the machine id names, which
+// New returns the server for in, which answers only the requests access allows, as crook version on the machine id names, which
 // keeps its peers in peers. It refuses an access with a part missing. Run runs
 // pusher and relay too, and has each report that read gives of whether
 // someone is at the machine published to the phones and shared with the
 // peers, unless read is nil.
-func New(in *inbox.Inbox, events herdr.Streamer, access config.Server, id *identity.Identity, peers *peer.Store, pusher *push.Pusher, read presence.Reader, relay *peer.Relay, version string, now func() time.Time, log *slog.Logger) (*Server, error) {
+func New(in *inbox.Inbox, access config.Server, id *identity.Identity, peers *peer.Store, pusher *push.Pusher, read presence.Reader, relay *peer.Relay, version string, now func() time.Time, log *slog.Logger) (*Server, error) {
 	if access.Login == "" || access.Host == "" {
 		return nil, errors.New("no operator's Tailscale login and machine name are recorded; run crook setup --phone")
 	}
 	return &Server{
-		inbox: in, events: events, access: access, identity: id, peers: peers, pusher: pusher, presence: read, relay: relay, version: version, now: now, log: log,
+		inbox: in, access: access, identity: id, peers: peers, pusher: pusher, presence: read, relay: relay, version: version, now: now, log: log,
 		wake:     make(chan struct{}, 1),
 		read:     make(chan struct{}, 1),
 		readings: map[inbox.SubjectRef]inbox.Reading{},
@@ -153,7 +154,11 @@ func (s *Server) Run(ctx context.Context, l net.Listener) error {
 	defer cancel()
 	wg.Go(func() { s.keepList(work) })
 	wg.Go(func() { s.keepFacts(work) })
-	wg.Go(func() { s.follow(work) })
+	wg.Go(func() { s.follow(work, "crook's store", s.inbox.Store.Watch) })
+	for _, g := range s.inbox.Integrations {
+		wg.Go(func() { s.follow(work, g.Title(), g.Watch) })
+	}
+	wg.Go(func() { s.watchEnds(work) })
 	wg.Go(func() { s.pusher.Run(work) })
 	wg.Go(func() { s.relay.Run(work) })
 	if s.presence != nil {
@@ -288,23 +293,43 @@ func (s *Server) list(items []inbox.Item) {
 	wake(s.read)
 }
 
-// follow asks for a recompute at every change Herdr reports, starting its
-// event stream again whenever it ends, until ctx ends.
-func (s *Server) follow(ctx context.Context) {
+// follow asks for a recompute at every change that watch reports of what,
+// starting it again whenever it ends, until ctx ends.
+func (s *Server) follow(ctx context.Context, what string, watch func(context.Context, func()) error) {
 	last := ""
 	for {
-		err := herdr.Watch(ctx, s.events, s.changed)
+		err := watch(ctx, s.changed)
 		if ctx.Err() != nil {
 			return
 		}
 		if why := fmt.Sprint(err); why != last {
-			s.log.Info("Herdr's event stream ended; starting it again", "error", why)
+			s.log.Info("the changes ended; following them again", "of", what, "error", why)
 			last = why
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(retryDelay):
+		}
+	}
+}
+
+// watchEnds asks for a recompute when an agent ended that nothing reports the
+// end of, until ctx ends.
+func (s *Server) watchEnds(ctx context.Context) {
+	tick := time.NewTicker(endedPoll)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		s.mu.Lock()
+		unreadable := s.listing.Unreadable
+		s.mu.Unlock()
+		if s.inbox.Ended(unreadable) {
+			s.changed()
 		}
 	}
 }
@@ -319,30 +344,19 @@ func (s *Server) recompute(ctx context.Context) bool {
 			reflected = append(reflected, p)
 		}
 	}
-	// Before Herdr is read, so that a later change has a later time.
+	// Before the agents are read, so that a later change has a later time.
 	time := s.stamp()
 	s.mu.Unlock()
 	start := s.now()
 
 	list, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
-	items, unread, err := s.inbox.Items(list)
-	// Out of time, Items skips the terminals it did not reach.
-	if err == nil {
-		err = list.Err()
-	}
+	l, err := s.inbox.Items(list)
 	if ctx.Err() != nil {
 		return false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// While a terminal stays unreadable, the list is made again every
-	// retryDelay; it is logged once.
-	for _, u := range unread {
-		if !slices.Contains(s.unread, u.Address) {
-			s.log.Info("could not read a terminal", "error", u)
-		}
-	}
 	if err != nil && (s.listErr == nil || s.listErr.Error() != err.Error()) {
 		s.log.Warn("could not list the cards", "error", err)
 	}
@@ -350,23 +364,31 @@ func (s *Server) recompute(ctx context.Context) bool {
 	if err != nil {
 		return false
 	}
-	var addrs []string
-	for _, u := range unread {
-		addrs = append(addrs, u.Address)
+	// While something stays unreadable, the list is made again every
+	// retryDelay; it is logged once.
+	for _, u := range l.Unread {
+		if !slices.ContainsFunc(s.listing.Unread, func(was integration.Unread) bool { return was.Address == u.Address }) {
+			s.log.Info("could not read a terminal", "error", u)
+		}
 	}
-	items, read := keepUnread(s.items, items, addrs)
+	for _, u := range l.Unreadable {
+		if !slices.Contains(s.listing.Unreadable, u) {
+			s.log.Warn("could not read an integration", "integration", u.Integration, "error", u.Error)
+		}
+	}
+	items := keepUnread(s.items, l)
 	s.logRefused(items)
-	s.log.Debug("listed the cards", "cards", len(items), "unread", len(addrs), "took", s.now().Sub(start))
-	s.time, s.unread = time, addrs
+	s.log.Debug("listed the cards", "cards", len(items), "unread", len(l.Unread), "took", s.now().Sub(start))
+	s.time, s.listing = time, l
 	s.list(items)
 	s.publish(time)
 	for _, p := range reflected {
 		delete(s.presses, p)
 	}
-	return read
+	return l.Whole()
 }
 
-// logRefused logs each agent's refused label once, while its error stays the
+// logRefused logs each agent's refused report once, while its error stays the
 // same. The caller holds mu.
 func (s *Server) logRefused(items []inbox.Item) {
 	refused := map[string]string{}
@@ -374,42 +396,40 @@ func (s *Server) logRefused(items []inbox.Item) {
 		if it.Report == nil || it.Report.Error == "" {
 			continue
 		}
-		addr, why := it.Agent.Address, it.Report.Error
-		refused[addr] = why
-		if s.refused[addr] != why {
-			s.log.Warn("refused an agent's crook label", "agent", addr, "error", why, "label", it.Report.Raw)
+		agent, why := it.Agent.Name, it.Report.Error
+		refused[agent] = why
+		if s.refused[agent] != why {
+			s.log.Warn("refused an agent's report", "agent", agent, "address", it.Agent.Address, "error", why, "report", it.Report.Raw)
 		}
 	}
 	s.refused = refused
 }
 
-// keepUnread returns items with the last card kept of each agent that could
-// not be read: one whose terminal is in unread, and a blocked one whose screen
-// could not be read and whose last card was a blocked one. A blocked agent
-// with no such card keeps its unread card, so that it is not missed. It also
-// reports whether every agent was read.
-func keepUnread(last, items []inbox.Item, unread []string) ([]inbox.Item, bool) {
+// keepUnread returns l's items with the last card kept of each agent that could
+// not be read: one whose place is unread, and a blocked one whose screen could
+// not be read and whose last card was a blocked one. A blocked agent with no
+// such card keeps its unread card, so that it is not missed.
+func keepUnread(last []inbox.Item, l inbox.Listing) []inbox.Item {
 	lastOf := map[string]inbox.Item{}
 	for _, it := range last {
-		lastOf[it.Agent.Address] = it
+		lastOf[it.Agent.Name] = it
 	}
-	read := len(unread) == 0
 	out := []inbox.Item{}
-	for _, it := range items {
-		if it.Unread {
-			read = false
-			if was, ok := lastOf[it.Agent.Address]; ok && inbox.IsBlocked(was) {
-				it = was
-			}
+	for _, it := range l.Items {
+		if was, ok := lastOf[it.Agent.Name]; it.Unread && ok && inbox.IsBlocked(was) {
+			it = was
 		}
+		delete(lastOf, it.Agent.Name)
 		out = append(out, it)
 	}
-	for _, a := range unread {
-		if was, ok := lastOf[a]; ok {
-			out = append(out, was)
+	for _, u := range l.Unread {
+		for _, was := range lastOf {
+			if was.Agent.Address == u.Address {
+				out = append(out, was)
+			}
 		}
 	}
-	return out, read
+	return out
 }
 
 // stamp returns the time now in Unix milliseconds, later than every time it
@@ -423,7 +443,10 @@ func (s *Server) stamp() int64 {
 // caller holds mu.
 func (s *Server) publish(time int64) {
 	if s.listErr == nil {
-		s.pusher.Listed(inbox.WithReadings(s.items, s.readings), s.unread, time)
+		s.pusher.Listed(push.Cards{
+			Items: inbox.WithReadings(s.items, s.readings), Whole: s.listing.Whole(),
+			MayBe: func(it inbox.Item) bool { return s.inbox.MayBe(it, s.listing.Unreadable) },
+		}, time)
 	}
 }
 
@@ -495,7 +518,7 @@ func (s *Server) allowed(r *http.Request) error {
 
 func (s *Server) cards(w http.ResponseWriter) {
 	s.mu.Lock()
-	list := inbox.ItemList{ProtocolVersion: inbox.ProtocolVersion, CrookVersion: s.version, Items: inbox.WithReadings(s.items, s.readings), Pressed: s.pressed(), ObservedAtMs: s.time}
+	list := inbox.ItemList{ProtocolVersion: inbox.ProtocolVersion, CrookVersion: s.version, Items: inbox.WithReadings(s.items, s.readings), Pressed: s.pressed(), ObservedAtMs: s.time, Unreadable: s.listing.Unreadable}
 	err := s.listErr
 	s.mu.Unlock()
 	if err != nil {

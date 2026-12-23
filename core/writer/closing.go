@@ -126,7 +126,7 @@ func (l line) startsItem(indent int) bool {
 // closingAsks are the asks of a turn whose final message is message. It is
 // false when the message's closing line leads with an action and gives none,
 // which declares neither that something is owed nor that nothing is.
-func closingAsks(message string) ([]inbox.LabelAsk, bool) {
+func closingAsks(message string) ([]inbox.ReportAsk, bool) {
 	lines := split(message)
 	at := -1
 	for i, l := range lines {
@@ -160,7 +160,7 @@ func closingAsks(message string) ([]inbox.LabelAsk, bool) {
 	if body[0].startsItem(body[0].indent()) {
 		actions = items(body)
 	}
-	var asks []inbox.LabelAsk
+	var asks []inbox.ReportAsk
 	for _, a := range actions {
 		asks = append(asks, actionAsks(a)...)
 	}
@@ -168,11 +168,11 @@ func closingAsks(message string) ([]inbox.LabelAsk, bool) {
 }
 
 // doneAsks are the asks of a Done line that says text.
-func doneAsks(text string) []inbox.LabelAsk {
+func doneAsks(text string) []inbox.ReportAsk {
 	if !closed.MatchString(text) {
 		return nil
 	}
-	return []inbox.LabelAsk{{Kind: inbox.KindDone, Text: text, Subject: pullRequest.FindString(text)}}
+	return []inbox.ReportAsk{{Kind: inbox.KindDone, Text: text, Subject: pullRequest.FindString(text)}}
 }
 
 // split is message's lines. A fenced block closes only on the delimiter that
@@ -288,7 +288,7 @@ func command(lines []line) string {
 
 // actionAsks are the asks that one action's lines make: one for each pull
 // request it asks to merge, or else one, and none for an empty action.
-func actionAsks(lines []line) []inbox.LabelAsk {
+func actionAsks(lines []line) []inbox.ReportAsk {
 	lines[0].text = listItem.ReplaceAllString(lines[0].text, "")
 	cmd := command(lines)
 	if from, to := listIn(lines, lines); questionEnd.MatchString(prose(lines[:from])) {
@@ -325,8 +325,8 @@ func choices(list []line) []string {
 }
 
 // textAsks are the asks of an action that says text, with command cmd.
-func textAsks(text, cmd string) []inbox.LabelAsk {
-	a := inbox.LabelAsk{Text: text, Command: cmd}
+func textAsks(text, cmd string) []inbox.ReportAsk {
+	a := inbox.ReportAsk{Text: text, Command: cmd}
 	if a.Text == "" {
 		a.Text = a.Command
 	}
@@ -351,9 +351,9 @@ func textAsks(text, cmd string) []inbox.LabelAsk {
 		if questionMark.MatchString(a.Text) || questionVerb.MatchString(a.Text) {
 			a.Kind = inbox.KindQuestion
 		}
-		return []inbox.LabelAsk{a}
+		return []inbox.ReportAsk{a}
 	}
-	var asks []inbox.LabelAsk
+	var asks []inbox.ReportAsk
 	for _, m := range merges {
 		if m.head == "" && !m.unread {
 			m.head, m.unread = namedCommit(a.Text)
@@ -830,10 +830,10 @@ func namedMethod(phrases []mergePhrase, pr string) (method string, several bool)
 
 // limitedAsk is the ask of a turn that stopped at the account's usage limit,
 // with the harness's message.
-func limitedAsk(message string) inbox.LabelAsk {
+func limitedAsk(message string) inbox.ReportAsk {
 	text := strings.TrimSpace(message)
 	if text == "" {
 		text = "The account reached its usage limit."
 	}
-	return inbox.LabelAsk{Kind: inbox.KindLimited, Text: text}
+	return inbox.ReportAsk{Kind: inbox.KindLimited, Text: text}
 }

@@ -1,10 +1,10 @@
 {
-  "protocolVersion": 6,
+  "protocolVersion": 7,
   "crookVersion": "3.0.0",
   "items": [
     {
-      "id": "t12:48810:w9:turn",
-      "agent": { "address": "t12", "where": "api / 1", "title": "api", "harness": "codex", "status": "done", "pid": 48810, "turn": 31 },
+      "id": "48810-1766246000000000:w9:turn",
+      "agent": { "name": "48810-1766246000000000", "integration": "herdr", "address": "t12", "where": "api / 1", "title": "api", "harness": "codex", "status": "done", "pid": 48810, "turn": 31 },
       "asks": [
         {
           "key": "463d3892",
@@ -50,7 +50,7 @@
         { "id": "jump", "label": "Jump", "kind": "navigate", "target": { "terminal": "t12" } },
         { "id": "dismiss", "label": "Dismiss", "kind": "effect" }
       ],
-      "source": "label"
+      "source": "report"
     }
   ]
 }

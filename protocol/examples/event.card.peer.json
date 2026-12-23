@@ -1,11 +1,11 @@
 {
-  "protocolVersion": 6,
+  "protocolVersion": 7,
   "machine": "cremini.tail1234.ts.net",
   "observedAtMs": 1800000000000,
   "kind": "card",
   "card": {
-    "id": "t3:40112:9:done-0c1f",
-    "agent": { "address": "t3", "where": "orchard / 2", "title": "orchard", "harness": "claude-code", "status": "done", "pid": 40112, "turn": 9 },
+    "id": "40112-1766246000000000:9:done-0c1f",
+    "agent": { "name": "40112-1766246000000000", "integration": "herdr", "address": "t3", "where": "orchard / 2", "title": "orchard", "harness": "claude-code", "status": "done", "pid": 40112, "turn": 9 },
     "asks": [
       { "key": "done-0c1f", "kind": "done", "text": "The tests pass.", "actions": [] }
     ],

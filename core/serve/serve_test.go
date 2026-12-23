@@ -1,6 +1,7 @@
 package serve
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,21 +21,28 @@ import (
 	"time"
 
 	"github.com/dbaggott/crook/core/config"
-	"github.com/dbaggott/crook/core/herdr"
 	"github.com/dbaggott/crook/core/identity"
 	"github.com/dbaggott/crook/core/inbox"
+	"github.com/dbaggott/crook/core/integration"
 	"github.com/dbaggott/crook/core/peer"
 	"github.com/dbaggott/crook/core/presence"
+	"github.com/dbaggott/crook/core/process"
 	"github.com/dbaggott/crook/core/push"
+	"github.com/dbaggott/crook/core/store"
 )
 
-// fakeHC is agent t1, whose label has two asks, a and b, and agent t2, whose
-// label has the asks t2, or one, c, about pull request 5. With screen set, t1 is instead blocked on the picker that
+// fakeHC is agent t1, whose report has two asks, a and b, and agent t2, whose
+// report has the asks t2, or one, c, about pull request 5. With screen set, t1 is instead blocked on the picker that
 // screen shows. Each `ls` call, so each recompute, is counted, and waits
 // for hold when it is set.
 type fakeHC struct {
-	mu     sync.Mutex
-	hidden map[string]string
+	mu sync.Mutex
+	// store holds the agents' records, once a server is made on it, with
+	// reported the asks each last reported.
+	store    *store.Store
+	reported map[string]string
+	// ended are the pids of processes that ended.
+	ended  map[int]bool
 	screen string
 	t2     string
 	// t1 is the same for t1.
@@ -52,7 +60,45 @@ type fakeHC struct {
 }
 
 func newHC() *fakeHC {
-	return &fakeHC{hidden: map[string]string{}, lines: make(chan string)}
+	return &fakeHC{reported: map[string]string{}, ended: map[int]bool{}, lines: make(chan string)}
+}
+
+// agents are the pids of the agents, by address.
+var agents = map[string]int{"t1": 7, "t2": 8}
+
+func nameOf(pid int) store.Agent {
+	return store.Agent{Process: process.Process{Pid: pid, Start: "5000"}}
+}
+
+func (f *fakeHC) Of(pid int) (process.Process, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return nameOf(pid).Process, pid > 0 && !f.ended[pid]
+}
+
+func (f *fakeHC) Runs(p process.Process) bool {
+	now, ok := f.Of(p.Pid)
+	return ok && now == p
+}
+
+// report has each agent whose asks changed report them.
+func (f *fakeHC) report() {
+	for address, asks := range map[string]string{
+		"t1": cmp.Or(f.t1, `{"kind":"check","text":"A","id":"a"},{"kind":"check","text":"B","id":"b"}`),
+		"t2": cmp.Or(f.t2, `{"kind":"check","text":"C","subject":"`+pr5+`","id":"c"}`),
+	} {
+		if f.store == nil || f.reported[address] == asks {
+			continue
+		}
+		f.reported[address] = asks
+		if err := f.store.Update(nameOf(agents[address]), func(r *store.Record, _ bool) error {
+			r.Report = `{"version":8,"writer":"w","time":1766246400000,"turn":1,"ended":true,"asks":[` + asks + `]}`
+			r.Turn, r.Integration = store.Stopped, "herdr"
+			return nil
+		}); err != nil {
+			panic(err)
+		}
+	}
 }
 
 func (f *fakeHC) Run(ctx context.Context, args ...string) ([]byte, error) {
@@ -84,26 +130,11 @@ func (f *fakeHC) Run(ctx context.Context, args ...string) ([]byte, error) {
 		if args[3] == "t1" && f.screen != "" {
 			return []byte(`{"address":"t1","turn":1,"foreground":{"pid":7},"status":{"app":"claude-code","state":"blocked","kind":"question"}}`), nil
 		}
-		asks := map[string]string{
-			"t1": `{"kind":"check","text":"A","id":"a"},{"kind":"check","text":"B","id":"b"}`,
-			"t2": `{"kind":"check","text":"C","subject":"` + pr5 + `","id":"c"}`,
-		}[args[3]]
-		if args[3] == "t1" && f.t1 != "" {
-			asks = f.t1
-		}
-		if args[3] == "t2" && f.t2 != "" {
-			asks = f.t2
-		}
 		return json.Marshal(map[string]any{
-			"address": args[3], "turn": 1, "foreground": map[string]int{"pid": 7},
+			"address": args[3], "turn": 1, "foreground": map[string]int{"pid": agents[args[3]]},
 			"status": map[string]string{"app": "codex", "state": "idle"},
-			"labels": map[string]string{
-				"crook":        `{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":1,"ended":true,"asks":[` + asks + `]}`,
-				"crook.hidden": f.hidden[args[3]],
-			},
 		})
 	case "label":
-		f.hidden[args[3]] = strings.TrimPrefix(args[4], "crook.hidden=")
 		f.ran = append(f.ran, "label")
 		return []byte(`{}`), nil
 	case "read":
@@ -137,6 +168,7 @@ func (f *fakeHC) set(change func()) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	change()
+	f.report()
 }
 
 func (f *fakeHC) count() int {
@@ -154,8 +186,8 @@ func (f *fakeHC) effects() string {
 const (
 	login = "me@example.com"
 	host  = "mac.example.ts.net"
-	card1 = "t1:7:w1:turn"
-	card2 = "t2:7:w1:turn"
+	card1 = "7-5000:w1:turn"
+	card2 = "8-5000:w1:turn"
 	pr5   = "https://github.com/o/r/pull/5"
 )
 
@@ -175,7 +207,9 @@ func newServerOn(t *testing.T, hc *fakeHC, providers ...inbox.SubjectProvider) (
 // someone is at the machine, and reaches its peers through network.
 func newServerWith(t *testing.T, hc *fakeHC, read presence.Reader, network http.RoundTripper, providers ...inbox.SubjectProvider) (*Server, *peer.Store) {
 	t.Helper()
-	in := inbox.New(herdr.Client{Runner: hc})
+	hc.set(func() { hc.store = cmp.Or(hc.store, store.Open(t.TempDir())) })
+	in := inbox.New(hc.store, []integration.Integration{integration.NewHerdr(hc)})
+	in.Processes = hc
 	in.Providers = providers
 	log := slog.New(slog.DiscardHandler)
 	state := t.TempDir()
@@ -193,22 +227,26 @@ func newServerWith(t *testing.T, hc *fakeHC, read presence.Reader, network http.
 		t.Fatal(err)
 	}
 	relay := peer.NewRelay(peers, id.ID, signer, &http.Client{Transport: network}, 443, log)
-	s, err := New(in, hc, config.Server{Login: login, Host: host}, id, peers, push.NewPusher(phones, nil, host, relay.Held, log), read, relay, testVersion, time.Now, log)
+	s, err := New(in, config.Server{Login: login, Host: host}, id, peers, push.NewPusher(phones, nil, host, relay.Held, log), read, relay, testVersion, time.Now, log)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return s, peers
 }
 
-// start runs s's list and event stream, without a listener, until the test's
-// bubble ends, and waits for the first list.
+// start runs s's list and what it follows but the store, whose watch no bubble
+// can wait for, without a listener, until the test's bubble ends, and waits for
+// the first list.
 func start(t *testing.T, s *Server) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	var wg sync.WaitGroup
 	wg.Go(func() { s.keepList(ctx) })
 	wg.Go(func() { s.keepFacts(ctx) })
-	wg.Go(func() { s.follow(ctx) })
+	for _, g := range s.inbox.Integrations {
+		wg.Go(func() { s.follow(ctx, g.Title(), g.Watch) })
+	}
+	wg.Go(func() { s.watchEnds(ctx) })
 	t.Cleanup(func() { cancel(); wg.Wait() })
 	synctest.Wait()
 }
@@ -540,10 +578,10 @@ func TestPressedUntilTheListReflectsThePress(t *testing.T) {
 		synctest.Wait()
 		wantCards(t, s, all, []string{card1})
 
-		// A list read during the press may not show what it did.
+		// The press is not over once a list shows what it did.
 		hc.lines <- event("labels")
 		synctest.Wait()
-		wantCards(t, s, all, []string{card1})
+		wantCards(t, s, []string{card2}, []string{card1})
 
 		// One that starts during the press and ends after it may not either.
 		hc.set(func() { hc.holding, hc.hold = "ls", ls })
@@ -554,7 +592,6 @@ func TestPressedUntilTheListReflectsThePress(t *testing.T) {
 		if got := hc.effects(); got != "label" {
 			t.Fatalf("effects = %q, want the press done", got)
 		}
-		wantCards(t, s, all, []string{card1})
 		ls <- struct{}{}
 		synctest.Wait()
 		if _, pressed := cards(t, s); !reflect.DeepEqual(pressed, []string{card1}) {
@@ -568,34 +605,142 @@ func TestPressedUntilTheListReflectsThePress(t *testing.T) {
 	})
 }
 
-func TestAFailedRecomputeKeepsThePress(t *testing.T) {
+// unreadable are the integrations the served list says could not be read, each
+// with why, and the ids of its cards.
+func unreadable(t *testing.T, s *Server) (integrations, ids []string) {
+	t.Helper()
+	w := do(s, request("GET", "/v3/cards", ""))
+	var l inbox.ItemList
+	if err := json.Unmarshal(w.Body.Bytes(), &l); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("cards: %d %s (%v)", w.Code, w.Body, err)
+	}
+	for _, u := range l.Unreadable {
+		integrations = append(integrations, u.Integration+": "+u.Error)
+	}
+	for _, it := range l.Items {
+		ids = append(ids, it.ID)
+	}
+	return integrations, ids
+}
+
+// While Herdr fails, or hangs, the list has the records' cards and says so, and
+// once it answers again the list is whole.
+func TestTheListWhileHerdrCannotBeRead(t *testing.T) {
+	for _, c := range []struct {
+		name, want string
+		fault      func(hc *fakeHC)
+	}{
+		{"fails", "herdr: no Herdr", func(hc *fakeHC) { hc.fail = errors.New("no Herdr") }},
+		{"hangs", "herdr: context deadline exceeded", func(hc *fakeHC) { hc.holding, hc.hold = "ls", make(chan struct{}) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				hc := newHC()
+				s := newServer(t, hc)
+				start(t, s)
+				do(s, request("POST", "/v3/act", pressBody(card1, "dismiss")))
+				synctest.Wait()
+				hc.set(func() { c.fault(hc) })
+				hc.lines <- event("labels")
+				time.Sleep(listTimeout)
+				synctest.Wait()
+				if why, ids := unreadable(t, s); !slices.Equal(why, []string{c.want}) || !slices.Equal(ids, []string{card2}) {
+					t.Errorf("unreadable %q with cards %q, want %q with %s", why, ids, c.want, card2)
+				}
+				hc.set(func() { hc.fail, hc.hold = nil, nil })
+				time.Sleep(retryDelay + listTimeout)
+				synctest.Wait()
+				if why, ids := unreadable(t, s); len(why) != 0 || !slices.Equal(ids, []string{card2}) {
+					t.Errorf("once Herdr is back: unreadable %q with cards %q", why, ids)
+				}
+			})
+		})
+	}
+}
+
+// Nothing reports the end of an agent in no integration, nor of Herdr's while
+// that fails.
+func TestAnEndedAgentLeavesTheList(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		hc := newHC()
 		s := newServer(t, hc)
+		if err := hc.store.Update(nameOf(9), func(r *store.Record, _ bool) error {
+			r.Report, r.Turn = `{"version":8,"writer":"w","time":1,"turn":1,"ended":true,"asks":[{"kind":"check","text":"D"}]}`, store.Stopped
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
 		start(t, s)
-		ls := make(chan struct{})
-		hc.set(func() { hc.holding, hc.hold = "ls", ls })
-		do(s, request("POST", "/v3/act", pressBody(card1, "dismiss")))
+		const alone = "9-5000:w1:turn"
+		wantCards(t, s, []string{card1, card2, alone}, nil)
+		hc.set(func() { hc.ended[9] = true })
+		time.Sleep(endedPoll)
 		synctest.Wait()
-		// Out of time, the recompute fails.
-		time.Sleep(listTimeout)
+		wantCards(t, s, []string{card1, card2}, nil)
+		hc.set(func() { hc.fail = errors.New("no Herdr") })
+		hc.lines <- event("labels")
 		synctest.Wait()
-		wantFailure(t, do(s, request("GET", "/v3/cards", "")), http.StatusServiceUnavailable, "deadline")
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if got := s.pressed(); !reflect.DeepEqual(got, []string{card1}) {
-			t.Errorf("pressed = %q, want %s", got, card1)
+		hc.set(func() { hc.ended[7] = true })
+		time.Sleep(endedPoll)
+		synctest.Wait()
+		if _, ids := unreadable(t, s); !slices.Equal(ids, []string{card2}) {
+			t.Errorf("cards %q, want %s", ids, card2)
 		}
 	})
+}
+
+func TestARestartedServerHasTheSameCards(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		hc := newHC()
+		first := newServer(t, hc)
+		start(t, first)
+		do(first, request("POST", "/v3/act", pressBody(card1, "dismiss")))
+		synctest.Wait()
+		wantCards(t, first, []string{card2}, nil)
+		second := newServer(t, hc)
+		start(t, second)
+		wantCards(t, second, []string{card2}, nil)
+	})
+}
+
+// A server lists again when another process changes a record.
+func TestFollowsTheStore(t *testing.T) {
+	hc := newHC()
+	s := newServer(t, hc)
+	l := listen(t)
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- s.Run(ctx, l) }()
+	has := func(want ...string) func() bool {
+		return func() bool {
+			w := do(s, request("GET", "/v3/cards", ""))
+			var list inbox.ItemList
+			if json.Unmarshal(w.Body.Bytes(), &list) != nil || w.Code != http.StatusOK {
+				return false
+			}
+			var ids []string
+			for _, it := range list.Items {
+				ids = append(ids, it.ID)
+			}
+			return slices.Equal(ids, want)
+		}
+	}
+	eventually(t, "the first list", has(card1, card2))
+	hc.set(func() { hc.t1 = " " })
+	eventually(t, "a list without t1's card", has(card2))
+	stop()
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
 }
 
 func TestAHungPressEnds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		hc := newHC()
-		hc.holding, hc.hold = "label", make(chan struct{})
+		hc.holding, hc.hold = "send", make(chan struct{})
 		s := newServer(t, hc)
 		began := time.Now()
-		wantFailure(t, do(s, request("POST", "/v3/act", pressBody(card1, "dismiss"))), http.StatusInternalServerError, "deadline")
+		wantFailure(t, do(s, request("POST", "/v3/act", pressBody(card1, "reply"))), http.StatusInternalServerError, "deadline")
 		if d := time.Since(began); d != pressTimeout {
 			t.Errorf("the press ended after %s, want %s", d, pressTimeout)
 		}
@@ -622,6 +767,13 @@ func TestAPressThatTypesWaitsForTheAgentToStart(t *testing.T) {
 				s.inbox.Merger = prs
 				start(t, s)
 				all, _ := cards(t, s)
+				// A press reads Herdr too, so only the list tells a recompute.
+				listed := func() int64 {
+					s.mu.Lock()
+					defer s.mu.Unlock()
+					return s.time
+				}
+				first := listed()
 				card, body := card1, pressBody(card1, "reply")
 				switch c.name {
 				case "merge":
@@ -636,22 +788,23 @@ func TestAPressThatTypesWaitsForTheAgentToStart(t *testing.T) {
 				if got := hc.effects(); got != c.effect {
 					t.Fatalf("effects = %q, want %s", got, c.effect)
 				}
-				if got := hc.count(); got != 1 {
-					t.Errorf("%d recomputes right after the press, want none yet", got-1)
+				if listed() != first {
+					t.Error("a recompute right after the press, want none yet")
 				}
 
 				// A list read before the agent starts does not reflect the press.
 				hc.lines <- event("labels")
 				synctest.Wait()
-				if got := hc.count(); got != 2 {
-					t.Fatalf("%d recomputes on the change, want one", got-1)
+				second := listed()
+				if second == first {
+					t.Fatal("no recompute on the change")
 				}
 				wantCards(t, s, all, []string{card})
 
 				time.Sleep(turnDelay)
 				synctest.Wait()
-				if got := hc.count(); got != 3 {
-					t.Errorf("%d recomputes after the agent's start, want one more", got-2)
+				if listed() == second {
+					t.Error("no recompute after the agent's start")
 				}
 				wantCards(t, s, all, nil)
 			})
@@ -665,15 +818,6 @@ func TestCardsWithoutAList(t *testing.T) {
 		s := newServer(t, hc)
 		wantFailure(t, do(s, request("GET", "/v3/cards", "")), http.StatusServiceUnavailable, "not ready")
 		start(t, s)
-		wantCards(t, s, []string{card1, card2}, nil)
-		hc.set(func() { hc.fail = errors.New("no Herdr") })
-		hc.lines <- event("labels")
-		synctest.Wait()
-		wantFailure(t, do(s, request("GET", "/v3/cards", "")), http.StatusServiceUnavailable, "no Herdr")
-
-		hc.set(func() { hc.fail = nil })
-		time.Sleep(retryDelay)
-		synctest.Wait()
 		wantCards(t, s, []string{card1, card2}, nil)
 	})
 }
@@ -745,7 +889,7 @@ func TestBadRequestsFailInTheActResultForm(t *testing.T) {
 
 func TestNeedsALoginAndAHost(t *testing.T) {
 	for _, access := range []config.Server{{}, {Login: login}, {Host: host}} {
-		if _, err := New(nil, nil, access, nil, nil, nil, nil, nil, testVersion, time.Now, nil); err == nil || !strings.Contains(err.Error(), "crook setup --phone") {
+		if _, err := New(nil, access, nil, nil, nil, nil, nil, testVersion, time.Now, nil); err == nil || !strings.Contains(err.Error(), "crook setup --phone") {
 			t.Errorf("%+v: err = %v, want one naming the installer", access, err)
 		}
 	}
@@ -857,10 +1001,11 @@ func TestAStoppingServerTakesNoPress(t *testing.T) {
 
 func TestWhatCouldNotBeReadKeepsTheLastCard(t *testing.T) {
 	item := func(addr, id, kind string, unread bool) inbox.Item {
-		return inbox.Item{ID: id, Agent: inbox.Agent{Address: addr}, Asks: []inbox.Ask{{Kind: kind}}, Unread: unread}
+		name, _, _ := strings.Cut(id, ":")
+		return inbox.Item{ID: id, Agent: inbox.Agent{Name: name, Address: addr}, Asks: []inbox.Ask{{Kind: kind}}, Unread: unread}
 	}
-	blocked := item("t1", "t1:7:3:blocked-aa", inbox.KindBlocked, false)
-	question := item("t2", "t2:7:w1:q", inbox.KindQuestion, false)
+	blocked := item("t1", "7-5:3:blocked-aa", inbox.KindBlocked, false)
+	question := item("t2", "8-5:w1:q", inbox.KindQuestion, false)
 	ids := func(items []inbox.Item) []string {
 		var out []string
 		for _, it := range items {
@@ -870,21 +1015,25 @@ func TestWhatCouldNotBeReadKeepsTheLastCard(t *testing.T) {
 		return out
 	}
 	for _, c := range []struct {
-		name         string
-		last, items  []inbox.Item
-		unread       []string
-		want         []string
-		wantEveryone bool
+		name        string
+		last, items []inbox.Item
+		unread      string
+		want        []string
+		wantWhole   bool
 	}{
-		{"all read", []inbox.Item{blocked}, []inbox.Item{question}, nil, []string{"t2:7:w1:q"}, true},
-		{"a terminal unread", []inbox.Item{blocked, question}, []inbox.Item{question}, []string{"t1"}, []string{"t1:7:3:blocked-aa", "t2:7:w1:q"}, false},
-		{"a terminal unread with no card", nil, []inbox.Item{question}, []string{"t1"}, []string{"t2:7:w1:q"}, false},
-		{"a blocked screen unread", []inbox.Item{blocked}, []inbox.Item{item("t1", "t1:7:3:blocked-unread", inbox.KindBlocked, true)}, nil, []string{"t1:7:3:blocked-aa"}, false},
-		{"a blocked screen unread with no blocked card", []inbox.Item{question}, []inbox.Item{item("t2", "t2:7:3:blocked-unread", inbox.KindBlocked, true)}, nil, []string{"t2:7:3:blocked-unread"}, false},
+		{"all read", []inbox.Item{blocked}, []inbox.Item{question}, "", []string{question.ID}, true},
+		{"a terminal unread", []inbox.Item{blocked, question}, []inbox.Item{question}, "t1", []string{blocked.ID, question.ID}, false},
+		{"a terminal unread with no card", nil, []inbox.Item{question}, "t1", []string{question.ID}, false},
+		{"a terminal unread that has its record's card", []inbox.Item{question}, []inbox.Item{item("", question.ID, inbox.KindQuestion, false)}, "t2", []string{question.ID}, false},
+		{"a blocked screen unread", []inbox.Item{blocked}, []inbox.Item{item("t1", "7-5:3:blocked-unread", inbox.KindBlocked, true)}, "", []string{blocked.ID}, false},
+		{"a blocked screen unread with no blocked card", []inbox.Item{question}, []inbox.Item{item("t2", "8-5:3:blocked-unread", inbox.KindBlocked, true)}, "", []string{"8-5:3:blocked-unread"}, false},
 	} {
-		got, everyone := keepUnread(c.last, c.items, c.unread)
-		if !slices.Equal(ids(got), c.want) || everyone != c.wantEveryone {
-			t.Errorf("%s: %v, %v; want %v, %v", c.name, ids(got), everyone, c.want, c.wantEveryone)
+		l := inbox.Listing{Items: c.items}
+		if c.unread != "" {
+			l.Unread = []integration.Unread{{Address: c.unread, Err: errors.New("no")}}
+		}
+		if got := ids(keepUnread(c.last, l)); !slices.Equal(got, c.want) || l.Whole() != c.wantWhole {
+			t.Errorf("%s: %v, whole %v; want %v, %v", c.name, got, l.Whole(), c.want, c.wantWhole)
 		}
 	}
 }
@@ -911,18 +1060,18 @@ func TestRegistering(t *testing.T) {
 	}
 }
 
-// An agent's refused label is logged once while its error stays the same, and
+// An agent's refused report is logged once while its error stays the same, and
 // again once it changes.
-func TestRefusedLabelIsLoggedOnce(t *testing.T) {
+func TestARefusedReportIsLoggedOnce(t *testing.T) {
 	var out strings.Builder
 	s := &Server{log: slog.New(slog.NewTextHandler(&out, nil))}
 	refused := func(why string) []inbox.Item {
-		return []inbox.Item{{Agent: inbox.Agent{Address: "t1"}, Report: &inbox.Report{Raw: "{}", Error: why}}}
+		return []inbox.Item{{Agent: inbox.Agent{Name: "7-5000"}, Report: &inbox.ReportState{Raw: "{}", Error: why}}}
 	}
 	for _, items := range [][]inbox.Item{refused("ended is missing"), refused("ended is missing"), nil, refused("ended is missing"), refused("turn is missing")} {
 		s.logRefused(items)
 	}
-	if got := strings.Count(out.String(), "refused an agent's crook label"); got != 3 {
+	if got := strings.Count(out.String(), "refused an agent's report"); got != 3 {
 		t.Errorf("logged %d times, want 3:\n%s", got, out.String())
 	}
 }

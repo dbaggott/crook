@@ -1,0 +1,226 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/dbaggott/crook/core/process"
+)
+
+var agent = Agent{Process: process.Process{Pid: 51234, Start: "1766246400000000"}}
+
+func open(t *testing.T) *Store { return Open(filepath.Join(t.TempDir(), "agents")) }
+
+func TestAgentName(t *testing.T) {
+	for _, a := range []Agent{agent, {Process: agent.Process, Session: "0193-ab.c_d"}} {
+		if got, err := ParseAgent(a.String()); err != nil || got != a {
+			t.Errorf("%s reads as %v, %v", a, got, err)
+		}
+	}
+	for _, name := range []string{"", "t8", "51234", "51234-", "-1", "51234-1-", "51234-1-a:b", "51234-1-a/b", "99999999999999999999-1"} {
+		if a, err := ParseAgent(name); err == nil {
+			t.Errorf("%q reads as %v", name, a)
+		}
+	}
+	if _, err := Name(agent.Process, "a/../b"); err == nil {
+		t.Error("a session with a path in it names an agent")
+	}
+}
+
+func TestStore(t *testing.T) {
+	s := open(t)
+	if all, err := s.All(); len(all) != 0 || err != nil {
+		t.Fatalf("a store with no folder has %v, %v", all, err)
+	}
+	if _, ok, err := s.Get(agent); ok || err != nil {
+		t.Fatalf("an agent with no record has one: %v", err)
+	}
+	err := s.Update(agent, func(r *Record, exists bool) error {
+		if exists {
+			t.Error("a new agent has a record")
+		}
+		r.Report, r.Turn = "{", Stopped
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Update(agent, func(r *Record, exists bool) error { r.Report = "lost"; return errors.New("no") }); err == nil {
+		t.Error("a change that failed did not say so")
+	}
+	other := Agent{Process: agent.Process, Session: "s"}
+	if err := s.Update(other, func(r *Record, _ bool) error { r.Title = "t"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	// Another process opens the same store.
+	all, err := Open(s.dir).All()
+	if err != nil || len(all) != 2 || all[agent].Report != "{" || all[other].Title != "t" {
+		t.Fatalf("the store has %+v, %v", all, err)
+	}
+	for _, path := range []string{s.dir, s.file(agent)} {
+		if fi, err := os.Stat(path); err != nil || fi.Mode().Perm()&0o077 != 0 {
+			t.Errorf("%s can be read by others: %v, %v", path, fi.Mode(), err)
+		}
+	}
+	if err := s.Remove(agent, func() bool { return true }); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := s.Get(agent); !ok {
+		t.Error("a record to keep was removed")
+	}
+	if err := s.Remove(agent, func() bool { return false }); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := s.Get(agent); ok {
+		t.Error("a removed record is there")
+	}
+	left, _ := os.ReadDir(s.aside)
+	if len(left) != 1 {
+		t.Errorf("a removed record left %v", left)
+	}
+}
+
+func TestBrokenRecord(t *testing.T) {
+	s := open(t)
+	if err := s.make(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(s.file(agent), []byte(`{"rep`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.All(); err == nil {
+		t.Error("a record that can't be read is not named")
+	}
+	if err := s.Update(agent, func(r *Record, exists bool) error { r.Title = "t"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if r, ok, err := s.Get(agent); !ok || err != nil || r.Title != "t" {
+		t.Errorf("after a write it is %+v, %v, %v", r, ok, err)
+	}
+}
+
+const (
+	writerVar = "CROOK_TEST_STORE_WRITER"
+	writers   = 8
+	writes    = 50
+)
+
+// count adds n to the agent's Reports, one at a time, and removes a record of
+// another agent now and then, as a reader of the store does.
+func count(s *Store, n int) error {
+	other := Agent{Process: process.Process{Pid: 1, Start: "1"}}
+	for i := range n {
+		if err := s.Update(agent, func(r *Record, _ bool) error { r.Reports++; return nil }); err != nil {
+			return err
+		}
+		if err := s.Update(other, func(r *Record, _ bool) error { r.Reports++; return nil }); err != nil {
+			return err
+		}
+		if i%5 == 0 {
+			if err := s.Remove(other, func() bool { return false }); err != nil {
+				return err
+			}
+		}
+		if _, err := s.All(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// TestWriterProcess is not a test of its own: TestManyWriters runs it as a
+// process that writes.
+func TestWriterProcess(t *testing.T) {
+	dir := os.Getenv(writerVar)
+	if dir == "" {
+		t.Skip("run by TestManyWriters")
+	}
+	if err := count(Open(dir), writes); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestManyWriters(t *testing.T) {
+	check := func(t *testing.T, s *Store, run func() error) {
+		var wg sync.WaitGroup
+		errs := make([]error, writers)
+		for i := range writers {
+			wg.Go(func() { errs[i] = run() })
+		}
+		wg.Wait()
+		if err := errors.Join(errs...); err != nil {
+			t.Fatal(err)
+		}
+		if r, _, err := s.Get(agent); err != nil || r.Reports != writers*writes {
+			t.Errorf("%d writes left %d, %v", writers*writes, r.Reports, err)
+		}
+	}
+	t.Run("in one process", func(t *testing.T) {
+		s := open(t)
+		check(t, s, func() error { return count(s, writes) })
+	})
+	t.Run("in processes of their own", func(t *testing.T) {
+		s := open(t)
+		check(t, s, func() error {
+			cmd := exec.Command(os.Args[0], "-test.run", "^TestWriterProcess$", "-test.count", "1")
+			cmd.Env = append(os.Environ(), writerVar+"="+s.dir)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				return fmt.Errorf("%w: %s", err, out)
+			}
+			return nil
+		})
+	})
+}
+
+func TestWatch(t *testing.T) {
+	s := open(t)
+	changes := make(chan struct{}, 1)
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	ended := make(chan error, 1)
+	go func() {
+		ended <- s.Watch(ctx, func() {
+			select {
+			case changes <- struct{}{}:
+			default:
+			}
+		})
+	}()
+	seen := func(what string) {
+		t.Helper()
+		select {
+		case <-changes:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("no change seen after %s", what)
+		}
+		// One write can be several changes.
+		time.Sleep(50 * time.Millisecond)
+		select {
+		case <-changes:
+		default:
+		}
+	}
+	seen("the start")
+	for i := range 3 {
+		if err := s.Update(agent, func(r *Record, _ bool) error { r.Title = strconv.Itoa(i); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		seen("a write")
+	}
+	if err := s.Remove(agent, func() bool { return false }); err != nil {
+		t.Fatal(err)
+	}
+	seen("a removal")
+	stop()
+	if err := <-ended; err != nil {
+		t.Error(err)
+	}
+}
