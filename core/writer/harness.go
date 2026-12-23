@@ -126,14 +126,14 @@ func (e event) turn() store.Turn {
 
 // staysOn reports whether last, the agent's report, stays at e, the end of a
 // turn that declared nothing: it is that of the turn's start. One that may be
-// of an earlier turn or another session does not stay, since its asks are not
-// this turn's. Having none stays only in an integration, whose own status makes
+// of an earlier turn or another session does not stay, since neither its asks
+// nor its card is this turn's. Having none stays only in an integration, whose own status makes
 // the card.
 func (e event) staysOn(last store.Record, integrated bool) bool {
 	if !last.Reported() {
 		return integrated
 	}
-	return e.of(last) && !(e.skips && current(last.Report).Ended)
+	return e.of(last) && (!e.skips || last.Turn == store.Running)
 }
 
 // of reports whether e may be of the session last is of.

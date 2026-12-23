@@ -256,6 +256,35 @@ func TestCrookOff(t *testing.T) {
 	})
 }
 
+// One process group can run an agent with crook off and then one with it on.
+func TestAnAgentAfterOneThatCrookWasOffForHasItsCard(t *testing.T) {
+	eachHarness(t, func(t *testing.T, d driver) {
+		f := newHC(t, "")
+		f.env = map[string]string{OffVariable: "1"}
+		f.run(t, d.name, d.start)
+		f.env = nil
+		f.run(t, d.name, d.end(t, "**Your move:** merge."))
+		if r := f.record(t); r.Off || len(current(r.Report).Asks) != 1 {
+			t.Errorf("kept %+v", r)
+		}
+	})
+}
+
+// OpenCode's plugin can miss a turn's start. A card of the turn before, which
+// the operator may have dismissed, is not that of the next.
+func TestAnOpenCodeTurnWhoseStartWasMissedIsAnotherTurn(t *testing.T) {
+	for _, end := range []string{`{"moment":"turn-end"}`, `{"moment":"turn-failed","message":"x"}`} {
+		f := newPlain(t)
+		f.run(t, "opencode", `{"moment":"turn-start"}`)
+		f.run(t, "opencode", end)
+		first := f.cards(t)
+		f.run(t, "opencode", end)
+		if second := f.cards(t); len(first) != 1 || len(second) != 1 || first[0].ID == second[0].ID {
+			t.Errorf("%s: cards %+v, then %+v, want another", end, first, second)
+		}
+	}
+}
+
 func TestCrookLimitedToIntegrations(t *testing.T) {
 	eachHarness(t, func(t *testing.T, d driver) {
 		f := newPlain(t)

@@ -374,6 +374,8 @@ func (in *Inbox) Take(ctx context.Context, r Reporter, write func(last store.Rec
 			return err
 		}
 		*rec = last
+		// Who tells this has crook on, whoever ran in the process before.
+		rec.Off = false
 		if !told.Keep {
 			refused = take(rec, told.Report)
 		}

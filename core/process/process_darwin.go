@@ -29,6 +29,14 @@ func groupRuns(group int) bool {
 	return err == nil && slices.ContainsFunc(members, func(k unix.KinfoProc) bool { return k.Proc.P_stat != zombie })
 }
 
+func foreground(pid int) (int, bool) {
+	k, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
+	if err != nil || int(k.Proc.P_pid) != pid || k.Proc.P_stat == zombie {
+		return 0, false
+	}
+	return int(k.Eproc.Tpgid), true
+}
+
 // arguments reads KERN_PROCARGS2: how many arguments there are, the program's
 // path, padding, the arguments and the environment.
 func arguments(pid int) []string {

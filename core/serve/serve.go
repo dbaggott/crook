@@ -290,9 +290,20 @@ func (s *Server) list(items []inbox.Item) {
 	wake(s.read)
 }
 
-// followIntegration follows g, unless it is not on this machine.
+// followIntegration follows g while it is on this machine. Where it is not, an
+// agent that reports from it says that it came, and it is not tried before.
 func (s *Server) followIntegration(ctx context.Context, g integration.Integration) {
-	s.follow(ctx, g.Title(), g.Watch, func(err error) bool { return s.inbox.Absent(g, err) })
+	absent := func(err error) bool { return s.inbox.Absent(g, err) }
+	for ctx.Err() == nil {
+		s.follow(ctx, g.Title(), g.Watch, absent)
+		for absent(integration.ErrNotInstalled) {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(retryDelay):
+			}
+		}
+	}
 }
 
 // follow asks for a recompute at every change that watch reports of what,

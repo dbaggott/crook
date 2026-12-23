@@ -409,28 +409,38 @@ func TestRestartsAnEndedStream(t *testing.T) {
 	})
 }
 
-// A machine without Herdr has nothing to follow there, until one of its agents
-// was seen in it.
-func TestAHerdrThatIsNotHereIsNotFollowed(t *testing.T) {
-	for _, had := range []bool{false, true} {
-		synctest.Test(t, func(t *testing.T) {
-			hc := newHC()
-			hc.fail = exec.ErrNotFound
-			s := newServer(t, hc)
-			// The fake's own agents were seen in Herdr.
-			if !had {
-				if err := s.inbox.Store.Prune(func(store.Agent) bool { return true }); err != nil {
-					t.Fatal(err)
-				}
-			}
-			ctx, cancel := context.WithTimeout(t.Context(), 10*retryDelay)
-			defer cancel()
-			s.followIntegration(ctx, s.inbox.Integrations[0])
-			if gone := ctx.Err() == nil; gone == had || !had && hc.streams != 1 {
-				t.Errorf("had agents %t: stopped following %t after %d streams", had, gone, hc.streams)
-			}
-		})
-	}
+// A machine without Herdr has nothing to follow there, until an agent reports
+// from it.
+func TestAHerdrThatIsNotHereIsFollowedOnceAnAgentIsInIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		hc := newHC()
+		hc.fail = exec.ErrNotFound
+		s := newServer(t, hc)
+		// The fake's own agents were seen in Herdr.
+		if err := s.inbox.Store.Prune(func(store.Agent) bool { return true }); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go s.followIntegration(ctx, s.inbox.Integrations[0])
+		streams := func() int {
+			time.Sleep(10 * retryDelay)
+			synctest.Wait()
+			hc.mu.Lock()
+			defer hc.mu.Unlock()
+			return hc.streams
+		}
+		if n := streams(); n != 1 {
+			t.Errorf("tried %d times, want once", n)
+		}
+		hc.set(func() { hc.fail = nil })
+		if err := s.inbox.Store.Update(nameOf(7), func(r *store.Record, _ bool) error { r.Integration = "herdr"; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if n := streams(); n != 2 {
+			t.Errorf("%d streams once an agent was in it, want 2", n)
+		}
+	})
 }
 
 // fakePRs claims pr5, and reads its facts as the number of times it was asked

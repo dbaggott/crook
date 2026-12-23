@@ -56,6 +56,16 @@ func (System) Runs(p Process) bool {
 	return groupRuns(p.Pid)
 }
 
+// Foreground returns the process group in the foreground of the terminal that
+// the process with pid is in, which is no group's when it is in none, or false
+// when no such process runs.
+func Foreground(pid int) (group int, ok bool) {
+	if pid <= 0 {
+		return 0, false
+	}
+	return foreground(pid)
+}
+
 // Args returns the arguments that the process with pid was started with, its
 // name first, or nil when they can't be told.
 func Args(pid int) []string {

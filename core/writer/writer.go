@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,6 +18,7 @@ import (
 	"time"
 
 	"github.com/dbaggott/crook/core/inbox"
+	"github.com/dbaggott/crook/core/process"
 	"github.com/dbaggott/crook/core/store"
 )
 
@@ -81,19 +81,12 @@ func ProcessGroup(pid int) int {
 	return group
 }
 
-// Detached is Env's Detached on a real run: the foreground group that ps
-// gives for the group leader's terminal is another group, or none where it
-// has no terminal. It is false when it can't be told.
+// Detached is Env's Detached on a real run: another group is in the foreground
+// of the group leader's terminal, or it has none. It is false when no such
+// leader runs.
 func Detached(group int) bool {
-	if group <= 0 {
-		return false
-	}
-	out, err := exec.Command("ps", "-o", "tpgid=", "-p", strconv.Itoa(group)).Output()
-	if err != nil {
-		return false
-	}
-	foreground, err := strconv.Atoi(strings.TrimSpace(string(out)))
-	return err == nil && foreground != group
+	foreground, ok := process.Foreground(group)
+	return ok && foreground != group
 }
 
 // sharedNotice tells the operator that a session whose hooks run outside any

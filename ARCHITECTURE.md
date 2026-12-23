@@ -901,4 +901,5 @@ retired one leaves a gap.
 Where the code does not yet follow a principle, each with the issue that
 removes it:
 
-None.
+- **P2**: a prompt that waits in an agent in no integration makes no card. It
+  has one once https://github.com/dbaggott/crook/issues/149 is done.

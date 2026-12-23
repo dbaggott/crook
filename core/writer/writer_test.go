@@ -73,7 +73,12 @@ func newHC(t *testing.T, last string) *fakeHC {
 	t.Helper()
 	f := &fakeHC{store: store.Open(t.TempDir()), foreground: `{"pid":4242}`, addresses: []string{"t2", "t3", "m/t3"}}
 	if last != "" {
-		f.set(t, func(r *store.Record) { r.Report, r.Integration = last, "herdr" })
+		f.set(t, func(r *store.Record) {
+			r.Report, r.Integration, r.Turn = last, "herdr", store.Stopped
+			if made, err := inbox.ParseReport(last); err == nil && !made.Ended {
+				r.Turn = store.Running
+			}
+		})
 	}
 	return f
 }

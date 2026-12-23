@@ -44,7 +44,9 @@ agent of when its session starts. They report for the agent whose process group
 ran the hook, in Herdr or in any other terminal. They do nothing for a
 subagent, nor, outside Herdr, for a session that its harness says has no
 operator: `claude -p`, one of the Claude Agent SDK, `codex exec` and `agy -p`.
-Other scripted runs count as sessions with one.
+Other scripted runs count as sessions with one. Outside Herdr, a prompt that
+waits in the middle of a turn makes no card yet
+(https://github.com/dbaggott/crook/issues/149).
 
 - **Claude Code**: writes the contract at turn start, turn end, a new or
   cleared session's start, and a session's end, and the report's `prompt` before each question
