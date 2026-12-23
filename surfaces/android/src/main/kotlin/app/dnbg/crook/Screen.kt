@@ -1555,14 +1555,6 @@ private fun AskBlock(card: Card, ask: Ask, layout: AskLayout, buttons: ButtonMov
                     }
                 }
             }
-            AskPart.NUMBERED -> Column {
-                ask.options.forEachIndexed { i, option ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Muted("${i + 1}.")
-                        Muted(option.label)
-                    }
-                }
-            }
             AskPart.COMMAND -> ask.command?.let { command ->
                 Inset {
                     Row {
@@ -1633,7 +1625,7 @@ private fun AskBlock(card: Card, ask: Ask, layout: AskLayout, buttons: ButtonMov
                     filled()
                 },
                 modifier = Modifier.fillMaxWidth().then(rememberAboveKeyboard(if (last) SEND_ROW else 0.dp)),
-                label = { Text(if (takesChoices(item)) "Another answer" else "Answer") },
+                label = { Text(if (ask.options.isNotEmpty()) "Another answer" else "Answer") },
                 maxLines = 8,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             )

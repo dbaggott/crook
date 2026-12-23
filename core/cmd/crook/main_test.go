@@ -639,7 +639,7 @@ func TestServeAnswersWhatTheCommandsPrint(t *testing.T) {
 	}{
 		{`{"item":"t1:4242:w4:turn","action":"dismiss"}`, []string{"t1:4242:w4:turn", "dismiss"}, 200, `"result":"ok"`},
 		{`{"item":"t1:4242:w4:turn","action":"reply","answers":[{"ask":"m","text":"yes"}]}`, []string{"t1:4242:w4:turn", "reply", "--answer", "m=yes"}, 200, `"result":"ok"`},
-		{`{"item":"t1:4242:w4:turn","action":"reply","answers":[{"ask":"m","options":["yes"]}]}`, []string{"t1:4242:w4:turn", "reply", "--choose", "m=yes"}, 500, `not an option`},
+		{`{"item":"t1:4242:w4:turn","action":"reply","answers":[{"ask":"m","options":["yes"]}]}`, []string{"t1:4242:w4:turn", "reply", "--choose", "m=yes"}, 500, `no option`},
 		{`{"item":"t1:4242:w3:turn","action":"dismiss"}`, []string{"t1:4242:w3:turn", "dismiss"}, 200, `"result":"stale"`},
 		{`{"item":"t1:4242:w4:turn","action":"reply"}`, []string{"t1:4242:w4:turn", "reply"}, 500, `"result":"error"`},
 	} {

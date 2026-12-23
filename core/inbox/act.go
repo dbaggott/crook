@@ -117,7 +117,7 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 	}
 	switch action.ID {
 	case ActAnswer:
-		var answers []promptAnswer
+		var answers []askAnswer
 		if answers, err = promptAnswers(item, p.Answers); err == nil {
 			err = in.fillPrompt(ctx, t, item.prompt, answers)
 		}

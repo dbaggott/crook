@@ -131,12 +131,12 @@ fun snoozed(machines: List<Machine>, now: Long): List<Snoozed> = machines.flatMa
 /** The card's button that sends what the operator filled in, or null. */
 fun sendOf(item: Item): Action? = item.actions.find { it.input == "answers" || it.input == "choices" }
 
-/** Whether the card's asks have options to choose from, and need an answer each. */
-fun takesChoices(item: Item): Boolean = sendOf(item)?.input == "choices"
+/** Whether Send needs an answer to every ask of the card, as a prompt does. */
+fun needsAll(item: Item): Boolean = sendOf(item)?.input == "choices"
 
-/** Whether Send can send [answers] on [item]: a prompt takes all of them at once. */
+/** Whether Send can send [answers] on [item]. */
 fun canSend(item: Item, answers: List<Answer>): Boolean =
-    answers.size >= (if (takesChoices(item)) item.asks.size else 1)
+    answers.size >= (if (needsAll(item)) item.asks.size else 1)
 
 /**
  * What is filled in on [item], an answer for each ask that has one, from the

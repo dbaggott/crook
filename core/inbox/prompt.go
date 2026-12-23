@@ -85,23 +85,27 @@ func squash(s string) string {
 	}, s)
 }
 
-// promptAnswer is the answer to one question of a prompt: the numbers of the
-// options chosen, or a text, or both where it takes several answers.
-type promptAnswer struct {
+// askAnswer is the answer to one ask: the numbers of the options chosen, or a
+// text, or both where it takes several answers.
+type askAnswer struct {
 	options []int
 	text    string
 }
 
-func (a promptAnswer) empty() bool { return len(a.options) == 0 && a.text == "" }
+func (a askAnswer) empty() bool { return len(a.options) == 0 && a.text == "" }
 
-// promptAnswers returns the answer to each ask of item, in order. It fails
-// unless every ask has one answer: one option or a text, or for an ask that
-// takes several, any options, a text, or both.
-func promptAnswers(item Item, answers []Answer) ([]promptAnswer, error) {
-	given := make([]promptAnswer, len(item.Asks))
+// askAnswers returns the answer to each of asks, in order, empty for one that
+// has none. It fails on an answer that does not fit its ask, which takes one
+// option it has or a text, or when it takes several answers, any of its
+// options, a text, or both. A blank text is none.
+func askAnswers(asks []Ask, answers []Answer) ([]askAnswer, error) {
+	given := make([]askAnswer, len(asks))
 	for _, a := range answers {
-		i := slices.IndexFunc(item.Asks, func(ask Ask) bool { return ask.Key == a.Ask })
-		n, ask := i+1, item.Asks[i]
+		if strings.TrimSpace(a.Text) == "" {
+			a.Text = ""
+		}
+		i := slices.IndexFunc(asks, func(ask Ask) bool { return ask.Key == a.Ask })
+		n, ask := i+1, asks[i]
 		switch {
 		case !given[i].empty():
 			return nil, fmt.Errorf("two answers to question %d", n)
@@ -117,12 +121,23 @@ func promptAnswers(item Item, answers []Answer) ([]promptAnswer, error) {
 			}
 			given[i].options = append(given[i].options, o+1)
 		}
-		given[i].text = strings.TrimSpace(a.Text)
+		given[i].text = a.Text
+	}
+	return given, nil
+}
+
+// promptAnswers returns the answer to each ask of item, in order. It fails
+// unless every ask has one.
+func promptAnswers(item Item, answers []Answer) ([]askAnswer, error) {
+	given, err := askAnswers(item.Asks, answers)
+	if err != nil {
+		return nil, err
 	}
 	for i, a := range given {
 		if a.empty() {
 			return nil, fmt.Errorf("question %d has no answer, and the prompt takes all of them at once", i+1)
 		}
+		given[i].text = strings.TrimSpace(a.text)
 	}
 	return given, nil
 }
@@ -136,7 +151,7 @@ const maxDraftKeys = 100
 // page the screen shows then, because once the prompt is gone the same key
 // does something else, and because a number pressed in a text box is typed
 // into it. At any other page than the expected one it stops.
-func (in *Inbox) fillPrompt(ctx context.Context, t herdr.Terminal, qs []PromptQuestion, answers []promptAnswer) error {
+func (in *Inbox) fillPrompt(ctx context.Context, t herdr.Terminal, qs []PromptQuestion, answers []askAnswer) error {
 	h := harnessOf(t.Status.App)
 	f := promptFill{in: in, ctx: ctx, t: t, h: h, keys: h.keys(), qs: qs}
 	answered, err := f.run(answers)
@@ -168,7 +183,7 @@ type promptFill struct {
 }
 
 // run returns how many questions it answered.
-func (f *promptFill) run(answers []promptAnswer) (answered int, err error) {
+func (f *promptFill) run(answers []askAnswer) (answered int, err error) {
 	if err := f.await("a page of the prompt", func(promptPage) bool { return true }); err != nil {
 		return 0, err
 	}
@@ -203,7 +218,7 @@ func (f *promptFill) run(answers []promptAnswer) (answered int, err error) {
 // answer answers the question on the page and goes on to the next one. A draft
 // in its text box goes first, also when the answer is an option, with which
 // Claude Code would send the draft as a note.
-func (f *promptFill) answer(a promptAnswer) error {
+func (f *promptFill) answer(a askAnswer) error {
 	next := f.page.at + 1
 	if f.page.draft {
 		if err := f.emptyBox(); err != nil {
@@ -235,7 +250,7 @@ func (f *promptFill) answer(a promptAnswer) error {
 // and whose text box holds no draft. A number ticks an option or takes its
 // tick away, so it presses those alone whose tick is not as a has it. A text
 // sent in the box ticks it and moves the cursor to the page's button.
-func (f *promptFill) answerSeveral(a promptAnswer) error {
+func (f *promptFill) answerSeveral(a askAnswer) error {
 	if err := f.leaveBox(); err != nil {
 		return err
 	}

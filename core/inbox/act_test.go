@@ -82,6 +82,7 @@ func replyTo(t *testing.T, asks []LabelAsk, answers ...Answer) (ActResult, strin
 
 func TestReply(t *testing.T) {
 	a, b, c := LabelAsk{ID: "a", Kind: KindQuestion, Text: "Which colour?\nRed or green"}, LabelAsk{ID: "b", Kind: KindQuestion, Text: "Which size?"}, LabelAsk{ID: "c", Kind: KindCheck, Text: "Try it"}
+	colour := LabelAsk{ID: "c", Kind: KindQuestion, Text: "Which?", Options: []string{"Red", "Blue"}}
 	const intro = "These are the operator's answers to what you asked. Each one is beneath your own words, which are quoted with \">\"."
 	const pr = "https://github.com/o/r/pull/"
 	cases := []struct {
@@ -100,6 +101,13 @@ func TestReply(t *testing.T) {
 			intro + "\n\nYou asked (check):\n> Try it\n> " + pr + "2\n\nThe operator's answer:\nWorks"},
 		{"asks that differ in their kind and command", []LabelAsk{{ID: "a", Kind: KindQuestion, Text: "Try it"}, {ID: "b", Kind: KindCheck, Text: "Try it", Command: "make"}}, []Answer{{Ask: "b", Text: "Works"}},
 			intro + "\n\nYou asked (check):\n> Try it\n> make\n\nThe operator's answer:\nWorks"},
+		{"a choice, as its label", []LabelAsk{colour}, []Answer{{Ask: "c", Options: []string{"Red"}}}, "Red"},
+		{"a choice with control characters", []LabelAsk{{ID: "c", Kind: KindQuestion, Text: "Which?", Options: []string{"Re\x1b[201~d"}}}, []Answer{{Ask: "c", Options: []string{"Re[201~d"}}}, "Re[201~d"},
+		{"a text to an ask with choices", []LabelAsk{colour}, []Answer{{Ask: "c", Text: "Teal"}}, "Teal"},
+		{"several, one a choice", []LabelAsk{colour, b}, []Answer{{Ask: "c", Options: []string{"Blue"}}, {Ask: "b", Text: "Small"}},
+			intro + "\n\nYou asked:\n> Which?\n\nThe operator's answer:\nBlue\n\nYou asked:\n> Which size?\n\nThe operator's answer:\nSmall"},
+		{"asks that differ in their choices", []LabelAsk{colour, {ID: "p", Kind: KindQuestion, Text: "Which?", Options: []string{"Cat", "Dog"}}}, []Answer{{Ask: "p", Options: []string{"Cat"}}},
+			intro + "\n\nYou asked (question):\n> Which?\n> - Cat\n> - Dog\n\nThe operator's answer:\nCat"},
 		{"control characters in an ask", []LabelAsk{{ID: "a", Kind: KindQuestion, Text: "Wh\x1b[201~ich\r?\n\tthis\u009b"}, b}, []Answer{{Ask: "a", Text: "Yes"}},
 			intro + "\n\nYou asked:\n> Wh[201~ich?\n> \tthis\n\nThe operator's answer:\nYes"},
 	}
@@ -110,8 +118,12 @@ func TestReply(t *testing.T) {
 			}
 		})
 	}
-	for name, answers := range map[string][]Answer{"none": nil, "a blank one": {{Ask: "a", Text: " \n"}}, "two to one ask": {{Ask: "a", Text: "Red"}, {Ask: "a", Text: "Green"}}} {
-		if res, got := replyTo(t, []LabelAsk{a, b}, answers...); res.Result != ResultError || got != "" {
+	for name, answers := range map[string][]Answer{
+		"none": nil, "a blank one": {{Ask: "a", Text: " \n"}}, "two to one ask": {{Ask: "a", Text: "Red"}, {Ask: "a", Text: "Green"}},
+		"an option it has not": {{Ask: "c", Options: []string{"Green"}}}, "two options": {{Ask: "c", Options: []string{"Red", "Blue"}}},
+		"an option and a text": {{Ask: "c", Options: []string{"Red"}, Text: "ish"}},
+	} {
+		if res, got := replyTo(t, []LabelAsk{a, b, colour}, answers...); res.Result != ResultError || got != "" {
 			t.Errorf("%s: reply = %+v, sent %q, want an error and nothing", name, res, got)
 		}
 	}

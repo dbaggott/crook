@@ -44,7 +44,7 @@
         {
           "key": "old-flag",
           "number": 2,
-          "parts": ["text", "numbered", "box"]
+          "parts": ["text", "choices", "box"]
         }
       ],
       "bottom": ["reply"],

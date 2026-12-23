@@ -1,0 +1,19 @@
+{
+  "version": 7,
+  "writer": "crook",
+  "time": 1766246400000,
+  "pid": 4242,
+  "turn": 1,
+  "ended": true,
+  "asks": [
+    {
+      "kind": "question",
+      "text": "which colour should the banner be?",
+      "options": [
+        "Silver",
+        "Teal",
+        "Orange, as on the old site"
+      ]
+    }
+  ]
+}

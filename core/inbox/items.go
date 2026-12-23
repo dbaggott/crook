@@ -220,8 +220,8 @@ const askCardKey = "turn"
 // askCard returns the card of an ended label: its distinct asks, in the
 // label's order. An ask's key is its id, or a digest of what it asks. An id an
 // earlier ask took gives way to the digest, so a writer that repeats an id
-// loses no ask. Its command is without control characters, since the operator
-// copies it into a terminal.
+// loses no ask. Its command and options are without control characters, since
+// the operator copies the one into a terminal and Reply types the other there.
 func askCard(l Label) card {
 	c := card{source: SourceLabel, key: askCardKey, request: l.RequestTurn(), digest: AsksDigest(l.Asks)}
 	taken := map[string]bool{}
@@ -240,18 +240,18 @@ func askCard(l Label) card {
 	return c
 }
 
-// asOptions are the options with labels, which have no description.
+// asOptions are the options with labels, quotable, which have no description.
 func asOptions(labels []string) []Option {
 	var out []Option
 	for _, l := range labels {
-		out = append(out, Option{Label: l})
+		out = append(out, Option{Label: quotable(l)})
 	}
 	return out
 }
 
 // askDigest is a digest of what a asks.
 func askDigest(a LabelAsk) string {
-	return digest(a.Kind, a.Subject, a.Text, a.Command, a.Head, a.Method)
+	return digest(append([]string{a.Kind, a.Subject, a.Text, a.Command, a.Head, a.Method}, a.Options...)...)
 }
 
 // DistinctAsks are asks with each ask that is identical to an earlier one in

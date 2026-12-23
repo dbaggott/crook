@@ -9,42 +9,44 @@ import (
 )
 
 // replyText is what a Reply with answers to a card's asks, or a Merge that
-// answers one, types into the agent's terminal: the one ask's answer as it was typed, and for a card with
-// several asks, each answer beneath the whole text of its ask, so that the
-// agent can't take it for another's. Blank answers don't count. It fails
-// without an answer, on two to one ask, and on an option, which only a prompt's
-// asks take.
+// answers one, types into the agent's terminal: the one ask's answer, as it was
+// typed or as the label of the option chosen, and for a card with several asks,
+// each answer beneath the whole text of its ask, so that the agent can't take
+// it for another's. It fails without an answer, and on one that does not fit
+// its ask.
 func replyText(asks []Ask, answers []Answer) (string, error) {
-	given := map[string]string{}
-	for _, a := range answers {
-		if len(a.Options) > 0 {
-			return "", errors.New("Reply takes a text for each ask, not an option")
-		}
-		if strings.TrimSpace(a.Text) == "" {
-			continue
-		}
-		if _, twice := given[a.Ask]; twice {
-			return "", fmt.Errorf("two answers to the ask %s", a.Ask)
-		}
-		given[a.Ask] = a.Text
+	given, err := askAnswers(asks, answers)
+	if err != nil {
+		return "", err
 	}
-	if len(given) == 0 {
+	if !slices.ContainsFunc(given, func(a askAnswer) bool { return !a.empty() }) {
 		return "", errors.New("Reply needs an answer")
 	}
 	if len(asks) == 1 {
-		return given[asks[0].Key], nil
+		return given[0].typed(asks[0]), nil
 	}
 	var b strings.Builder
 	b.WriteString("These are the operator's answers to what you asked. Each one is beneath your own words, which are quoted with \">\".")
 	for i, ask := range asks {
-		answer, ok := given[ask.Key]
-		if !ok {
+		if given[i].empty() {
 			continue
 		}
 		same := slices.ContainsFunc(slices.Delete(slices.Clone(asks), i, i+1), func(o Ask) bool { return quotable(o.Text) == quotable(ask.Text) })
-		fmt.Fprintf(&b, "\n\n%s\n\nThe operator's answer:\n%s", quoted(ask, same), answer)
+		fmt.Fprintf(&b, "\n\n%s\n\nThe operator's answer:\n%s", quoted(ask, same), given[i].typed(ask))
 	}
 	return b.String(), nil
+}
+
+// typed is the answer a to ask as the operator would type it.
+func (a askAnswer) typed(ask Ask) string {
+	var parts []string
+	for _, n := range a.options {
+		parts = append(parts, ask.Options[n-1].Label)
+	}
+	if a.text != "" {
+		parts = append(parts, a.text)
+	}
+	return strings.Join(parts, "\n")
 }
 
 // quoted is the agent's own ask, quoted and marked as its own. When another
@@ -54,6 +56,9 @@ func quoted(a Ask, same bool) string {
 	asked := "You asked:"
 	if same {
 		asked = "You asked (" + a.Kind + "):"
+		for _, o := range a.Options {
+			text += "\n- " + o.Label
+		}
 		if a.Subject != nil {
 			text += "\n" + a.Subject.URL
 		}

@@ -82,7 +82,7 @@
         "key": { "description": "Names the ask on its card.", "type": "string", "pattern": "^[A-Za-z0-9._-]+$" },
         "kind": { "description": "blocked, error and stopped are the cards the host's status makes; question, check, merge, done and limited are an ask's.", "enum": ["blocked", "error", "stopped", "question", "check", "merge", "done", "limited"] },
         "text": { "type": "string" },
-        "options": { "description": "The answers to choose from. Under a card action whose input is choices, an answer can be one of them, or several where multiSelect is true.", "type": "array", "items": { "$ref": "#/$defs/option" } },
+        "options": { "description": "The answers to choose from. Under a card action whose input is answers or choices, an answer can be one of them, or several where multiSelect is true.", "type": "array", "items": { "$ref": "#/$defs/option" } },
         "multiSelect": { "description": "True when an answer can be several of the options, and a text with them.", "type": "boolean" },
         "command": { "description": "Shown to the operator, never run.", "type": "string" },
         "subject": { "$ref": "#/$defs/subject" },
@@ -129,7 +129,7 @@
           "enum": ["navigate", "effect"]
         },
         "input": {
-          "description": "What the press takes from the operator: text is one text, passed to act as --text; answers is a text for each ask they answer, passed as --answer <key>=<text>; choices is an answer to every ask, one of its options, passed as --choose <key>=<option>, or a text, passed as --answer, and for an ask with multiSelect several options, a --choose each, a text, or both.",
+          "description": "What the press takes from the operator: text is one text, passed to act as --text; answers is an answer to each ask they answer, one at least, and choices an answer to every ask. An answer is one of the ask's options, passed as --choose <key>=<option>, or a text, passed as --answer <key>=<text>, and for an ask with multiSelect several options, a --choose each, a text, or both.",
           "enum": ["text", "answers", "choices"]
         },
         "tellLater": { "description": "Whether `crook act` takes --tell-later for this action, with which the result does not wait for the agent to be told and carries what it has yet to be told as untold.", "type": "boolean" },

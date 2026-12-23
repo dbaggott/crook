@@ -7,7 +7,7 @@
       "asks": [
         {
           "key": "old-flag",
-          "parts": ["text", "numbered", "box"]
+          "parts": ["text", "choices", "box"]
         }
       ],
       "bottom": ["reply"],

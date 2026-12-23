@@ -638,6 +638,16 @@ func TestAnEventFits(t *testing.T) {
 					length(c.Asks[0].Text) == 1024 && strings.HasSuffix(c.Asks[0].Text, "…")
 			},
 		},
+		"long choices go before the buttons do": {
+			func(it *inbox.Item) {
+				for i := range 30 {
+					it.Asks[0].Options = append(it.Asks[0].Options, inbox.Option{Label: fmt.Sprint(i, strings.Repeat(" a long choice", 12))})
+				}
+			},
+			func(c *inbox.Item) bool {
+				return len(c.Asks[0].Options) == 0 && c.Asks[0].Text != "" && buttons(c) == 2
+			},
+		},
 		"many long asks are cut together": {
 			func(it *inbox.Item) {
 				for i := range 8 {

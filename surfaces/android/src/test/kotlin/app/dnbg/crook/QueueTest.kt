@@ -52,6 +52,7 @@ class QueueTest {
         val turn = cards.item("turn")
         assertEquals(listOf(Answer("old-flag", "Drop it")), filledIn(turn, emptyMap(), mapOf("90aecfa2" to " ", "old-flag" to "Drop it")))
         assertTrue(canSend(turn, filledIn(turn, emptyMap(), mapOf("old-flag" to "Drop it"))))
+        assertTrue(canSend(turn, filledIn(turn, mapOf("old-flag" to listOf("Drop it")), emptyMap())))
         assertFalse(canSend(turn, emptyList()))
         val prompt = Examples.list("item-list.prompt.json").items.single()
         val (colour, size) = prompt.asks.map { it.key }

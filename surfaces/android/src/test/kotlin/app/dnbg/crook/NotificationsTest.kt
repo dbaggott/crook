@@ -341,6 +341,10 @@ class NotificationsTest {
         val two = listOf(Ask("a", "question", "First?", actions = emptyList()), Ask("b", "question", "Second?", actions = emptyList()))
         cardEvent(card("w2", asks = two))
         assertEquals("1. First?\n\n2. Second?", text(showing().getValue("t1")))
+        fun fruit(vararg options: String) = Ask("q", "question", "Fruit?", options.map { Option(it) }, actions = emptyList())
+        assertEquals("Fruit?", notificationText(card("w3", asks = listOf(fruit("Apple", "Banana")))))
+        assertEquals("Fruit?\n- A\n- B\n- C\n- D", notificationText(card("w3", asks = listOf(fruit("A", "B", "C", "D")))))
+        assertEquals("1. Fruit?\n- A\n- B\n\n2. First?", notificationText(card("w3", asks = listOf(fruit("A", "B"), two[0]))))
         assertEquals(MAX_TEXT, notificationText(card("w3", asks = listOf(Ask("q", "question", "x".repeat(2000), actions = emptyList())))).length)
     }
 
@@ -368,6 +372,9 @@ class NotificationsTest {
         val prompt = card("w1", asks = listOf(Ask("q", "blocked", "Fruit?", listOf(Option("Apple"), Option("Banana")), actions = emptyList())), actions = listOf(answer))
         assertEquals(listOf("Apple", "Banana", "Reply"), labelsOf(prompt))
         assertEquals(listOf("Reply", "Snooze 1 hour"), labelsOf(prompt.copy(asks = prompt.asks.map { it.copy(multiSelect = true) })))
+        val question = card("w1", asks = listOf(Ask("q", "question", "Fruit?", listOf(Option("Apple"), Option("Banana")), actions = emptyList())))
+        assertEquals(listOf("Apple", "Banana", "Reply"), labelsOf(question))
+        assertEquals(listOf("reply" to "Apple", "reply" to "Banana", "reply" to null), notificationButtons(question, HOUR).map { it.action.id to it.option })
         for (id in listOf("merge", "merge-3f1c2a9")) {
             val merge = Action(id, "Merge", "effect")
             val several = card("w1", asks = listOf(Ask("a", "question", "One?", actions = emptyList()), Ask("m", "merge", "Merge it", actions = listOf(merge))))
