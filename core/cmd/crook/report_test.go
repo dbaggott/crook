@@ -2,7 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,7 +22,13 @@ import (
 // dir, with no `hc` on the machine.
 func crook(t *testing.T, dir, stdin string, args ...string) (int, string, string) {
 	t.Helper()
-	t.Setenv("PATH", t.TempDir())
+	return crookWith(t, t.TempDir(), dir, stdin, args...)
+}
+
+// crookWith is crook with bin as the PATH.
+func crookWith(t *testing.T, bin, dir, stdin string, args ...string) (int, string, string) {
+	t.Helper()
+	t.Setenv("PATH", bin)
 	var out, errOut strings.Builder
 	in := newInbox(store.Open(dir), []integration.Integration{integration.NewHerdr(herdr.ExecRunner{})}, mergeGH(mergeHead))
 	return run(t.Context(), in, args, strings.NewReader(stdin), &out, &errOut), out.String(), errOut.String()
@@ -86,5 +94,23 @@ func TestReportWithoutHerdr(t *testing.T) {
 	}
 	if code, _, errOut := crook(t, dir, mergeReport, "report", pid); code != 1 || !strings.Contains(errOut, "no process") {
 		t.Errorf("a report of an ended process: exit %d, stderr %s", code, errOut)
+	}
+}
+
+// A report keeps its record while an `hc` that never answers, and leaves a
+// child holding its output, is on the machine.
+func TestReportWhileHerdrHangs(t *testing.T) {
+	dir, bin := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "hc"), []byte("#!/bin/sh\n/bin/sleep 20\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pid := strconv.Itoa(os.Getpid())
+	began := time.Now()
+	code, _, errOut := crookWith(t, bin, dir, mergeReport, "report", pid)
+	if took := time.Since(began); code != 0 || errOut != "" || took > 10*time.Second {
+		t.Errorf("exit %d after %s, stderr %s", code, took, errOut)
+	}
+	if code, out, _ := crook(t, dir, "", "report", "--last", pid); code != 0 || !strings.Contains(out, "merge") {
+		t.Errorf("the last report: exit %d, %s", code, out)
 	}
 }

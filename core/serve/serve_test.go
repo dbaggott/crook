@@ -623,6 +623,9 @@ func unreadable(t *testing.T, s *Server) (integrations, ids []string) {
 	return integrations, ids
 }
 
+// hangs is longer than the core waits on an integration that hangs.
+const hangs = 5 * time.Second
+
 // While Herdr fails, or hangs, the list has the records' cards and says so, and
 // once it answers again the list is whole.
 func TestTheListWhileHerdrCannotBeRead(t *testing.T) {
@@ -631,7 +634,7 @@ func TestTheListWhileHerdrCannotBeRead(t *testing.T) {
 		fault      func(hc *fakeHC)
 	}{
 		{"fails", "herdr: no Herdr", func(hc *fakeHC) { hc.fail = errors.New("no Herdr") }},
-		{"hangs", "herdr: context deadline exceeded", func(hc *fakeHC) { hc.holding, hc.hold = "ls", make(chan struct{}) }},
+		{"hangs", "herdr: no answer within 3s", func(hc *fakeHC) { hc.holding, hc.hold = "ls", make(chan struct{}) }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -642,13 +645,13 @@ func TestTheListWhileHerdrCannotBeRead(t *testing.T) {
 				synctest.Wait()
 				hc.set(func() { c.fault(hc) })
 				hc.lines <- event("labels")
-				time.Sleep(listTimeout)
+				time.Sleep(hangs)
 				synctest.Wait()
 				if why, ids := unreadable(t, s); !slices.Equal(why, []string{c.want}) || !slices.Equal(ids, []string{card2}) {
 					t.Errorf("unreadable %q with cards %q, want %q with %s", why, ids, c.want, card2)
 				}
 				hc.set(func() { hc.fail, hc.hold = nil, nil })
-				time.Sleep(retryDelay + listTimeout)
+				time.Sleep(retryDelay + hangs)
 				synctest.Wait()
 				if why, ids := unreadable(t, s); len(why) != 0 || !slices.Equal(ids, []string{card2}) {
 					t.Errorf("once Herdr is back: unreadable %q with cards %q", why, ids)

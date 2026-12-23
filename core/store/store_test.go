@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -71,21 +72,68 @@ func TestStore(t *testing.T) {
 			t.Errorf("%s can be read by others: %v, %v", path, fi.Mode(), err)
 		}
 	}
-	if err := s.Remove(agent, func() bool { return true }); err != nil {
+	// One that is found to run once its lock is held stays too.
+	asked := map[Agent]bool{}
+	if err := s.Prune(func(a Agent) bool { first := !asked[a]; asked[a] = true; return first }); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok, _ := s.Get(agent); !ok {
-		t.Error("a record to keep was removed")
+		t.Error("the record of an agent that runs was removed")
 	}
-	if err := s.Remove(agent, func() bool { return false }); err != nil {
+	if err := s.Prune(only(agent)); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok, _ := s.Get(agent); ok {
 		t.Error("a removed record is there")
 	}
-	left, _ := os.ReadDir(s.aside)
-	if len(left) != 1 {
+	if _, ok, _ := s.Get(other); !ok {
+		t.Error("another agent's record was removed")
+	}
+	if left := aside(t, s); !slices.Equal(left, []string{other.String() + ".lock"}) {
 		t.Errorf("a removed record left %v", left)
+	}
+}
+
+// only is that a, and no other agent, has ended.
+func only(a Agent) func(Agent) bool { return func(b Agent) bool { return a == b } }
+
+// aside are the names of the files s keeps beside its records.
+func aside(t *testing.T, s *Store) []string {
+	t.Helper()
+	entries, err := os.ReadDir(s.aside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
+}
+
+// Nothing stays of an agent that got no record, nor, once it has ended, of one
+// whose writer or remover was killed.
+func TestNothingIsLeftWithoutARecord(t *testing.T) {
+	s := open(t)
+	for name, change := range map[string]func(*Record, bool) error{
+		"changes nothing": func(*Record, bool) error { return nil },
+		"fails":           func(r *Record, _ bool) error { r.Title = "t"; return errors.New("no") },
+	} {
+		_ = s.Update(agent, change)
+		if left := aside(t, s); len(left) != 0 {
+			t.Errorf("an update that %s left %q", name, left)
+		}
+	}
+	for _, file := range []string{s.lock(agent), s.next(agent)} {
+		if err := os.WriteFile(file, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Prune(only(agent)); err != nil {
+		t.Fatal(err)
+	}
+	if left := aside(t, s); len(left) != 0 {
+		t.Errorf("a killed process left %q", left)
 	}
 }
 
@@ -126,7 +174,7 @@ func count(s *Store, n int) error {
 			return err
 		}
 		if i%5 == 0 {
-			if err := s.Remove(other, func() bool { return false }); err != nil {
+			if err := s.Prune(only(other)); err != nil {
 				return err
 			}
 		}
@@ -216,7 +264,7 @@ func TestWatch(t *testing.T) {
 		}
 		seen("a write")
 	}
-	if err := s.Remove(agent, func() bool { return false }); err != nil {
+	if err := s.Prune(only(agent)); err != nil {
 		t.Fatal(err)
 	}
 	seen("a removal")

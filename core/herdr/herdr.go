@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 // Runner runs `hc` with args and returns what it printed on stdout.
@@ -53,6 +54,9 @@ type ExecRunner struct{}
 
 func (ExecRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "hc", args...)
+	// A child hc leaves holding the pipes open would otherwise keep Output
+	// waiting past ctx's end.
+	cmd.WaitDelay = time.Second
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

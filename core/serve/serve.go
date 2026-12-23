@@ -43,9 +43,6 @@ const (
 const FreshParam = "fresh"
 
 const (
-	// listTimeout bounds one recompute, so that an integration that hangs
-	// counts as unreadable instead of leaving an old list served as current.
-	listTimeout = 30 * time.Second
 	// turnDelay is how long an agent may take to start its turn after a press
 	// that types to it.
 	turnDelay = time.Second
@@ -349,9 +346,7 @@ func (s *Server) recompute(ctx context.Context) bool {
 	s.mu.Unlock()
 	start := s.now()
 
-	list, cancel := context.WithTimeout(ctx, listTimeout)
-	defer cancel()
-	l, err := s.inbox.Items(list)
+	l, err := s.inbox.Items(ctx)
 	if ctx.Err() != nil {
 		return false
 	}

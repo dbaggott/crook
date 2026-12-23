@@ -138,6 +138,9 @@ const suffix = ".json"
 
 func (s *Store) file(a Agent) string { return filepath.Join(s.dir, a.String()+suffix) }
 
+// next is a's record while it is written.
+func (s *Store) next(a Agent) string { return filepath.Join(s.aside, a.String()+suffix) }
+
 // make makes the store's folders.
 func (s *Store) make() error { return os.MkdirAll(s.aside, 0o700) }
 
@@ -191,7 +194,7 @@ func (s *Store) All() (map[Agent]Record, error) {
 
 // Update has change alter a's record, which is empty when it has none, and
 // writes it whole, unless change fails or leaves it as it was. No other Update
-// or Remove of the agent runs meanwhile, in any process.
+// or Prune of the agent runs meanwhile, in any process.
 func (s *Store) Update(a Agent, change func(r *Record, exists bool) error) error {
 	return s.locked(a, func() error {
 		r, exists, err := s.Get(a)
@@ -211,33 +214,59 @@ func (s *Store) Update(a Agent, change func(r *Record, exists bool) error) error
 		}
 		// Under the lock no other process has this name, so one that a killed
 		// process left is written over.
-		next := filepath.Join(s.aside, a.String()+suffix)
-		if err := os.WriteFile(next, append(after, '\n'), 0o600); err != nil {
+		if err := os.WriteFile(s.next(a), append(after, '\n'), 0o600); err != nil {
 			return err
 		}
-		return os.Rename(next, s.file(a))
+		return os.Rename(s.next(a), s.file(a))
 	})
 }
 
-// Remove drops a's record, unless keep says otherwise once no other process
+// Prune drops the record of each agent that ended says has, and what a process
+// killed while it wrote one left.
+func (s *Store) Prune(ended func(Agent) bool) error {
+	agents := map[Agent]bool{}
+	for _, dir := range []string{s.dir, s.aside} {
+		entries, err := os.ReadDir(dir)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		for _, e := range entries {
+			name := strings.TrimSuffix(strings.TrimSuffix(e.Name(), suffix), lockSuffix)
+			if a, err := ParseAgent(name); err == nil {
+				agents[a] = true
+			}
+		}
+	}
+	var failed error
+	for a := range agents {
+		if ended(a) {
+			failed = errors.Join(failed, s.remove(a, ended))
+		}
+	}
+	return failed
+}
+
+// remove drops what is kept of a, if ended still says so once no other process
 // writes it.
-func (s *Store) Remove(a Agent, keep func() bool) error {
+func (s *Store) remove(a Agent, ended func(Agent) bool) error {
 	return s.locked(a, func() error {
-		if keep() {
+		if !ended(a) {
 			return nil
 		}
-		if err := os.Remove(s.file(a)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
+		for _, file := range []string{s.next(a), s.file(a)} {
+			if err := os.Remove(file); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
 		}
-		// Whoever waits on the lock finds that its file is gone, and makes
-		// another.
-		return os.Remove(s.lock(a))
+		return nil
 	})
 }
 
-func (s *Store) lock(a Agent) string { return filepath.Join(s.aside, a.String()+".lock") }
+const lockSuffix = ".lock"
 
-// locked runs f while holding a's lock.
+func (s *Store) lock(a Agent) string { return filepath.Join(s.aside, a.String()+lockSuffix) }
+
+// locked runs f while holding a's lock, whose file stays only beside a record.
 func (s *Store) locked(a Agent, f func() error) error {
 	if err := s.make(); err != nil {
 		return err
@@ -256,12 +285,18 @@ func (s *Store) locked(a Agent, f func() error) error {
 			continue
 		}
 		defer lock.Close()
-		return f()
+		err = f()
+		if _, none := os.Stat(s.file(a)); errors.Is(none, fs.ErrNotExist) {
+			// Whoever waits on the lock finds that its file is gone, and makes
+			// another.
+			err = errors.Join(err, os.Remove(s.lock(a)))
+		}
+		return err
 	}
 }
 
 // hold locks the file until it is closed. It reports false for a file that
-// Remove took away meanwhile, whose lock another process can't see.
+// its holder took away meanwhile, whose lock another process can't see.
 func hold(lock *os.File) (bool, error) {
 	for {
 		err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX)

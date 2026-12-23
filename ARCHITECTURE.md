@@ -193,7 +193,9 @@ Any other workflow that writes the contract gets the same cards.
   abilities it has for one, and carries them out: read its screen, send it text,
   press keys, end it and keep its place, close its place, and go to it. An
   integration's agent and a record are the same agent when they are the same
-  process, which each read finds anew. Everything but the definition and Herdr's
+  process, which each read finds anew. The core gives each read of one 3 seconds
+  (`bounded`), for the list, a press and a report alike, and one that hangs
+  longer is one that can't be read. Everything but the definition and Herdr's
   own part, `crook setup` and the mod, names no integration, and
   `TestOnlyHerdrsPartsKnowHerdr` holds that. One function, `carrier`, chooses
   what carries out an ability for an agent.

@@ -35,8 +35,10 @@ type fakeHC struct {
 	dir   string
 	// running are the agents in no terminal.
 	running map[int]bool
-	// down is why every call fails, if they do.
+	// down is why every call fails, if they do, and hang has every call last
+	// until its caller gives up.
 	down error
+	hang bool
 	// madeUp has the terminals be those of madeUp in place of Herdr.
 	madeUp  bool
 	screens map[string]string
@@ -152,9 +154,13 @@ func (f *fakeHC) Stream(ctx context.Context, _ func([]byte), _ ...string) error 
 	return ctx.Err()
 }
 
-func (f *fakeHC) Run(_ context.Context, args ...string) ([]byte, error) {
+func (f *fakeHC) Run(ctx context.Context, args ...string) ([]byte, error) {
 	time.Sleep(f.delay)
 	f.calls = append(f.calls, append([]string(nil), args...))
+	if f.hang {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	if f.down != nil {
 		return nil, f.down
 	}

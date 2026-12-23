@@ -8,7 +8,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/dbaggott/crook/core/integration"
 	"github.com/dbaggott/crook/core/process"
@@ -277,17 +276,11 @@ func (in *Inbox) find(ctx context.Context, name store.Agent) (agent, error) {
 	return a, failed
 }
 
-// tellTimeout bounds how long a press or a report, whose work is done by then,
-// waits for an integration to take the news of it.
-const tellTimeout = 2 * time.Second
-
 // changed tells the integration that a is in that its record changed. A surface
 // there that misses it lists again within a minute, and the server follows the
 // store, so a failure is no failure of the change.
 func (in *Inbox) changed(ctx context.Context, a agent) {
 	if a.in != nil {
-		ctx, cancel := context.WithTimeout(ctx, tellTimeout)
-		defer cancel()
 		_ = a.in.Changed(ctx, a.seen)
 	}
 }

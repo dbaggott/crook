@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/dbaggott/crook/core/herdr"
 	"github.com/dbaggott/crook/core/process"
@@ -205,6 +207,74 @@ func TestUnreadableIntegration(t *testing.T) {
 	if its := listed(t, in); !slices.Equal(ids(its), []string{before[1].ID}) {
 		t.Errorf("ids = %q once Herdr is back, want t2's", ids(its))
 	}
+}
+
+// An integration that hangs is one that can't be read, for the list, a press and
+// a report alike, in less time than a harness gives a hook.
+func TestHangingIntegration(t *testing.T) {
+	const hook = 10 * time.Second
+	synctest.Test(t, func(t *testing.T) {
+		f := newFakeHC(t, inTerm("t1", StateDone, 7, mergeReport(t, writer, KindMerge, mergePR, head1)))
+		in := mergeInbox(f, &fakeMerger{res: MergeResult{State: MergeDone, Base: "main"}})
+		card := listed(t, in)[0].ID
+		f.running[300] = true
+		f.hang = true
+		timed := func(what string, do func()) {
+			t.Helper()
+			began := time.Now()
+			do()
+			if took := time.Since(began); took >= hook {
+				t.Errorf("%s took %s, want less than %s", what, took, hook)
+			}
+		}
+		timed("the list", func() {
+			l, err := in.Items(t.Context())
+			if err != nil || !slices.Equal(ids(l.Items), []string{card}) || !reflect.DeepEqual(l.Unreadable, []Unreadable{{"herdr", "Herdr", "no answer within 3s"}}) {
+				t.Errorf("list = %+v, %v, want the record's card, and Herdr named", l, err)
+			}
+		})
+		timed("a merge", func() {
+			res := in.Act(t.Context(), Press{ItemID: card, Ask: "m", ActionID: ActMerge})
+			if !strings.HasPrefix(res.Message, "Merged into main, but the agent could not be told: no answer") {
+				t.Errorf("merge = %+v, want it merged, and the agent not told", res)
+			}
+		})
+		timed("a dismissal", func() {
+			if res := in.Act(t.Context(), Press{ItemID: card, ActionID: ActDismiss}); res.Result != ResultOK {
+				t.Errorf("dismiss = %+v", res)
+			}
+		})
+		for _, pid := range []int{agentPid, 300} {
+			timed("a report", func() {
+				r, _ := in.Reporter(t.Context(), pid, "")
+				if err := in.Take(t.Context(), r, func(store.Record) (string, error) { return doneReport(t, 8), nil }); err != nil {
+					t.Errorf("the report of %d: %v", pid, err)
+				}
+			})
+			if r, _, _ := f.store.Get(store.Agent{Process: process.Process{Pid: pid, Start: agentStart}}); r.Report != doneReport(t, 8) {
+				t.Errorf("the record of %d = %+v, want its report", pid, r)
+			}
+		}
+	})
+}
+
+// An integration that stops answering between two calls holds nothing up
+// either: neither a screen, nor what crook writes there.
+func TestIntegrationThatHangsMidway(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFakeHC(t, inTerm("t1", StateBlocked, 7, ""))
+		in := f.inbox()
+		f.terms["t1"].Labels["crook"] = label(t, writerReport(t, 7, true), agentPid)
+		f.afterGet = func(string) { f.hang = true }
+		began := time.Now()
+		l, err := in.Items(t.Context())
+		if err != nil || len(l.Items) != 1 || !l.Items[0].Unread {
+			t.Errorf("list = %+v, %v, want a card whose screen was not read", l, err)
+		}
+		if took := time.Since(began); took > 10*time.Second {
+			t.Errorf("the list took %s", took)
+		}
+	})
 }
 
 // An agent that its integration no longer has is suspended, or behind another

@@ -31,7 +31,8 @@ const (
 
 // Inbox computes the agents' cards and carries out presses on them.
 type Inbox struct {
-	// Store holds the agents' records, and Integrations what they may run in.
+	// Store holds the agents' records, and Integrations what they may run in,
+	// each bounded.
 	Store        *store.Store
 	Integrations []integration.Integration
 	// Processes says which of the agents' processes run.
@@ -54,8 +55,12 @@ type Inbox struct {
 // New returns the inbox of the agents of this machine, whose records are in s
 // and which may run in integrations.
 func New(s *store.Store, integrations []integration.Integration) *Inbox {
+	var in []integration.Integration
+	for _, g := range integrations {
+		in = append(in, bounded{g})
+	}
 	return &Inbox{
-		Store: s, Integrations: integrations, Processes: process.System{},
+		Store: s, Integrations: in, Processes: process.System{},
 		terminate: func(group int) error { return syscall.Kill(-group, syscall.SIGTERM) },
 	}
 }
@@ -90,14 +95,10 @@ func (in *Inbox) Items(ctx context.Context) (Listing, error) {
 	if err != nil {
 		l.Unread = append(l.Unread, integration.Unread{Address: "crook's store", Err: err})
 	}
-	for name := range records {
-		runs := func() bool { return in.Processes.Runs(name.Process) }
-		if !runs() {
-			// One that can't be removed is left out all the same.
-			_ = in.Store.Remove(name, runs)
-			delete(records, name)
-		}
-	}
+	ended := func(name store.Agent) bool { return !in.Processes.Runs(name.Process) }
+	maps.DeleteFunc(records, func(name store.Agent, _ store.Record) bool { return ended(name) })
+	// What can't be removed is left out all the same.
+	_ = in.Store.Prune(ended)
 	add := func(a agent) {
 		if it, ok := in.AgentItem(ctx, a); ok && a.record.Dismissed != it.Dismissed() {
 			l.Items = append(l.Items, it)
@@ -106,10 +107,6 @@ func (in *Inbox) Items(ctx context.Context) (Listing, error) {
 	failed := map[string]bool{}
 	for _, g := range in.Integrations {
 		agents, unread, err := g.Agents(ctx)
-		if err == nil {
-			// Out of time, it may have skipped some.
-			err = ctx.Err()
-		}
 		had := slices.ContainsFunc(slices.Collect(maps.Values(records)), func(r store.Record) bool { return r.Integration == g.Name() })
 		if uninstalled(err, had) {
 			continue
