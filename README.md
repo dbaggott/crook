@@ -9,7 +9,8 @@ answer each ask. Its design is
 The agents' side of it is a line each turn ends on, saying what the agent needs
 from you. `crook setup` installs hooks that tell your agents to write it and
 that turn it into the card's asks ([Harnesses](#harnesses)). Any agent whose
-workflow writes [the contract](protocol/contract.md) itself gets the same cards.
+workflow keeps to [the contract](protocol/contract.md) itself, by running `crook
+report`, gets the same cards, in Herdr or not.
 
 ## Layout
 
@@ -26,8 +27,8 @@ workflow writes [the contract](protocol/contract.md) itself gets the same cards.
   - `act-result.schema.json`: what `crook act` prints, and the server's answer
     to a press or to a request it refuses or fails.
   - `act-request.schema.json`: a press sent to the server.
-  - `label.schema.json`: the `crook` label an agent's workflow writes on its
-    terminal to say what its turn asks, and the prompt its harness shows.
+  - `report.schema.json`: what an agent's workflow gives `crook report` to say
+    what its turn asks, and the prompt its harness shows.
   - `register-request.schema.json` and `unregister-request.schema.json`: a
     phone asking the server for its events, and no longer wanting them.
   - `event.schema.json`: what a push to a phone holds, once opened.
@@ -36,21 +37,22 @@ workflow writes [the contract](protocol/contract.md) itself gets the same cards.
 
 crook's hooks write the contract
 ([`protocol/contract.md`](protocol/contract.md)) for the harnesses below, from
-the line a turn ends on ([`protocol/closing-line.md`](protocol/closing-line.md)),
-which they tell the agent of when its session starts. They write the label on
-the Herdr terminal whose foreground process group ran the hook, and on no
-terminal when none did, as for a hook run by a server shared between sessions in
-a process group of its own. A subagent's hooks do nothing:
+the line a turn ends on
+([`protocol/closing-line.md`](protocol/closing-line.md)), which they tell the
+agent of when its session starts. They report for the agent on the Herdr
+terminal whose foreground process group ran the hook, and for none when there is
+no such terminal, as for a hook run by a server shared between sessions in a
+process group of its own. A subagent's hooks do nothing:
 
 - **Claude Code**: writes the contract at turn start, turn end, and a new or
-  cleared session's start, and the label's `prompt` before each question
+  cleared session's start, and the report's `prompt` before each question
   prompt, from `PreToolUse` on `AskUserQuestion`. A turn that stops at the
-  account's usage limit ends with a `limited` ask. Claude Code runs `PreToolUse` on its question
-  tool, `AskUserQuestion`, before it shows a question, and `PermissionRequest`
-  as it shows one, even with permissions bypassed, both with the questions and
-  their options; at a permission prompt it runs `PermissionRequest` with the
-  tool, its input and suggested permission changes, which are not the prompt's
-  choices.
+  account's usage limit ends with a `limited` ask. Claude Code runs `PreToolUse`
+  on its question tool, `AskUserQuestion`, before it shows a question, and
+  `PermissionRequest` as it shows one, even with permissions bypassed, both with
+  the questions and their options; at a permission prompt it runs
+  `PermissionRequest` with the tool, its input and suggested permission changes,
+  which are not the prompt's choices.
 - **Codex**: writes the contract at turn start, turn end, and a new or
   cleared session's start, `/new` included, only when started with
   `codex --no-daemon`. By default Codex runs every session's hooks in one
@@ -62,24 +64,24 @@ a process group of its own. A subagent's hooks do nothing:
   shows a question, `PreToolUse` on its question tool with the questions and
   their options, and one before a permission prompt, `PermissionRequest` with
   the tool and its input.
-- **OpenCode**: writes the contract from a plugin of crook's own, which
-  OpenCode 2.5.1 loads in each of its windows. OpenCode's own hooks run in a
-  server that every window shares by default, which cannot tell which terminal
-  a session is in. A window's label is that of the last turn of the session it
-  shows: `/new` and a switch to another session take the last one's card away,
-  and going back brings it back, dismissed or not. Undoing a turn makes the one
-  before it the last. A turn that fails or is interrupted keeps its started
-  label. The plugin's part in the server tells each session's agent, but not a
-  subagent, how to end a turn. OpenCode has no hook of its own for a picker or
-  a permission prompt. A server plugin sees both as the `form.created` and
+- **OpenCode**: writes the contract from a plugin of crook's own, which OpenCode
+  2.5.1 loads in each of its windows. OpenCode's own hooks run in a server that
+  every window shares by default, which cannot tell which terminal a session is
+  in. A window's report is that of the last turn of the session it shows: `/new`
+  and a switch to another session take the last one's card away, and going back
+  brings it back, dismissed or not. Undoing a turn makes the one before it the
+  last. A turn that fails or is interrupted keeps its started report. The
+  plugin's part in the server tells each session's agent, but not a subagent,
+  how to end a turn. OpenCode has no hook of its own for a picker or a
+  permission prompt. A server plugin sees both as the `form.created` and
   `permission.asked` events, and sees each permission check through its
   `evaluate` hook, whose `effect` is `ask` when a prompt is shown.
 - **Antigravity CLI**: writes the contract at turn start and turn end. Its
   turn-end hook carries no message, so the contract is written from the
   transcript's final reply; a turn that ended without one keeps its started
-  label. Session start writes nothing: Antigravity CLI runs that hook only
-  just before a new conversation's first turn starts. It runs no hook when it
-  shows a question or a permission prompt. `PreToolUse` on its question tool,
+  report. Session start writes nothing: Antigravity CLI runs that hook only just
+  before a new conversation's first turn starts. It runs no hook when it shows a
+  question or a permission prompt. `PreToolUse` on its question tool,
   `ask_question`, carries the questions and their options before the question
   shows.
 
@@ -215,14 +217,14 @@ sessions or none, by whether it was started from one of Herdr's terminals.
 #### Versions
 
 crook has one version, `X.Y.Z`, shared by the core, the mod it carries and the
-Android app. Each release, tagged `vX.Y.Z`, publishes all three, built from
-one commit. `crook version` prints the core's, the app's Settings tab shows its
-own, and the Herdr mod prints the version `crook setup` stamped on it at the
-bottom right of its pane. The parts work together while they agree on the protocol's
-version, the label contract's version and the server's `/vN` path. A release
-that changes one of those is a major release, its first number going up:
-update every machine, the mod and the phone together across it. Releases with
-the same first number work together.
+Android app. Each release, tagged `vX.Y.Z`, publishes all three, built from one
+commit. `crook version` prints the core's, the app's Settings tab shows its own,
+and the Herdr mod prints the version `crook setup` stamped on it at the bottom
+right of its pane. The parts work together while they agree on the protocol's
+version, the report contract's version and the server's `/vN` path. A release
+that changes one of those is a major release, its first number going up: update
+every machine, the mod and the phone together across it. Releases with the same
+first number work together.
 
 From a checkout, for working on crook, with Go on `PATH`:
 
@@ -254,24 +256,24 @@ Tailscale must be signed in, and HTTPS certificates enabled for the tailnet
 first, on the [DNS page](https://login.tailscale.com/admin/dns) of its admin
 console, which puts your machines' names in public certificate logs. Setup
 records this machine's Tailscale login as the one that may use the server, with
-its tailnet name, in the `server` key of `~/.config/crook/config.json`.
-It runs `crook serve` as a service, with the `crook` on the login shell's
-`PATH`, so that an upgrade does not leave it running a removed version, and
-starts it again if it fails: on macOS the launchd agent
-`app.dnbg.crook-server`, from login on, and on Linux the systemd user service
-`crook-server`, under `~/.config/systemd/user/` (or the `XDG_CONFIG_HOME` that
-`systemctl --user show-environment` shows, where systemd looks for it). It publishes it at `https://<this machine's tailnet name>:8738`,
-leaving your other `tailscale serve` entries as they are. The first request can take half a minute,
-while Tailscale gets the certificate. Every later `crook setup`, with or
-without `--phone`, restarts an installed server with the new core, waiting for
-a running press to finish. Run it with `--phone` again after the machine's
-tailnet name or login changes. The server logs to
-`~/Library/Logs/crook-server.log` on macOS, and to the journal on Linux
-(`journalctl --user -u crook-server`): each press and its result, a request
-it refused, and an agent's `crook` label it could not read, once until its
-error changes. For more, such as every list it computes and every request, put
-`"log": "debug"` in `~/.config/crook/config.json` and run `crook setup` to
-restart it. What it answers, and to whom, is in
+its tailnet name, in the `server` key of `~/.config/crook/config.json`. It runs
+`crook serve` as a service, with the `crook` on the login shell's `PATH`, so
+that an upgrade does not leave it running a removed version, and starts it again
+if it fails: on macOS the launchd agent `app.dnbg.crook-server`, from login on,
+and on Linux the systemd user service `crook-server`, under
+`~/.config/systemd/user/` (or the `XDG_CONFIG_HOME` that `systemctl --user
+show-environment` shows, where systemd looks for it). It publishes it at
+`https://<this machine's tailnet name>:8738`, leaving your other `tailscale
+serve` entries as they are. The first request can take half a minute, while
+Tailscale gets the certificate. Every later `crook setup`, with or without
+`--phone`, restarts an installed server with the new core, waiting for a running
+press to finish. Run it with `--phone` again after the machine's tailnet name or
+login changes. The server logs to `~/Library/Logs/crook-server.log` on macOS,
+and to the journal on Linux (`journalctl --user -u crook-server`): each press
+and its result, a request it refused, and an agent's report it could not read,
+once until its error changes. For more, such as every list it computes and every
+request, put `"log": "debug"` in `~/.config/crook/config.json` and run `crook
+setup` to restart it. What it answers, and to whom, is in
 [`ARCHITECTURE.md`](ARCHITECTURE.md), "The press model".
 
 On Linux, the service needs a systemd user session, and two steps need `sudo`,
@@ -349,25 +351,26 @@ second press of a picker option before the agent redraws its screen types the
 option's number into the agent's input.
 
 A `merge` ask about a GitHub pull request, from any agent, shows the merge
-command the core composes from GitHub's state when the inbox is listed, in
-place of the one the agent wrote, or, when there is nothing to merge, why.
-The agent need not write a command: "merge" and the pull request's URL are
-enough. The command and Merge are pinned to one commit: the one the agent
-judged ready, when it names one with `--match-head-commit`, and otherwise the
-pull request's latest when the card was read, which the card then says.
-Pressing Merge reads GitHub again and, under your own `gh` login, merges that
-commit only when it is still the latest and the merge works now; otherwise it
-merges nothing, and the result says why. Once the merge has gone through, crook
-tells the agent in its terminal, as a Reply does, so the agent goes on and the
-card goes, with any other asks on it. A line, at the top of the app's list and
-beneath the cards in the Herdr inbox, says for a
-few seconds what came of it: merged, or only accepted by GitHub, as with
-auto-merge or a merge queue, whose later landing crook does not follow. If the
-agent could not be told, the card comes back and says so, and pressing Merge
-again tells it, or, for a pull request waiting in a merge queue, a Reply does. If you
-merged in the browser, press Merge to tell the agent. It merges into the base the pull
-request names, whichever branch that is, and leaves deleting the merged branch
-to the repository's "Automatically delete head branches" setting.
+command the core composes from GitHub's state when the inbox is listed, in place
+of the one the agent wrote, or, when there is nothing to merge, why. The agent
+need not write a command: "merge" and the pull request's URL are enough. The
+command and Merge are pinned to one commit: the one the agent judged ready, when
+it names one with `--match-head-commit`, and otherwise the pull request's latest
+when the card was read, which the card then says. Pressing Merge reads GitHub
+again and, under your own `gh` login, merges that commit only when it is still
+the latest and the merge works now; otherwise it merges nothing, and the result
+says why. Once the merge has gone through, crook tells the agent in its
+terminal, as a Reply does, so the agent goes on and the card goes, with any
+other asks on it. A line, at the top of the app's list and beneath the cards in
+the Herdr inbox, says for a few seconds what came of it: merged, or only
+accepted by GitHub, as with auto-merge or a merge queue, whose later landing
+crook does not follow. An agent that runs in nothing crook can send to is not
+told, and the line says that. If the agent could not be told, the card comes
+back and says so, and pressing Merge again tells it, or, for a pull request
+waiting in a merge queue, a Reply does. If you merged in the browser, press
+Merge to tell the agent. It merges into the base the pull request names,
+whichever branch that is, and leaves deleting the merged branch to the
+repository's "Automatically delete head branches" setting.
 
 The command shows the merge method, and Merge uses that one. It is the one the
 agent names, as in `--rebase` or "rebase and merge", and otherwise your own on
@@ -389,23 +392,25 @@ terminal, once you have held it down for a moment.
 
 ## The Herdr mod
 
-`surfaces/herdr-mod/` draws the queue in Herdr: one card per agent, with
-Jump, Snooze and Dismiss beside the agent's name, then each ask with its own
-buttons and answer box, then Exit agent and Close terminal, when the card offers them, and Send.
-Each card's stripe is the color of its category, as in the Android app. A snooze keeps the card away on this Mac
-until its time is up or the agent asks something else. Jump focuses the agent's pane, or, for an agent with none,
-such as a sub-agent, peeks at it, where Keep gives it a tab. It runs
-`crook ls --json` on every machine that has an agent, or still has cards in
-the list and is among Herdr's machines, and each machine's core reports only its own agents, leaving out
-those of any machine added to its Herdr. It runs it again whenever an agent's
-status, turn or labels change and once a minute besides, and puts the item
-count on the Dock icon, as 9+ past nine. Cards stay in
-place as others come and go while the pointer is over the pane, as
-[Parts](ARCHITECTURE.md#parts) says. Cards found at the same time, as at a
-start, are listed this computer's first, then by machine and agent. The mod's version is at the bottom right of its pane. When no
-card is waiting, the pane shows the Android app's empty screen, with the app's
-icon, `Baa-ram-ewe, baa-ram-ewe` over `There are no messages for you`, and how
-many of the machines it read did not answer.
+`surfaces/herdr-mod/` draws the queue in Herdr: one card per agent, with Jump,
+Snooze and Dismiss beside the agent's name, then each ask with its own buttons
+and answer box, then Exit agent and Close terminal, when the card offers them,
+and Send. Each card's stripe is the color of its category, as in the Android
+app. A snooze keeps the card away on this Mac until its time is up or the agent
+asks something else. Jump focuses the agent's pane, or, for an agent with none,
+such as a sub-agent, peeks at it, where Keep gives it a tab. It runs `crook ls
+--json` on every machine that has an agent, or still has cards in the list and
+is among Herdr's machines, shows the agents that are in Herdr, and each
+machine's core reports only its own agents, leaving out those of any machine
+added to its Herdr. It runs it again whenever an agent's status or turn or
+crook's record of it changes and once a minute besides, and puts the item count
+on the Dock icon, as 9+ past nine. Cards stay in place as others come and go
+while the pointer is over the pane, as [Parts](ARCHITECTURE.md#parts) says.
+Cards found at the same time, as at a start, are listed this computer's first,
+then by machine and agent. The mod's version is at the bottom right of its pane.
+When no card is waiting, the pane shows the Android app's empty screen, with the
+app's icon, `Baa-ram-ewe, baa-ram-ewe` over `There are no messages for you`, and
+how many of the machines it read did not answer.
 
 When a card arrives while Herdr is not the active app, the mod posts a banner,
 a macOS banner on a Mac and a desktop notification on Linux: the agent, where
@@ -500,15 +505,16 @@ To install it, on a phone with Android 12 or later, signed in to your tailnet:
    [Obtainium](https://obtainium.imranr.dev), which installs the latest
    release's `crook.apk` and offers each new one.
 2. Open the app, type a machine's full Tailscale name, such as
-   `mac.tail1234.ts.net`, and press Add. The Machines tab, at the bottom,
-   adds, edits and removes more, and says how each machine is doing: its
-   icon has a bar for each machine: green when up, amber when it answers but
-   serves no cards, as when nothing is published at the server's port, the
-   server is stopped or stuck, or it can't read Herdr, and grey when it can't be
-   reached. The tab says when a failing machine is tried
-   again, and its help button lists what the machine needs, from Tailscale on
-   the phone to Herdr on the machine, marks the likely break, and shows the
-   error. Tap a machine to try it now. Allow notifications when Android asks.
+   `mac.tail1234.ts.net`, and press Add. The Machines tab, at the bottom, adds,
+   edits and removes more, and says how each machine is doing: its icon has a
+   bar for each machine: green when up, amber when it answers but serves no
+   cards, as when nothing is published at the server's port or the server is
+   stopped or stuck, amber too when it can't read Herdr, and so shows its cards
+   without the buttons that need that, and grey when it can't be reached. The
+   tab says when a failing machine is tried again, and its help button lists
+   what the machine needs, from Tailscale on the phone to crook's server on the
+   machine, marks the likely break, and shows the error. Tap a machine to try it
+   now. Allow notifications when Android asks.
 
 To update it, install the latest release the same way, or through Obtainium.
 It installs over the old one, the `crook-android-v<n>` releases before 1.0.0
