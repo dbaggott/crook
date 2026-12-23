@@ -59,19 +59,14 @@ func TestATurnInAnOrdinaryTerminalThatEndsOnAnAskMakesACard(t *testing.T) {
 			t.Errorf("the agent is %+v", c.Agent)
 		}
 		f.run(t, d.name, d.start)
-		f.run(t, d.name, d.end(t, "Hi."))
+		f.run(t, d.name, d.end(t, "**Done:** the build runs."))
 		f.wantNoCard(t)
 	})
 }
 
 func TestATurnInAnOrdinaryTerminalThatDeclaresNothingMakesTheFallbackCard(t *testing.T) {
-	const fallback = "The agent stopped without declaring its next steps."
 	eachHarness(t, func(t *testing.T, d driver) {
-		messages := []string{"**Your move:**"}
-		if d.silentEnd {
-			messages = append(messages, "")
-		}
-		for _, message := range messages {
+		for _, message := range []string{"**Your move:**", "Shall I go on?", ""} {
 			// The turn's start may not have been seen, as where crook was installed
 			// while it ran.
 			for _, started := range []bool{true, false} {
@@ -79,7 +74,11 @@ func TestATurnInAnOrdinaryTerminalThatDeclaresNothingMakesTheFallbackCard(t *tes
 				if started {
 					f.run(t, d.name, d.start)
 				}
-				f.run(t, d.name, d.end(t, message))
+				f.run(t, d.name, goneOn(t, d.end(t, message)))
+				fallback := "It last said:\n\n" + message
+				if message == "" {
+					fallback = "The agent stopped without declaring its next steps."
+				}
 				f.wantCard(t, inbox.KindStopped, fallback)
 				f.run(t, d.name, d.start)
 				f.wantNoCard(t)

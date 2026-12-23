@@ -26,9 +26,14 @@ func fillable(h harness, qs []PromptQuestion) bool {
 	if len(qs) == 0 || len(qs) == 1 && !qs[0].MultiSelect {
 		return false
 	}
+	return distinct(qs) && !slices.ContainsFunc(qs, func(q PromptQuestion) bool { return !h.fills(q) })
+}
+
+// distinct reports whether the questions qs differ in their text.
+func distinct(qs []PromptQuestion) bool {
 	texts := map[string]bool{}
 	for _, q := range qs {
-		if !h.fills(q) || texts[squash(q.Text)] {
+		if texts[squash(q.Text)] {
 			return false
 		}
 		texts[squash(q.Text)] = true

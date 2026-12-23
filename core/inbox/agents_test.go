@@ -56,9 +56,9 @@ func TestAgentsInNoIntegration(t *testing.T) {
 		{"no valid report", store.Record{Report: "{", Turn: store.Stopped, Reports: 4}, StateIdle, []string{KindStopped}, "4", []string{ActDismiss}, [][]string{{}}},
 		{"a failed turn", store.Record{Report: started, Turn: store.Failed, Message: "API Error", Reports: 1}, StateError, []string{KindError}, "w7", []string{ActDismiss}, [][]string{{}}},
 		{"no report and no turn", store.Record{}, "", nil, "", nil, nil},
-		{"two prompts", store.Record{Report: started, Turn: store.Running, Waiting: []store.Waiting{{Text: "Run make?", Options: []string{"Yes", "No"}}, {Text: "Run it again?"}}},
+		{"two prompts", store.Record{Report: started, Turn: store.Running, Waiting: []store.Waiting{{ID: "p1", Text: "Run make?", Shown: true}, {ID: "p2", Text: "Run it again?", Shown: true}, {ID: "p3", Text: "Just asked"}}},
 			StateBlocked, []string{KindBlocked, KindBlocked}, "w7", []string{}, [][]string{{}, {}}},
-		{"the same prompt twice", store.Record{Waiting: []store.Waiting{{Text: "Run make?"}, {Text: "Run make?"}}},
+		{"the same prompt twice", store.Record{Waiting: []store.Waiting{{ID: "p1", Text: "Run make?", Shown: true}, {ID: "p2", Text: "Run make?", Shown: true}}},
 			StateBlocked, []string{KindBlocked, KindBlocked}, "0", []string{}, [][]string{{}, {}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {

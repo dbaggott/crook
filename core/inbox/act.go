@@ -121,13 +121,20 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 	if action.Kind != ActionEffect {
 		return Failed(fmt.Errorf("%s is a navigate action, which the surface runs", action.ID))
 	}
-	if action.Input == InputText && p.Text == "" {
+	if action.Input == InputText && strings.TrimSpace(p.Text) == "" {
 		return Failed(fmt.Errorf("%s needs --text", action.Label))
 	}
 	for _, a := range p.Answers {
 		if item.ask(a.Ask) == nil {
 			return refuse(false)
 		}
+	}
+	if a.in == nil && item.Asks[0].Kind == KindBlocked {
+		said, err := in.answerPrompt(ctx, a, item, *action, p)
+		if err != nil {
+			return Failed(err)
+		}
+		return ActResult{ProtocolVersion: ProtocolVersion, Result: ResultOK, Message: said}
 	}
 	// What the card offers, something can carry out.
 	var logged []store.LoggedAnswer
@@ -144,16 +151,14 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 		if text, err = replyText(item.Asks, p.Answers); err == nil {
 			given, _ := askAnswers(item.Asks, p.Answers)
 			logged, came.Sent = loggedAnswers(item.Asks, given), text
-			sends, _ := a.carrier(integration.SendText)
-			err = sends.Send(ctx, a.seen, text)
+			err = in.send(ctx, a, text)
 		}
 	case ActDismiss:
 		err = in.dismiss(ctx, a, item)
 	case ActExit:
 		err = in.exitAgent(ctx, a)
 	case ActClose:
-		closes, _ := a.carrier(integration.ClosePlace)
-		err = closes.Close(ctx, a.seen)
+		err = a.in.Close(ctx, a.seen)
 	default:
 		o, ok := item.option(action.ID)
 		if !ok {
@@ -209,9 +214,10 @@ func (in *Inbox) merge(ctx context.Context, a agent, item Item, ask Ask, pin Mer
 	}
 	in.logPress(a, item, pressed, "Merge", nil, came)
 	done := ActResult{ProtocolVersion: ProtocolVersion, Result: ResultOK, Message: operator + "."}
+	untold := done
+	untold.Message = operator + ", and " + errUntellable.Error() + "."
 	if untellable {
-		done.Message = operator + ", and " + errUntellable.Error() + "."
-		return done
+		return untold
 	}
 	if err == nil && tellLater {
 		done.Untold = text
@@ -220,6 +226,9 @@ func (in *Inbox) merge(ctx context.Context, a agent, item Item, ask Ask, pin Mer
 	if err == nil {
 		err = in.tell(ctx, a.name, text)
 	}
+	if errors.Is(err, errUntellable) {
+		return untold
+	}
 	if err != nil {
 		return Failed(fmt.Errorf("%s, but the agent could not be told: %w", operator, err))
 	}
@@ -227,7 +236,7 @@ func (in *Inbox) merge(ctx context.Context, a agent, item Item, ask Ask, pin Mer
 }
 
 // errUntellable is that crook has no way to tell the agent anything.
-var errUntellable = errors.New("the agent was not told, since crook can't send it anything where it runs")
+var errUntellable = errors.New("the agent was not told, since crook can't send it anything now")
 
 // sentences says what came of a merge that went through: to the operator,
 // without its full stop, and to the agent that asked for the merge of prURL.
@@ -270,16 +279,15 @@ func (in *Inbox) tell(ctx context.Context, name store.Agent, text string) error 
 	}
 	a, err := in.find(ctx, name)
 	switch {
-	case a.in == nil && err != nil:
+	case a.in == nil && err != nil && !a.can(integration.SendText):
 		return err
 	case a.in == nil && (a.left() || !a.recorded):
 		return nil
 	}
-	sends, ok := a.carrier(integration.SendText)
-	if !ok {
+	if !a.can(integration.SendText) {
 		return errUntellable
 	}
-	return sends.Send(ctx, a.seen, text)
+	return in.send(ctx, a, text)
 }
 
 // ask returns the item's ask with key, or nil.

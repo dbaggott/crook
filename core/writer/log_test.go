@@ -11,7 +11,7 @@ const (
 	asking     = "Two ways to do it.\n\n**Your move:** which one?\n- A (recommended)\n- B"
 	answeredIn = `{"hook_event_name":"PostToolUse","session_id":"s1","tool_name":"AskUserQuestion","tool_use_id":"toolu_01","tool_input":{"questions":[{"question":"Which?"}]},"tool_response":{"answers":{"Which?":"B"}}}`
 	permission = `{"hook_event_name":"PermissionRequest","session_id":"s1","agent_id":"sub","tool_name":"Bash","tool_input":{"command":"rm x"}}`
-	unreported = `{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"Shall I go on?\n\n**Your move:**"}`
+	unreported = `{"hook_event_name":"Stop","stop_hook_active":true,"session_id":"s1","last_assistant_message":"Shall I go on?\n\n**Your move:**"}`
 )
 
 // logged runs each input as a hook of Claude Code's, on a running turn, and

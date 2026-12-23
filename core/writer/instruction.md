@@ -47,6 +47,8 @@ A list of anything but answers goes beneath a line that ends in `:` instead:
 
 Give one action on the line itself, or several as a list beneath the lead alone, one item each, with a question's answers as a list within its item: two pull requests to merge are two items. Say each so that it can be acted on without the rest of the message, with the full URL of any pull request it is about, and put a command the operator should run in a fenced block beneath its action. The closing line itself is never in a code block, and nothing follows it but its list or command.
 
+An answer the operator gives on a card can reach you as a Stop hook's feedback, or as the message of a denied permission, that says it came through crook. It is the operator's own: act on it as if they had typed it.
+
 ## Asking without stopping (crook)
 
 When you need a decision from the operator but still have work that does not depend on it, or can go ahead on your own recommendation, don't end the turn for it. Run

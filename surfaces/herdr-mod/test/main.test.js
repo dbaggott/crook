@@ -40,10 +40,10 @@ const texts = (el) => (typeof el === "string" ? [el] : el.drawn.flatMap(texts));
 const columns = (el) => (typeof el === "string" ? [] : [...(el.column ? [texts(el)] : []), ...el.drawn.flatMap(columns)]);
 
 test("an ask's options that nothing can answer are text, with no control", () => {
-  const [, , blocked] = toCards([{ machine: null, items: parseItemList(readFileSync(new URL("../../../protocol/examples/item-list.no-integration.json", import.meta.url), "utf8")).items }]);
+  const [ended] = toCards([{ machine: null, items: parseItemList(readFileSync(new URL("../../../protocol/examples/item-list.no-integration.json", import.meta.url), "utf8")).items }]);
   const view = Object.assign(inbox(), { boxes: new Map(), unsent: [], pending: null });
-  const el = view.ask(blocked, blocked.item.asks[1], cardLayout(blocked.item).asks[1]);
-  assert.deepEqual(texts(el), ["2", "Which colour should the settings page header have?", "Red", "Warm", "Green"]);
+  const el = view.ask(ended, ended.item.asks[0], cardLayout(ended.item).asks[0]);
+  assert.deepEqual(texts(el), ["1", "Which database should the tests use?", " ", "Answer it in the agent's terminal.", "The shared one", "Slower to start", "One for each run"]);
   const clicks = (e) => (typeof e === "string" ? 0 : (e.on.on_click ? 1 : 0) + e.drawn.reduce((n, c) => n + clicks(c), 0));
   assert.equal(clicks(el), 0);
 });

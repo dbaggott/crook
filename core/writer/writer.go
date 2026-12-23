@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -55,6 +56,8 @@ type Env struct {
 	// Limited is whether crook serves only the agents in an integration.
 	Limited bool
 	Now     func() time.Time
+	// Lives returns what reports whether the process with a pid still runs.
+	Lives func(pid int) func() bool
 }
 
 // OffVariable is the environment variable that, set to anything, turns crook
@@ -110,26 +113,43 @@ func Main(ctx context.Context, env Env, args []string) {
 	}
 }
 
-func hook(ctx context.Context, env Env, args []string) error {
+// sessionOn returns the session of the harness args names, by its name and its
+// pid, that env's hook runs for, and as unread why its event could not be read,
+// if it could not.
+func sessionOn(env Env, args []string) (s session, unread, err error) {
 	if len(args) != 2 {
-		return errors.New("want a harness's name and its pid")
+		return s, nil, errors.New("want a harness's name and its pid")
 	}
 	i := slices.IndexFunc(Harnesses, func(h Harness) bool { return h.Name == args[0] })
 	if i < 0 {
-		return fmt.Errorf("unknown harness %q", args[0])
+		return s, nil, fmt.Errorf("unknown harness %q", args[0])
 	}
 	pid, err := strconv.Atoi(args[1])
 	if err != nil {
-		return fmt.Errorf("the harness's pid: %w", err)
+		return s, nil, fmt.Errorf("the harness's pid: %w", err)
 	}
 	input, err := io.ReadAll(env.In)
 	if err != nil {
-		return err
+		return s, nil, err
 	}
 	h := Harnesses[i]
 	e, unread := h.read(input)
-	s := session{env: env, harness: h, event: e, pid: pid, group: env.Group(pid)}
+	s = session{env: env, harness: h, event: e, pid: pid, group: env.Group(pid)}
 	s.shared = h.sharedFix != "" && env.Detached(s.group)
+	s.attended = h.unattended == nil || !h.unattended(s)
+	if !s.attended && e.moment == turnStopped {
+		// A script's agent has no one to say anything to.
+		s.event.moment, s.event.asks = turnEnded, nil
+	}
+	return s, unread, nil
+}
+
+func hook(ctx context.Context, env Env, args []string) error {
+	s, unread, err := sessionOn(env, args)
+	if err != nil {
+		return err
+	}
+	h, e := s.harness, s.event
 	if env.Getenv(OffVariable) != "" {
 		if s.shared {
 			return nil
@@ -139,7 +159,10 @@ func hook(ctx context.Context, env Env, args []string) error {
 	if e.moment == noMoment && !e.instruct {
 		return unread
 	}
-	s.attended = h.unattended == nil || !h.unattended(s)
+	// This runs after every batch of tools, most of which asked for nothing.
+	if e.moment == promptsOver && !env.Inbox.Waits(s.group) {
+		return unread
+	}
 	out := sessionOutput{}
 	if e.instruct && s.instructed(ctx) {
 		out.instruction = instruction
@@ -232,17 +255,31 @@ func (s session) report(ctx context.Context, r inbox.Reporter) error {
 	case promptAnswered:
 		s.env.Inbox.LogAnswers(r, e.answered, e.answers)
 		return nil
-	case permissionAsked:
-		s.env.Inbox.LogPermission(r, e.permission)
-		return nil
+	case promptAsked:
+		return s.prompt(ctx, r)
+	case promptsWait:
+		return s.env.Inbox.PromptsWait(r)
+	case promptsOver:
+		return s.env.Inbox.PromptsOver(r, s.over)
 	}
-	return s.env.Inbox.Take(ctx, r, func(last store.Record) (inbox.Told, error) {
+	asked := false
+	err := s.env.Inbox.Take(ctx, r, func(last store.Record) (inbox.Told, error) {
 		// The end of a session can be told long after the agent has moved on to
 		// another.
 		if e.moment == sessionEnded && (e.session == nil || e.session.ID != last.Session.ID) {
 			return inbox.Told{Keep: true}, nil
 		}
-		told := inbox.Told{Turn: e.turn(), Message: e.failure, Said: e.message, Final: e.final, ByAgent: e.byAgent}
+		told := inbox.Told{Turn: e.turn(), Message: e.failure, Said: e.message, Final: e.final, ByAgent: e.byAgent, Undeclared: e.moment == turnStopped, Over: s.over}
+		if asked = told.Undeclared && s.harness.ask != nil && !e.unaskable; asked {
+			// The turn goes on.
+			told.Keep, told.Turn = true, ""
+			return told, nil
+		}
+		told.Listened = s.listened(r, last)
+		if reply := last.Reply(); e.byAgent && reply != "" {
+			// The harness takes the turn that a reply starts for the agent's own.
+			e.byAgent, told.ByAgent, told.Said = false, false, reply
+		}
 		if told.Turn != "" && e.staysOn(last, r.Integrated()) {
 			told.Keep = true
 			return told, nil
@@ -253,6 +290,80 @@ func (s session) report(ctx context.Context, r inbox.Reporter) error {
 		told.Report, err = encode(now)
 		return told, err
 	})
+	if err != nil || !asked {
+		return err
+	}
+	return s.harness.ask(s.env.Out, undeclared)
+}
+
+// undeclared asks an agent that ended its turn with nothing declared to say
+// what it needs. It holds for one that was never given the instruction.
+const undeclared = "Your message had no closing line, so the operator can't see whether you need them. " +
+	"Reply with the closing line alone, starting with one of these: " +
+	"`**Your move:** ` and all that you need from them, with any question you asked above put again in full, or " +
+	"`**Done:** nothing is running; this session can be closed.`, or `**Done:** ` and what still runs."
+
+// over holds for the prompts that the session's event leaves waiting no longer.
+func (s session) over(w store.Waiting) bool {
+	switch s.event.moment {
+	case promptShown:
+		return false
+	case turnStarted:
+		// The terminal takes no message while it shows a prompt.
+		return !s.event.byAgent || w.Subagent == ""
+	case sessionStarted, sessionEnded:
+		return true
+	}
+	return w.Subagent == s.event.subagent
+}
+
+// prompt tells crook of the prompt that the session's harness is about to show,
+// and where that shows it meanwhile, listens for the operator's answer.
+func (s session) prompt(ctx context.Context, r inbox.Reporter) error {
+	e, in := s.event, s.env.Inbox
+	w := store.Waiting{ID: fmt.Sprintf("question-%d", s.env.Now().UnixNano()), Subagent: e.subagent, Question: e.subagent == "", Text: "The agent asks a question."}
+	if e.permission != "" {
+		w.ID, w.Question = in.LogPermission(r, e.permission), false
+		if w.Text = e.permission; w.Subagent != "" {
+			w.Text = "For a subagent, " + w.Text
+		}
+	}
+	if !s.plain(r, r.Record()) {
+		return nil
+	}
+	// Claude Code shows a background subagent's prompt only once its hooks have
+	// ended, and nobody can allow what they can't read whole.
+	listens := s.harness.answer != nil && e.subagent == "" && !e.cut
+	if err := in.PromptAsked(r, w, listens); err != nil || !listens {
+		return err
+	}
+	answer, err := in.Listen(ctx, r, func(store.Record) string { return w.ID }, s.env.Lives(s.pid))
+	if err != nil || answer == "" {
+		return err
+	}
+	var v inbox.Verdict
+	if err := json.Unmarshal([]byte(answer), &v); err != nil {
+		return err
+	}
+	if !v.Allow {
+		v.Why = strings.TrimSpace(denyIntro + v.Why)
+	}
+	return s.harness.answer(s.env.Out, e.input, v)
+}
+
+// denyIntro precedes why the operator denied a permission.
+const denyIntro = "The operator denied this through crook. "
+
+// plain reports whether the agent r, of which crook has last, is in no
+// integration, which would show its prompts and take its replies itself.
+func (s session) plain(r inbox.Reporter, last store.Record) bool {
+	return !r.Integrated() && last.Integration == ""
+}
+
+// listened reports whether a hook awaits the operator's reply to the turn whose
+// end is the session's event.
+func (s session) listened(r inbox.Reporter, last store.Record) bool {
+	return s.event.awaitsReply && s.event.session != nil && s.plain(r, last) && s.counts(r)
 }
 
 // current is the agent's last report, or the zero report when it made none

@@ -124,8 +124,9 @@ func (l line) startsItem(indent int) bool {
 }
 
 // closingAsks are the asks of a turn whose final message is message. It is
-// false when the message's closing line leads with an action and gives none,
-// which declares neither that something is owed nor that nothing is.
+// false when the message has no closing line, or one that leads with an action
+// and gives none: that declares neither that something is owed nor that nothing
+// is.
 func closingAsks(message string) ([]inbox.ReportAsk, bool) {
 	lines := split(message)
 	at := -1
@@ -135,7 +136,7 @@ func closingAsks(message string) ([]inbox.ReportAsk, bool) {
 		}
 	}
 	if at < 0 {
-		return nil, true
+		return nil, false
 	}
 	match := lead.FindStringSubmatch(lines[at].text)
 	rest := lines[at].text[len(match[0]):]

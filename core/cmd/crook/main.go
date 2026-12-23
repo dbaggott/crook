@@ -92,6 +92,8 @@ Low-level commands, used by crook itself and by scripts:
       prints what crook has of the agent, for the next report to go on from
   hook <harness> <pid>
       tells crook what an agent needs, from the agent's hooks
+  await-reply <harness> <pid>
+      waits, as a hook in the background, for your reply to the agent's turn
   notify post --group <group> --title <title> --message <message>
       [--execute <command>]
       shows a desktop banner
@@ -180,17 +182,15 @@ func run(ctx context.Context, in *inbox.Inbox, args []string, stdin io.Reader, s
 	case "report":
 		return report(ctx, in, args[1:], stdin, stdout, stderr)
 	case "hook":
-		// A hook goes on without a config it cannot read.
-		home, _ := os.UserHomeDir()
-		c, _ := config.Read(config.Path(os.Getenv, home))
-		hosted := in.Hosted(os.Getenv)
-		writer.Main(ctx, writer.Env{
-			In: stdin, Out: stdout, Err: stderr,
-			Inbox: in, Group: writer.ProcessGroup, Detached: writer.Detached,
-			Getenv: os.Getenv, Args: process.Args,
-			Settle: writer.Settle(hosted), Hosted: hosted, Limited: c.Limited(), Now: time.Now,
-		}, args[1:])
+		// Claude Code stops the hook of a prompt that was refused.
+		ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, syscall.SIGHUP, os.Interrupt)
+		defer stop()
+		writer.Main(ctx, hookEnv(in, stdin, stdout, stderr), args[1:])
 		return 0
+	case "await-reply":
+		ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, syscall.SIGHUP, os.Interrupt)
+		defer stop()
+		return writer.AwaitReply(ctx, hookEnv(in, stdin, stdout, stderr), args[1:])
 	case "notify":
 		exe, err := os.Executable()
 		if err != nil {
@@ -215,6 +215,21 @@ func run(ctx context.Context, in *inbox.Inbox, args []string, stdin io.Reader, s
 	}
 	fmt.Fprintf(stderr, "crook: unknown command %q\n%s", args[0], usage)
 	return 2
+}
+
+// hookEnv is what a hook of an agent's harness runs with here. It goes on
+// without a config it cannot read.
+func hookEnv(in *inbox.Inbox, stdin io.Reader, stdout, stderr io.Writer) writer.Env {
+	home, _ := os.UserHomeDir()
+	c, _ := config.Read(config.Path(os.Getenv, home))
+	hosted := in.Hosted(os.Getenv)
+	return writer.Env{
+		In: stdin, Out: stdout, Err: stderr,
+		Inbox: in, Group: writer.ProcessGroup, Detached: writer.Detached,
+		Getenv: os.Getenv, Args: process.Args,
+		Settle: writer.Settle(hosted), Hosted: hosted, Limited: c.Limited(), Now: time.Now,
+		Lives: process.Lives,
+	}
 }
 
 func ls(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.Writer) int {

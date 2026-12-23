@@ -115,7 +115,7 @@ func (in *Inbox) logTold(a agent, last, now store.Record, told Told) {
 			continue
 		}
 		by := a.asker()
-		e.TimeMs, e.Kind, e.Asker, e.Message = at, store.EventAsked, &by, told.Final
+		e.TimeMs, e.Kind, e.Asker, e.Message = at, store.EventAsked, &by, cmp.Or(now.Final, told.Final)
 		events = append(events, e)
 	}
 	in.Store.Log(events...)
@@ -130,14 +130,16 @@ func operatorSpoke(last, now store.Record) bool {
 }
 
 // LogPermission logs that the agent's harness is about to ask the operator for
-// permission: for what, in text.
-func (in *Inbox) LogPermission(r Reporter, text string) {
+// permission: for what, in text. It returns an id for that prompt.
+func (in *Inbox) LogPermission(r Reporter, text string) (id string) {
 	at, by := time.Now().UnixMilli(), r.asker()
+	id = "permission-" + CountedTurn(uint64(at)) + "-" + digest(text)
 	in.Store.Log(store.Event{
-		TimeMs: at, Decision: promptID(r.Name(), "permission-"+CountedTurn(uint64(at))+"-"+digest(text)),
+		TimeMs: at, Decision: promptID(r.Name(), id),
 		Kind: store.EventAsked, From: store.FromPermission, Asker: &by,
 		Asks: []store.LoggedAsk{{Kind: store.FromPermission, Text: text}},
 	})
+	return id
 }
 
 // LogAnswers logs the answers that the agent's harness says its prompt with id

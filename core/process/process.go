@@ -57,6 +57,16 @@ func (System) Runs(p Process) bool {
 	return groupRuns(p.Pid)
 }
 
+// Lives returns what reports whether the process with pid, as it runs now,
+// still does, whatever becomes of its group.
+func Lives(pid int) func() bool {
+	was, ran := started(pid)
+	return func() bool {
+		now, runs := started(pid)
+		return ran && runs && now == was
+	}
+}
+
 // Within returns the process with pid, the one that started it, and so on up,
 // nearest first.
 func Within(pid int) []int {

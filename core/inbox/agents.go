@@ -40,7 +40,7 @@ func (a agent) status() (state, message string) {
 	if a.in != nil {
 		return a.seen.State, a.seen.Message
 	}
-	if len(a.record.Waiting) > 0 {
+	if len(a.record.Shown()) > 0 {
 		return StateBlocked, ""
 	}
 	switch a.record.Turn {
@@ -109,19 +109,14 @@ func (a agent) former() string {
 	return a.record.Former
 }
 
-// carrier returns what carries ability out for the agent, or false when
-// nothing does: the integration it is in, or else its harness, which has no
-// ability yet.
-func (a agent) carrier(ability integration.Ability) (integration.Integration, bool) {
-	if a.in == nil || a.seen.Can&ability != ability {
-		return nil, false
-	}
-	return a.in, true
-}
-
+// can reports whether ability can be carried out for the agent: by the
+// integration it is in, or else, for text, by a hook of its harness that
+// listens for a reply.
 func (a agent) can(ability integration.Ability) bool {
-	_, ok := a.carrier(ability)
-	return ok
+	if a.in != nil {
+		return a.seen.Can&ability == ability
+	}
+	return ability == integration.SendText && a.record.Listens(a.record.TurnListener())
 }
 
 // nameOf returns the name of the agent that is session of the process with pid,
@@ -202,7 +197,7 @@ func begin(name store.Agent, in string, k *integration.Kept) store.Record {
 		r.Former = k.Prefix
 		if agent, turn, key, err := ParseItemID(r.Dismissed); refused != nil && err == nil && strings.HasPrefix(key, fallbackPrefix) {
 			// The same card, whose text says "report" now for "label".
-			r.Dismissed = ItemID(agent.String(), turn, fallbackCard(reportRefused, refused).key)
+			r.Dismissed = ItemID(agent.String(), turn, fallbackCard(reportRefused, refused, "").key)
 		}
 	}
 	return r
@@ -357,10 +352,15 @@ type Told struct {
 	Said, Final string
 	// ByAgent is whether the agent's own work started the turn.
 	ByAgent bool
+	// Undeclared is whether Final said nothing of what the agent needs, and
+	// Listened whether a hook listens for a reply to the turn that ended.
+	Undeclared, Listened bool
+	// Over holds for the prompts that wait no longer. Nil is none.
+	Over func(store.Waiting) bool
 }
 
 // nothing reports whether t leaves the agent's record as it is.
-func (t Told) nothing() bool { return t.Keep && t.Turn == "" }
+func (t Told) nothing() bool { return t.Keep && t.Turn == "" && !t.Undeclared }
 
 // Take keeps what write tells, given the agent's record as it is then, with no
 // other write of the record in between. It keeps a report that is not valid
@@ -387,6 +387,29 @@ func (in *Inbox) Take(ctx context.Context, r Reporter, write func(last store.Rec
 		}
 		if told.Turn != "" {
 			rec.Turn, rec.Message = told.Turn, told.Message
+		}
+		if told.Over != nil {
+			rec.Settle(told.Over)
+		}
+		switch {
+		case !told.Undeclared:
+			rec.Final = ""
+		case rec.Final == "":
+			rec.Final = told.Final
+		case told.Final != "" && told.Final != rec.Final:
+			// It was asked, and still didn't say.
+			rec.Final += "\n\n" + told.Final
+		}
+		// A reply is to the turn that ended last. An answer that was taken stays
+		// until the turn ends, for who left it to see that it was.
+		rec.Listening = slices.DeleteFunc(rec.Listening, func(l store.Listener) bool {
+			if l.Taken {
+				return told.Turn != "" && told.Turn != store.Running
+			}
+			return !slices.ContainsFunc(rec.Waiting, func(w store.Waiting) bool { return w.ID == l.ID })
+		})
+		if told.Listened {
+			rec.Listening = append(rec.Listening, store.Listener{ID: rec.TurnListener()})
 		}
 		if r.in != nil {
 			r.saw(rec)
@@ -445,7 +468,7 @@ func take(r *store.Record, report string) error {
 	}
 	if now.Session != nil {
 		if r.Session.ID != "" && now.Session.ID != r.Session.ID {
-			r.Waiting, r.Dismissed, r.Refused = nil, "", ""
+			r.Waiting, r.Listening, r.Dismissed, r.Refused = nil, nil, "", ""
 			r.Title = now.Title
 		}
 		r.Session = *now.Session

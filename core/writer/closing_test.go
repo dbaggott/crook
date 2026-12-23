@@ -103,7 +103,6 @@ func TestClosingAsks(t *testing.T) {
 			asks{{Kind: check, Text: "nothing more than a look at https://github.com/o/r/pull/4", Subject: "https://github.com/o/r/pull/4"}}},
 
 		{"the last line counts", "**Your move:** do a\n\n**Done:** the build runs.", nil},
-		{"no closing line", "All done.", nil},
 		{"a space that is not ASCII's", "**Your move:**\u00a0none\u00a0", nil},
 		{"a verb is a whole word", "**Your move:** sayé", asks{{Kind: check, Text: "sayé"}}},
 	} {
@@ -243,11 +242,11 @@ func TestMergeCommandForms(t *testing.T) {
 	}
 }
 
-// A lead with no action declares nothing, so the report stays the started turn's.
-func TestALeadWithNoActionLeavesTheReport(t *testing.T) {
-	for _, message := range []string{"**Your move:**", "**Your move:** \n\n"} {
+// A message with no lead, or a lead with no action, declares nothing, so the report stays the started turn's.
+func TestAMessageThatDeclaresNothingLeavesTheReport(t *testing.T) {
+	for _, message := range []string{"**Your move:**", "**Your move:** \n\n", "All done.", "> **Done:** nothing is running."} {
 		f := newHC(t, at(5, false))
-		f.run(t, "claude", drivers(t)[0].end(t, message))
+		f.run(t, "claude", goneOn(t, drivers(t)[0].end(t, message)))
 		f.wantTurn(t, store.Stopped, "")
 	}
 }

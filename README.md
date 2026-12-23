@@ -46,8 +46,20 @@ only keep the permissions it asks for (`crook decisions`), and outside Herdr
 they do nothing for a session that its harness says has no operator: `claude -p`, one of the Claude Agent SDK, `codex exec`, `codex review`
 and `agy -p`. Other scripted runs count as sessions with one, `codex exec
 --remote` into Codex's shared daemon among them. Outside Herdr, a prompt that
-waits in the middle of a turn makes no card yet
+waits in the middle of a turn makes a card only in Claude Code so far
 (https://github.com/dbaggott/crook/issues/149).
+
+An agent can end its turn without that line. Claude Code and Codex then have it
+go on once, to say whether it needs you. When it still doesn't, or in OpenCode
+and Antigravity CLI, which can't be asked, its card says that it stopped without
+saying so, with the end of its last message.
+
+Outside Herdr, you can answer Claude Code from its card: Reply, for a day after
+the turn ends, and at a prompt Allow, Deny or the question's answers, while its
+terminal still shows the prompt too. What can only be answered in the terminal,
+such as a subagent's permission and anything Codex asks, says so on its card.
+Claude Code doesn't tell crook of a "Yes" in the terminal until the tool is
+done, so for that long the card stays.
 
 - **Claude Code**: writes the contract at turn start, turn end, a new or
   cleared session's start, and a session's end, and the report's `prompt` before each question
