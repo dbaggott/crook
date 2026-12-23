@@ -83,8 +83,8 @@ func (l Listing) Whole() bool {
 	return len(l.Unread) == 0 && len(l.Unreadable) == 0 && !slices.ContainsFunc(l.Items, func(it Item) bool { return it.Unread })
 }
 
-// Items returns the card of every agent on this machine that has one. One that
-// can't be read hides no other's. It drops the records of the agents whose
+// Items returns the card of every agent on this machine that has one, and then
+// of every open decision. One that can't be read hides no other's. It drops the records of the agents whose
 // process has ended.
 func (in *Inbox) Items(ctx context.Context) (Listing, error) {
 	l := Listing{Items: []Item{}}
@@ -99,7 +99,13 @@ func (in *Inbox) Items(ctx context.Context) (Listing, error) {
 	maps.DeleteFunc(records, func(name store.Agent, _ store.Record) bool { return ended(name) })
 	// What can't be removed is left out all the same.
 	_ = in.Store.Prune(ended)
+	asked, err := in.Store.OpenDecisions(time.Now())
+	if err != nil {
+		l.Unread = append(l.Unread, integration.Unread{Address: "crook's store", Err: err})
+	}
+	live := map[string]agent{}
 	add := func(a agent) {
+		live[a.name.String()] = a
 		if it, ok := in.AgentItem(ctx, a); ok && a.record.Dismissed != it.Dismissed() {
 			l.Items = append(l.Items, it)
 		}
@@ -142,6 +148,9 @@ func (in *Inbox) Items(ctx context.Context) (Listing, error) {
 	for _, name := range slices.SortedFunc(maps.Keys(records), func(a, b store.Agent) int { return strings.Compare(a.String(), b.String()) }) {
 		r := records[name]
 		add(agent{name: name, record: r, recorded: true, unreadable: failed[r.Integration]})
+	}
+	for _, d := range asked {
+		l.Items = append(l.Items, in.decisionItem(d, live[d.Asker.Agent]))
 	}
 	return l, nil
 }

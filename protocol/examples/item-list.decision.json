@@ -1,0 +1,52 @@
+{
+  "protocolVersion": 7,
+  "crookVersion": "7.2.0",
+  "items": [
+    {
+      "id": "0-1766490000000:0:decision",
+      "agent": {
+        "name": "0-1766490000000",
+        "integration": "herdr",
+        "folder": "/home/dan/git/app",
+        "title": "Cache the search results",
+        "harness": "claude-code",
+        "status": "idle",
+        "pid": 4242,
+        "turn": 0
+      },
+      "asks": [
+        {
+          "key": "decision",
+          "kind": "question",
+          "text": "Where should the cache live?\n\nRecommended: Files. The agent goes ahead with that until you answer.",
+          "options": [
+            {
+              "label": "SQLite"
+            },
+            {
+              "label": "Files"
+            }
+          ],
+          "subject": {
+            "url": "https://example.com/work/12"
+          },
+          "actions": []
+        }
+      ],
+      "actions": [
+        {
+          "id": "reply",
+          "label": "Reply",
+          "kind": "effect",
+          "input": "answers"
+        },
+        {
+          "id": "dismiss",
+          "label": "Dismiss",
+          "kind": "effect"
+        }
+      ],
+      "source": "report"
+    }
+  ]
+}

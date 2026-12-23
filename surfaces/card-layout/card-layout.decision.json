@@ -1,0 +1,17 @@
+[
+  {
+    "item": "0-1766490000000:0:decision",
+    "layout": {
+      "header": ["title", "where", "machine"],
+      "corner": ["snooze", "dismiss"],
+      "asks": [
+        {
+          "key": "decision",
+          "parts": ["subject", "text", "choices", "box"]
+        }
+      ],
+      "bottom": ["reply"],
+      "footer": ["message"]
+    }
+  }
+]

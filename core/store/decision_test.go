@@ -1,0 +1,105 @@
+package store
+
+import (
+	"errors"
+	"sync"
+	"testing"
+	"time"
+)
+
+var askedAt = time.UnixMilli(1766490000000)
+
+func mustAsk(t *testing.T, s *Store, d Decision) string {
+	t.Helper()
+	id, err := s.Ask(d, askedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestDecisionsAskedAtOnceHaveIDsOfTheirOwn(t *testing.T) {
+	s := Open(t.TempDir())
+	a, b := mustAsk(t, s, Decision{Question: "a"}), mustAsk(t, s, Decision{Question: "b"})
+	open, err := s.OpenDecisions(askedAt)
+	if err != nil || a == b || len(open) != 2 || open[0].ID != a || open[1].Question != "b" {
+		t.Errorf("open = %+v, %v; want %s and %s", open, err, a, b)
+	}
+}
+
+func TestTheFirstToSettleADecisionWins(t *testing.T) {
+	s := Open(t.TempDir())
+	id := mustAsk(t, s, Decision{Question: "a"})
+	results := make([]error, 8)
+	var wg sync.WaitGroup
+	for i := range results {
+		wg.Go(func() { results[i] = s.Settle(id, Settlement{State: Answered, SettledBy: ByOperator}, askedAt) })
+	}
+	wg.Wait()
+	won := 0
+	for _, err := range results {
+		if err == nil {
+			won++
+		} else if !errors.Is(err, ErrSettled) {
+			t.Error(err)
+		}
+	}
+	if won != 1 {
+		t.Errorf("%d settled it", won)
+	}
+}
+
+func TestADecisionExpires(t *testing.T) {
+	s := Open(t.TempDir())
+	id := mustAsk(t, s, Decision{Question: "a", ExpiresAtMs: askedAt.Add(time.Hour).UnixMilli()})
+	if d, err := s.Decision(id, askedAt.Add(time.Hour-1)); err != nil || d.State != Unsettled {
+		t.Errorf("before: %+v, %v", d, err)
+	}
+	if err := s.Settle(id, Settlement{State: Answered}, askedAt.Add(time.Hour)); !errors.Is(err, ErrSettled) {
+		t.Errorf("an answer once its time was up: %v", err)
+	}
+	if d, err := s.Decision(id, askedAt); err != nil || d.State != Expired || d.SettledBy != ByTime {
+		t.Errorf("after: %+v, %v", d, err)
+	}
+}
+
+// Agents' records and decisions share a folder.
+func TestDecisionsAndRecordsLeaveEachOtherAlone(t *testing.T) {
+	s := Open(t.TempDir())
+	id := mustAsk(t, s, Decision{Question: "a"})
+	if err := s.Prune(func(Agent) bool { return true }); err != nil {
+		t.Fatal(err)
+	}
+	if all, err := s.All(); err != nil || len(all) != 0 {
+		t.Errorf("records = %v, %v", all, err)
+	}
+	if d, err := s.Decision(id, askedAt); err != nil || d.State != Unsettled {
+		t.Errorf("%+v, %v", d, err)
+	}
+}
+
+func TestOnlyDecisionsSettledLongAgoAreDropped(t *testing.T) {
+	s := Open(t.TempDir())
+	open, settled := mustAsk(t, s, Decision{Question: "open"}), mustAsk(t, s, Decision{Question: "settled"})
+	if err := s.Settle(settled, Settlement{State: Withdrawn}, askedAt); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		after time.Duration
+		kept  bool
+	}{{settledKept, true}, {settledKept + time.Second, false}} {
+		now := askedAt.Add(c.after)
+		if all, err := s.OpenDecisions(now); err != nil || len(all) != 1 || all[0].ID != open {
+			t.Errorf("open = %+v, %v", all, err)
+		}
+		if _, err := s.Decision(settled, now); (err == nil) != c.kept {
+			t.Errorf("after %v: %v, want kept %v", c.after, err, c.kept)
+		}
+	}
+}
+
+func TestADecisionsIDIsNoPath(t *testing.T) {
+	if _, err := Open(t.TempDir()).Decision("../x", askedAt); err == nil {
+		t.Error("read it")
+	}
+}

@@ -343,6 +343,26 @@ the result has as `untold`. `serve` runs [the server](#the-server), which
 launchd does for you. A surface, such as the
 Herdr mod below, runs both for you.
 
+An agent that needs a decision from you, but not to stop for it, runs:
+
+```bash
+crook ask <question> --about <work> [--option <answer>]... [--recommend <answer>] [--go-ahead] [--expires <duration>]
+crook wait <id> [--timeout <duration>]
+crook withdraw <id>
+```
+
+`ask` prints an id at once, and the decision gets a card of its own, beside the
+agent's usual one. The card says what the agent recommends, and whether it waits
+for you or goes ahead with that (`--go-ahead`). Reply answers it, and Dismiss
+takes it back without an answer. The card stays until then, also when the agent
+has ended, unless the agent gave it a time with `--expires`. `wait` ends once the
+decision is settled, and prints it as JSON, with its `state` (`answered`,
+`withdrawn` or `expired`), the `answer` and `settledBy`. With `--timeout` it ends
+sooner, prints the decision as `open` and exits 3. Any agent can wait on an id,
+not only the one that asked, for 30 days after it was settled. crook tells the
+agents of your harnesses about this at the start of a session. A decision asked
+outside Herdr shows on your phone only, as such an agent's cards do.
+
 An agent tells crook what it needs from you by writing the contract,
 [`protocol/contract.md`](protocol/contract.md). Which agents get cards, what
 each card shows and which buttons it has, and how cards are named, hidden and

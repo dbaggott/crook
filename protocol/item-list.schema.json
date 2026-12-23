@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dbaggott/crook/protocol/item-list.schema.json",
   "title": "crook item list",
-  "description": "What `crook ls --json` prints and `crook serve` answers to GET /v3/cards: one item, a card, for each agent that needs the operator.",
+  "description": "What `crook ls --json` prints and `crook serve` answers to GET /v3/cards: one item, a card, for each agent that needs the operator, and for each open decision.",
   "type": "object",
   "required": ["protocolVersion", "crookVersion", "items"],
   "additionalProperties": false,
@@ -42,13 +42,13 @@
   },
   "$defs": {
     "agentName": {
-      "description": "Names an agent: <pid>-<start>, its process and when that started, and in a process that runs several sessions at once also -<session>. No other agent of the machine ever has it.",
+      "description": "Names an agent: <pid>-<start>, its process and when that started, and in a process that runs several sessions at once also -<session>. No other agent of the machine ever has it. On the card of a decision, 0-<id>, the decision's id, since no agent has pid 0: a surface treats it as it does an agent's.",
       "type": "string",
       "pattern": "^[0-9]+-[0-9]+(-[A-Za-z0-9._-]{1,64})?$"
     },
     "integration": { "description": "The name of an integration, a program that agents run in, such as herdr.", "type": "string", "minLength": 1 },
     "id": {
-      "description": "<agent>:<turn>:<key>; agent is the agent's name; turn is w and the turn number of the agent's report when that is valid, or otherwise the turn count of its integration, or without one the number of its reports; key is turn for a card made from the asks of a turn end, and otherwise names the prompt, error or stop the card shows (ARCHITECTURE.md, \"Card identity and hiding\").",
+      "description": "<agent>:<turn>:<key>; agent is the agent's name; turn is w and the turn number of the agent's report when that is valid, or otherwise the turn count of its integration, or without one the number of its reports; key is turn for a card made from the asks of a turn end, and otherwise names the prompt, error or stop the card shows, and a decision's card is 0-<id>:0:decision (ARCHITECTURE.md, \"Card identity and hiding\").",
       "type": "string",
       "pattern": "^[0-9]+-[0-9]+(-[A-Za-z0-9._-]{1,64})?:w?[0-9]+:[A-Za-z0-9._-]+$"
     },
@@ -93,7 +93,7 @@
     },
     "agent": {
       "type": "object",
-      "description": "The agent, as crook's record and the integration it is in tell of it.",
+      "description": "The agent, as crook's record and the integration it is in tell of it. On a decision's card, but for the name and the title, the agent that asked, which may have ended.",
       "required": ["name", "title", "harness", "status", "pid", "turn"],
       "additionalProperties": false,
       "properties": {

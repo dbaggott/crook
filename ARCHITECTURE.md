@@ -1,9 +1,9 @@
 # Architecture
 
 The inbox shows the operator every place an agent needs them, as a queue of
-cards with buttons, one card for each agent at most, and nothing else. This
-document is its design: how the parts fit together, who owns each decision, how
-cards are decided, named, hidden and pressed, and the principles a change
+cards with buttons, one card for each agent at most and one for each open
+decision, and nothing else. This document is its design: how the parts fit
+together, who owns each choice, how cards are decided, named, hidden and pressed, and the principles a change
 follows. Where the code does not yet follow a principle, Departures says so,
 with the issue that removes it. How to install and use the inbox is in
 `README.md`. A `D<n>` cited as a reason is a decision of the inbox-contract
@@ -118,6 +118,7 @@ at once.
 
 | Seam | What crosses it | When it fails |
 | --- | --- | --- |
+| Agent → core | A decision, by `crook ask`, and how it was settled, by `crook wait` ("Decisions") | The command says why and exits 1; the decision stays as it was |
 | Agent → core | A report at each turn start and end, and with its `prompt` before a question prompt, by `crook report` or `crook hook` (`protocol/contract.md`) | No report, or one crook cannot read, which it refuses with why: the fallback card, or a prompt's card made from the screen |
 | Core → integration, which is Herdr | `hc` reads of terminals and screens; keys and text written, a terminal closed, `crook.changed` set | The cards that the records make stay, without the buttons that need Herdr, and the list says what could not be read and why; `act` fails and sends nothing more. Where Herdr is not installed and no running agent was seen in it, it only has no agents. A `crook.changed` that could not be set fails nothing |
 | Core → GitHub | `gh` reads of a pull request's facts, its merge state, and the merge settings and rules of its repo and base branch; the merge | A fact says what could not be read; Merge's result says why nothing merged |
@@ -128,7 +129,7 @@ at once.
 
 | Part | What it stores |
 | --- | --- |
-| crook's records (`core/store/`) | A file for each agent, in a folder beside the server's files, which only the user can read: its last report as written, the harness, title and session that its reports gave, whether crook is off for it, whether its turn runs, stopped or failed, how many reports it made, the prompts that wait, the integration it was last seen in, what names the dismissed card, the id of the turn's card a press was last refused on as stale, and what crook 6 called it, while a surface may still know that. Each write is made under the agent's lock and replaces the file whole. A record goes once its process has ended |
+| crook's records (`core/store/`) | A file for each agent, in a folder beside the server's files, which only the user can read: its last report as written, the harness, title and session that its reports gave, whether crook is off for it, whether its turn runs, stopped or failed, how many reports it made, the prompts that wait, the integration it was last seen in, what names the dismissed card, the id of the turn's card a press was last refused on as stale, and what crook 6 called it, while a surface may still know that. Each write is made under the agent's lock and replaces the file whole. A record goes once its process has ended. In the same folder, for each decision, a file with what was asked, and once it is settled, one with how ("Decisions") |
 | Server | Its identity, an id and a signing key pair, in a file of its own, made at its first start. Its peers, each with its id, public key, address and when it was added, in a file of their own, and its open invite, the SHA-256 of its secret, the address it gave, when it expires, and the machine it is bound to once one introduced itself, in another. The registered phones, in a file of their own. Each file is readable by its user only. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, the refused reports it last logged, what its last read said of the Mac, and the latest presence report each peer sent it, all of it a copy it can lose |
 | Herdr mod | Its snoozes, the request of each agent's card the operator knows waits on them, and the requests a press of runs, in values Herdr keeps for it |
 | `crook notify`, on Linux | `$XDG_RUNTIME_DIR/crook/notify/`: a file for each banner posted and not yet closed, an expired one included, named for its group (escaped), holding the notification's id and the pid and bus name of the `crook` process that waits on it, the one process the notification service lets close it. Cleared at logout, with the notifications |
@@ -137,7 +138,8 @@ at once.
 **What the agents are given**, by crook's own writer, in each harness whose
 hooks, or plugin, `crook setup` installed: at a session's start, the instruction
 to end each turn on a closing line, which says what the turn asks of the
-operator ([`protocol/closing-line.md`](protocol/closing-line.md)). The writer
+operator ([`protocol/closing-line.md`](protocol/closing-line.md)), and to put a
+question that need not stop the work with `crook ask` ("Decisions"). The writer
 reports, at each turn's start and end, what it read of that; before Claude Code
 shows a question prompt, the report's `prompt`; and when Claude Code stops at
 the account's usage limit, an end of the turn with a `limited` ask. Which
@@ -309,7 +311,7 @@ a turn's asks from, are in [`protocol/`](protocol/).
 
 One function decides an agent's card from its status and its last report. `ls`
 and `act` both use it, and its test has one case per row. An agent has one card
-at most.
+at most. A decision is no agent's card, and has one of its own ("Decisions").
 
 | Status | Report | Card |
 | --- | --- | --- |
@@ -424,6 +426,44 @@ another process than its foreground one, and stays when the agent ends.
 Snooze is no core button: each surface keeps its own ("Card identity and
 hiding").
 
+## Decisions
+
+A decision is a choice an agent puts to the operator without ending its turn.
+It belongs to no turn, session or process: it stays when the agent that asked
+has ended, and any agent that has its id can read how it was settled.
+
+- **`crook ask`** keeps it and prints its id at once: what is asked, the work it
+  is about, the options, what the agent recommends, whether the agent goes ahead
+  with that or waits, when it expires, if ever, and the agent that asked. That
+  is the nearest one crook knows among the processes the command runs in, and
+  crook takes a decision from an agent it does not know too.
+- **`crook wait`** looks at the decision until it is settled, then prints it.
+  It keeps nothing, so one that was stopped can be run again, by anyone. No
+  answer is typed to an agent: one whose harness wakes it when a background
+  command ends waits so, and any other looks when it can.
+- **It is `open` until it is settled, once**: `answered` or `withdrawn` by the
+  operator, `withdrawn` by an agent with `crook withdraw`, or `expired` by time.
+  It says which, and who settled it: `operator`, `time`, or the agent's name.
+  That is a record and no proof, since any process of the user can press.
+- **The first to settle it wins.** What was asked is a file written once, and
+  how it was settled another, which can be made only once (`core/store/`), so it
+  takes no lock. Whichever command or server first reads a decision whose time
+  is up settles it, and the server looks every few seconds. A settled one goes
+  after 30 days, and an open one never does.
+- **Its card** has one `question` ask, with the recommendation and what the
+  agent does meanwhile in its text. Reply answers it, and Dismiss withdraws it,
+  so that no agent waits on what the operator has put away. Both only settle
+  the decision, so they need neither an integration nor the agent. Jump is there
+  while the agent that asked is in an integration that has it. The card says
+  that agent's integration, also once the agent has ended, so the Herdr mod
+  shows the decisions of agents in Herdr, and the app shows all.
+
+Where a card names its agent, a decision's has `0-<id>`, which is no agent's
+name, since no process has pid 0. So each decision has a slot, a notification
+and a snooze of its own on every surface. When its agent has ended, the mod
+hears that a decision was settled elsewhere only at its next list, within a
+minute.
+
 ## Card identity and hiding
 
 A card's id is `<agent>:<turn>:<key>`. Everything that is kept of an agent, on
@@ -432,6 +472,8 @@ every side, is kept by its name, never by where it runs.
 - The agent is `<pid>-<start>`, the process and when it started, which no other
   process of the machine ever has, so a new agent starts with a new card (D14).
   A session of a process that runs several is `<pid>-<start>-<session>`.
+- A decision's card is `0-<id>:0:decision`. The rest of this section is of
+  agents' cards.
 - The turn is the report's turn when that is valid, and otherwise the status's
   ("The card decision"). The report's turn carries a `w` prefix, so the two
   never match.
@@ -521,7 +563,7 @@ crook tell <item-id> <text>
 crook serve
 ```
 
-- **`ls`** computes every card from the records and the integrations each time
+- **`ls`** computes every card from the records, the open decisions and the integrations each time
   it runs. It reads the facts about each subject, and composes each merge ask's
   command, all at the same time and within `FactsTimeout` (10 s). A subject it
   could not read in time gets a fact saying so, and `ls` still succeeds.
@@ -831,16 +873,20 @@ Each principle keeps its number for good: departures and PRs cite them, so a
 retired one leaves a gap.
 
 - **P1. A card is a next step an agent declared, through the contract, for a
-  turn its writer says has ended.** Only the agent knows whether its turn needs
+  turn its writer says has ended, or a decision it raised, which has a card
+  until it is settled.** Only the agent knows whether its turn needs
   the operator, and its status cannot tell an agent that stopped from one
-  waiting on its own background work (D1).
+  waiting on its own background work (D1). A decision need not stop the agent,
+  and may outlive it, so it can't share the agent's one card ([operator's
+  sign-off](https://github.com/dbaggott/crook/pull/PRNUM)).
 - **P2. Its status makes a card only where the agent cannot declare: blocked at
   a prompt, failed, or stopped after a turn without the contract.** A blocked or
   failed agent needs the operator whatever its report says, so blocked and error
   override the report, except a `limited` ask the writer declared for the failed
   turn: only the writer knows a failure was the usage limit (D1, D4, [operator's
   sign-off](https://github.com/dbaggott/crook/issues/21#issuecomment-7874795999)).
-- **P3. An ended turn with no asks gets no card, whatever its status.** A main
+- **P3. An ended turn with no asks gets no card, whatever its status.** Its
+  agent's open decisions keep theirs. A main
   session ends turns to wait on its subagents, and only its writer can say it
   owes nothing then (D3).
 - **P4. The contract is the interface, and the core knows nothing of any writer
@@ -852,8 +898,8 @@ retired one leaves a gap.
 - **P6. One function decides an agent's cards, and one builds every card's
   buttons.** "Does this agent get a card" decided in several places is how the
   card logic grew by patches (D13); one table can be tested row by row.
-- **P7. A card made from a turn's asks is named by its turn, and any other card
-  by what it shows, never by its position.** A writer numbers every turn end,
+- **P7. A card made from a turn's asks is named by its turn, a decision's by the
+  decision, and any other card by what it shows, never by its position.** A writer numbers every turn end,
   and a dismissal must never land on a card the operator has not seen (D6,
   [304-D20](https://github.com/dbaggott/dnbg-plugins/issues/304#issuecomment-7754546998)).
 - **P8. A dismissal lasts while its agent repeats the same asks unanswered,
@@ -866,7 +912,7 @@ retired one leaves a gap.
   [crook 83](https://github.com/dbaggott/crook/issues/83)).
 - **P9. Dismissal lives in the agent's record, holding what names the one
   dismissed card, its request and digest or else its id; a snooze lives on its
-  surface.** The record goes with its agent, so nothing piles up (D8,
+  surface. Dismissing a decision settles it.** The record goes with its agent, so nothing piles up (D8,
   [304-D22](https://github.com/dbaggott/dnbg-plugins/issues/304#issuecomment-7754786423)).
 - **P10. Merge runs no agent-written text, and merges one commit by one
   method: the core composes the merge itself, taking from the ask only the PR

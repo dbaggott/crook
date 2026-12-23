@@ -5,6 +5,7 @@ package process
 
 import (
 	"bytes"
+	"slices"
 	"strconv"
 )
 
@@ -54,6 +55,21 @@ func (System) Runs(p Process) bool {
 		return start == p.Start
 	}
 	return groupRuns(p.Pid)
+}
+
+// Within returns the process with pid, the one that started it, and so on up,
+// nearest first.
+func Within(pid int) []int {
+	var out []int
+	for pid > 1 && !slices.Contains(out, pid) {
+		out = append(out, pid)
+		up, ok := parent(pid)
+		if !ok {
+			break
+		}
+		pid = up
+	}
+	return out
 }
 
 // Foreground returns the process group in the foreground of the terminal that

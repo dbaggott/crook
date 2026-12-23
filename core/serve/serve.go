@@ -333,7 +333,7 @@ func (s *Server) follow(ctx context.Context, what string, watch func(context.Con
 }
 
 // watchEnds asks for a recompute when an agent ended that nothing reports the
-// end of, until ctx ends.
+// end of, and has each decision expire once its time is up, until ctx ends.
 func (s *Server) watchEnds(ctx context.Context) {
 	tick := time.NewTicker(endedPoll)
 	defer tick.Stop()
@@ -346,6 +346,9 @@ func (s *Server) watchEnds(ctx context.Context) {
 		s.mu.Lock()
 		unreadable := s.listing.Unreadable
 		s.mu.Unlock()
+		// One that expires changes the store, which is followed. What can't be
+		// read is in the list's Unread.
+		_, _ = s.inbox.Store.OpenDecisions(s.now())
 		if s.inbox.Ended(unreadable) {
 			s.changed()
 		}
@@ -428,7 +431,10 @@ func (s *Server) logRefused(items []inbox.Item) {
 func keepUnread(last []inbox.Item, l inbox.Listing) []inbox.Item {
 	lastOf := map[string]inbox.Item{}
 	for _, it := range last {
-		lastOf[it.Agent.Name] = it
+		// A decision is no agent, and is missing only once it is settled.
+		if !inbox.IsDecision(it) {
+			lastOf[it.Agent.Name] = it
+		}
 	}
 	out := []inbox.Item{}
 	for _, it := range l.Items {

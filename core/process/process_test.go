@@ -20,6 +20,12 @@ func start(t *testing.T, script string) *exec.Cmd {
 	return cmd
 }
 
+func TestWithin(t *testing.T) {
+	if got := Within(os.Getpid()); len(got) < 2 || got[0] != os.Getpid() || got[1] != os.Getppid() {
+		t.Errorf("Within = %v, want this process %d and then its parent %d", got, os.Getpid(), os.Getppid())
+	}
+}
+
 func TestProcess(t *testing.T) {
 	var s System
 	self, ok := s.Of(os.Getpid())
