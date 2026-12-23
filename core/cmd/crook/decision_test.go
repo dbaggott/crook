@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dbaggott/crook/core/decisions"
 	"github.com/dbaggott/crook/core/store"
 )
 
@@ -38,5 +39,42 @@ func TestAskWaitAndAnswer(t *testing.T) {
 	}
 	if code, _, _ := runCmd(t, hc, "wait", "12"); code != 1 {
 		t.Errorf("waiting on no decision: exit %d", code)
+	}
+}
+
+func TestLookingBackAtADecision(t *testing.T) {
+	hc := &stubHC{}
+	if _, out, _ := runCmd(t, hc, "decisions"); !strings.Contains(out, "No decision has reached you") {
+		t.Errorf("with none: %s", out)
+	}
+	for _, question := range []string{"Which cache?", "Which name?"} {
+		if code, _, errOut := runCmd(t, hc, "ask", question, "--about", "https://example.com/1"); code != 0 {
+			t.Fatal(errOut)
+		}
+	}
+	look := func(args ...string) []decisions.Decision {
+		t.Helper()
+		code, out, errOut := runCmd(t, hc, append([]string{"decisions", "--json"}, args...)...)
+		var ds []decisions.Decision
+		if err := json.Unmarshal([]byte(out), &ds); code != 0 || err != nil {
+			t.Fatalf("exit %d, %s%s (%v)", code, out, errOut, err)
+		}
+		return ds
+	}
+	if ds := look(); len(ds) != 2 || ds[0].Asks[0].Text != "Which name?" {
+		t.Errorf("all = %+v", ds)
+	}
+	if ds := look("--last", "1"); len(ds) != 1 {
+		t.Errorf("the last = %+v", ds)
+	}
+	found := look("CACHE")
+	if len(found) != 1 {
+		t.Fatalf("by a word = %+v", found)
+	}
+	if code, out, _ := runCmd(t, hc, "decisions", found[0].ID); code != 0 || !strings.Contains(out, "Which cache?") || !strings.Contains(out, "not stated") {
+		t.Errorf("one: exit %d, %s", code, out)
+	}
+	if ds := look("nothing-has-this"); ds == nil || len(ds) != 0 {
+		t.Errorf("none = %+v", ds)
 	}
 }

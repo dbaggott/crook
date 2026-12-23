@@ -41,9 +41,9 @@ crook's hooks write the contract
 the line a turn ends on
 ([`protocol/closing-line.md`](protocol/closing-line.md)), which they tell the
 agent of when its session starts. They report for the agent whose process group
-ran the hook, in Herdr or in any other terminal. They do nothing for a
-subagent, nor, outside Herdr, for a session that its harness says has no
-operator: `claude -p`, one of the Claude Agent SDK, `codex exec`, `codex review`
+ran the hook, in Herdr or in any other terminal. For a subagent they
+only keep the permissions it asks for (`crook decisions`), and outside Herdr
+they do nothing for a session that its harness says has no operator: `claude -p`, one of the Claude Agent SDK, `codex exec`, `codex review`
 and `agy -p`. Other scripted runs count as sessions with one, `codex exec
 --remote` into Codex's shared daemon among them. Outside Herdr, a prompt that
 waits in the middle of a turn makes no card yet
@@ -57,7 +57,9 @@ waits in the middle of a turn makes no card yet
   `PermissionRequest` as it shows one, even with permissions bypassed, both with
   the questions and their options; at a permission prompt it runs
   `PermissionRequest` with the tool, its input and suggested permission changes,
-  which are not the prompt's choices.
+  which are not the prompt's choices. That, and the answers `PostToolUse` has
+  of a question, go in what `crook decisions` shows, a subagent's permissions
+  included.
 - **Codex**: writes the contract at turn start, turn end, a new or cleared
   session's start, `/new` included, and a session's end, only when started with
   `codex --no-daemon`. By default Codex runs every session's hooks in one
@@ -339,6 +341,27 @@ sooner, prints the decision as `open` and exits 3. Any agent can wait on an id,
 not only the one that asked, for 30 days after it was settled. crook tells the
 agents of your harnesses about this at the start of a session. A decision asked
 outside Herdr shows on your phone only, as such an agent's cards do.
+
+To look back at what your agents asked of you, and what came of it:
+
+```bash
+crook decisions [<words>...] [--last <n>] [--json]
+crook decisions <id>
+```
+
+The first lists the last 20, newest first, or those with every one of the words:
+what was asked, for which work, what came of it and how long it waited. The
+second shows all of one, with the options, the recommendation and what the agent
+said as it asked. It has the questions, checks and merges that turns end on,
+question prompts, `crook ask` and, in Claude Code, permissions, from when crook
+was upgraded and `crook setup` run. Where crook can't tell something it says so:
+it knows the next message you typed, but not whether that was your answer, and
+Claude Code doesn't say how you answered a permission. Another harness's prompts
+are there only when you answered them from a card. Each machine has its own:
+`ssh <machine> crook decisions` shows another's. They are kept for good, in
+`~/.local/state/crook/decisions.jsonl`, which only you can read, and which you
+can delete. A permission's command, or the start of what a tool was given, is
+kept as it was, with any password or token in it.
 
 The other commands are for surfaces and scripts:
 

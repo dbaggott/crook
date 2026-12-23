@@ -498,3 +498,24 @@ func TestMergeIndeterminateGivesUp(t *testing.T) {
 		t.Errorf("result = %+v, %v, merges %q", res, err, g.merges())
 	}
 }
+
+type answers string
+
+func (a answers) Run(context.Context, ...string) ([]byte, error) { return []byte(a), nil }
+
+func TestWhoMerged(t *testing.T) {
+	const url = "https://github.com/o/r/pull/1"
+	for out, want := range map[string]string{
+		`{"state":"MERGED","mergedAt":"2026-12-23T10:00:00Z","mergedBy":{"login":"octo"}}`: "octo",
+		`{"state":"MERGED","mergedAt":"2026-12-23T10:00:00Z","mergedBy":null}`:             "someone GitHub does not name",
+		`{"state":"OPEN","mergedAt":null,"mergedBy":null}`:                                 "",
+	} {
+		by, at, err := Merger{Runner: answers(out)}.Merged(t.Context(), url)
+		if err != nil || by != want || at.IsZero() != (want == "") {
+			t.Errorf("%s: %q, %v, %v", out, by, at, err)
+		}
+	}
+	if _, _, err := (Merger{Runner: answers(`{}`)}).Merged(t.Context(), "--web"); err == nil {
+		t.Error("asked GitHub about what is no pull request")
+	}
+}

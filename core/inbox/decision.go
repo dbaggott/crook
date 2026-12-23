@@ -68,12 +68,10 @@ func (in *Inbox) Ask(ctx context.Context, by Reporter, d store.Decision, now tim
 	case d.GoingAhead && !recommends:
 		return "", errors.New("going ahead needs a recommendation to go ahead with")
 	}
-	if name := by.Name(); name != "" {
-		w := by.wire()
-		d.Asker = store.Asker{
-			Agent: name, Pid: w.Pid, Integration: w.Integration, Title: w.Title, Harness: w.Harness,
-			Folder: cmp.Or(w.Folder, d.Asker.Folder),
-		}
+	if by.Name() != "" {
+		folder := d.Asker.Folder
+		d.Asker = by.asker()
+		d.Asker.Folder = cmp.Or(d.Asker.Folder, folder)
 	}
 	id, err := in.Store.Ask(d, now)
 	if err == nil {

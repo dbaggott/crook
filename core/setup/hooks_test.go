@@ -80,6 +80,8 @@ const claudeHooks = `{"hooks": {
   "Stop": [{"hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 10}]}],
   "StopFailure": [{"hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 10}]}],
   "PreToolUse": [{"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 10}]}],
+  "PostToolUse": [{"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 10}]}],
+  "PermissionRequest": [{"hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 10}]}],
   "SessionEnd": [{"hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 3}]}]
 }}`
 

@@ -352,6 +352,11 @@ type Told struct {
 	// report does not say it, and Message what a failed one said.
 	Turn    store.Turn
 	Message string
+	// Said is what the operator started the turn with, and Final what the
+	// agent ended it on, for the log of decisions. Either may be empty.
+	Said, Final string
+	// ByAgent is whether the agent's own work started the turn.
+	ByAgent bool
 }
 
 // nothing reports whether t leaves the agent's record as it is.
@@ -364,6 +369,7 @@ func (t Told) nothing() bool { return t.Keep && t.Turn == "" }
 func (in *Inbox) Take(ctx context.Context, r Reporter, write func(last store.Record) (Told, error)) error {
 	var refused error
 	var told Told
+	var before, after store.Record
 	err := in.Store.Update(r.name, func(rec *store.Record, exists bool) error {
 		last := *rec
 		if !exists {
@@ -387,11 +393,13 @@ func (in *Inbox) Take(ctx context.Context, r Reporter, write func(last store.Rec
 			// For the card while the integration can't be read.
 			rec.Title, rec.Harness = cmp.Or(r.seen.Title, rec.Title), cmp.Or(r.seen.Harness, rec.Harness)
 		}
+		before, after = last, *rec
 		return nil
 	})
 	if err != nil || told.nothing() {
 		return err
 	}
+	in.logTold(r.agent, before, after, told)
 	in.changed(ctx, r.agent)
 	return refused
 }

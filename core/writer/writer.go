@@ -228,13 +228,21 @@ func (s session) reporter(ctx context.Context) (inbox.Reporter, error) {
 // report tells crook what the session's event says of its agent, r.
 func (s session) report(ctx context.Context, r inbox.Reporter) error {
 	e := s.event
+	switch e.moment {
+	case promptAnswered:
+		s.env.Inbox.LogAnswers(r, e.answered, e.answers)
+		return nil
+	case permissionAsked:
+		s.env.Inbox.LogPermission(r, e.permission)
+		return nil
+	}
 	return s.env.Inbox.Take(ctx, r, func(last store.Record) (inbox.Told, error) {
 		// The end of a session can be told long after the agent has moved on to
 		// another.
 		if e.moment == sessionEnded && (e.session == nil || e.session.ID != last.Session.ID) {
 			return inbox.Told{Keep: true}, nil
 		}
-		told := inbox.Told{Turn: e.turn(), Message: e.failure}
+		told := inbox.Told{Turn: e.turn(), Message: e.failure, Said: e.message, Final: e.final, ByAgent: e.byAgent}
 		if told.Turn != "" && e.staysOn(last, r.Integrated()) {
 			told.Keep = true
 			return told, nil
