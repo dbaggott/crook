@@ -164,7 +164,7 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 	if err != nil {
 		return Failed(err)
 	}
-	in.logPress(a, item, pressed, action.Label, logged, "")
+	in.logPress(a, item, pressed, action.Label, logged, store.Event{})
 	return ActResult{ProtocolVersion: ProtocolVersion, Result: ResultOK}
 }
 
@@ -197,7 +197,11 @@ func (in *Inbox) merge(ctx context.Context, a agent, item Item, ask Ask, pin Mer
 		return Failed(errors.New("Not merged: " + res.Why))
 	}
 	operator, agent := res.sentences(ask.Subject.URL)
-	in.logPress(a, item, pressed, "Merge", nil, operator+": "+ask.Subject.URL)
+	came := store.Event{Result: operator + ": " + ask.Subject.URL}
+	if res.State == MergeDone {
+		came.Merged = ask.Subject.URL
+	}
+	in.logPress(a, item, pressed, "Merge", nil, came)
 	done := ActResult{ProtocolVersion: ProtocolVersion, Result: ResultOK, Message: operator + "."}
 	if !a.unreadable && !a.can(integration.SendText) {
 		done.Message = operator + ", and " + errUntellable.Error() + "."

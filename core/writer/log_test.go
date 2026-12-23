@@ -85,6 +85,17 @@ func TestATurnThatDoesNotSayWhatItNeedsIsLogged(t *testing.T) {
 	}
 }
 
+func TestATurnThatGoesOnToAskIsAnotherDecision(t *testing.T) {
+	events := logged(t, unreported, stop(t, asking))
+	if len(events) != 3 || events[1].Kind != store.EventLeft || events[2].Kind != store.EventAsked || events[2].Asks[0].Text != "which one?" {
+		t.Errorf("events = %s", asJSON(t, events))
+	}
+}
+
+func TestATasksEndIsNoMessageOfTheOperators(t *testing.T) {
+	wantKinds(t, logged(t, unreported, typed(t, taskNotification+"done")), store.EventAsked, store.EventLeft)
+}
+
 func TestAPromptsAnswersAreLogged(t *testing.T) {
 	events := logged(t, prompted, answeredIn)
 	wantKinds(t, events, store.EventAsked, store.EventAnswered)

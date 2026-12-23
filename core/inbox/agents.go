@@ -355,6 +355,8 @@ type Told struct {
 	// Said is what the operator started the turn with, and Final what the
 	// agent ended it on, for the log of decisions. Either may be empty.
 	Said, Final string
+	// ByAgent is whether the agent's own work started the turn.
+	ByAgent bool
 }
 
 // nothing reports whether t leaves the agent's record as it is.

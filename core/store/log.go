@@ -71,9 +71,11 @@ type Event struct {
 	Asker   *Asker      `json:"asker,omitempty"`
 	Asks    []LoggedAsk `json:"asks,omitempty"`
 	Message string      `json:"message,omitempty"`
-	// Button is the pressed one's label, and Result what the press said.
+	// Button is the pressed one's label, Result what the press said, and Merged
+	// the URL of the pull request it merged.
 	Button string `json:"button,omitempty"`
 	Result string `json:"result,omitempty"`
+	Merged string `json:"merged,omitempty"`
 	// Answers are those given, and Said the operator's message, empty when the
 	// writer did not tell it.
 	Answers []LoggedAnswer `json:"answers,omitempty"`

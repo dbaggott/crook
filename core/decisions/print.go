@@ -13,7 +13,7 @@ import (
 // lineLength is how many characters of a text a list shows.
 const lineLength = 100
 
-// List prints ds, two lines each.
+// List prints ds, a few lines each.
 func List(w io.Writer, ds []Decision) {
 	for _, d := range ds {
 		var asks []string
@@ -26,7 +26,10 @@ func List(w io.Writer, ds []Decision) {
 		}
 		fmt.Fprintf(w, "%s  %s  %s\n", d.ID, clock(d.AskedAtMs), line(d.about()))
 		fmt.Fprintf(w, "         %s\n", line(asked))
-		fmt.Fprintf(w, "         %s%s\n\n", d.waited(), line(d.Outcome))
+		for _, c := range d.Came() {
+			fmt.Fprintf(w, "         %s%s\n", d.after(c), line(c.What))
+		}
+		fmt.Fprintln(w)
 	}
 }
 
@@ -42,8 +45,12 @@ func Show(w io.Writer, d Decision) {
 		return value
 	}
 	field("Decision", d.ID)
-	field("Asked", clock(d.AskedAtMs)+", "+asked[d.From])
-	field("Work", or(d.Asker.Title, "not known"))
+	if d.From == store.FromScreen {
+		field("Asked", "not known when: crook knows this prompt only from the press on its card")
+	} else {
+		field("Asked", clock(d.AskedAtMs)+", "+asked[d.From])
+	}
+	field("Work", d.about())
 	field("Folder", or(d.Asker.Folder, "not known"))
 	field("Agent", or(strings.TrimSpace(d.Asker.Harness+" "+d.Asker.Agent), "not known"))
 	for _, a := range d.Asks {
@@ -63,23 +70,13 @@ func Show(w io.Writer, d Decision) {
 		}
 	}
 	fmt.Fprintln(w)
-	field("Outcome", d.waited()+d.Outcome)
-	for _, u := range d.MergesUnread {
-		field("", "GitHub could not be asked about "+u)
-	}
 	field("Why you", "not stated"+map[bool]string{true: "; the agent's own words are below"}[d.Message != ""])
-	if len(d.Events)+len(d.Merges) > 0 {
-		fmt.Fprintln(w)
-	}
-	for _, e := range d.Events {
-		what := "the agent no longer asked"
-		if e.Kind != store.EventLeft {
-			what = outcome(e)
+	for i, c := range d.Came() {
+		name := "What came"
+		if i > 0 {
+			name = ""
 		}
-		field(time.UnixMilli(e.TimeMs).Format("15:04:05"), what)
-	}
-	for _, m := range d.Merges {
-		field("", fmt.Sprintf("%s was merged by %s, %s", m.URL, m.By, clock(m.AtMs)))
+		field(name, d.after(c)+c.What)
 	}
 	if d.Message != "" {
 		fmt.Fprintf(w, "\nWhat the agent said:\n\n%s\n", strings.TrimSpace(printable(d.Message)))
@@ -93,19 +90,18 @@ var asked = map[string]string{
 	store.FromPermission: "as a permission",
 	store.FromAsk:        "with crook ask",
 	store.FromStop:       "by a turn that ended without saying what it needs",
-	store.FromScreen:     "in a prompt that crook knows only from its card",
 }
 
-// waited is how long d waited, to go before its outcome, or empty when that is
-// not known.
-func (d Decision) waited() string {
-	if d.SettledAtMs == 0 {
+// after is how long d waited for c, to go before it, or empty when that is not
+// known.
+func (d Decision) after(c Came) string {
+	if c.AtMs == 0 || d.From == store.FromScreen {
 		return ""
 	}
-	if d.SettledAtMs < d.AskedAtMs {
+	if c.AtMs < d.AskedAtMs {
 		return "before it was asked, "
 	}
-	took := time.Duration(d.SettledAtMs-d.AskedAtMs) * time.Millisecond
+	took := time.Duration(c.AtMs-d.AskedAtMs) * time.Millisecond
 	switch {
 	case took < time.Minute:
 		return fmt.Sprintf("after %ds, ", int(took.Seconds()))

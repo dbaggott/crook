@@ -36,7 +36,7 @@ func waiting(name string, r store.Record) []store.Event {
 		}
 	}
 	if !rep.Ended && r.Turn == store.Stopped {
-		out = append(out, store.Event{Decision: RequestID(name, rep.Turn), From: store.FromStop})
+		out = append(out, store.Event{Decision: stopID(name, rep.Turn), From: store.FromStop})
 	}
 	if p := rep.Prompt; p != nil {
 		e := store.Event{Decision: promptID(name, promptKey(*p)), From: store.FromPrompt}
@@ -47,6 +47,10 @@ func waiting(name string, r store.Record) []store.Event {
 	}
 	return out
 }
+
+// stopID names the turn of the agent with name that ended without saying what
+// it needs. The turn can go on, and end again with asks of its own.
+func stopID(name string, turn uint64) string { return RequestID(name, turn) + ":" + KindStopped }
 
 // promptID names the prompt whose card has key, of the agent with name.
 func promptID(name, key string) string { return name + ":" + key }
@@ -100,7 +104,7 @@ func (in *Inbox) logTold(a agent, last, now store.Record, told Told) {
 			continue
 		}
 		over := store.Event{TimeMs: at, Decision: e.Decision, Kind: store.EventLeft}
-		if operatorSpoke(last, now) {
+		if !told.ByAgent && operatorSpoke(last, now) {
 			over.Kind, over.Said = store.EventSaid, told.Said
 		}
 		events = append(events, over)
@@ -146,10 +150,12 @@ func (in *Inbox) LogAnswers(r Reporter, id string, answers []store.LoggedAnswer)
 }
 
 // logPress logs a press on item, the card of a, that did what it does: button
-// at the time at, which gave answers and said result. A card that asks for no
+// at the time at, which gave answers and, for Merge, the Result and Merged of
+// came. A card that asks for no
 // decision has none to log.
-func (in *Inbox) logPress(a agent, item Item, at time.Time, button string, answers []store.LoggedAnswer, result string) {
-	e := store.Event{TimeMs: at.UnixMilli(), Kind: store.EventPressed, Button: button, Answers: answers, Result: result}
+func (in *Inbox) logPress(a agent, item Item, at time.Time, button string, answers []store.LoggedAnswer, came store.Event) {
+	e := came
+	e.TimeMs, e.Kind, e.Button, e.Answers = at.UnixMilli(), store.EventPressed, button, answers
 	_, turn, key, err := ParseItemID(item.ID)
 	if err != nil {
 		return
@@ -162,7 +168,7 @@ func (in *Inbox) logPress(a agent, item Item, at time.Time, button string, answe
 		}
 		e.Decision = item.Request
 	case kind == KindStopped && strings.HasPrefix(turn, "w"):
-		e.Decision = RequestID(a.name.String(), rep.Turn)
+		e.Decision = stopID(a.name.String(), rep.Turn)
 	case kind == KindBlocked && rep.Prompt != nil && key == promptKey(*rep.Prompt):
 		e.Decision = promptID(a.name.String(), key)
 	case kind == KindBlocked:

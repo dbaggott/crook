@@ -242,7 +242,7 @@ func (s session) report(ctx context.Context, r inbox.Reporter) error {
 		if e.moment == sessionEnded && (e.session == nil || e.session.ID != last.Session.ID) {
 			return inbox.Told{Keep: true}, nil
 		}
-		told := inbox.Told{Turn: e.turn(), Message: e.failure, Said: e.message, Final: e.final}
+		told := inbox.Told{Turn: e.turn(), Message: e.failure, Said: e.message, Final: e.final, ByAgent: e.byAgent}
 		if told.Turn != "" && e.staysOn(last, r.Integrated()) {
 			told.Keep = true
 			return told, nil

@@ -32,21 +32,20 @@ type Decision struct {
 	Message string `json:"message,omitempty"`
 	// Events are what came after, in the order it happened.
 	Events []store.Event `json:"events,omitempty"`
-	// Merges are the pull requests of its merge asks that GitHub says are
-	// merged, and MergesUnread why any could not be read.
-	Merges       []Merge  `json:"merges,omitempty"`
-	MergesUnread []string `json:"mergesUnread,omitempty"`
-	// Outcome is what is known of how it was settled, in words, and SettledAtMs
-	// when, 0 when it is not known to be.
-	Outcome     string `json:"outcome"`
-	SettledAtMs int64  `json:"settledAtMs,omitempty"`
+	// Merges are what GitHub says of the pull requests it asks to merge, but
+	// those that a press on its card merged.
+	Merges []Merge `json:"merges,omitempty"`
 }
 
-// Merge is a merged pull request.
+// Merge is what GitHub says of a pull request.
 type Merge struct {
-	URL  string `json:"url"`
-	By   string `json:"by"`
-	AtMs int64  `json:"atMs"`
+	URL string `json:"url"`
+	// By and AtMs are who merged it and when, and AtMs is 0 for one that is not
+	// merged.
+	By   string `json:"by,omitempty"`
+	AtMs int64  `json:"atMs,omitempty"`
+	// Error is why GitHub could not be asked.
+	Error string `json:"error,omitempty"`
 }
 
 // idLength is how many characters of a hash name a decision.
@@ -77,49 +76,59 @@ func From(events []store.Event) []Decision {
 			out[i].Events = append(out[i].Events, e)
 		}
 	}
-	for i := range out {
-		out[i].settle()
-	}
 	slices.Reverse(out)
 	return out
 }
 
-// settle works out d's Outcome from what is known of it.
-func (d *Decision) settle() {
-	d.Outcome, d.SettledAtMs = "", 0
-	left := false
-	for _, e := range d.Events {
-		if e.Kind == store.EventLeft {
-			left = true
-			continue
-		}
-		d.Outcome, d.SettledAtMs = outcome(e), e.TimeMs
-		break
-	}
-	if len(d.Merges) > 0 {
-		last := slices.MaxFunc(d.Merges, func(a, b Merge) int { return cmp.Compare(a.AtMs, b.AtMs) })
-		merged := "merged on GitHub by " + last.By
-		if len(d.Merges) > 1 {
-			merged = fmt.Sprintf("%d pull requests merged on GitHub, the last by %s", len(d.Merges), last.By)
-		}
-		if d.SettledAtMs == 0 || last.AtMs < d.SettledAtMs {
-			d.Outcome, d.SettledAtMs = merged, last.AtMs
-		} else {
-			d.Outcome += "; " + merged
-		}
-	}
-	switch {
-	case d.Outcome != "":
-	case d.From == store.FromPermission:
-		d.Outcome = "answer not known: the harness doesn't tell crook"
-	case left:
-		d.Outcome = "no answer seen, and the agent no longer asks"
-	default:
-		d.Outcome = "no answer seen"
-	}
+// Came is one thing that came of a decision, in words, and when, 0 for what has
+// no time.
+type Came struct {
+	AtMs int64
+	What string
 }
 
-// outcome is what e, the first thing that came of a decision, says of it.
+// Came are the things that came of d, in the order they happened, and otherwise
+// what is known of why there are none. None is said to be the answer: a
+// dismissal and a message can both follow a question.
+func (d Decision) Came() []Came {
+	var out []Came
+	// Reply and Merge send the agent a message, which its harness reports too.
+	sent := slices.ContainsFunc(d.Events, func(e store.Event) bool { return e.Button == "Reply" || e.Button == "Merge" })
+	left := false
+	for _, e := range d.Events {
+		switch {
+		case e.Kind == store.EventLeft:
+			left = true
+		case e.Kind != store.EventSaid || !sent:
+			out = append(out, Came{e.TimeMs, outcome(e)})
+		}
+	}
+	var untimed []Came
+	for _, m := range d.Merges {
+		switch {
+		case m.Error != "":
+			untimed = append(untimed, Came{0, "GitHub could not be asked who merged " + m.URL + ": " + m.Error})
+		case m.AtMs == 0:
+			untimed = append(untimed, Came{0, "not merged on GitHub: " + m.URL})
+		default:
+			out = append(out, Came{m.AtMs, "merged on GitHub by " + m.By + ": " + m.URL})
+		}
+	}
+	slices.SortStableFunc(out, func(a, b Came) int { return cmp.Compare(a.AtMs, b.AtMs) })
+	if len(out) == 0 {
+		none := "no answer seen"
+		switch {
+		case d.From == store.FromPermission:
+			none = "answer not known: the harness doesn't say, and one given on a card is listed apart"
+		case left:
+			none += ", and the agent no longer asks"
+		}
+		out = append(out, Came{0, none})
+	}
+	return append(out, untimed...)
+}
+
+// outcome is what e says came of its decision.
 func outcome(e store.Event) string {
 	switch e.Kind {
 	case store.EventAnswered:
@@ -172,12 +181,18 @@ func answers(given []store.LoggedAnswer) string {
 
 // about is the work that d is about, as far as it is known.
 func (d Decision) about() string {
+	if d.From == store.FromAsk {
+		return d.Asks[0].Subject
+	}
 	return cmp.Or(d.Asker.Title, d.Asker.Folder, "work not known")
 }
 
 // Matches reports whether d has every one of words, in any case.
 func (d Decision) Matches(words []string) bool {
-	parts := []string{d.ID, d.about(), d.Asker.Folder, d.Message, d.Outcome}
+	parts := []string{d.ID, d.about(), d.Asker.Folder, d.Message}
+	for _, c := range d.Came() {
+		parts = append(parts, c.What)
+	}
 	for _, a := range d.Asks {
 		parts = append(append(parts, a.Text, a.Subject, a.Command), a.Options...)
 	}
@@ -185,33 +200,50 @@ func (d Decision) Matches(words []string) bool {
 	return !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(text, strings.ToLower(w)) })
 }
 
-// mergeTimeout bounds asking GitHub about every merge at once.
-const mergeTimeout = 10 * time.Second
+const (
+	// mergeTimeout bounds asking GitHub about one pull request.
+	mergeTimeout = 10 * time.Second
+	// mergesAtOnce is how many it is asked about at the same time.
+	mergesAtOnce = 8
+)
 
-// ReadMerges asks merger who merged the pull requests that each of ds asked
-// for, unless a press on its card did.
+// ReadMerges asks merger what became of the pull requests that ds ask to merge,
+// but those that a press on their card merged.
 func ReadMerges(ctx context.Context, merger inbox.Merger, ds []Decision) {
-	ctx, cancel := context.WithTimeout(ctx, mergeTimeout)
-	defer cancel()
+	read := map[string]*Merge{}
+	of := make([][]*Merge, len(ds))
+	for i, d := range ds {
+		for _, a := range d.Asks {
+			pressed := func(e store.Event) bool { return e.Merged == a.Subject }
+			if a.Kind != inbox.KindMerge || a.Subject == "" || slices.ContainsFunc(d.Events, pressed) {
+				continue
+			}
+			if read[a.Subject] == nil {
+				read[a.Subject] = &Merge{URL: a.Subject}
+			}
+			of[i] = append(of[i], read[a.Subject])
+		}
+	}
 	var wg sync.WaitGroup
-	for i := range ds {
-		wg.Go(func() { ds[i].readMerges(ctx, merger) })
+	free := make(chan struct{}, mergesAtOnce)
+	for _, m := range read {
+		wg.Go(func() {
+			free <- struct{}{}
+			defer func() { <-free }()
+			ctx, cancel := context.WithTimeout(ctx, mergeTimeout)
+			defer cancel()
+			by, at, err := merger.Merged(ctx, m.URL)
+			if err != nil {
+				m.Error = err.Error()
+			} else if !at.IsZero() {
+				m.By, m.AtMs = by, at.UnixMilli()
+			}
+		})
 	}
 	wg.Wait()
-}
-
-func (d *Decision) readMerges(ctx context.Context, merger inbox.Merger) {
-	for _, a := range d.Asks {
-		pressed := func(e store.Event) bool { return e.Button == "Merge" && strings.HasSuffix(e.Result, a.Subject) }
-		if a.Kind != inbox.KindMerge || a.Subject == "" || slices.ContainsFunc(d.Events, pressed) {
-			continue
-		}
-		by, at, err := merger.Merged(ctx, a.Subject)
-		if err != nil {
-			d.MergesUnread = append(d.MergesUnread, fmt.Sprintf("%s: %v", a.Subject, err))
-		} else if !at.IsZero() {
-			d.Merges = append(d.Merges, Merge{URL: a.Subject, By: by, AtMs: at.UnixMilli()})
+	for i := range ds {
+		for _, m := range of[i] {
+			ds[i].Merges = append(ds[i].Merges, *m)
 		}
 	}
-	d.settle()
 }

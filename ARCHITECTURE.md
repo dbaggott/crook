@@ -493,7 +493,8 @@ it. The log is of one machine, as its records are.
   Code does not say how a permission was answered. In any other harness, a prompt
   is in the log only by a press on its card.
 - **The reader guesses nothing** (`core/decisions/`). A message is "the next
-  message to the agent" and no answer, since it may be about something else. Why
+  message to the agent" and no answer, since it may be about something else, and
+  everything that came of a decision is shown, with none called the outcome. Why
   the decision needed the operator is "not stated", beside the agent's own
   words. Who merged a pull request that no press merged is asked of GitHub when
   the operator looks.
