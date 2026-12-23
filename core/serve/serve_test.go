@@ -700,6 +700,34 @@ func TestTheListWhileHerdrCannotBeRead(t *testing.T) {
 	}
 }
 
+func TestADecisionLeavesTheListOnceItsTimeIsUp(t *testing.T) {
+	hc := newHC()
+	s := newServer(t, hc)
+	now := time.Now()
+	id, err := hc.store.Ask(store.Decision{Question: "Which?", About: "x", Asker: store.Asker{Pid: 1}, ExpiresAtMs: now.Add(2 * time.Second).UnixMilli()}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Outside a bubble, which can't wait for the store's watch.
+	ctx, cancel := context.WithCancel(t.Context())
+	var wg sync.WaitGroup
+	defer func() { cancel(); wg.Wait() }()
+	for _, run := range []func(context.Context){s.keepList, s.watchEnds, func(ctx context.Context) { s.follow(ctx, "crook's store", s.inbox.Store.Watch, nil) }} {
+		wg.Go(func() { run(ctx) })
+	}
+	card := "0-" + id + ":0:decision"
+	listed := func() bool {
+		return strings.Contains(do(s, request("GET", "/v3/cards", "")).Body.String(), card)
+	}
+	for _, want := range []bool{true, false} {
+		for deadline := time.Now().Add(4 * endedPoll); listed() != want; time.Sleep(50 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("listed is not %v", want)
+			}
+		}
+	}
+}
+
 // Nothing reports the end of an agent in no integration, nor of Herdr's while
 // that fails.
 func TestAnEndedAgentLeavesTheList(t *testing.T) {
@@ -1048,6 +1076,7 @@ func TestWhatCouldNotBeReadKeepsTheLastCard(t *testing.T) {
 	}
 	blocked := item("t1", "7-5:3:blocked-aa", inbox.KindBlocked, false)
 	question := item("t2", "8-5:w1:q", inbox.KindQuestion, false)
+	decision := item("", "0-17:0:decision", inbox.KindQuestion, false)
 	ids := func(items []inbox.Item) []string {
 		var out []string
 		for _, it := range items {
@@ -1068,6 +1097,7 @@ func TestWhatCouldNotBeReadKeepsTheLastCard(t *testing.T) {
 		{"a terminal unread with no card", nil, []inbox.Item{question}, "t1", []string{question.ID}, false},
 		{"a terminal unread that has its record's card", []inbox.Item{question}, []inbox.Item{item("", question.ID, inbox.KindQuestion, false)}, "t2", []string{question.ID}, false},
 		{"a terminal unread whose card its record alone made", []inbox.Item{item("", question.ID, inbox.KindQuestion, false)}, nil, "t2", []string{question.ID}, false},
+		{"a decision settled while a terminal is unread", []inbox.Item{decision}, nil, "t2", nil, false},
 		{"a blocked screen unread", []inbox.Item{blocked}, []inbox.Item{item("t1", "7-5:3:blocked-unread", inbox.KindBlocked, true)}, "", []string{blocked.ID}, false},
 		{"a blocked screen unread with no blocked card", []inbox.Item{question}, []inbox.Item{item("t2", "8-5:3:blocked-unread", inbox.KindBlocked, true)}, "", []string{"8-5:3:blocked-unread"}, false},
 	} {
@@ -1077,6 +1107,31 @@ func TestWhatCouldNotBeReadKeepsTheLastCard(t *testing.T) {
 		}
 		if got := ids(keepUnread(c.last, l)); !slices.Equal(got, c.want) || l.Whole() != c.wantWhole {
 			t.Errorf("%s: %v, whole %v; want %v, %v", c.name, got, l.Whole(), c.want, c.wantWhole)
+		}
+	}
+}
+
+// An agent in no integration names none, and no place.
+func TestAnUnreadDecisionKeepsNoAgentsCard(t *testing.T) {
+	hc, dir := newHC(), t.TempDir()
+	hc.store = store.Open(dir)
+	id, err := hc.store.Ask(store.Decision{Question: "Which?", About: "x", Asker: store.Asker{Pid: 1}}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A folder can't be read as a file.
+	file := filepath.Join(dir, "decision-"+id+".json")
+	if err := errors.Join(os.Remove(file), os.Mkdir(file, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	l, err := newServer(t, hc).inbox.Items(t.Context())
+	if err != nil || len(l.Unread) != 1 {
+		t.Fatalf("unread = %v, %v; want the decision", l.Unread, err)
+	}
+	alone := inbox.Item{ID: "9-5000:w1:turn", Agent: inbox.Agent{Name: "9-5000"}, Asks: []inbox.Ask{{Kind: inbox.KindCheck}}}
+	for _, it := range keepUnread([]inbox.Item{alone}, l) {
+		if it.ID == alone.ID {
+			t.Error("kept the card of an agent that was read and has none")
 		}
 	}
 }

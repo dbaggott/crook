@@ -39,14 +39,14 @@ export function knownMachines(machines, terminals) {
 // this computer, null.
 const herdrHas = (known, machine) => machine === null || known.has(machine);
 
-// The machines to ask `crook ls`: those with an agent among Herdr's terminals,
-// those whose last answer, in `answered` by machine, still has cards, and
+// The machines to ask `crook ls`: this computer, which may hold a decision whose
+// agent has ended, those with an agent among Herdr's terminals, those whose last answer, in `answered` by machine, still has cards, and
 // those in `bannered` that a banner showing belongs to, so that a card, and its
 // banner, leaves only when its own machine's answer no longer has it, or when
 // Herdr no longer has its machine. `known` names the machines Herdr has, null
 // for this computer.
 export function machinesToAsk(terminals, answered, known, bannered = []) {
-  const machines = new Set(agentMachines(terminals));
+  const machines = new Set([null, ...agentMachines(terminals)]);
   const has = new Set(known);
   for (const [machine, items] of answered) if (items.length && herdrHas(has, machine)) machines.add(machine);
   for (const machine of bannered) if (herdrHas(has, machine)) machines.add(machine);

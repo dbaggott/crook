@@ -76,6 +76,9 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 	if err != nil {
 		return Failed(err)
 	}
+	if id, ok := decisionOf(name); ok {
+		return in.pressDecision(ctx, id, p)
+	}
 	if p.drivesPicker() {
 		in.picking.Lock()
 		defer in.picking.Unlock()

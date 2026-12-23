@@ -10,6 +10,7 @@ import (
 // The fields of /proc/<pid>/stat that follow the program's name.
 const (
 	state     = 0
+	ppid      = 1
 	pgrp      = 2
 	tpgid     = 5
 	starttime = 19
@@ -57,6 +58,16 @@ func groupRuns(group int) bool {
 		}
 	}
 	return false
+}
+
+// parent returns the process that started the one with pid.
+func parent(pid int) (int, bool) {
+	fields, ok := stat(pid)
+	if !ok {
+		return 0, false
+	}
+	up, err := strconv.Atoi(string(fields[ppid]))
+	return up, err == nil
 }
 
 func foreground(pid int) (int, bool) {

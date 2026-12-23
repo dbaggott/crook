@@ -219,7 +219,7 @@ func TestActStalePrintsStale(t *testing.T) {
 }
 
 func TestUsage(t *testing.T) {
-	for _, args := range [][]string{{}, {"nope"}, {"act", "4242-5000:w4:m"}, {"act", "4242-5000:w4:m", "reply", "extra"}, {"ls", "x"}, {"act", "a", "b", "--for", "1h"}, {"act", "a", "b", "--answer", "no key"}, {"act", "a", "b", "--choose", "no key"}, {"serve", "x"}, {"version", "x"}, {"setup", "x"}, {"setup", "--bogus"}, {"setup", "--hooks", "--no-hooks"}, {"setup", "--phone", "--no-phone"}, {"setup", "--serve", "--no-phone"}, {"status", "x"}, {"report"}, {"report", "x"}, {"report", "0"}, {"report", "1", "2"}, {"report", "1", "--bogus"}} {
+	for _, args := range [][]string{{}, {"nope"}, {"act", "4242-5000:w4:m"}, {"act", "4242-5000:w4:m", "reply", "extra"}, {"ls", "x"}, {"act", "a", "b", "--for", "1h"}, {"act", "a", "b", "--answer", "no key"}, {"act", "a", "b", "--choose", "no key"}, {"ask"}, {"ask", "q", "x", "--about", "w"}, {"wait"}, {"wait", "1", "2"}, {"withdraw"}, {"serve", "x"}, {"version", "x"}, {"setup", "x"}, {"setup", "--bogus"}, {"setup", "--hooks", "--no-hooks"}, {"setup", "--phone", "--no-phone"}, {"setup", "--serve", "--no-phone"}, {"status", "x"}, {"report"}, {"report", "x"}, {"report", "0"}, {"report", "1", "2"}, {"report", "1", "--bogus"}} {
 		if code, _, _ := runCmd(t, &stubHC{}, args...); code != 2 {
 			t.Errorf("%q: exit %d, want 2", args, code)
 		}

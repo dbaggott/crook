@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/dbaggott/crook/core/process"
@@ -131,6 +132,11 @@ type Store struct {
 	// aside holds the locks and the files not yet in place, apart from the
 	// records, so that a change of the folder is a change of a record.
 	aside string
+
+	// asked are the open decisions as last listed, by id. What was asked never
+	// changes, so one that was read once needs no other read.
+	asking sync.Mutex
+	asked  map[string]Decision
 }
 
 // Open returns the store in the folder dir, which need not exist yet.

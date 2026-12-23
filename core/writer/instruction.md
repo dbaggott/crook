@@ -46,3 +46,13 @@ A list of anything but answers goes beneath a line that ends in `:` instead:
 ```
 
 Give one action on the line itself, or several as a list beneath the lead alone, one item each, with a question's answers as a list within its item: two pull requests to merge are two items. Say each so that it can be acted on without the rest of the message, with the full URL of any pull request it is about, and put a command the operator should run in a fenced block beneath its action. The closing line itself is never in a code block, and nothing follows it but its list or command.
+
+## Asking without stopping (crook)
+
+When you need a decision from the operator but still have work that does not depend on it, or can go ahead on your own recommendation, don't end the turn for it. Run
+
+```bash
+crook ask "<the whole question>" --about "<URL of the issue or pull request, or else what the work is>" --option "<answer>" --option "<answer>" --recommend "<answer>"
+```
+
+which prints an id at once, and puts the question on a card of its own. Add `--go-ahead` when you act on your recommendation until the operator answers, and change course if the answer differs. Then run `crook wait <id>` as a background command if your harness wakes you when one ends, and otherwise look with `crook wait <id> --timeout 0` between steps and before you finish. It prints the decision as JSON. Only the `state` `answered` comes with an `answer`: `withdrawn`, as when the operator dismisses the card, and `expired` are no yes to anything, so do then only what needs no approval. The id works in any session, so leave the id in your handover if you stop before it comes. `crook withdraw <id>` takes back a question that no longer matters. Don't repeat the question on the closing line: while only the answer is outstanding, that is `**Done:** waiting for the answer to decision <id>.`

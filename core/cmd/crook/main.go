@@ -54,6 +54,22 @@ const usage = `usage: crook <command>
   self-upgrade  upgrades crook and runs crook setup
   version       prints crook's version
 
+Commands for agents:
+
+  ask <question> --about <work> [--option <answer>]... [--recommend <answer>]
+      [--go-ahead] [--expires <duration>]
+      puts a decision to the operator and prints its id at once. --about is
+      the work it is about, best as a URL. --go-ahead says that you act on
+      your recommendation until you are told otherwise; without it, you wait.
+      It stays open until it is settled, or for --expires, such as 48h
+  wait <id> [--timeout <duration>]
+      ends when the decision is settled, and prints it as JSON: its state,
+      answered, withdrawn or expired, the answer, and settledBy. Any agent
+      may wait on it, also after the one that asked has ended. After
+      --timeout, 0 to only look, it prints the open decision and exits 3
+  withdraw <id>
+      settles a decision that no longer needs an answer
+
 Low-level commands, used by crook itself and by scripts:
 
   ls [--json]
@@ -127,7 +143,7 @@ func newInbox(s *store.Store, integrations []integration.Integration, gh github.
 
 // run is the command with its dependencies passed in; it returns the exit
 // code: 0 when it did what was asked, or found the item stale; 1 on an
-// error; 2 on a usage error.
+// error; 2 on a usage error; exitOpen when a wait ran out of time.
 func run(ctx context.Context, in *inbox.Inbox, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprint(stderr, usage)
@@ -144,6 +160,12 @@ func run(ctx context.Context, in *inbox.Inbox, args []string, stdin io.Reader, s
 			return 2
 		}
 		return writeResult(stdout, stderr, in.Tell(ctx, args[1], args[2]))
+	case "ask":
+		return ask(ctx, in, args[1:], stdout, stderr)
+	case "wait":
+		return wait(ctx, in, args[1:], stdout, stderr)
+	case "withdraw":
+		return withdraw(ctx, in, args[1:], stderr)
 	case "serve":
 		return serveCards(ctx, in, args[1:], stderr)
 	case "setup":

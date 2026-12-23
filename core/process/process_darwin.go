@@ -29,6 +29,15 @@ func groupRuns(group int) bool {
 	return err == nil && slices.ContainsFunc(members, func(k unix.KinfoProc) bool { return k.Proc.P_stat != zombie })
 }
 
+// parent returns the process that started the one with pid.
+func parent(pid int) (int, bool) {
+	k, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
+	if err != nil || int(k.Proc.P_pid) != pid {
+		return 0, false
+	}
+	return int(k.Eproc.Ppid), true
+}
+
 func foreground(pid int) (int, bool) {
 	k, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
 	if err != nil || int(k.Proc.P_pid) != pid || k.Proc.P_stat == zombie {

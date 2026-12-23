@@ -320,6 +320,28 @@ project the app was built with, as [Notifications](#notifications) says.
 
 ## Use
 
+An agent that needs a decision from you, but not to stop for it, runs:
+
+```bash
+crook ask <question> --about <work> [--option <answer>]... [--recommend <answer>] [--go-ahead] [--expires <duration>]
+crook wait <id> [--timeout <duration>]
+crook withdraw <id>
+```
+
+`ask` prints an id at once, and the decision gets a card of its own, beside the
+agent's usual one. The card says what the agent recommends, and whether it waits
+for you or goes ahead with that (`--go-ahead`). Reply answers it, and Dismiss
+takes it back without an answer. The card stays until then, also when the agent
+has ended, unless the agent gave it a time with `--expires`. `wait` ends once the
+decision is settled, and prints it as JSON, with its `state` (`answered`,
+`withdrawn` or `expired`), the `answer` and `settledBy`. With `--timeout` it ends
+sooner, prints the decision as `open` and exits 3. Any agent can wait on an id,
+not only the one that asked, for 30 days after it was settled. crook tells the
+agents of your harnesses about this at the start of a session. A decision asked
+outside Herdr shows on your phone only, as such an agent's cards do.
+
+The other commands are for surfaces and scripts:
+
 ```bash
 crook ls [--json]
 crook act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]... [--tell-later]

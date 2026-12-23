@@ -69,8 +69,8 @@ func New(s *store.Store, integrations []integration.Integration) *Inbox {
 type Listing struct {
 	// Items are the cards, leaving out dismissed ones, with no facts.
 	Items []Item
-	// Unread are the places, and the records, that could not be read, whose
-	// agents are left out.
+	// Unread are the places, the records and the decisions that could not be
+	// read, whose cards are left out.
 	Unread []integration.Unread
 	// Unreadable are the integrations that could not be read at all. Items has
 	// the cards that the records of their agents alone make.
@@ -83,8 +83,8 @@ func (l Listing) Whole() bool {
 	return len(l.Unread) == 0 && len(l.Unreadable) == 0 && !slices.ContainsFunc(l.Items, func(it Item) bool { return it.Unread })
 }
 
-// Items returns the card of every agent on this machine that has one. One that
-// can't be read hides no other's. It drops the records of the agents whose
+// Items returns the card of every agent on this machine that has one, and then
+// of every open decision. One that can't be read hides no other's. It drops the records of the agents whose
 // process has ended.
 func (in *Inbox) Items(ctx context.Context) (Listing, error) {
 	l := Listing{Items: []Item{}}
@@ -99,7 +99,17 @@ func (in *Inbox) Items(ctx context.Context) (Listing, error) {
 	maps.DeleteFunc(records, func(name store.Agent, _ store.Record) bool { return ended(name) })
 	// What can't be removed is left out all the same.
 	_ = in.Store.Prune(ended)
+	asked, unread, err := in.Store.OpenDecisions(time.Now())
+	if err != nil {
+		return l, err
+	}
+	for _, err := range unread {
+		// No agent is in an integration of that name, so none is taken for it.
+		l.Unread = append(l.Unread, integration.Unread{Integration: "decisions", Address: "crook's store", Err: err})
+	}
+	live := map[string]agent{}
 	add := func(a agent) {
+		live[a.name.String()] = a
 		if it, ok := in.AgentItem(ctx, a); ok && a.record.Dismissed != it.Dismissed() {
 			l.Items = append(l.Items, it)
 		}
@@ -142,6 +152,9 @@ func (in *Inbox) Items(ctx context.Context) (Listing, error) {
 	for _, name := range slices.SortedFunc(maps.Keys(records), func(a, b store.Agent) int { return strings.Compare(a.String(), b.String()) }) {
 		r := records[name]
 		add(agent{name: name, record: r, recorded: true, unreadable: failed[r.Integration]})
+	}
+	for _, d := range asked {
+		l.Items = append(l.Items, in.decisionItem(d, live[d.Asker.Agent]))
 	}
 	return l, nil
 }
@@ -222,6 +235,8 @@ type card struct {
 	// finished marks the card of an agent with nothing left to do, which
 	// offers Exit agent and Close terminal while the agent is stopped.
 	finished bool
+	// decision marks the card of a decision, whose Reply types to no agent.
+	decision bool
 	// request is the turn that first raised the asks of a card made from a
 	// turn's asks, and digest a digest of them; a status card has neither.
 	request uint64
@@ -626,14 +641,19 @@ func cardActions(a agent, c card) []Action {
 	jump := func() {
 		add(integration.GoTo, Action{ID: ActJump, Label: "Jump", Kind: ActionNavigate, Target: &Target{Terminal: a.seen.Address}})
 	}
+	reply := Action{ID: ActReply, Label: "Reply", Kind: ActionEffect, Input: InputAnswers}
 	dismiss := Action{ID: ActDismiss, Label: "Dismiss", Kind: ActionEffect}
 	switch {
+	case c.decision:
+		actions = append(actions, reply)
+		jump()
+		actions = append(actions, dismiss)
 	case c.prompt != nil:
 		add(fillsPrompt, Action{ID: ActAnswer, Label: "Answer", Kind: ActionEffect, Input: InputChoices})
 		jump()
 		return actions
 	case c.source == SourceReport || c.asks[0].Kind == KindStopped:
-		add(integration.SendText, Action{ID: ActReply, Label: "Reply", Kind: ActionEffect, Input: InputAnswers})
+		add(integration.SendText, reply)
 		jump()
 		actions = append(actions, dismiss)
 	case c.asks[0].Kind == KindBlocked:

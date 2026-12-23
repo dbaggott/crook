@@ -859,3 +859,14 @@ func TestOnlyClaudeCodesHooksWriteThePrompt(t *testing.T) {
 		}
 	}
 }
+
+// An agent whose question has a card of its own owes nothing at the turn's end.
+func TestTheInstructionsLineForAnOpenDecisionMakesNoCard(t *testing.T) {
+	const waiting = "**Done:** waiting for the answer to decision <id>."
+	if !strings.Contains(instruction, waiting) {
+		t.Fatalf("the instruction does not give %q", waiting)
+	}
+	if asks, ok := closingAsks(waiting); !ok || len(asks) != 0 {
+		t.Errorf("%q gives %+v, %v", waiting, asks, ok)
+	}
+}

@@ -334,12 +334,12 @@ test("a machine with cards is asked while Herdr lists no agent there, until its 
   assert.deepEqual(machinesToAsk(terminals, new Map([[null, []], ["vps", [{ id: "t3:1:w2:turn" }]]]), known), [null, "vps"]);
   assert.deepEqual(machinesToAsk([], new Map([[null, [{ id: "t1:1:w2:turn" }]]]), [null]), [null]);
   assert.deepEqual(machinesToAsk(terminals, new Map([[null, []], ["vps", []]]), known), [null]);
-  assert.deepEqual(machinesToAsk([], new Map(), known), []);
+  assert.deepEqual(machinesToAsk([], new Map(), known), [null]);
 });
 
 test("a machine Herdr no longer has is not asked for its cards", () => {
-  assert.deepEqual(machinesToAsk([], new Map([["vps", [{ id: "t3:1:w2:turn" }]]]), [null]), []);
-  assert.deepEqual(machinesToAsk([{ address: "box/t1", status: "idle" }], new Map(), [null]), ["box"]);
+  assert.deepEqual(machinesToAsk([], new Map([["vps", [{ id: "t3:1:w2:turn" }]]]), [null]), [null]);
+  assert.deepEqual(machinesToAsk([{ address: "box/t1", status: "idle" }], new Map(), [null]), [null, "box"]);
 });
 
 test("cards keep their order when Herdr's terminals change theirs", () => {
@@ -522,7 +522,7 @@ test("the machines of the banners showing are asked, while Herdr has them, wheth
   const delivered = new Set(["vps/t3:1:w2:turn", "lab/t1:1:w1:turn", "t9:1:w1:turn"].map(bannerGroup));
   const bannered = bannerMachines(delivered);
   assert.deepEqual(bannered, ["vps", "lab", null]);
-  assert.deepEqual(machinesToAsk([], new Map(), [null, "vps"], bannered), ["vps", null]);
+  assert.deepEqual(machinesToAsk([], new Map(), [null, "vps"], bannered), [null, "vps"]);
 });
 
 test("a card that leaves and returns is new again", () => {
