@@ -55,6 +55,8 @@ type Env struct {
 	// Limited is whether crook serves only the agents in an integration.
 	Limited bool
 	Now     func() time.Time
+	// Lives returns what reports whether the process with a pid still runs.
+	Lives func(pid int) func() bool
 }
 
 // OffVariable is the environment variable that, set to anything, turns crook
@@ -110,26 +112,39 @@ func Main(ctx context.Context, env Env, args []string) {
 	}
 }
 
-func hook(ctx context.Context, env Env, args []string) error {
+// sessionOn returns the session of the harness args names, by its name and its pid,
+// that env's hook runs for, and as unread why its event could not be read, if
+// it could not.
+func sessionOn(env Env, args []string) (s session, unread, err error) {
 	if len(args) != 2 {
-		return errors.New("want a harness's name and its pid")
+		return s, nil, errors.New("want a harness's name and its pid")
 	}
 	i := slices.IndexFunc(Harnesses, func(h Harness) bool { return h.Name == args[0] })
 	if i < 0 {
-		return fmt.Errorf("unknown harness %q", args[0])
+		return s, nil, fmt.Errorf("unknown harness %q", args[0])
 	}
 	pid, err := strconv.Atoi(args[1])
 	if err != nil {
-		return fmt.Errorf("the harness's pid: %w", err)
+		return s, nil, fmt.Errorf("the harness's pid: %w", err)
 	}
 	input, err := io.ReadAll(env.In)
 	if err != nil {
-		return err
+		return s, nil, err
 	}
 	h := Harnesses[i]
 	e, unread := h.read(input)
-	s := session{env: env, harness: h, event: e, pid: pid, group: env.Group(pid)}
+	s = session{env: env, harness: h, event: e, pid: pid, group: env.Group(pid)}
 	s.shared = h.sharedFix != "" && env.Detached(s.group)
+	s.attended = h.unattended == nil || !h.unattended(s)
+	return s, unread, nil
+}
+
+func hook(ctx context.Context, env Env, args []string) error {
+	s, unread, err := sessionOn(env, args)
+	if err != nil {
+		return err
+	}
+	h, e := s.harness, s.event
 	if env.Getenv(OffVariable) != "" {
 		if s.shared {
 			return nil
@@ -139,7 +154,6 @@ func hook(ctx context.Context, env Env, args []string) error {
 	if e.moment == noMoment && !e.instruct {
 		return unread
 	}
-	s.attended = h.unattended == nil || !h.unattended(s)
 	out := sessionOutput{}
 	if e.instruct && s.instructed(ctx) {
 		out.instruction = instruction
@@ -234,12 +248,12 @@ func (s session) report(ctx context.Context, r inbox.Reporter) error {
 		if e.moment == sessionEnded && (e.session == nil || e.session.ID != last.Session.ID) {
 			return inbox.Told{Keep: true}, nil
 		}
-		told := inbox.Told{Turn: e.turn(), Message: e.failure}
+		told := inbox.Told{Turn: e.turn(), Message: e.failure, TakesReply: s.takesReply(r, last)}
 		if told.Turn != "" && e.staysOn(last, r.Integrated()) {
 			told.Keep = true
 			return told, nil
 		}
-		now := next(current(last.Report), e, s.env.Now(), spoken{dismissed: last.Dismissed, refused: last.Refused})
+		now := next(current(last.Report), e, s.env.Now(), spoken{dismissed: last.Dismissed, refused: last.Refused, replied: last.Answered()})
 		now.Harness, now.Session, now.Title = s.harness.App, e.session, e.titleAfter(last)
 		var err error
 		told.Report, err = encode(now)
@@ -258,8 +272,12 @@ func current(last string) inbox.Report {
 }
 
 // spoken is what the operator's presses left in the agent's record: the
-// dismissed card, and the turn's card a press was refused on.
-type spoken struct{ dismissed, refused string }
+// dismissed card, the turn's card a press was refused on, and whether the agent
+// took a reply since its last report.
+type spoken struct {
+	dismissed, refused string
+	replied            bool
+}
 
 // next is the report that follows last at e, with said in the agent's record.
 func next(last inbox.Report, e event, now time.Time, said spoken) inbox.Report {
@@ -273,7 +291,8 @@ func next(last inbox.Report, e event, now time.Time, said spoken) inbox.Report {
 	case sessionStarted, sessionEnded:
 		r.Ended = true
 	case turnStarted:
-		if e.byAgent && reported {
+		// A turn that a reply starts looks like the agent's own.
+		if e.byAgent && !said.replied && reported {
 			r.Open = unanswered(last)
 		}
 	case turnEnded:

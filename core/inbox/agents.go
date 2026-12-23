@@ -109,19 +109,26 @@ func (a agent) former() string {
 	return a.record.Former
 }
 
-// carrier returns what carries ability out for the agent, or false when
-// nothing does: the integration it is in, or else its harness, which has no
-// ability yet.
-func (a agent) carrier(ability integration.Ability) (integration.Integration, bool) {
-	if a.in == nil || a.seen.Can&ability != ability {
-		return nil, false
+// abilities are what can be carried out for the agent: by the integration it is
+// in, or else by its harness, which can at most take text.
+func (a agent) abilities() integration.Ability {
+	switch {
+	case a.in != nil:
+		return a.seen.Can
+	case a.record.TakesReply:
+		return integration.SendText
 	}
-	return a.in, true
+	return 0
 }
 
-func (a agent) can(ability integration.Ability) bool {
-	_, ok := a.carrier(ability)
-	return ok
+func (a agent) can(ability integration.Ability) bool { return a.abilities()&ability == ability }
+
+// send gives text to an agent that can take it.
+func (in *Inbox) send(ctx context.Context, a agent, text string) error {
+	if a.in != nil {
+		return a.in.Send(ctx, a.seen, text)
+	}
+	return in.handOver(ctx, a, text)
 }
 
 // nameOf returns the name of the agent that is session of the process with pid,
@@ -352,6 +359,9 @@ type Told struct {
 	// report does not say it, and Message what a failed one said.
 	Turn    store.Turn
 	Message string
+	// TakesReply is whether a hook of the harness's is to take the operator's
+	// reply to a turn that ended.
+	TakesReply bool
 }
 
 // nothing reports whether t leaves the agent's record as it is.
@@ -381,6 +391,9 @@ func (in *Inbox) Take(ctx context.Context, r Reporter, write func(last store.Rec
 		}
 		if told.Turn != "" {
 			rec.Turn, rec.Message = told.Turn, told.Message
+		}
+		if rec.TakesReply = told.TakesReply; !told.Keep || !told.TakesReply {
+			rec.Reply = ""
 		}
 		if r.in != nil {
 			r.saw(rec)

@@ -56,6 +56,16 @@ func (System) Runs(p Process) bool {
 	return groupRuns(p.Pid)
 }
 
+// Lives returns what reports whether the process with pid, as it runs now,
+// still does, whatever becomes of its group.
+func Lives(pid int) func() bool {
+	was, ran := started(pid)
+	return func() bool {
+		now, runs := started(pid)
+		return ran && runs && now == was
+	}
+}
+
 // Foreground returns the process group in the foreground of the terminal that
 // the process with pid is in, which is no group's when it is in none, or false
 // when no such process runs.

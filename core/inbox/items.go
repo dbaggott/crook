@@ -422,11 +422,10 @@ func (in *Inbox) blockedCard(ctx context.Context, a agent, prompt *Prompt) card 
 		}
 	}
 	h := harnessOf(a.harness())
-	reads, ok := a.carrier(integration.ReadScreen)
-	if h.picker() == nil || !ok {
+	if h.picker() == nil || !a.can(integration.ReadScreen) {
 		return statusCard(KindBlocked, text, nil)
 	}
-	screen, err := reads.Screen(ctx, a.seen)
+	screen, err := a.in.Screen(ctx, a.seen)
 	if err != nil {
 		c := statusCard(KindBlocked, text, nil)
 		c.unread = true

@@ -77,7 +77,10 @@ func wantJSON(t *testing.T, got, want string) {
 const claudeHooks = `{"hooks": {
   "SessionStart": [{"hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 10}]}],
   "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 10}]}],
-  "Stop": [{"hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 10}]}],
+  "Stop": [
+    {"hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 10}]},
+    {"hooks": [{"type": "command", "command": "crook await-reply claude \"$PPID\"; [ $? -ne 10 ] || exit 2", "timeout": 86460, "asyncRewake": true}]}
+  ],
   "StopFailure": [{"hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 10}]}],
   "PreToolUse": [{"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 10}]}],
   "SessionEnd": [{"hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 3}]}]
@@ -187,12 +190,38 @@ func TestTheInstalledCommand(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bin, "crook"), []byte(crook), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, h := range writer.Harnesses {
-		cmd := exec.Command("sh", "-c", hookHost{Harness: h}.command())
+	run := func(h writer.Harness, hook writer.Hook) (string, error) {
+		cmd := exec.Command("sh", "-c", hookHost{Harness: h}.command(hook))
 		cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"))
 		out, err := cmd.Output()
-		if want := fmt.Sprintf("hook %s %d\n", h.Name, os.Getpid()); err != nil || string(out) != want {
-			t.Errorf("printed %q, %v, want %q", out, err, want)
+		return string(out), err
+	}
+	for _, h := range writer.Harnesses {
+		for _, hook := range append([]writer.Hook{{}}, h.Hooks...) {
+			subcommand := "hook"
+			if hook.AwaitsReply {
+				subcommand = "await-reply"
+			}
+			out, err := run(h, hook)
+			if want := fmt.Sprintf("%s %s %d\n", subcommand, h.Name, os.Getpid()); err != nil || out != want {
+				t.Errorf("printed %q, %v, want %q", out, err, want)
+			}
+		}
+	}
+	// A reply's exit alone wakes the agent.
+	for code, want := range map[int]int{0: 0, 1: 0, 2: 0, 127: 0, writer.ReplyExit: 2} {
+		if err := os.WriteFile(filepath.Join(bin, "crook"), fmt.Appendf(nil, "#!/bin/sh\nexit %d\n", code), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		_, err := run(writer.Harness{Name: "claude"}, writer.Hook{AwaitsReply: true})
+		got := 0
+		if exit := (*exec.ExitError)(nil); errors.As(err, &exit) {
+			got = exit.ExitCode()
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("crook's %d became %d, want %d", code, got, want)
 		}
 	}
 }
@@ -340,6 +369,34 @@ func TestAnOlderEntryIsUpdatedInItsPlace(t *testing.T) {
 	  "Stop": [`+own+`, {"hooks": [{"type": "command", "command": "mine"}]}],
 	  "SessionStart": [`+own+`], "UserPromptSubmit": [`+own+`], "SessionEnd": [`+strings.Replace(own, "10", "3", 1)+`]
 	}}`)
+}
+
+// Crook has two entries at Claude Code's Stop, each kept apart from the other.
+func TestTheTwoEntriesOfOneEventAreUpdatedInTheirPlaces(t *testing.T) {
+	const (
+		hook  = `{"hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 10}]}`
+		await = `{"hooks": [{"type": "command", "command": "crook await-reply claude \"$PPID\"; [ $? -ne 10 ] || exit 2", "timeout": 86460, "asyncRewake": true}]}`
+		mine  = `{"hooks": [{"type": "command", "command": "mine"}]}`
+		old   = `{"hooks": [{"type": "command", "command": "crook await-reply claude", "timeout": 5}]}`
+	)
+	for before, after := range map[string]string{
+		hook + "," + mine:                           hook + "," + mine + "," + await,
+		old + "," + mine + "," + hook:               await + "," + mine + "," + hook,
+		hook + "," + old + "," + await + "," + mine: hook + "," + await + "," + mine,
+	} {
+		f, files := newHooksFixture(t)
+		f.write(files["claude"], `{"hooks": {"Stop": [`+before+`]}}`)
+		f.runWith(true)
+		var got struct {
+			Hooks map[string]json.RawMessage `json:"hooks"`
+		}
+		if err := json.Unmarshal([]byte(f.read(files["claude"])), &got); err != nil {
+			t.Fatal(err)
+		}
+		wantJSON(t, string(got.Hooks["Stop"]), "["+after+"]")
+		f.runWith(false)
+		wantJSON(t, f.read(files["claude"]), `{"hooks": {"Stop": [`+mine+`]}}`)
+	}
 }
 
 func TestAHookPutInCrooksGroupStays(t *testing.T) {

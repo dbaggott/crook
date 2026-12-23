@@ -185,18 +185,43 @@ func hooksIn(h hookHost) (there, current bool, err error) {
 // hookTimeout is how many seconds a harness lets a hook run that has no Timeout.
 const hookTimeout = 10
 
-// command is what h's hooks run. It names no folder, so it survives an
+// The subcommands of crook that hooks run.
+const (
+	hookCommand  = "hook"
+	awaitCommand = "await-reply"
+)
+
+// subcommand is the one of crook that hook runs.
+func subcommand(hook writer.Hook) string {
+	if hook.AwaitsReply {
+		return awaitCommand
+	}
+	return hookCommand
+}
+
+// command is what hook of h runs. It names no folder, so it survives an
 // upgrade and a settings file shared between machines. $PPID is the harness,
 // whose shell this runs in and by whose process group crook knows the agent's
-// terminal. A crook from before `crook hook` exits 2 on it, which a harness
-// takes as a refusal of the prompt or of the turn's end.
-func (h hookHost) command() string { return "crook hook " + h.Name + ` "$PPID" || true` }
+// terminal. A crook from before the subcommand exits 2 on it, which a harness
+// takes as a refusal of the prompt or of the turn's end, or as a reply, so only
+// the exit that means one becomes a 2.
+func (h hookHost) command(hook writer.Hook) string {
+	run := "crook " + subcommand(hook) + " " + h.Name + ` "$PPID"`
+	if hook.AwaitsReply {
+		return fmt.Sprintf("%s; [ $? -ne %d ] || exit 2", run, writer.ReplyExit)
+	}
+	return run + " || true"
+}
 
-// owns reports whether command is one crook installed for h, by whatever path
-// it names crook.
-func (h hookHost) owns(command string) bool {
+// owns returns which subcommand of crook's command runs, by whatever path it
+// names crook, or "" when it is not one crook installed for h.
+func (h hookHost) owns(command string) string {
 	words := strings.Fields(command)
-	return len(words) >= 3 && filepath.Base(words[0]) == "crook" && words[1] == "hook" && words[2] == h.Name
+	if len(words) >= 3 && filepath.Base(words[0]) == "crook" && words[2] == h.Name &&
+		(words[1] == hookCommand || words[1] == awaitCommand) {
+		return words[1]
+	}
+	return ""
 }
 
 // handler is one command a harness runs at an event.
@@ -204,6 +229,9 @@ type handler struct {
 	Type    string `json:"type"`
 	Command string `json:"command"`
 	Timeout int    `json:"timeout"`
+	// Wakes has the command run in the background and wake the agent when it
+	// exits with 2, with what it wrote to stderr.
+	Wakes bool `json:"asyncRewake,omitempty"`
 }
 
 // handlerGroup is a list of handlers that run for one matcher.
@@ -212,9 +240,16 @@ type handlerGroup struct {
 	Hooks   []handler `json:"hooks"`
 }
 
+// entry is what crook installs at one event, and the subcommand it runs, which
+// no other entry of crook's at that event does.
+type entry struct {
+	subcommand string
+	value      json.RawMessage
+}
+
 // entry is what crook installs at hook.
 func (h hookHost) entry(hook writer.Hook) any {
-	run := handler{Type: "command", Command: h.command(), Timeout: cmp.Or(hook.Timeout, hookTimeout)}
+	run := handler{Type: "command", Command: h.command(hook), Timeout: cmp.Or(hook.Timeout, hookTimeout), Wakes: hook.AwaitsReply}
 	if h.flat {
 		return run
 	}
@@ -236,12 +271,14 @@ func editHooks(data []byte, h hookHost, install bool) ([]byte, bool, error) {
 			return nil, false, fmt.Errorf("%s: %w", h.key, err)
 		}
 	}
-	entries := map[string]json.RawMessage{}
+	entries := map[string][]entry{}
 	if install {
 		for _, hook := range h.Hooks {
-			if entries[hook.Event], err = json.Marshal(h.entry(hook)); err != nil {
+			value, err := json.Marshal(h.entry(hook))
+			if err != nil {
 				return nil, false, err
 			}
+			entries[hook.Event] = append(entries[hook.Event], entry{subcommand(hook), value})
 			if _, ok := events.get(hook.Event); !ok {
 				events = append(events, member{hook.Event, json.RawMessage("[]")})
 			}
@@ -280,30 +317,31 @@ func editHooks(data []byte, h hookHost, install bool) ([]byte, bool, error) {
 	return out.Bytes(), true, nil
 }
 
-// editEvent is one event's list with entry as crook's only entry in it, or
-// with none when entry is nil, and whether that changes the list.
-func (h hookHost) editEvent(raw, entry json.RawMessage) ([]json.RawMessage, bool, error) {
+// editEvent is one event's list with entries as crook's only ones in it, and
+// whether that changes the list.
+func (h hookHost) editEvent(raw json.RawMessage, entries []entry) ([]json.RawMessage, bool, error) {
 	var list, out []json.RawMessage
 	if err := json.Unmarshal(raw, &list); err != nil {
 		return nil, false, err
 	}
 	changed := false
-	place := func(old json.RawMessage) {
-		if entry == nil {
+	place := func(old json.RawMessage, subcommand string) {
+		i := slices.IndexFunc(entries, func(e entry) bool { return e.subcommand == subcommand })
+		if i < 0 {
 			changed = true
 			return
 		}
-		if !sameJSON(old, entry) {
-			old, changed = entry, true
+		if now := entries[i].value; !sameJSON(old, now) {
+			old, changed = now, true
 		}
-		out, entry = append(out, old), nil
+		out, entries = append(out, old), slices.Delete(slices.Clone(entries), i, i+1)
 	}
 	for _, item := range list {
 		if h.flat {
 			if own, err := h.ownsHandler(item); err != nil {
 				return nil, false, err
-			} else if own {
-				place(item)
+			} else if own != "" {
+				place(item, own)
 			} else {
 				out = append(out, item)
 			}
@@ -314,6 +352,7 @@ func (h hookHost) editEvent(raw, entry json.RawMessage) ([]json.RawMessage, bool
 			return nil, false, err
 		}
 		var handlers, others []json.RawMessage
+		var owned string
 		if raw, ok := group.get("hooks"); ok {
 			if err := json.Unmarshal(raw, &handlers); err != nil {
 				return nil, false, err
@@ -322,23 +361,25 @@ func (h hookHost) editEvent(raw, entry json.RawMessage) ([]json.RawMessage, bool
 		for _, handler := range handlers {
 			if own, err := h.ownsHandler(handler); err != nil {
 				return nil, false, err
-			} else if !own {
+			} else if own == "" {
 				others = append(others, handler)
+			} else {
+				owned = own
 			}
 		}
 		switch {
 		case len(others) == len(handlers):
 			out = append(out, item)
 		case len(others) == 0:
-			place(item)
+			place(item, owned)
 		default:
 			// The operator put another hook in crook's group: it stays, and
 			// crook's gets a group of its own.
 			out, changed = append(out, group.with("hooks", rawList(others)).raw()), true
 		}
 	}
-	if entry != nil {
-		out, changed = append(out, entry), true
+	for _, e := range entries {
+		out, changed = append(out, e.value), true
 	}
 	return out, changed, nil
 }
@@ -355,7 +396,7 @@ func rawList(list []json.RawMessage) json.RawMessage {
 	return append(b, ']')
 }
 
-func (h hookHost) ownsHandler(raw json.RawMessage) (bool, error) {
+func (h hookHost) ownsHandler(raw json.RawMessage) (string, error) {
 	var handler struct {
 		Command string `json:"command"`
 	}

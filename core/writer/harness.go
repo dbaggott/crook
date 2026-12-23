@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/dbaggott/crook/core/inbox"
@@ -52,11 +53,18 @@ type Hook struct {
 	// Timeout is how many seconds the harness lets the hook run, or 0 for
 	// what is right for most.
 	Timeout int
+	// AwaitsReply marks the hook that runs `crook await-reply <Name>` instead,
+	// in the background, and wakes the agent when that exits with ReplyExit.
+	AwaitsReply bool
 }
 
 // sessionEndTimeout is the Timeout of a session's end: the most Codex allows,
 // and more than the 1.5 seconds that Claude Code gives it unasked.
 const sessionEndTimeout = 3
+
+// awaitTimeout is the Timeout of a hook that awaits a reply, which ends before
+// that by itself.
+const awaitTimeout = int((inbox.ReplyWait + time.Minute) / time.Second)
 
 // Harnesses are the harnesses crook reports for.
 var Harnesses = []Harness{claudeCode, codex, antigravity, openCode}
@@ -105,6 +113,9 @@ type event struct {
 	// byAgent marks a turn that the agent's own background work started, such
 	// as a task's notification, and not the operator.
 	byAgent bool
+	// awaitsReply is whether the harness runs a hook beside this one that awaits
+	// the operator's reply.
+	awaitsReply bool
 	// instruct is whether the agent is to be told how to end a turn.
 	instruct bool
 	// startup marks a session's start that is a new session, not one cleared,
@@ -235,7 +246,7 @@ func sessionOf(id, folder, transcript string) *store.Session {
 const askTool = "AskUserQuestion"
 
 // taskNotification starts the prompt of a turn that Claude Code starts when a
-// background task the agent started ends. Its UserPromptSubmit hook runs for
+// background task the agent started ends, or a hook wakes the agent. Its UserPromptSubmit hook runs for
 // it, and for a message the operator types while a turn runs.
 const taskNotification = "<task-notification>"
 
@@ -243,6 +254,7 @@ var claudeCode = Harness{
 	Name: "claude", App: "claude-code",
 	Hooks: []Hook{
 		{Event: "SessionStart"}, {Event: "UserPromptSubmit"}, {Event: "Stop"}, {Event: "StopFailure"},
+		{Event: "Stop", Timeout: awaitTimeout, AwaitsReply: true},
 		{Event: "PreToolUse", Tool: askTool}, {Event: "SessionEnd", Timeout: sessionEndTimeout},
 	},
 	output: plainText,
@@ -270,7 +282,9 @@ func claudeEvent(in claudeInput) (event, error) {
 		}
 		return event{moment: turnStarted, message: in.Prompt, title: in.Title}, nil
 	case "Stop":
-		return endedOn(in.Message), nil
+		e := endedOn(in.Message)
+		e.awaitsReply = true
+		return e, nil
 	case "SessionEnd":
 		return event{moment: sessionEnded}, nil
 	case "StopFailure":

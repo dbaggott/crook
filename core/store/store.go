@@ -117,10 +117,20 @@ type Record struct {
 	// Refused is the id of the turn's card that a press was last refused on
 	// as stale: the operator's word on that turn's request.
 	Refused string `json:"refused,omitempty"`
+	// TakesReply is whether a hook of the agent's harness is to take the
+	// operator's reply to its last turn, Reply the one left for it, and Replied
+	// what Reports was when it last took one.
+	TakesReply bool   `json:"takesReply,omitempty"`
+	Reply      string `json:"reply,omitempty"`
+	Replied    uint64 `json:"replied,omitempty"`
 	// Former is what the ids of the agent's cards began with before it had a
 	// record, while a surface may still know the card it has by such an id.
 	Former string `json:"former,omitempty"`
 }
+
+// Answered reports whether the agent has taken a reply of the operator's since
+// its last report.
+func (r Record) Answered() bool { return r.Replied != 0 && r.Replied == r.Reports }
 
 // Reported is whether the agent has made any report, also an empty one.
 func (r Record) Reported() bool { return r.Report != "" || r.Reports > 0 }
