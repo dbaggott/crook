@@ -1,0 +1,23 @@
+{
+  "protocolVersion": 7,
+  "crookVersion": "7.0.0",
+  "items": [
+    {
+      "id": "48810-1766246000000000:w6:turn",
+      "request": "48810-1766246000000000:w5",
+      "digest": "5d1e7c42",
+      "former": { "id": "t12:48810:w6:turn", "agent": "t12", "request": "t12:48810:w5" },
+      "agent": { "name": "48810-1766246000000000", "integration": "herdr", "title": "orchard", "harness": "claude-code", "status": "idle", "pid": 48810, "turn": 6 },
+      "asks": [
+        { "key": "old-flag", "kind": "question", "text": "Keep the old flag?", "actions": [] }
+      ],
+      "actions": [
+        { "id": "dismiss", "label": "Dismiss", "kind": "effect" }
+      ],
+      "source": "report"
+    }
+  ],
+  "unreadable": [
+    { "integration": "herdr", "title": "Herdr", "error": "hc ls --json: exit status 1: no Herdr is running" }
+  ]
+}

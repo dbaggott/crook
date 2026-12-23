@@ -10,7 +10,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, debugInfo, dismissSaid, dismissUnsent, filledIn, hasChoices, HOLD_MS, leftUnsent, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, navigation, needsAll, needsHold, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, saidAt, sayDone, ScrollArea, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, debugInfo, dismissSaid, dismissUnsent, filledIn, hasChoices, HOLD_MS, inHerdr, leftUnsent, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, saidAt, sayDone, ScrollArea, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -44,7 +44,8 @@ const HERDR_APP_MISSING = "Banners can't show their agent: herdr-app is not on t
 // where asked is the refresh request the fetch started after, read is when the
 // last good one of each machine began, by machineKey, crook the version of the
 // crook that answered it, machines is { total,
-// unavailable }: how many machines were asked and how many failed, and
+// unavailable }: how many machines were asked and how many could not be read
+// or not whole, and
 // version is the stamp the pane prints.
 const STATE_KEY = "crook.state";
 // A drawing copy's request for a fetch, a number it counts up.
@@ -200,7 +201,7 @@ export default class Inbox extends View {
     // Each machine's last good answer, kept while a fetch of it fails.
     this.answered = new Map();
     this.cards = [];
-    // The machines whose answers `cards` hold, as the last fetch left them.
+    // The machines whose answers `cards` hold whole, as the last fetch left them.
     this.cardsFrom = new Set();
     this.failures = [];
     this.asked = 0;
@@ -250,6 +251,14 @@ export default class Inbox extends View {
     this.refresh(cx);
   }
 
+  // Moves the snoozes and what the operator knows of to the cards' names.
+  takeFormer() {
+    const was = { snoozes: snoozes(), aware: aware() };
+    const now = moveFormer(this.cards, was.snoozes, was.aware);
+    if (JSON.stringify(now.snoozes) !== JSON.stringify(was.snoozes)) setShared(SNOOZES_KEY, now.snoozes);
+    if (JSON.stringify(now.aware) !== JSON.stringify(was.aware)) setShared(AWARE_KEY, now.aware);
+  }
+
   // Takes out the snoozes that are over, and the settled cards that the list
   // now decides about.
   endAway() {
@@ -295,7 +304,8 @@ export default class Inbox extends View {
           }
           try {
             if (r.code !== 0) throw new Error(r.stderr.trim() || `exited ${r.code}`);
-            const answer = { machine, ...parseItemList(r.stdout), first: !this.answered.has(machine) };
+            const list = parseItemList(r.stdout);
+            const answer = { ...list, machine, items: inHerdr(list.items), first: !this.answered.has(machine) };
             this.answered.set(machine, answer.items);
             return answer;
           } catch (e) {
@@ -306,9 +316,11 @@ export default class Inbox extends View {
         for (const m of this.answered.keys()) if (!machines.includes(m)) this.answered.delete(m);
         // In the order they arrived, which a pane opened later starts from.
         this.cards = placeCards(this.cards.map((card) => ({ key: card.agentKey, shown: card, least: 0 })), toCards(answers), null).map((s) => s.shown);
-        this.cardsFrom = new Set(this.answered.keys());
-        const failed = answers.filter((a) => a.error);
-        this.failures = failed.map(({ machine, error }) => ({ machine, error }));
+        const unread = new Set(answers.filter((a) => a.unread).map((a) => a.machine));
+        this.cardsFrom = new Set([...this.answered.keys()].filter((m) => !unread.has(m)));
+        const failed = answers.filter((a) => a.error || a.unread);
+        this.failures = failed.map(({ machine, error, unread }) => ({ machine, error: error ?? unread }));
+        this.takeFormer();
         this.machines = { total: answers.length, unavailable: failed.length };
         this.asked = asked;
         for (const a of answers) {
@@ -463,7 +475,7 @@ export default class Inbox extends View {
     const { make, free } = boxPlan(this.boxes, this.listed);
     for (const key of free) { this.boxes.get(key).release(); this.boxes.delete(key); this.choices.delete(key); }
     for (const { key, card, ask } of make) {
-      const box = InputState.new({ placeholder: hasChoices(ask) ? "Another answer" : "Answer" });
+      const box = InputState.new({ placeholder: hasChoices(card, ask) ? "Another answer" : "Answer" });
       box.on("submit", (_e, cx) => this.enter(cx, card.key, ask.key));
       box.on("change", (_e, cx) => { if (box.value().trim() && !ask.multiSelect) this.choices.delete(key); cx.notify(); });
       this.boxes.set(key, box);
@@ -851,6 +863,8 @@ export default class Inbox extends View {
       subject: () => (title ? v_flex().gap(2).child(div().text_size(13).font_semibold().text_color(t.foreground).child(title.value)).child(ref()) : ref()),
       text: () => v_flex().children(lines(ask.text)).text_size(title ? 12.5 : 13).text_color(title ? t.muted : t.foreground),
       choices: () => this.options(key, card, ask),
+      options: () => v_flex().gap(4).pl(8).text_size(12).text_color(t.muted).children(ask.options.map(({ label, description }) => v_flex().child(div().child(label))
+        .when(description !== undefined, (el) => el.child(div().text_size(11.5).text_color(t.dim).child(description))))),
       command: () => h_flex().gap(6).items_start().pl(8).pr(4).py(4).rounded(5).bg(t.canvas)
         .child(div().flex_1().min_w_0().py(2).font_family(settings().font_family ?? "JetBrains Mono").text_size(11.5).text_color(t.muted).child(ask.command))
         .child(this.copyButton(key, ask.command)),
@@ -910,7 +924,7 @@ export default class Inbox extends View {
     const { agent, asks, actions } = card.item;
     const layout = cardLayout(card.item);
     const pending = this.pendingRow(card.key, card, undefined);
-    const where = whereLine(agent.where, agent.title);
+    const where = placeLine(agent);
     const down = failing.has(machineKey(card.machine));
     const place = {
       where: () => [div().flex_none().child(`${where} ·`)],
@@ -919,7 +933,7 @@ export default class Inbox extends View {
     const header = this.measured(v_flex().id(card.key), card.key).gap(6)
       .child(this.measured(h_flex().id(aboveKey(card.key)), aboveKey(card.key)).gap(8).items_center()
         .child(v_flex().flex_1().min_w_0()
-          .when(layout.header.includes("title"), (el) => el.child(div().truncate().text_size(13).font_semibold().text_color(t.foreground).child(agent.title || agent.address)))
+          .when(layout.header.includes("title"), (el) => el.child(div().truncate().text_size(13).font_semibold().text_color(t.foreground).child(agentTitle(agent))))
           .child(h_flex().min_w_0().gap(4).items_center().text_size(11).text_color(t.muted)
             .children(layout.header.filter((p) => p !== "title").flatMap((p) => place[p]()))))
         .child(this.corner(card, layout.corner)))
@@ -954,7 +968,7 @@ export default class Inbox extends View {
   }
 
   // What the core read of a card's agent, as debugInfo gives it: its lines,
-  // then the label and the card, each selectable to copy.
+  // then the report and the card, each selectable to copy.
   infoBlock(card, info) {
     const t = theme();
     const raw = (id, title, text) => v_flex().gap(2)
@@ -962,7 +976,7 @@ export default class Inbox extends View {
       .child(div().text_size(11).text_color(t.muted).child(TextView.markdown(`${infoKey(card)}-${id}`, textMarkdown(text)).selectable(true)));
     return v_flex().id(infoKey(card)).gap(6).px(8).py(6).rounded(5).bg(t.canvas)
       .child(v_flex().gap(2).text_size(11.5).text_color(t.muted).children(info.lines.map((line) => div().child(line))))
-      .when(info.label !== null, (el) => el.child(raw("label", "Agent's report (crook label)", info.label ?? "")))
+      .when(info.report !== null, (el) => el.child(raw("report", "Agent's report", info.report ?? "")))
       .child(raw("card", "Card", info.card));
   }
 

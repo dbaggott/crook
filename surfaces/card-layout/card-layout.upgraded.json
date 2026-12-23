@@ -1,0 +1,17 @@
+[
+  {
+    "item": "48810-1766246000000000:w6:turn",
+    "layout": {
+      "header": ["title", "machine"],
+      "corner": ["snooze", "dismiss"],
+      "asks": [
+        {
+          "key": "old-flag",
+          "parts": ["text"]
+        }
+      ],
+      "bottom": [],
+      "footer": ["message"]
+    }
+  }
+]

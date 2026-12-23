@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { readFileSync } from "node:fs";
-import { parseItemList, toCards } from "../inbox.js";
+import { cardLayout, parseItemList, toCards } from "../inbox.js";
 
 // What main.js imports from Herdr, for plain Node: an element keeps what it is
 // given to draw and its event handlers, and ignores its styling.
@@ -39,6 +39,15 @@ const texts = (el) => (typeof el === "string" ? [el] : el.drawn.flatMap(texts));
 // The texts of each column in an element, from top to bottom.
 const columns = (el) => (typeof el === "string" ? [] : [...(el.column ? [texts(el)] : []), ...el.drawn.flatMap(columns)]);
 
+test("an ask's options that nothing can answer are text, with no control", () => {
+  const [, , blocked] = toCards([{ machine: null, items: parseItemList(readFileSync(new URL("../../../protocol/examples/item-list.no-integration.json", import.meta.url), "utf8")).items }]);
+  const view = Object.assign(inbox(), { boxes: new Map(), unsent: [], pending: null });
+  const el = view.ask(blocked, blocked.item.asks[1], cardLayout(blocked.item).asks[1]);
+  assert.deepEqual(texts(el), ["2", "Which colour should the settings page header have?", "Red", "Warm", "Green"]);
+  const clicks = (e) => (typeof e === "string" ? 0 : (e.on.on_click ? 1 : 0) + e.drawn.reduce((n, c) => n + clicks(c), 0));
+  assert.equal(clicks(el), 0);
+});
+
 const inbox = () => Object.assign(new Inbox(), { marks: new Map(), choices: new Map() });
 const [card] = toCards([{
   machine: null,
@@ -74,7 +83,7 @@ const pressMerge = async ({ closed = false } = {}) => {
   const cx = { notify() {}, spawn: (run, opts) => { if (opts?.owner === null || !closed) run(cx); } };
   view.act(cx, card, { ask: card.item.asks[0].key, action: { id: "merge", label: "Merge", kind: "effect", tellLater: true } });
   const [act] = runs;
-  act.resolve({ code: 0, stdout: '{"protocolVersion":6,"result":"ok","message":"Merged into main.","untold":"I merged it."}', stderr: "" });
+  act.resolve({ code: 0, stdout: '{"protocolVersion":7,"result":"ok","message":"Merged into main.","untold":"I merged it."}', stderr: "" });
   await turn();
   return { view, runs, settled: () => globalThis.host.shared.get("crook.settled") ?? [] };
 };
@@ -87,7 +96,7 @@ test("a merge shows what came of it, and takes its card off, before its agent is
   assert.deepEqual(settled().map((s) => s.key), [card.key]);
   assert.ok(runs.every((r) => r.options.timeout > 60000));
   const held = settled()[0].from;
-  runs[1].resolve({ code: 0, stdout: '{"protocolVersion":6,"result":"ok"}', stderr: "" });
+  runs[1].resolve({ code: 0, stdout: '{"protocolVersion":7,"result":"ok"}', stderr: "" });
   await turn();
   assert.deepEqual([view.said.length, view.unsent, view.marks.size], [1, [], 0]);
   assert.ok(settled()[0].from < held);
@@ -106,7 +115,7 @@ test("a merge still tells its agent when the panel closes while it runs", async 
   const { runs, settled } = await pressMerge({ closed: true });
   assert.equal(runs[1].args[0], "tell");
   const held = settled()[0].from;
-  runs[1].resolve({ code: 0, stdout: '{"protocolVersion":6,"result":"ok"}', stderr: "" });
+  runs[1].resolve({ code: 0, stdout: '{"protocolVersion":7,"result":"ok"}', stderr: "" });
   await turn();
   assert.ok(settled()[0].from < held);
 });
