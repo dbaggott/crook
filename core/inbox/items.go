@@ -237,6 +237,9 @@ type card struct {
 	finished bool
 	// decision marks the card of a decision, whose Reply types to no agent.
 	decision bool
+	// listener is where a hook listens for the answer to prompt, and promptID the
+	// prompt's id.
+	listener, promptID string
 	// request is the turn that first raised the asks of a card made from a
 	// turn's asks, and digest a digest of them; a status card has neither.
 	request uint64
@@ -285,7 +288,7 @@ func (in *Inbox) AgentItem(ctx context.Context, a agent) (Item, bool) {
 		// No turn has run, as in an agent just started.
 		return Item{}, false
 	}
-	c := fallbackCard(state, reportErr)
+	c := fallbackCard(state, reportErr, a.record.Final)
 	// A started or refused report is the contract's: a turn that was cut off,
 	// or a writer of another version, may still owe work.
 	c.finished = state == reportMissing
@@ -397,8 +400,9 @@ func errorCard(msg string) card {
 // report. When it has none, the text claims neither a finished turn nor that
 // the agent can't report: it may have just started, or resumed, where another
 // agent ran a turn. A refused one's says why it could not be read: which side to
-// update for a report of another version, or its validation error.
-func fallbackCard(state reportState, reportErr error) card {
+// update for a report of another version, or its validation error. final is what
+// the agent ended the turn on, when that is known.
+func fallbackCard(state reportState, reportErr error, final string) card {
 	if state == reportMissing {
 		return statusCard(KindStopped, "The agent is waiting for a prompt. It hasn't reported any next steps.", nil)
 	}
@@ -410,7 +414,23 @@ func fallbackCard(state reportState, reportErr error) card {
 	case reportErr != nil:
 		text += " Its report is not valid: " + reportErr.Error()
 	}
+	if final != "" {
+		text += " It last said:\n\n" + ending(quotable(final))
+	}
 	return statusCard(KindStopped, text, nil)
+}
+
+// finalLength is how many characters of an agent's last words its card shows. A
+// phone's notification has room for them.
+const finalLength = 900
+
+// ending is the end of text, where an agent puts what it asks.
+func ending(text string) string {
+	r := []rune(strings.TrimSpace(text))
+	if len(r) <= finalLength {
+		return string(r)
+	}
+	return "…" + string(r[len(r)-finalLength:])
 }
 
 // blockedCard is a blocked agent's card: what its status says, with the
@@ -427,7 +447,7 @@ func fallbackCard(state reportState, reportErr error) card {
 // wait.
 func (in *Inbox) blockedCard(ctx context.Context, a agent, prompt *Prompt) card {
 	if a.in == nil {
-		return waitingCard(a.record.Waiting)
+		return waitingCard(a.record, prompt)
 	}
 	text := a.seen.Message
 	if text == "" {
@@ -437,11 +457,10 @@ func (in *Inbox) blockedCard(ctx context.Context, a agent, prompt *Prompt) card 
 		}
 	}
 	h := harnessOf(a.harness())
-	reads, ok := a.carrier(integration.ReadScreen)
-	if h.picker() == nil || !ok {
+	if h.picker() == nil || !a.can(integration.ReadScreen) {
 		return statusCard(KindBlocked, text, nil)
 	}
-	screen, err := reads.Screen(ctx, a.seen)
+	screen, err := a.in.Screen(ctx, a.seen)
 	if err != nil {
 		c := statusCard(KindBlocked, text, nil)
 		c.unread = true
@@ -464,33 +483,46 @@ func (in *Inbox) blockedCard(ctx context.Context, a agent, prompt *Prompt) card 
 	return c
 }
 
-// waitingCard is the card of an agent in no integration, with an ask for each
-// prompt that waits on the operator there. The same prompt waiting twice is two
-// asks.
-func waitingCard(waiting []store.Waiting) card {
+// waitingCard is the card of an agent in no integration, whose record is r, with
+// what waits on the operator there. A prompt of questions, prompt, is a card of
+// its own, before any permission, since one Answer is for all its questions.
+// What no hook listens for has no buttons.
+func waitingCard(r store.Record, prompt *Prompt) card {
 	c := card{source: SourceStatus}
 	var shown []string
-	for _, w := range waiting {
-		key := digest(append([]string{w.Text}, w.Options...)...)
-		shown = append(shown, key)
-		if n := countOf(shown, key); n > 1 {
-			key += "-" + strconv.Itoa(n)
+	for _, w := range r.Shown() {
+		if prompt != nil && w.Prompt == prompt.ID {
+			c = promptCard(*prompt)
+			if r.Listens(w.ID) && distinct(prompt.Questions) {
+				c.listener, c.promptID = w.ID, prompt.ID
+			}
+			return c
 		}
-		c.asks = append(c.asks, Ask{Key: key, Kind: KindBlocked, Text: w.Text, Options: asOptions(w.Options)})
+		ask := Ask{Key: w.ID, Kind: KindBlocked, Text: w.Text}
+		if r.Listens(w.ID) {
+			ask.Actions = permissionActions(w.ID)
+		}
+		shown, c.asks = append(shown, w.ID), append(c.asks, ask)
 	}
 	c.key = KindBlocked + "-" + digest(shown...)
 	return c
 }
 
-// countOf returns how many of all are s.
-func countOf(all []string, s string) int {
-	n := 0
-	for _, x := range all {
-		if x == s {
-			n++
-		}
+// The options of a permission, which the ids of their actions start with.
+const (
+	optionAllow = optionPrefix + "1-"
+	optionDeny  = optionPrefix + "2-"
+	optionWhy   = optionPrefix + "3-"
+)
+
+// permissionActions are the answers to the permission with id.
+func permissionActions(id string) []Action {
+	d := digest(id)
+	return []Action{
+		{ID: optionAllow + d, Label: "Allow", Kind: ActionEffect},
+		{ID: optionDeny + d, Label: "Deny", Kind: ActionEffect},
+		{ID: optionWhy + d, Label: "Deny and say why", Kind: ActionEffect, Input: InputText},
 	}
-	return n
 }
 
 // screenCard is the card of a blocked agent whose screen shows what h reads,
@@ -513,10 +545,10 @@ func screenCard(h harness, screen, text string) card {
 func (in *Inbox) item(a agent, turn string, c card) Item {
 	for i := range c.asks {
 		ask := &c.asks[i]
-		var options []Action
+		options := append([]Action{}, ask.Actions...)
 		if c.picker != nil && !a.can(integration.PressKeys) {
 			ask.Options = c.pickerOptions()
-		} else {
+		} else if c.picker != nil {
 			options = optionActions(c.picker, c.options, a.can(integration.SendText))
 		}
 		ask.Actions = append(options, in.claim(ask)...)
@@ -528,16 +560,26 @@ func (in *Inbox) item(a agent, turn string, c card) Item {
 			}
 		}
 	}
+	own := cardActions(a, c)
+	if a.in == nil && !slices.ContainsFunc(own, func(o Action) bool { return o.Input == InputAnswers || o.Input == InputChoices }) {
+		for i := range c.asks {
+			if ask := &c.asks[i]; ask.waits() {
+				ask.Text += "\n\n" + InTerminal
+			}
+		}
+	}
 	name := a.name.String()
 	it := Item{
 		ID:      ItemID(name, turn, c.key),
 		Agent:   a.wire(),
 		Asks:    c.asks,
-		Actions: cardActions(a, c),
+		Actions: own,
 		Source:  c.source,
 		Unread:  c.unread,
 		picker:  c.picker,
 		prompt:  c.prompt,
+
+		listener: c.listener, promptID: c.promptID,
 	}
 	if c.digest != "" {
 		it.Request, it.Digest = RequestID(name, c.request), c.digest
@@ -556,6 +598,16 @@ func (in *Inbox) item(a agent, turn string, c card) Item {
 		}
 	}
 	return it
+}
+
+// InTerminal ends an ask that no surface can answer.
+const InTerminal = "Answer it in the agent's terminal."
+
+// waits reports whether the ask wants an answer that no button of its own
+// gives. A merge may get its button once its pull request is read.
+func (a Ask) waits() bool {
+	return a.Kind != KindDone && a.Kind != KindError && !a.isMerge() &&
+		!slices.ContainsFunc(a.Actions, func(o Action) bool { return o.Kind == ActionEffect })
 }
 
 // pickerOptions are the options of the card's picker as answers that nothing
@@ -649,7 +701,11 @@ func cardActions(a agent, c card) []Action {
 		jump()
 		actions = append(actions, dismiss)
 	case c.prompt != nil:
-		add(fillsPrompt, Action{ID: ActAnswer, Label: "Answer", Kind: ActionEffect, Input: InputChoices})
+		answer := Action{ID: ActAnswer, Label: "Answer", Kind: ActionEffect, Input: InputChoices}
+		if c.listener != "" {
+			actions = append(actions, answer)
+		}
+		add(fillsPrompt, answer)
 		jump()
 		return actions
 	case c.source == SourceReport || c.asks[0].Kind == KindStopped:

@@ -18,7 +18,8 @@ block:
 - **`**Your move:**`**: the operator owes something, which follows.
 - **`**Done:**`**: the operator owes nothing.
 
-A message without one gives a turn with no asks.
+A message without one declares neither that something is owed nor that nothing
+is. The writer makes no report, so the turn stays as its start left it.
 
 A **fenced block** opens on a line that starts, after any spaces and tabs, with
 three backticks or three tildes, and closes on the next line that starts with
@@ -37,8 +38,7 @@ the same three. The other delimiter inside it is text.
 - **`nothing` or `none`** after the lead, in any case, with any punctuation
   after it and no more, has no asks.
 - **A lead with nothing after it**, on its line or beneath it, declares
-  neither that something is owed nor that nothing is. The writer makes no
-  report, so the turn stays as its start left it.
+  neither, as a message without a lead does.
 - **Otherwise it is one action or several**, each one ask, but for one that
   asks for several merges ("Several merges in one action"). The actions start on
   the lead's own line, or, when that ends at the lead, on the next line that is

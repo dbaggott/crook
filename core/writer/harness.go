@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/dbaggott/crook/core/inbox"
@@ -33,6 +34,13 @@ type Harness struct {
 	// unattended reports whether the harness says that no operator is waiting on
 	// s, as in a script. It is nil in a harness that never says.
 	unattended func(s session) bool
+	// ask prints what has the agent go on with its turn, and tells it text. It
+	// is nil in a harness that can't.
+	ask func(w io.Writer, text string) error
+	// answer prints the operator's verdict on the prompt that a tool call with
+	// input shows. It is nil in a harness that shows a prompt only once its
+	// hooks have ended, or takes no answer from them.
+	answer func(w io.Writer, input json.RawMessage, v inbox.Verdict) error
 	// sharedFix, in a harness that can run every session's hooks in one
 	// process shared between them and in no terminal, is how to start a
 	// session that runs its own; it is empty in any other.
@@ -47,12 +55,20 @@ type sessionOutput struct{ instruction, notice string }
 type Hook struct {
 	// Event is the harness's name for when it runs.
 	Event string
-	// Tool, on a hook that runs before a tool, is the tool's name.
-	Tool string
+	// Matcher is what the event must be of for the hook to run, such as a tool's
+	// name, or empty.
+	Matcher string
 	// Timeout is how many seconds the harness lets the hook run, or 0 for
 	// what is right for most.
 	Timeout int
+	// AwaitsReply marks the hook that runs `crook await-reply <Name>` instead,
+	// in the background, and wakes the agent when that exits with ReplyExit.
+	AwaitsReply bool
 }
+
+// listenTimeout is the Timeout of a hook that listens for an answer, which ends
+// before that by itself.
+const listenTimeout = int((inbox.ListenFor + time.Minute) / time.Second)
 
 // sessionEndTimeout is the Timeout of a session's end: the most Codex allows,
 // and more than the 1.5 seconds that Claude Code gives it unasked.
@@ -81,11 +97,15 @@ const (
 	turnFailed
 	// sessionEnded is the end of a session, whose asks nobody can answer.
 	sessionEnded
-	// promptAnswered is a prompt of questions the operator answered, and
-	// permissionAsked a permission the harness is about to ask them for. Both
-	// are only for the log of decisions.
+	// promptAnswered is a prompt of questions the operator answered, for the log
+	// of decisions.
 	promptAnswered
-	permissionAsked
+	// promptAsked is a prompt the harness is about to show, promptsWait that the
+	// operator has left the prompts shown for a while, and promptsOver that those
+	// of one agent, the main one or a subagent, wait no longer.
+	promptAsked
+	promptsWait
+	promptsOver
 )
 
 // event is a harness's hook event, as every harness's is read.
@@ -101,8 +121,20 @@ type event struct {
 	// got.
 	answered string
 	answers  []store.LoggedAnswer
-	// permission is what one is asked for.
+	// permission is what one is asked for, or empty for a prompt of questions,
+	// and cut whether that leaves some of it out. input is the tool call's.
 	permission string
+	cut        bool
+	input      json.RawMessage
+	// subagent is the id of the subagent whose prompt it is, or empty, and
+	// stopped the ids of those that a turn's start tells have stopped.
+	subagent string
+	stopped  []string
+	// unaskable is whether there is no use in asking the agent what it needs at
+	// this turn's end, as when a hook had the turn go on already, and awaitsReply
+	// whether the harness runs a hook beside this one that awaits the operator's
+	// reply.
+	unaskable, awaitsReply bool
 	// final is the final message of a turn that ended.
 	final string
 	// message is what the operator started a turn with, and title what the
@@ -231,6 +263,8 @@ type claudeInput struct {
 	ToolInput json.RawMessage `json:"tool_input"`
 	// Response is what the tool gave, after it ran.
 	Response json.RawMessage `json:"tool_response"`
+	// Continued is whether a Stop hook had the turn go on already.
+	Continued bool `json:"stop_hook_active"`
 }
 
 // of is e as an event of the session that in names.
@@ -250,15 +284,21 @@ func sessionOf(id, folder, transcript string) *store.Session {
 const askTool = "AskUserQuestion"
 
 // taskNotification starts the prompt of a turn that Claude Code starts when a
-// background task the agent started ends. Its UserPromptSubmit hook runs for
-// it, and for a message the operator types while a turn runs.
+// background task the agent started ends, or a hook wakes the agent. Its
+// UserPromptSubmit hook runs for it, and for a message the operator types while a turn runs.
 const taskNotification = "<task-notification>"
+
+// taskID is where such a prompt names a task that ended, a subagent by its id.
+var taskID = regexp.MustCompile(`<task-id>([^<]+)</task-id>`)
 
 var claudeCode = Harness{
 	Name: "claude", App: "claude-code",
 	Hooks: []Hook{
 		{Event: "SessionStart"}, {Event: "UserPromptSubmit"}, {Event: "Stop"}, {Event: "StopFailure"},
-		{Event: "PreToolUse", Tool: askTool}, {Event: "PostToolUse", Tool: askTool}, {Event: "PermissionRequest"},
+		{Event: "Stop", Timeout: listenTimeout, AwaitsReply: true},
+		{Event: "PreToolUse", Matcher: askTool}, {Event: "PostToolUse", Matcher: askTool},
+		{Event: "PermissionRequest", Timeout: listenTimeout}, {Event: "Notification", Matcher: "permission_prompt"},
+		{Event: "PostToolBatch"}, {Event: "SubagentStop"}, {Event: "Interrupt"},
 		{Event: "SessionEnd", Timeout: sessionEndTimeout},
 	},
 	output: plainText,
@@ -268,11 +308,35 @@ var claudeCode = Harness{
 	read: func(input []byte) (event, error) {
 		var in claudeInput
 		// A subagent's permission is asked of the operator too.
-		if err := json.Unmarshal(input, &in); err != nil || in.AgentID != "" && in.Event != "PermissionRequest" {
+		of := []string{"PermissionRequest", "PostToolBatch", "SubagentStop"}
+		if err := json.Unmarshal(input, &in); err != nil || in.AgentID != "" && !slices.Contains(of, in.Event) {
 			return event{}, err
 		}
 		return in.of(claudeEvent(in))
 	},
+	ask: func(w io.Writer, text string) error {
+		return hookOutput(w, map[string]any{"hookEventName": "Stop", "additionalContext": text})
+	},
+	answer: func(w io.Writer, input json.RawMessage, v inbox.Verdict) error {
+		decision := map[string]any{"behavior": "deny", "message": v.Why}
+		if v.Allow {
+			decision = map[string]any{"behavior": "allow"}
+		}
+		if v.Answers != nil {
+			var call map[string]any
+			if err := json.Unmarshal(input, &call); err != nil {
+				return err
+			}
+			call["answers"] = v.Answers
+			decision["updatedInput"] = call
+		}
+		return hookOutput(w, map[string]any{"hookEventName": "PermissionRequest", "decision": decision})
+	},
+}
+
+// hookOutput prints what is specific to one of Claude Code's hooks.
+func hookOutput(w io.Writer, specific map[string]any) error {
+	return inbox.WriteJSON(w, map[string]any{"hookSpecificOutput": specific})
 }
 
 func claudeEvent(in claudeInput) (event, error) {
@@ -283,11 +347,17 @@ func claudeEvent(in claudeInput) (event, error) {
 		return e, nil
 	case "UserPromptSubmit":
 		if strings.HasPrefix(in.Prompt, taskNotification) {
-			return event{moment: turnStarted, byAgent: true, title: in.Title}, nil
+			e := event{moment: turnStarted, byAgent: true, title: in.Title}
+			for _, id := range taskID.FindAllStringSubmatch(in.Prompt, -1) {
+				e.stopped = append(e.stopped, id[1])
+			}
+			return e, nil
 		}
 		return event{moment: turnStarted, message: in.Prompt, title: in.Title}, nil
 	case "Stop":
-		return endedOn(in.Message), nil
+		e := endedOn(in.Message)
+		e.unaskable, e.awaitsReply = in.Continued, true
+		return e, nil
 	case "SessionEnd":
 		return event{moment: sessionEnded}, nil
 	case "StopFailure":
@@ -304,10 +374,18 @@ func claudeEvent(in claudeInput) (event, error) {
 			return claudeAnswers(in)
 		}
 	case "PermissionRequest":
-		// The question prompt's own hooks tell of it.
+		e := event{moment: promptAsked, subagent: in.AgentID, input: in.ToolInput}
 		if in.Tool != askTool {
-			return event{moment: permissionAsked, permission: claudePermission(in)}, nil
+			e.permission, e.cut = claudePermission(in)
+			return e, nil
 		}
+		asked, err := claudePrompt(in)
+		e.prompt = asked.prompt
+		return e, err
+	case "Notification":
+		return event{moment: promptsWait}, nil
+	case "PostToolBatch", "SubagentStop", "Interrupt":
+		return event{moment: promptsOver, subagent: in.AgentID}, nil
 	}
 	return event{}, nil
 }
@@ -334,25 +412,30 @@ func claudeAnswers(in claudeInput) (event, error) {
 	return e, nil
 }
 
-// permissionLength is how many characters of a tool's input the log of
-// decisions keeps: enough for a command, and not the whole of a written file.
+// permissionLength is how many characters of a tool's input the operator is
+// shown: enough for a command, and not the whole of a written file.
 const permissionLength = 2000
 
 // claudePermission says what a permission is asked for: the tool, and the
-// command it runs, or else its input as JSON.
-func claudePermission(in claudeInput) string {
-	var command struct {
-		Command string `json:"command"`
-	}
-	_ = json.Unmarshal(in.ToolInput, &command)
-	input := []rune(command.Command)
-	if len(input) == 0 {
-		input = []rune(string(in.ToolInput))
+// command it runs, or else its input as JSON, and whether that is cut. A
+// command stands alone only when the rest of the input changes nothing about
+// what it may do.
+func claudePermission(in claudeInput) (text string, cut bool) {
+	input := []rune(string(in.ToolInput))
+	var fields map[string]any
+	_ = json.Unmarshal(in.ToolInput, &fields)
+	if command, ok := fields["command"].(string); ok && command != "" {
+		for _, harmless := range []string{"command", "description", "timeout", "run_in_background"} {
+			delete(fields, harmless)
+		}
+		if len(fields) == 0 {
+			input = []rune(command)
+		}
 	}
 	if len(input) > permissionLength {
-		input = append(input[:permissionLength], '…')
+		input, cut = append(input[:permissionLength], '…'), true
 	}
-	return in.Tool + ": " + string(input)
+	return in.Tool + ": " + string(input), cut
 }
 
 // claudePrompt is the prompt an AskUserQuestion call shows. A call with a
@@ -414,6 +497,9 @@ var codex = Harness{
 		return inbox.WriteJSON(w, out)
 	},
 	unattended: codexUnattended,
+	ask: func(w io.Writer, text string) error {
+		return inbox.WriteJSON(w, map[string]string{"decision": "block", "reason": text})
+	},
 	// By default Codex runs every session's hooks in its daemon.
 	sharedFix: "codex --no-daemon",
 	read: func(input []byte) (event, error) {
@@ -478,9 +564,11 @@ func codexEvent(in claudeInput) event {
 	case "Stop":
 		// A turn that ends on Codex's question tool has no final message.
 		if in.Message == "" {
-			return event{moment: turnStopped}
+			return event{moment: turnStopped, unaskable: true}
 		}
-		return endedOn(in.Message)
+		e := endedOn(in.Message)
+		e.unaskable = in.Continued
+		return e
 	case "SessionEnd":
 		return event{moment: sessionEnded}
 	}

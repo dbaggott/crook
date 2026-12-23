@@ -172,7 +172,7 @@ class HttpServer(private val base: HttpUrl, client: OkHttpClient = OkHttpClient(
     }
 
     companion object {
-        private const val PRESS_TIMEOUT_SECONDS = 120L
+        private const val PRESS_TIMEOUT_SECONDS = 270L
 
         fun at(host: String, client: OkHttpClient) =
             HttpServer(HttpUrl.Builder().scheme("https").host(host).port(SERVER_PORT).build(), client)

@@ -9,14 +9,14 @@
         {
           "key": "8a4b7c21",
           "kind": "question",
-          "text": "Which database should the tests use?",
+          "text": "Which database should the tests use?\n\nAnswer it in the agent's terminal.",
           "options": [{ "label": "The shared one", "description": "Slower to start" }, { "label": "One for each run" }],
           "actions": []
         },
         {
           "key": "f4d1e0aa",
           "kind": "check",
-          "text": "Review the schema change",
+          "text": "Review the schema change\n\nAnswer it in the agent's terminal.",
           "subject": { "url": "https://github.com/acme/api/pull/571", "kind": "github-pr" },
           "actions": [
             { "id": "open", "label": "Open", "kind": "navigate", "target": { "url": "https://github.com/acme/api/pull/571" } }
@@ -32,7 +32,7 @@
       "id": "61377-1766246000000000-0199c1f2-7c1e-7d52-9a44-3f0c5b6a7d18:w2:turn",
       "agent": { "name": "61377-1766246000000000-0199c1f2-7c1e-7d52-9a44-3f0c5b6a7d18", "folder": "/Users/me/src/orchard", "title": "Prune the old trees", "harness": "codex", "status": "idle", "pid": 61377, "turn": 3 },
       "asks": [
-        { "key": "c1e2a7b0", "kind": "question", "text": "Delete the branches that are merged?", "actions": [] }
+        { "key": "c1e2a7b0", "kind": "question", "text": "Delete the branches that are merged?\n\nAnswer it in the agent's terminal.", "actions": [] }
       ],
       "actions": [
         { "id": "dismiss", "label": "Dismiss", "kind": "effect" }
@@ -40,15 +40,23 @@
       "source": "report"
     },
     {
-      "id": "61544-1766246000000000:w8:blocked-toolu_01Ji5ffsJxUe6PiJp8jKwGQg",
+      "id": "61544-1766246000000000:w8:blocked-6b1f0c9e",
       "agent": { "name": "61544-1766246000000000", "folder": "/Users/me/src/orchard", "title": "Settings page", "harness": "claude-code", "status": "blocked", "pid": 61544, "turn": 15 },
       "asks": [
-        { "key": "2f9d6c40", "kind": "blocked", "text": "Bash: rm -rf build", "actions": [] },
         {
-          "key": "c4b76bbd",
+          "key": "permission-1766246400000-2f9d6c40",
           "kind": "blocked",
-          "text": "Which colour should the settings page header have?",
-          "options": [{ "label": "Red", "description": "Warm" }, { "label": "Green" }],
+          "text": "Bash: rm -rf build",
+          "actions": [
+            { "id": "option-1-c4b76bbd", "label": "Allow", "kind": "effect" },
+            { "id": "option-2-c4b76bbd", "label": "Deny", "kind": "effect" },
+            { "id": "option-3-c4b76bbd", "label": "Deny and say why", "kind": "effect", "input": "text" }
+          ]
+        },
+        {
+          "key": "permission-1766246400100-81d0a3ce",
+          "kind": "blocked",
+          "text": "For a subagent, Bash: make\n\nAnswer it in the agent's terminal.",
           "actions": []
         }
       ],

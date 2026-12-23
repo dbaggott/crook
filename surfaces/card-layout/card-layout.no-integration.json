@@ -36,20 +36,21 @@
     }
   },
   {
-    "item": "61544-1766246000000000:w8:blocked-toolu_01Ji5ffsJxUe6PiJp8jKwGQg",
+    "item": "61544-1766246000000000:w8:blocked-6b1f0c9e",
     "layout": {
       "header": ["title", "where", "machine"],
       "corner": ["snooze"],
       "asks": [
         {
-          "key": "2f9d6c40",
+          "key": "permission-1766246400000-2f9d6c40",
           "number": 1,
-          "parts": ["text"]
+          "parts": ["text", "buttons"],
+          "buttons": ["option-1-c4b76bbd", "option-2-c4b76bbd", "option-3-c4b76bbd"]
         },
         {
-          "key": "c4b76bbd",
+          "key": "permission-1766246400100-81d0a3ce",
           "number": 2,
-          "parts": ["text", "options"]
+          "parts": ["text"]
         }
       ],
       "bottom": [],

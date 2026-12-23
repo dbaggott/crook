@@ -77,6 +77,9 @@ type Item struct {
 	// prompt are the questions of the prompt the card answers as a whole, in
 	// the order of its asks, if it does.
 	prompt []PromptQuestion
+	// listener is where a hook listens for the answer to prompt, whose id is
+	// promptID, for an agent in no integration.
+	listener, promptID string
 }
 
 // Former is what crook 6 and earlier named a card: its id, or what that began

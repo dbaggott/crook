@@ -366,6 +366,8 @@ class NotificationsTest {
         assertEquals(listOf("Reply", "Dismiss", "Snooze 1 hour"), labelsOf(card("w1")))
         assertEquals(listOf("Reply", "Dismiss", "Snooze 1 hour"), labelsOf(Examples.list("item-list.json").item("stopped-c1982a96")))
         assertEquals(listOf("Option 1", "Option 2", "Snooze 1 hour"), labelsOf(picker(option(1), option(2))))
+        val long = picker(option(1), option(2)).let { it.copy(asks = it.asks.map { ask -> ask.copy(text = "y".repeat(1500)) }) }
+        assertEquals("what is cut can't be allowed", listOf("Snooze 1 hour"), labelsOf(long))
         assertEquals(listOf("Option 1", "Option 2", "Something else"), labelsOf(picker(option(1), option(2), option(3, typed = true).copy(label = "Something else"))))
         assertEquals(listOf("Snooze 1 hour"), labelsOf(picker(option(1), option(2), option(3), option(4))))
         val answer = Action("answer", "Answer", "effect", "choices")

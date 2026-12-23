@@ -795,10 +795,10 @@ class ScreenTest {
 
     @Test
     fun `a card in no integration names its folder and has no Jump, and options that nothing can answer are text`() {
-        show("item-list.no-integration.json", "blocked-toolu_01Ji5ffsJxUe6PiJp8jKwGQg")
-        screen.onNodeWithText("/Users/me/src/orchard · ", substring = true).assertIsDisplayed()
-        screen.onNodeWithText("Bash: rm -rf build").assertIsDisplayed()
-        screen.onNodeWithText("Green").assertIsDisplayed()
+        show("item-list.no-integration.json", "turn")
+        screen.onNodeWithText("/Users/me/src/acme-api · ", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("Which database should the tests use?", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("One for each run").assertIsDisplayed()
         screen.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)).assertCountEquals(0)
         screen.onNodeWithContentDescription("Jump").assertDoesNotExist()
     }

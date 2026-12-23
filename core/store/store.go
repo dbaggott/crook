@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/dbaggott/crook/core/process"
 	"github.com/fsnotify/fsnotify"
@@ -82,10 +83,29 @@ type Session struct {
 	Transcript string `json:"transcript,omitempty"`
 }
 
-// Waiting is a prompt that waits on the operator.
+// Waiting is a prompt that an agent in no integration shows the operator.
 type Waiting struct {
-	Text    string   `json:"text"`
-	Options []string `json:"options,omitempty"`
+	ID string `json:"id"`
+	// Subagent is the id of the subagent whose prompt it is, or empty.
+	Subagent string `json:"subagent,omitempty"`
+	// Prompt is the id of the prompt of questions in the agent's report that it
+	// is, or empty, and Text what any other asks for.
+	Prompt string `json:"prompt,omitempty"`
+	Text   string `json:"text,omitempty"`
+	// Shown is whether it has waited long enough to need a card.
+	Shown bool `json:"shown,omitempty"`
+}
+
+// Listener is a hook of the agent's harness that listens for an answer.
+type Listener struct {
+	// ID is that of the prompt it answers, or for the end of a turn,
+	// TurnListener's.
+	ID string `json:"id"`
+	// Answer is the one left for it, which counts until UntilMs, in case who
+	// left it is gone, and Taken whether it took it. It then listens no more.
+	Answer  string `json:"answer,omitempty"`
+	UntilMs int64  `json:"untilMs,omitempty"`
+	Taken   bool   `json:"taken,omitempty"`
 }
 
 // Record is what crook keeps of one agent.
@@ -105,8 +125,13 @@ type Record struct {
 	Turn    Turn   `json:"turn,omitempty"`
 	Message string `json:"message,omitempty"`
 	Reports uint64 `json:"reports,omitempty"`
-	// Waiting are the prompts that wait on the operator.
-	Waiting []Waiting `json:"waiting,omitempty"`
+	// Final is what the agent ended its turn on, when that did not say whether
+	// it needs the operator.
+	Final string `json:"final,omitempty"`
+	// Waiting are the prompts that wait on the operator, and Listening the hooks
+	// that take an answer to one or to the turn that ended.
+	Waiting   []Waiting  `json:"waiting,omitempty"`
+	Listening []Listener `json:"listening,omitempty"`
 	// Integration names the integration the agent was last seen in, empty for
 	// an agent seen in none.
 	Integration string `json:"integration,omitempty"`
@@ -125,6 +150,67 @@ type Record struct {
 
 // Reported is whether the agent has made any report, also an empty one.
 func (r Record) Reported() bool { return r.Report != "" || r.Reports > 0 }
+
+// Shown are the prompts that have waited long enough to need a card.
+func (r Record) Shown() []Waiting {
+	var out []Waiting
+	for _, w := range r.Waiting {
+		if w.Shown {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// Listener returns the hook that listens at id, or listened there, or nil.
+func (r *Record) Listener(id string) *Listener {
+	for i := range r.Listening {
+		if r.Listening[i].ID == id {
+			return &r.Listening[i]
+		}
+	}
+	return nil
+}
+
+// Holds reports whether an answer waits for l to take it.
+func (l Listener) Holds() bool {
+	return !l.Taken && l.Answer != "" && time.Now().UnixMilli() < l.UntilMs
+}
+
+// Listens reports whether a hook listens at id.
+func (r Record) Listens(id string) bool {
+	l := r.Listener(id)
+	return l != nil && !l.Taken
+}
+
+// TurnListener is where a hook listens for a reply to the turn that the agent's
+// last report ended.
+func (r Record) TurnListener() string { return "turn-" + strconv.FormatUint(r.Reports, 10) }
+
+// Reply is the reply that the agent took to the turn its last report ended, or
+// empty.
+func (r Record) Reply() string {
+	if l := r.Listener(r.TurnListener()); l != nil && l.Taken {
+		return l.Answer
+	}
+	return ""
+}
+
+// StopListening forgets the hook that listens at id.
+func (r *Record) StopListening(id string) {
+	r.Listening = slices.DeleteFunc(r.Listening, func(l Listener) bool { return l.ID == id })
+}
+
+// Settle takes out the prompts that over holds for, and the hooks that listen
+// for their answers. One that took an answer stays, for who left it to see.
+func (r *Record) Settle(over func(Waiting) bool) {
+	r.Waiting = slices.DeleteFunc(r.Waiting, func(w Waiting) bool {
+		if over(w) && r.Listens(w.ID) {
+			r.StopListening(w.ID)
+		}
+		return over(w)
+	})
+}
 
 // Store is the records in a folder that only this user can read.
 type Store struct {

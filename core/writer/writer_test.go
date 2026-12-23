@@ -155,6 +155,7 @@ func (f *fakeHC) runIn(t *testing.T, group int, harness, input string) string {
 	Main(context.Background(), Env{
 		In: strings.NewReader(input), Out: &out, Err: io.Discard,
 		Inbox: in, Group: func(int) int { return group }, Detached: func(int) bool { return f.detached }, Settle: f.settle, Hosted: !f.unhosted, Limited: f.limited, Getenv: func(k string) string { return f.env[k] }, Args: func(int) []string { return f.args }, Now: func() time.Time { return time.UnixMilli(written) },
+		Lives: func(int) func() bool { return func() bool { return true } },
 	}, []string{harness, "1"})
 	return out.String()
 }
@@ -272,8 +273,6 @@ type driver struct {
 	end     func(t *testing.T, message string) string
 	// dispatched is input as a subagent's hook has it, or nil where none runs.
 	dispatched func(t *testing.T, input string) string
-	// silentEnd is whether a turn's end with no final message makes no report.
-	silentEnd bool
 	// told is what a session start prints, unless it has no sources.
 	told    string
 	sources bool
@@ -305,7 +304,7 @@ func drivers(t *testing.T) []driver {
 			end: func(t *testing.T, message string) string {
 				return with(t, read(t, "testdata/codex-stop.json"), map[string]any{"last_assistant_message": message})
 			},
-			dispatched: subagent, silentEnd: true, sources: true,
+			dispatched: subagent, sources: true,
 			told: asJSON(t, map[string]any{"hookSpecificOutput": map[string]any{"hookEventName": "SessionStart", "additionalContext": instruction}}),
 		},
 		{
@@ -318,8 +317,7 @@ func drivers(t *testing.T) []driver {
 			dispatched: func(t *testing.T, input string) string {
 				return with(t, input, map[string]any{"conversationId": "c2"})
 			},
-			silentEnd: true,
-			told:      asJSON(t, map[string]any{"injectSteps": []any{map[string]any{"systemMessage": map[string]any{"systemMessage": instruction}}}}),
+			told: asJSON(t, map[string]any{"injectSteps": []any{map[string]any{"systemMessage": map[string]any{"systemMessage": instruction}}}}),
 		},
 		{
 			name:  "opencode",
@@ -333,7 +331,7 @@ func drivers(t *testing.T) []driver {
 			end: func(t *testing.T, message string) string {
 				return asJSON(t, map[string]any{"moment": "turn-end", "message": message})
 			},
-			silentEnd: true, told: instruction, sources: true,
+			told: instruction, sources: true,
 		},
 	}
 }
@@ -418,14 +416,8 @@ func TestATurnsEndWithNoFinalMessage(t *testing.T) {
 			if message == nil && d.name != "agy" {
 				input = with(t, input, map[string]any{"last_assistant_message": nil})
 			}
-			f.run(t, d.name, input)
-			if d.silentEnd {
-				f.wantTurn(t, store.Stopped, "")
-				continue
-			}
-			if l := f.written(t); l.Turn != 5 || !l.Ended || len(l.Asks) != 0 {
-				t.Errorf("wrote %+v, want turn 5 ended with no asks", l)
-			}
+			f.run(t, d.name, goneOn(t, input))
+			f.wantTurn(t, store.Stopped, "")
 		}
 	})
 	f := newHC(t, "")
@@ -599,7 +591,7 @@ func TestASessionsStartWaitsForHerdrToKnowItsTerminal(t *testing.T) {
 // OpenCode's plugin reports a session its window opens on, or moves to, which
 // may have had turns.
 func TestOpenCodesFirstReportCanBeOfAnyMoment(t *testing.T) {
-	for _, input := range []string{`{"moment":"turn-start"}`, `{"moment":"turn-end","message":"Ran it."}`} {
+	for _, input := range []string{`{"moment":"turn-start"}`, `{"moment":"turn-end","message":"**Done:** ran it."}`} {
 		f := newHC(t, "")
 		f.late, f.settle = 2, 10*time.Second
 		f.run(t, "opencode", input)
@@ -848,7 +840,7 @@ func TestAPromptThatCannotBeWrittenIsPassedOver(t *testing.T) {
 
 func TestOnlyClaudeCodesHooksWriteThePrompt(t *testing.T) {
 	for _, h := range Harnesses {
-		tools := slices.ContainsFunc(h.Hooks, func(k Hook) bool { return k.Tool != "" })
+		tools := slices.ContainsFunc(h.Hooks, func(k Hook) bool { return k.Matcher != "" })
 		if tools != (h.Name == "claude") {
 			t.Errorf("%s has a tool's hook: %t", h.Name, tools)
 		}

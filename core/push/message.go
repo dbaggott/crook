@@ -125,9 +125,12 @@ func eventCard(it inbox.Item, with extras, limit int) *inbox.Item {
 		Former:  it.Former,
 	}
 	for _, a := range it.Asks {
-		text := cut(strings.TrimSpace(a.Text), limit)
+		whole := strings.TrimSpace(a.Text)
+		text := cutAsk(whole, limit)
 		limit -= len([]rune(text))
-		ask := inbox.Ask{Key: a.Key, Kind: a.Kind, Text: text, Actions: effects(a.Actions, with.buttons)}
+		// Nobody can allow what they can't read whole. The app's card shows it.
+		answerable := a.Kind != inbox.KindBlocked || text == whole
+		ask := inbox.Ask{Key: a.Key, Kind: a.Kind, Text: text, Actions: effects(a.Actions, with.buttons && answerable)}
 		// An answer names the options chosen, so their labels go whole.
 		if with.options {
 			ask.MultiSelect = a.MultiSelect
@@ -151,6 +154,16 @@ func effects(actions []inbox.Action, keep bool) []inbox.Action {
 		}
 	}
 	return out
+}
+
+// cutAsk is cut for an ask's text, which keeps the line that says where to
+// answer it.
+func cutAsk(text string, limit int) string {
+	const where = "\n\n" + inbox.InTerminal
+	if said, ok := strings.CutSuffix(text, where); ok && limit > len(where) {
+		return cut(said, limit-len(where)) + where
+	}
+	return cut(text, limit)
 }
 
 // cut returns s, or its start and an ellipsis when it is longer than limit

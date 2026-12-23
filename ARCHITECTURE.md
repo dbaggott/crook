@@ -184,7 +184,10 @@ Any other workflow that writes the contract gets the same cards.
   which ran the hook, in an integration or not, but not from a subagent's hook,
   nor from a process shared between sessions, which names no agent. Whatever goes wrong, it
   exits 0, since a harness can take a failed hook as a refusal of the prompt or
-  of the turn's end. `crook setup` installs the hooks, once the operator has
+  of the turn's end. An agent that ends its turn without declaring what it needs
+  is asked for that once, where its harness lets a hook have the turn go on and
+  the session has an operator. If it still doesn't say, the record keeps its
+  last words for the fallback card. `crook setup` installs the hooks, once the operator has
   said yes.
 - **The store** (`core/store/`) is a folder with a record for each agent. An
   agent is a process, named by its pid and when it started, and only in a
@@ -332,7 +335,9 @@ an agent in none, or whose integration can't be read, the record says it, by
 what crook was told of the turn and not by what the report declares: `working`
 once a report starts a turn, `idle` once one ends it or is refused, or the
 writer says it ended with nothing declared, `error` once the writer says it
-failed, and `blocked` while a prompt waits. The turn is then the number of
+failed, and `blocked` while a prompt waits that its harness has told the
+operator of, which it does only after some seconds, so that one answered at once
+alerts no one. The turn is then the number of
 its reports, or, for an agent whose integration can't be read, the one it last
 counted. A record and a status are read as of one moment, since a turn's end
 changes both. An agent that an integration was seen to have, and which that no
@@ -384,6 +389,14 @@ A card holds one ask or more. The cards, with the ask kind each carries:
   more, or the only one takes several answers. A lone question that takes one
   answer needs no Send: its card is the blocked card above, as is any other
   prompt's.
+- **The blocked card of an agent in no integration** is made from what its
+  harness's hooks told of its prompts: one `blocked` ask for each permission,
+  with what is asked for, or else a prompt's card as above, for any number of
+  questions. A prompt leaves when it is answered through crook or refused, when
+  the tool calls it was part of are done, when its subagent stops, or when the
+  operator types a message.
+  Claude Code tells no hook of a "Yes" in the terminal, so until then the card
+  can show a prompt that was already allowed.
 - **The error card**, `error`, shows the status's message, or "The agent
   reported an error" when there is none. It replaces any asks the report has,
   but those of a turn that ended with a `limited` ask: Claude Code reports a
@@ -393,15 +406,18 @@ A card holds one ask or more. The cards, with the ask kind each carries:
   with no ended report. When there is none, it says that the agent is waiting
   and has reported no next steps, which holds also for one that has run no turn
   yet. When the report was started or invalid, it says the agent stopped without
-  declaring its next steps, plus, for an invalid one, which side to update when
+  declaring its next steps, with the end of what it last said when the record
+  has that, plus, for an invalid one, which side to update when
   it is of another version, older or newer than the core's, or its validation
   error otherwise. It shows no screen text.
 
 One function builds every card's buttons, from its source, its asks' kinds and
 subjects, whether a merge ask names a head and a method, and what can be carried
 out for the agent: a button is there only when something can. So an agent in no
-integration, or whose integration can't be read, has Dismiss, Open and Merge,
-and none of the others below, but for a decision's Reply. One button waits on GitHub: Merge on an ask that
+integration, or whose integration can't be read, has Dismiss, Open and Merge, a
+decision's Reply, and while a hook listens for it ("The press model"), Reply,
+Answer, or Allow, Deny and "Deny and say why" on a permission. An ask there that
+no button answers ends on a line that says to answer it in the terminal. One button waits on GitHub: Merge on an ask that
 leaves either open is added with what was read of its pull request ("The
 merge"). A card has its own buttons, and each ask the buttons of that ask alone:
 
@@ -612,6 +628,16 @@ crook serve
   Exit agent and Close terminal. A press names the card, the action, and for an ask's button, that
   ask's `key`.
 - **Dismiss is done once the record holds it**, and needs no integration.
+- **An agent in no integration is answered through a hook that listens.** Claude
+  Code runs one beside the end of a turn, which wakes the agent with the
+  operator's reply, and one as it shows a prompt, which gives it the answer
+  while the terminal still shows the prompt (`core/inbox/handover.go`). The
+  record says which hooks listen, a press leaves the answer there, and it is
+  `ok` only once the hook took it, within 5 s; otherwise the answer is
+  withdrawn. A hook listens for a day at most, and stops when the agent moves on
+  or its harness ends. None listens for a subagent's prompt, which Claude Code
+  would not show meanwhile, nor for a permission too long for the card to show
+  whole. A notification that cuts one leaves out its answers. The turn a reply starts counts as the operator's.
 - **`act`** recomputes the pressed card first (`core/inbox/act.go`), and prints
   `"result":"stale"` without acting when the card, the ask, an answer's ask or
   the action is gone. A
@@ -836,7 +862,7 @@ by which method: the ask's `head` and `method`. The core decides the rest.
   whose merge the agent may not know of. It goes to the agent that asked,
   whatever its card is by then, since a merge can outlast the card; when that
   agent has gone, there is no one to tell. When nothing can send to the agent,
-  as in no integration, the result is `ok` all the same, since pressing again
+  as in no integration with no hook that listens, the result is `ok` all the same, since pressing again
   would not help, and its message says that the agent was not told. Without
   `--tell-later`, below, the result is `ok` only once the agent is told: a send
   that fails is an error that says the PR merged and the agent was not told, and
@@ -883,7 +909,8 @@ the definition by the app that the agent's status names.
 - **A writer's definition** (`core/writer/harness.go`) holds the harness's
   command, the hooks that run `crook hook`, how to read what each sends (which
   moment of a turn or session it is, and whether it is a subagent's), how it
-  tells a session with no operator, the form
+  tells a session with no operator, how a hook has the agent go on with its turn
+  and answers a prompt, where it can, the form
   in which a session-start hook hands the agent the instruction and the operator
   a notice, and, for a harness that can run every session's hooks in one process
   shared between them and in no terminal, how to start a session that runs its
@@ -987,5 +1014,5 @@ retired one leaves a gap.
 Where the code does not yet follow a principle, each with the issue that
 removes it:
 
-- **P2**: a prompt that waits in an agent in no integration makes no card. It
-  has one once https://github.com/dbaggott/crook/issues/149 is done.
+- **P2**: a prompt that waits in an agent in no integration makes a card only in
+  Claude Code. It has one in the other harnesses once https://github.com/dbaggott/crook/issues/149 is done.
