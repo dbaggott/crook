@@ -10,7 +10,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Popover, ScrollHandle, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, debugInfo, dismissSaid, dismissUnsent, filledIn, hasChoices, HOLD_MS, inHerdr, leftUnsent, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, pruneReacted, reactArgs, reactKey, saidAt, sayDone, ScrollArea, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, setReaction, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, debugInfo, dismissSaid, dismissUnsent, filledIn, hasChoices, HOLD_MS, inHerdr, leftUnsent, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, pruneReacted, reactArgs, reactFailure, reactKey, saidAt, sayDone, ScrollArea, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, setReaction, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -67,13 +67,13 @@ const AWARE_KEY = "crook.aware";
 // keep their request from alerting until they end.
 const PRESSING_KEY = "crook.pressing";
 
-// The operator's reactions, as setReaction keeps them.
+// The operator's reactions that their cores kept, as setReaction has them.
 const REACTED_KEY = "crook.reacted";
 
 // How long keeping a reaction may take.
 const REACT_TIMEOUT_MS = 20000;
 
-const reacted = () => shared(REACTED_KEY) ?? {};
+const keptReactions = () => shared(REACTED_KEY) ?? {};
 const snoozes = () => shared(SNOOZES_KEY) ?? [];
 const settled = () => shared(SETTLED_KEY) ?? [];
 const aware = () => shared(AWARE_KEY) ?? {};
@@ -131,33 +131,42 @@ function runPress(cx, card, press) {
   });
 }
 
-// The reactions on their way to each card's core, by reactKey: one waits for
-// the one before it, so that the last pressed is the last kept.
-const reacting = new Map();
+// The reactions on their way to their cards' cores, in the order pressed, each
+// { key, id, on, run }, its key a card's reactKey.
+let reacting = [];
 
-// Sets a reaction on a card, or takes it back, and resolves with why it was not
-// kept, or null. As with a press, closing the panel does not stop it.
+// The reactions to show: those kept, with those on their way.
+const reacted = () => reacting.reduce((all, r) => setReaction(all, r.key, r.id, r.on), keptReactions());
+
+// Has a card's core keep a reaction, and resolves with its reactFailure. One
+// without an answer is sent again, which sets the same.
+async function sendReaction(card, id, on, tries = 2) {
+  let failure;
+  try {
+    failure = reactFailure(await exec("crook", reactArgs(card, id, on), { on: card.machine, timeout: REACT_TIMEOUT_MS }));
+  } catch (e) {
+    failure = { reason: String(e?.message ?? e), sure: false };
+  }
+  return failure === null || failure.sure || tries === 1 ? failure : sendReaction(card, id, on, tries - 1);
+}
+
+// Sets a reaction on a card, or takes it back, and resolves with its
+// reactFailure. A card's reactions go one after another, so that the last
+// pressed is the last kept. As with a press, closing the panel does not stop it.
 function runReaction(cx, card, id, on) {
   const key = reactKey(card);
-  setShared(REACTED_KEY, setReaction(reacted(), key, id, on));
-  return new Promise((resolve) => {
-    const before = reacting.get(key);
-    const run = (async () => {
-      await before;
-      let failed = null;
-      try {
-        const done = actOutcome(await exec("crook", reactArgs(card, id, on), { on: card.machine, timeout: REACT_TIMEOUT_MS }));
-        if (done.result !== "ok") failed = done.message;
-      } catch (e) {
-        failed = String(e?.message ?? e);
-      }
-      if (failed !== null) setShared(REACTED_KEY, setReaction(reacted(), key, id, !on));
-      if (reacting.get(key) === run) reacting.delete(key);
-      resolve(failed);
-    })();
-    reacting.set(key, run);
-    cx.spawn(() => run, { owner: null });
-  });
+  const before = reacting.findLast((r) => r.key === key)?.run;
+  const reaction = { key, id, on };
+  reaction.run = (async () => {
+    await before;
+    const failure = await sendReaction(card, id, on);
+    if (failure === null) setShared(REACTED_KEY, setReaction(keptReactions(), key, id, on));
+    reacting = reacting.filter((r) => r !== reaction);
+    return failure;
+  })();
+  reacting = [...reacting, reaction];
+  cx.spawn(() => reaction.run, { owner: null });
+  return reaction.run;
 }
 
 export default class Inbox extends View {
@@ -304,10 +313,10 @@ export default class Inbox extends View {
     if (JSON.stringify(now.aware) !== JSON.stringify(was.aware)) setShared(AWARE_KEY, now.aware);
   }
 
-  // Drops the reactions shown on the cards that left.
-  keepReacted() {
-    const kept = pruneReacted(reacted(), this.cards);
-    if (JSON.stringify(kept) !== JSON.stringify(reacted())) setShared(REACTED_KEY, kept);
+  // Drops the reactions to the cards that left the machines `read` whole.
+  keepReacted(read) {
+    const kept = pruneReacted(keptReactions(), this.cards, read);
+    if (JSON.stringify(kept) !== JSON.stringify(keptReactions())) setShared(REACTED_KEY, kept);
   }
 
   // Takes out the snoozes that are over, and the settled cards that the list
@@ -373,7 +382,7 @@ export default class Inbox extends View {
         const failed = answers.filter((a) => a.error || a.unread);
         this.failures = failed.map(({ machine, error, unread }) => ({ machine, error: error ?? unread }));
         this.takeFormer();
-        this.keepReacted();
+        this.keepReacted(answers.filter((a) => !a.error && !a.unread).map((a) => machineKey(a.machine)));
         this.machines = { total: answers.length, unavailable: failed.length };
         this.asked = asked;
         for (const a of answers) {
@@ -605,7 +614,7 @@ export default class Inbox extends View {
   }
 
   holding() {
-    return Date.now() - this.heldAt < HOLD_MS;
+    return this.choosing !== null || Date.now() - this.heldAt < HOLD_MS;
   }
 
   // Calls `keep` with an element's height, at first and when it changes, in
@@ -808,7 +817,7 @@ export default class Inbox extends View {
     cx.notify();
     cx.spawn(async (cx) => {
       const failed = await run;
-      if (failed !== null) this.unkept.set(key, { agent: agentTitle(card.item.agent), machine: card.machine, reason: `Your reaction "${label}" was not ${on ? "kept" : "taken back"}: ${failed}` });
+      if (failed !== null) this.unkept.set(key, { agent: agentTitle(card.item.agent), machine: card.machine, reason: `Your reaction "${label}" ${failed.sure ? "was not" : "may not have been"} ${on ? "kept" : "taken back"}: ${failed.reason}` });
       cx.notify();
     });
   }
@@ -823,7 +832,7 @@ export default class Inbox extends View {
       const on = set.includes(r.id);
       return h_flex().id(`${id}-${r.id}`).gap(8).px(8).py(5).items_center().rounded(6).text_size(12).text_color(t.foreground)
         .accessibility_label(r.label).cursor_pointer().hover((s) => s.bg(t.selected))
-        .on_click((_e, cx) => { cx.stop_propagation(); this.react(cx, card, r); })
+        .on_click(this.ifStill(card.key, (_e, cx) => { cx.stop_propagation(); this.react(cx, card, r); }))
         .child(div().size(12).flex_none().rounded(3).border_1().border_color(on ? t.accent : t.muted).when(on, (el) => el.bg(t.accent)))
         .child(r.label);
     };
@@ -1145,6 +1154,7 @@ export default class Inbox extends View {
     this.keepHold();
     const { cards: all, failures, notices, read, crook = {}, reactions = {}, machines = { total: 0, unavailable: 0 }, version = null } = this.sync(cx);
     const cards = shown(all, read);
+    if (!cards.some((c) => c.key === this.choosing)) this.choosing = null;
     const held = this.holding();
     this.slots = placeCards(this.slots, cards, held ? this.cardHeights : null);
     const slotted = new Set(this.slots.map((s) => s.key));

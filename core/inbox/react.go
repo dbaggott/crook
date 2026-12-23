@@ -68,6 +68,9 @@ func (r ReactRequest) Event(now time.Time) (store.Event, error) {
 	if len(r.Card.Asks) == 0 {
 		return store.Event{}, errors.New("the reaction says nothing of its card's asks")
 	}
+	if slices.ContainsFunc(r.Card.Asks, func(a ReactedAsk) bool { return a.Key == "" || a.Kind == "" }) {
+		return store.Event{}, errors.New("an ask of the reaction's card has no key or no kind")
+	}
 	agent := name.String()
 	if r.Request != "" && !strings.HasPrefix(r.Request, agent+":") {
 		return store.Event{}, fmt.Errorf("the request %q is not of the card %q", r.Request, r.Item)

@@ -523,9 +523,12 @@ it. The log is of one machine, as its records are.
   the card has left. That also gives a reaction to a card the log has no
   decision of, such as one that says all is done, an entry of its own. The core
   names the reactions it takes in its list (`core/inbox/react.go`), and a
-  surface offers those. A surface shows which are set on a card while it lists
-  it, as set there and not on another surface; only the reader shows and counts
-  them later.
+  surface offers those. A surface shows on a card, while it lists it, the ones it
+  knows the core kept, with those on their way over them, and none set on
+  another surface; one without an answer it sends once more, which sets the
+  same. Only the reader shows and counts them later. A reaction to a prompt
+  crook read off the screen is not tied to the permission its harness logged,
+  since nothing says that they are the same, as with a press on its card.
 - **It decides nothing.** No card, button or dismissal comes from it, and one
   that can't be written stops neither a hook nor a press, and is told in the
   program's log.

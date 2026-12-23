@@ -255,7 +255,7 @@ const reactPanel = () => {
   const it = panel({});
   globalThis.host.exec = (_command, args) => new Promise((resolve) => runs.push({ args, resolve }));
   Object.assign(it.cx, { spawn: (run) => run(it.cx), stop_propagation() {} });
-  return { ...it, runs, reacted: () => Object.values(globalThis.host.shared.get("crook.reacted") ?? {}).flat() };
+  return { ...it, runs, kept: () => Object.values(globalThis.host.shared.get("crook.reacted") ?? {}).flat() };
 };
 
 test("a card offers the reactions its machine's core takes, and none for an older one", () => {
@@ -266,20 +266,42 @@ test("a card offers the reactions its machine's core takes, and none for an olde
   assert.ok(!corner([]).some((name) => name?.includes("-react")));
 });
 
-test("reactions to a card reach its core in the order they were pressed, and one not kept is taken off", async () => {
-  const { view, cx, runs, reacted } = reactPanel();
+const reactOk = { code: 0, stdout: '{"protocolVersion":7,"result":"ok"}', stderr: "" };
+const reactRefused = { code: 1, stdout: '{"protocolVersion":7,"result":"error","message":"disk full"}', stderr: "" };
+const settle = async () => { for (let i = 0; i < 5; i++) await turn(); };
+
+test("reactions to a card reach its core in the order they were pressed, and one refused leaves what was kept", async () => {
+  const { view, cx, runs, kept } = reactPanel();
   const of = { ...card, machine: null };
   view.react(cx, of, choices[0]);
-  assert.deepEqual(reacted(), ["context"]);
   view.react(cx, of, choices[0]);
-  await turn();
+  await settle();
   assert.equal(runs.length, 1);
-  runs[0].resolve({ code: 0, stdout: '{"protocolVersion":7,"result":"ok"}', stderr: "" });
-  await turn();
+  assert.deepEqual(kept(), []);
+  runs[0].resolve(reactOk);
+  await settle();
   assert.deepEqual(runs.map((r) => JSON.parse(r.args[1]).on), [true, false]);
-  assert.deepEqual(reacted(), []);
-  runs[1].resolve({ code: 1, stdout: "", stderr: "disk full" });
-  await turn();
-  assert.deepEqual(reacted(), ["context"]);
-  assert.match([...view.unkept.values()][0].reason, /not taken back: disk full/);
+  assert.deepEqual(kept(), ["context"]);
+  runs[1].resolve(reactRefused);
+  await settle();
+  assert.deepEqual(kept(), ["context"]);
+  assert.match([...view.unkept.values()][0].reason, /was not taken back: disk full/);
+});
+
+test("a reaction set and taken back that never reached its core is shown as neither", async () => {
+  const { view, cx, runs, kept } = reactPanel();
+  const of = { ...card, machine: null };
+  view.react(cx, of, choices[0]);
+  view.react(cx, of, choices[0]);
+  for (let i = 0; i < 4; i++) { await settle(); runs[i].resolve({ code: 255, stdout: "", stderr: "no route" }); }
+  await settle();
+  assert.equal(runs.length, 4);
+  assert.deepEqual(kept(), []);
+  assert.match([...view.unkept.values()][0].reason, /may not have been taken back: no route/);
+  // Pressed again, it is set, not taken back.
+  view.react(cx, of, choices[0]);
+  await settle();
+  assert.equal(JSON.parse(runs[4].args[1]).on, true);
+  runs[4].resolve(reactOk);
+  await settle();
 });

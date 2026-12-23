@@ -208,7 +208,7 @@ func TestAReactionToWhatTheLogLacksIsItsOwn(t *testing.T) {
 	if len(ds) != 2 || len(ds[0].Reactions) != 1 || len(ds[1].Reactions) != 2 || ds[0].ID == ds[1].ID {
 		t.Fatalf("%+v", ds)
 	}
-	if got := came(ds[0]); !slices.Equal(got, []string{"not known: crook has this card only from your reaction to it"}) {
+	if got := came(ds[0]); !slices.Equal(got, []string{"not known: crook has this prompt from your reaction to its card, and a permission that the harness asked for is listed apart"}) {
 		t.Errorf("%q", got)
 	}
 }
@@ -220,8 +220,8 @@ func TestAReactionToAPromptKnownFromItsPress(t *testing.T) {
 		return store.Event{TimeMs: asked1 + minutes*minute, Decision: name, Kind: store.EventPressed, From: store.FromScreen, Card: "c", Button: "Yes",
 			Asker: &store.Asker{}, Asks: []store.LoggedAsk{{Text: "Run it?"}}}
 	}
-	ds := From([]store.Event{reaction("p", "c", "context", 1, true), press("p-1", 2), press("p-2", 10), reaction("p", "c", "format", 11, true)})
-	if len(ds) != 2 || !slices.Equal(ds[1].Reactions, []string{"context"}) || !slices.Equal(ds[0].Reactions, []string{"format"}) {
+	ds := From([]store.Event{reaction("p", "c", "context", 1, true), press("p-1", 2), press("p-2", 10), reaction("p", "c", "format", 9, true), reaction("p", "c", "unneeded", 11, true)})
+	if len(ds) != 2 || !slices.Equal(ds[1].Reactions, []string{"context"}) || !slices.Equal(ds[0].Reactions, []string{"unneeded", "format"}) {
 		t.Errorf("%+v", ds)
 	}
 }

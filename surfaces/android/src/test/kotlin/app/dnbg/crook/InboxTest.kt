@@ -107,14 +107,29 @@ class InboxTest {
         val card = inbox.read().card("turn").item
         val (_, context) = server("enoki").list!!.reactions
         inbox.react("enoki", card, context)
-        assertEquals(setOf("context"), inbox.machines.value.single().reacted[card.reactKey])
+        assertEquals(setOf("context"), inbox.machines.value.single().reactions(card))
         inbox.press("enoki", card, null, card.actions.first { it.id == "reply" }, Input(answers = answers))
         server("enoki").list = server("enoki").list!!.let { it.copy(items = it.items - card) }
-        inbox.until { it.single().reacted.isEmpty() }
+        inbox.until { it.single().run { reacted.isEmpty() && reacting.isEmpty() } }
         withTimeout(5.seconds) { while (server("enoki").presses.size < 2) delay(10) }
         val sent = server("enoki").presses.first { "reaction" in it }
         assertEquals(reactRequest(card, "context", on = true), wire.decodeFromString(ReactRequest.serializer(), sent))
         assertTrue(inbox.machines.value.single().said.none { it.unkept })
+    }
+
+    @Test
+    fun `reactions on their way show over what was kept, and one that fails leaves that`() {
+        val item = Examples.list("item-list.json").items.first()
+        val (context, format) = listOf(Reaction("context", "c"), Reaction("format", "f"))
+        val on = Reacting(1, item, context, on = true)
+        val off = Reacting(2, item, context, on = false)
+        val other = Reacting(3, item, format, on = true)
+        val sent = Machine("enoki", Examples.list("item-list.json"), readAt = 1).react(on).react(off).react(other)
+        assertEquals(setOf("format"), sent.reactions(item))
+        val lost = sent.reacted(on, Outcome.Lost("no route")).reacted(off, Outcome.Lost("no route"))
+        assertEquals(setOf("format"), lost.reactions(item))
+        assertTrue(lost.said.last().text.contains("may not have been taken back"))
+        assertEquals(mapOf(item.reactKey to setOf("format")), lost.reacted(other, Outcome.Done(null)).reacted)
     }
 
     @Test
@@ -123,7 +138,7 @@ class InboxTest {
         server("enoki").press = MockResponse.Builder().code(500).body("""{"protocolVersion":7,"result":"error","message":"the disk is full"}""").build()
         inbox.react("enoki", card, Reaction("context", "Needed more context"))
         val machine = inbox.until { it.single().said.isNotEmpty() }.single()
-        assertTrue(machine.reacted.isEmpty())
+        assertTrue(machine.reactions(card).isEmpty())
         assertTrue("the disk is full" in machine.said.single().text)
         assertEquals(listOf(card.id), queue(listOf(machine), clock).filter { it.enabled }.map { it.item.id }.filter { it == card.id })
     }

@@ -94,6 +94,12 @@ data class Unsent(
     val filled: Boolean get() = text != null || answers.isNotEmpty()
 }
 
+/** A [reaction] to [item] on its way to its machine: set, or else taken back. */
+data class Reacting(val number: Long, val item: Item, val reaction: Reaction, val on: Boolean) {
+    /** [set] with it made. */
+    fun on(set: Set<String>): Set<String> = if (on) set + reaction.id else set - reaction.id
+}
+
 /**
  * What a press on the card [on] that went through said, shown once that card
  * has left the list, or, when [unkept], why a reaction to it was not kept,
@@ -261,8 +267,10 @@ data class Machine(
     val relayed: List<Relayed> = emptyList(),
     /** The request of each agent's card that the operator knows waits on them, by agent: they were alerted for it, or saw it arrive, and have not acted on it since. */
     val aware: Map<String, String> = emptyMap(),
-    /** The ids of the operator's reactions to the listed cards, by [reactKey]. */
+    /** The ids of the reactions to the listed cards that the machine kept, by [reactKey]. */
     val reacted: Map<String, Set<String>> = emptyMap(),
+    /** The reactions on their way to the machine, in the order they were made. */
+    val reacting: List<Reacting> = emptyList(),
 ) {
     val items: List<Item> get() = list?.items.orEmpty()
 
@@ -341,20 +349,29 @@ data class Machine(
         )
     }
 
-    /** The machine with [reaction] to [item] set, or taken back. */
-    fun react(item: Item, reaction: String, on: Boolean): Machine {
-        val set = reacted[item.reactKey].orEmpty().let { if (on) it + reaction else it - reaction }
-        return copy(
-            reacted = if (set.isEmpty()) reacted - item.reactKey else reacted + (item.reactKey to set),
-            said = said.filterNot { it.on == item.id && it.unkept },
-        )
-    }
+    /** The reactions to show on [item]: those kept, with those on their way. */
+    fun reactions(item: Item): Set<String> =
+        reacting.filter { it.item.reactKey == item.reactKey }.fold(reacted[item.reactKey].orEmpty()) { set, r -> r.on(set) }
 
-    /** The machine with [reaction] to [item], which its core did not keep for [reason], as it was before. */
-    fun unreact(item: Item, reaction: Reaction, on: Boolean, reason: String): Machine {
-        val text = "Your reaction \"${reaction.label}\" was not ${if (on) "kept" else "taken back"}: $reason"
-        val back = if (items.any { it.reactKey == item.reactKey }) react(item, reaction.id, !on) else this
-        return back.copy(said = back.said + Said((back.said.maxOfOrNull { it.number } ?: 0) + 1, item.id, agentTitle(item.agent), text, unkept = true))
+    /** The machine with [reaction] on its way. */
+    fun react(reaction: Reacting): Machine = copy(reacting = reacting + reaction, said = said.filterNot { it.on == reaction.item.id && it.unkept })
+
+    /** The machine with [reaction] no longer on its way: kept, or else with why it was not. */
+    fun reacted(reaction: Reacting, outcome: Outcome): Machine {
+        val item = reaction.item
+        val ended = copy(reacting = reacting - reaction)
+        if (outcome is Outcome.Done) {
+            val set = reaction.on(reacted[item.reactKey].orEmpty())
+            val listed = items.any { it.reactKey == item.reactKey }
+            return ended.copy(reacted = if (listed && set.isNotEmpty()) reacted + (item.reactKey to set) else reacted - item.reactKey)
+        }
+        val (was, reason) = when (outcome) {
+            is Outcome.Lost -> "may not have been" to outcome.reason
+            is Outcome.Failed -> "was not" to outcome.message
+            else -> "was not" to "the card changed"
+        }
+        val text = "Your reaction \"${reaction.reaction.label}\" $was ${if (reaction.on) "kept" else "taken back"}: $reason"
+        return ended.copy(said = said + Said((said.maxOfOrNull { it.number } ?: 0) + 1, item.id, agentTitle(item.agent), text, unkept = true))
     }
 
     /** The machine with [press] running. Its input is no longer unsent, and what came of an earlier press on its card is past. */
@@ -532,6 +549,7 @@ class Inbox(
     private val front = MutableStateFlow(Front())
 
     private var pressed = 0L
+    private var reacted = 0L
 
     /** The requests with a press made on a notification running, each as "<host> <request>". */
     private val pressing = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
@@ -747,16 +765,14 @@ class Inbox(
 
     /** Sets [reaction] to the card [item] of [host], or takes it back. It presses nothing, and leaves the card and its buttons as they are. */
     fun react(host: String, item: Item, reaction: Reaction) {
-        val on = reaction.id !in machine(host)?.reacted?.get(item.reactKey).orEmpty()
-        change(host) { it.react(item, reaction.id, on) }
+        val made = Reacting(++reacted, item, reaction, on = reaction.id !in machine(host)?.reactions(item).orEmpty())
+        change(host) { it.react(made) }
         val connection = connection(host)
         scope.launch {
             connection.reacting.withLock {
-                try {
-                    connection.server.react(reactRequest(item, reaction.id, on))
-                } catch (e: IOException) {
-                    change(host) { it.unreact(item, reaction, on, e.text()) }
-                }
+                val request = reactRequest(item, reaction.id, made.on)
+                val outcome = connection.server.react(request).let { if (it is Outcome.Lost) connection.server.react(request) else it }
+                change(host) { it.reacted(made, outcome) }
             }
         }
     }

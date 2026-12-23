@@ -95,18 +95,23 @@ func begin(name string, e store.Event) Decision {
 	}
 }
 
+// reactionDelay is how long a reaction can take to reach the log, with a
+// surface sending it a second time.
+const reactionDelay = time.Minute
+
 // react puts reactions, in the order they were made, with the decisions they
 // are about: out, by the names in at, which events tell of. One about a card
 // that the log knows no decision of is a decision of its own.
 func react(out []Decision, at map[string]int, events, reactions []store.Event) []Decision {
 	// A press names its prompt by when it was pressed, so what ties a reaction
-	// to it is the card: the last press before the reaction, or else the first
-	// after it.
+	// to it is the card. An answered card takes no reactions, so its press is the
+	// next one, unless the reaction was still on its way when the card was pressed.
 	pressed := func(r store.Event) (int, bool) {
 		found := ""
 		for _, e := range events {
-			if e.From == store.FromScreen && e.Card == r.Card && (found == "" || e.TimeMs <= r.TimeMs) {
+			if e.From == store.FromScreen && e.Card == r.Card && e.TimeMs >= r.TimeMs-reactionDelay.Milliseconds() {
 				found = e.Decision
+				break
 			}
 		}
 		i, ok := at[found]
@@ -198,6 +203,8 @@ func (d Decision) Came() []Came {
 	if len(out) == 0 {
 		none := "no answer seen"
 		switch {
+		case d.From == store.FromReaction && d.Asks[0].Kind == inbox.KindBlocked:
+			none = "not known: crook has this prompt from your reaction to its card, and a permission that the harness asked for is listed apart"
 		case d.From == store.FromReaction:
 			none = "not known: crook has this card only from your reaction to it"
 		case d.From == store.FromPermission:

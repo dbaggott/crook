@@ -1207,7 +1207,8 @@ test("reactions are set and taken back beside each other, and go with their card
   reacted = setReaction(reacted, "a", "context", false);
   assert.deepEqual(reacted, { a: ["format"] });
   assert.deepEqual(setReaction(reacted, "a", "format", false), {});
-  assert.deepEqual(pruneReacted({ a: ["format"], b: ["format"] }, [{ key: "a" }]), { a: ["format"] });
+  assert.deepEqual(pruneReacted({ a: ["format"], b: ["format"], "vps/c": ["format"] }, [{ key: "a" }], [""]), { a: ["format"], "vps/c": ["format"] });
+  assert.deepEqual(pruneReacted({ a: ["format"], "vps/c": ["format"] }, [], ["vps"]), { a: ["format"] });
 });
 
 test("a reaction says what its card was, under the id its own core gave it", () => {

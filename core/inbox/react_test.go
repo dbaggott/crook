@@ -92,6 +92,7 @@ func TestAReactionIsChecked(t *testing.T) {
 		"item id":     func(r *ReactRequest) { r.Item = "t1" },
 		"no reaction": func(r *ReactRequest) { r.Reaction = "love" },
 		"asks":        func(r *ReactRequest) { r.Card.Asks = nil },
+		"no kind":     func(r *ReactRequest) { r.Card.Asks[0].Kind = "" },
 		"request":     func(r *ReactRequest) { r.Request = "1-2:w3" },
 	} {
 		var r ReactRequest

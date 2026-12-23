@@ -380,10 +380,19 @@ export function setReaction(reacted, key, id, on) {
   return next.length > 0 ? { ...rest, [key]: next } : rest;
 }
 
-// `reacted` without the cards no longer listed.
-export function pruneReacted(reacted, cards) {
+// `reacted` without the cards that left the lists of `read`, the machineKeys of
+// the machines that were read whole. A card that is only missing keeps its own.
+export function pruneReacted(reacted, cards, read) {
   const keys = new Set(cards.map(reactKey));
-  return Object.fromEntries(Object.entries(reacted).filter(([key]) => keys.has(key)));
+  const machine = (key) => key.slice(0, Math.max(key.lastIndexOf("/"), 0));
+  return Object.fromEntries(Object.entries(reacted).filter(([key]) => keys.has(key) || !read.includes(machine(key))));
+}
+
+// Why the core did not keep a reaction, by what `crook react` gave, or null when
+// it did, and whether that is sure: without an answer it may have kept it.
+export function reactFailure(run) {
+  const done = actOutcome(run);
+  return done.result === "ok" ? null : { reason: done.message, sure: run.stdout.trim() !== "" };
 }
 
 // What the operator has not got through, as the Android app's Unsent has it: what

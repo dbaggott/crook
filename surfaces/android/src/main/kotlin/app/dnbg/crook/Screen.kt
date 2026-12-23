@@ -1402,7 +1402,7 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
                     key(entry) {
                         val action = item.actions.find { it.id == entry }
                         when {
-                            entry == "react" -> ReactButton(reactions, machine.reacted[item.reactKey].orEmpty(), buttons.button("react")) { on.react(host, item, it) }
+                            entry == "react" -> ReactButton(reactions, machine.reactions(item), buttons.button("react")) { on.react(host, item, it) }
                             entry == "info" -> {
                                 val label = if (showInfo) "Hide what crook read" else "What crook read"
                                 CloseIconButton({ showInfo = !showInfo }, buttons.button("info")) {

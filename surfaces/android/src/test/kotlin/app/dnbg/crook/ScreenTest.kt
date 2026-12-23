@@ -96,7 +96,7 @@ class ScreenTest {
         dismissSaid = { _, said -> machines = machines.map { it.copy(said = it.said - said) } },
         react = { _, item, reaction ->
             reactions += reaction.id
-            machines = machines.map { it.react(item, reaction.id, on = reaction.id !in it.reacted[item.reactKey].orEmpty()) }
+            machines = machines.map { it.react(Reacting(reactions.size.toLong(), item, reaction, on = reaction.id !in it.reactions(item))) }
         },
         refresh = { refreshing() },
         retry = { retries += it },
@@ -445,8 +445,11 @@ class ScreenTest {
 
     @Test
     fun `a reaction that was not kept is off again, and its card says why`() {
-        show("item-list.json", "turn") { it.react(it.items.first(), "context", on = true).unreact(it.items.first(), offered[1], on = true, "no answer") }
-        assertTrue(machines.single().reacted.isEmpty())
+        show("item-list.json", "turn") {
+            val reaction = Reacting(1, it.items.first(), offered[1], on = true)
+            it.react(reaction).reacted(reaction, Outcome.Failed("no answer"))
+        }
+        assertTrue(machines.single().reactions(machines.single().items.first()).isEmpty())
         screen.onNodeWithText("Your reaction \"Needed more context\" was not kept: no answer").assertIsDisplayed()
     }
 
