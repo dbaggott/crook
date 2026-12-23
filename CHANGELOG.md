@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 7.2.0 — 2026-12-23
+
+- An agent can ask you for a decision and keep working: `crook ask` puts it on a card of its own, with what the agent recommends and whether it waits or goes ahead meanwhile, and `crook wait` gives the agent your answer. The card stays until it is settled, also when the agent has ended, and another agent can pick up the answer. Agents are told of this at the start of a session, once crook is upgraded on the machine they run on.
+
 ## 7.1.0 — 2026-12-23
 
 - Agents in an ordinary terminal have cards too, and crook works on a machine without Herdr. Their cards are in the phone app and `crook ls`, with Dismiss, Open and Merge. Run `crook setup` on each machine to update the hooks, and trust the changed ones in Codex. Scripted runs, such as `claude -p` and `codex exec`, are left alone, and no longer end on a closing line. Start an agent with `CROOK_OFF=1` to turn crook off for it, Codex with `--no-daemon` too, or set `"agents": "integrations"` in `~/.config/crook/config.json` to have crook only for agents in Herdr. `"closingLine": "herdr"` now does the same.
