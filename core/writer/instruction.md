@@ -27,7 +27,7 @@ Which colour should the banner be: red, blue or green?
 **Your move:** choose one option.
 ```
 
-When the question has set answers, end it in `?` and put them in a list directly beneath it, one answer each and nothing else. The card shows them as choices to pick from. That goes for true or false, yes or no and a short scale too. So this is right:
+When there are set answers, true or false, yes or no and a rating on a short scale included, word it as a question that ends in `?`, such as "how sure are you, from 1 to 5?" and not "rate how sure you are.", and put the answers in a list directly beneath it, one answer each and nothing else. The card shows them as choices to pick from. So this is right:
 
 ```
 **Your move:** which colour should the banner be?
