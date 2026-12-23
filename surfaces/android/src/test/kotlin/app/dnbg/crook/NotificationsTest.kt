@@ -341,6 +341,10 @@ class NotificationsTest {
         val two = listOf(Ask("a", "question", "First?", actions = emptyList()), Ask("b", "question", "Second?", actions = emptyList()))
         cardEvent(card("w2", asks = two))
         assertEquals("1. First?\n\n2. Second?", text(showing().getValue("t1")))
+        fun fruit(vararg options: String) = Ask("q", "question", "Fruit?", options.map { Option(it) }, actions = emptyList())
+        assertEquals("Fruit?", notificationText(card("w3", asks = listOf(fruit("Apple", "Banana")))))
+        assertEquals("Fruit?\n- A\n- B\n- C\n- D", notificationText(card("w3", asks = listOf(fruit("A", "B", "C", "D")))))
+        assertEquals("1. Fruit?\n- A\n- B\n\n2. First?", notificationText(card("w3", asks = listOf(fruit("A", "B"), two[0]))))
         assertEquals(MAX_TEXT, notificationText(card("w3", asks = listOf(Ask("q", "question", "x".repeat(2000), actions = emptyList())))).length)
     }
 

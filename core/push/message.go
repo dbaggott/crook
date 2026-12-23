@@ -66,7 +66,7 @@ func plain(e inbox.Event) ([]byte, error) {
 
 // withCard returns e with it as its card and reports as its presence. The
 // card's asks are cut as far as it takes to fit, and it goes without its
-// buttons when they alone do not. When the card cut to its least still does
+// options, and then its buttons, when they alone do not. When the card cut to its least still does
 // not fit, the reports go from the last: a card is never refused for its
 // presence.
 func (s sealer) withCard(e inbox.Event, it inbox.Item, reports []inbox.PresenceEntry) inbox.Event {
@@ -79,14 +79,14 @@ func (s sealer) withCard(e inbox.Event, it inbox.Item, reports []inbox.PresenceE
 }
 
 // cutCard returns e with it as its card, its asks cut as far as it takes to
-// fit, and without its buttons when they alone do not.
+// fit, and without its options, and then its buttons, when they alone do not.
 func (s sealer) cutCard(e inbox.Event, it inbox.Item) inbox.Event {
-	for _, buttons := range []bool{true, false} {
+	for _, with := range []extras{{buttons: true, options: true}, {buttons: true}, {}} {
 		less := sort.Search(maxText, func(less int) bool {
-			e.Card = eventCard(it, buttons, maxText-less)
+			e.Card = eventCard(it, with, maxText-less)
 			return s.fits(e)
 		})
-		e.Card = eventCard(it, buttons, maxText-less)
+		e.Card = eventCard(it, with, maxText-less)
 		if s.fits(e) {
 			break
 		}
@@ -94,11 +94,14 @@ func (s sealer) cutCard(e inbox.Event, it inbox.Item) inbox.Event {
 	return e
 }
 
+// extras are what a card is sent with beside its asks' texts: its buttons that
+// take effect, and its asks' options.
+type extras struct{ buttons, options bool }
+
 // eventCard returns what the notification of it needs: its asks at most limit
-// characters long together, and, if buttons is set, its buttons that take
-// effect and its asks' options. A command, a description, a subject and its facts are left
+// characters long together, and what with says. A command, a description, a subject and its facts are left
 // out: the app's card shows them, and Merge needs none of them (D26).
-func eventCard(it inbox.Item, buttons bool, limit int) *inbox.Item {
+func eventCard(it inbox.Item, with extras, limit int) *inbox.Item {
 	c := &inbox.Item{
 		ID: it.ID,
 		Agent: inbox.Agent{
@@ -111,17 +114,16 @@ func eventCard(it inbox.Item, buttons bool, limit int) *inbox.Item {
 			Turn:    it.Agent.Turn,
 		},
 		Asks:    []inbox.Ask{},
-		Actions: effects(it.Actions, buttons),
+		Actions: effects(it.Actions, with.buttons),
 		Source:  it.Source,
 		Unread:  it.Unread,
 	}
 	for _, a := range it.Asks {
 		text := cut(strings.TrimSpace(a.Text), limit)
 		limit -= len([]rune(text))
-		ask := inbox.Ask{Key: a.Key, Kind: a.Kind, Text: text, Actions: effects(a.Actions, buttons)}
-		// A prompt's options are what its answer names, so their labels go
-		// whole.
-		if buttons {
+		ask := inbox.Ask{Key: a.Key, Kind: a.Kind, Text: text, Actions: effects(a.Actions, with.buttons)}
+		// An answer names the options chosen, so their labels go whole.
+		if with.options {
 			ask.MultiSelect = a.MultiSelect
 			for _, o := range a.Options {
 				ask.Options = append(ask.Options, inbox.Option{Label: o.Label})

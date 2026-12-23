@@ -84,9 +84,16 @@ fun notificationButtons(card: Item, snooze: Long): List<Button> {
     return (answers + dismiss + later).take(MAX_BUTTONS)
 }
 
-/** The text of [card]'s notification: its asks, numbered when there are several, cut at Android's limit. */
+/**
+ * The text of [card]'s notification: its asks, numbered when there are several,
+ * each over its options when they are not its buttons, cut at Android's limit.
+ */
 fun notificationText(card: Item): String {
-    val asks = card.asks.map { it.text.trim() }
+    val buttons = notificationButtons(card, HOUR).mapNotNull { it.option }
+    val asks = card.asks.map { ask ->
+        val options = ask.options.map { it.label }.takeUnless(buttons::containsAll).orEmpty()
+        (listOf(ask.text.trim()) + options.map { "- $it" }).joinToString("\n")
+    }
     val text = if (asks.size == 1) asks.single() else asks.mapIndexed { i, t -> "${i + 1}. $t" }.joinToString("\n\n")
     return if (text.length <= MAX_TEXT) text else text.take(MAX_TEXT - 1) + "…"
 }
