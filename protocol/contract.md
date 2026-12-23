@@ -70,6 +70,9 @@ that is valid, and from 0 otherwise.
   `ended: true`, no asks and no `prompt`, so that the agent's card stops showing
   the previous session's asks. A resumed or compacted session reports nothing then,
   since its turn may still be running.
+- **At a session's end**, report the same, when the last report is of that
+  session: nobody can answer its asks any more. An end can come once the agent
+  shows another session, whose report then stays.
 - **When the agent moves to another session whose state the writer knows**,
   report that state: a turn started when one is running or ended with nothing
   declared, the last turn's end with its asks, or a new session's start.

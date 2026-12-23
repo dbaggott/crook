@@ -1,9 +1,10 @@
 # crook
 
-Crook is an operator inbox for coding agents running under [Herdr](https://herdr.dev):
-a queue of cards, one for each agent that needs the operator, holding
-everything its current turn asks, with buttons that act on it and a box to
-answer each ask. Its design is
+Crook is an operator inbox for coding agents: a queue of cards, one for each
+agent that needs the operator, holding everything its current turn asks, with
+buttons that act on it. The agents can run in any terminal. For those in
+[Herdr](https://herdr.dev), a card also has a box to answer each ask and goes
+to the agent's terminal. Its design is
 [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 The agents' side of it is a line each turn ends on, saying what the agent needs
@@ -39,13 +40,14 @@ crook's hooks write the contract
 ([`protocol/contract.md`](protocol/contract.md)) for the harnesses below, from
 the line a turn ends on
 ([`protocol/closing-line.md`](protocol/closing-line.md)), which they tell the
-agent of when its session starts. They report for the agent on the Herdr
-terminal whose foreground process group ran the hook, and for none when there is
-no such terminal, as for a hook run by a server shared between sessions in a
-process group of its own. A subagent's hooks do nothing:
+agent of when its session starts. They report for the agent whose process group
+ran the hook, in Herdr or in any other terminal. They do nothing for a
+subagent, nor, outside Herdr, for a session that its harness says has no
+operator: `claude -p`, one of the Claude Agent SDK, `codex exec` and `agy -p`.
+Other scripted runs count as sessions with one.
 
-- **Claude Code**: writes the contract at turn start, turn end, and a new or
-  cleared session's start, and the report's `prompt` before each question
+- **Claude Code**: writes the contract at turn start, turn end, a new or
+  cleared session's start, and a session's end, and the report's `prompt` before each question
   prompt, from `PreToolUse` on `AskUserQuestion`. A turn that stops at the
   account's usage limit ends with a `limited` ask. Claude Code runs `PreToolUse`
   on its question tool, `AskUserQuestion`, before it shows a question, and
@@ -53,12 +55,12 @@ process group of its own. A subagent's hooks do nothing:
   the questions and their options; at a permission prompt it runs
   `PermissionRequest` with the tool, its input and suggested permission changes,
   which are not the prompt's choices.
-- **Codex**: writes the contract at turn start, turn end, and a new or
-  cleared session's start, `/new` included, only when started with
+- **Codex**: writes the contract at turn start, turn end, a new or cleared
+  session's start, `/new` included, and a session's end, only when started with
   `codex --no-daemon`. By default Codex runs every session's hooks in one
   shared background daemon, in a process group of its own, so crook cannot
   tell which terminal a hook's session is in, and writes nothing. A new
-  session in the daemon says so, with the fix, where Herdr has terminals.
+  session in the daemon says so, with the fix.
   `daemon_auto_start = false` in Codex's config does not keep a session out of
   a daemon already running; `--no-daemon` does. Codex also runs a hook before it
   shows a question, `PreToolUse` on its question tool with the questions and
@@ -72,7 +74,8 @@ process group of its own. A subagent's hooks do nothing:
   brings it back, dismissed or not. Undoing a turn makes the one before it the
   last. A turn that fails or is interrupted keeps its started report. The
   plugin's part in the server tells each session's agent, but not a subagent,
-  how to end a turn. OpenCode has no hook of its own for a picker or a
+  how to end a turn, `opencode run`'s included, which has no window and so no
+  card. OpenCode has no hook of its own for a picker or a
   permission prompt. A server plugin sees both as the `form.created` and
   `permission.asked` events, and sees each permission check through its
   `evaluate` hook, whose `effect` is `ask` when a prompt is shown.
@@ -89,9 +92,9 @@ process group of its own. A subagent's hooks do nothing:
 
 crook has three parts, each installed on its own:
 
-- **The core**, the `crook` command, on every machine that runs agents under
-  Herdr, macOS or Linux. It needs, on the login shell's `PATH`, Herdr's `hc`
-  and `gh`, signed in, for the facts on pull requests.
+- **The core**, the `crook` command, on every machine that runs agents, macOS
+  or Linux. It needs, on the login shell's `PATH`, `gh`, signed in, for the
+  facts on pull requests, and for agents in Herdr, Herdr's `hc`.
 - **The Herdr mod**, on the Mac or Linux computer where you use Herdr's app,
   which shows the cards of every machine its Herdr has added. The core carries
   it. For banners, a Mac needs Homebrew's `terminal-notifier`, and Linux a
@@ -131,13 +134,13 @@ upgrade, run `brew upgrade crook`, or the curl installer again. With Go,
 `GOBIN=<dir> go install github.com/dbaggott/crook/core/cmd/crook@latest`
 builds a `crook` whose version is `dev`.
 
-Then, on the computer where you use Herdr's app:
+Then, on each machine:
 
 ```bash
 crook setup
 ```
 
-It checks that `crook`, Herdr's `hc` and `gh` are on the login shell's `PATH`,
+It checks that `crook` and `gh` are on the login shell's `PATH`,
 which `zsh -lc 'echo $PATH'` (or your shell's equivalent) prints: Herdr,
 started from the Dock or Finder, runs programs with that `PATH`, without what
 an interactive shell adds to it (a version manager's `activate`, for example).
@@ -161,9 +164,17 @@ To see what is set up on a machine, and whether it works:
 crook status
 ```
 
-It reports crook's version, the Herdr mod, which agents have the hooks, and
+It reports crook's version, whether Herdr can be read, the Herdr mod, which agents have the hooks, and
 whether the phone's server is running, when it starts and where it is
-published. It changes nothing, and exits 1 when something needs you.
+published. It changes nothing, and exits 1 when something needs you. A machine
+without Herdr is no fault.
+
+crook keeps its state in `~/.local/state/crook`, or in `$XDG_STATE_HOME/crook`.
+An agent's hooks write there as the terminal it was started from sets that
+variable, while the server reads the folder of the terminal `crook setup` ran
+in, and Herdr's inbox that of Herdr's own environment. `crook setup` and `crook
+status` say when either reads another folder than the terminal they run in, and
+what to do.
 
 To upgrade to the newest release in one step:
 
@@ -208,11 +219,14 @@ Codex runs new or changed hooks only once you trust them: its next session
 asks, or run `/hooks` in it. One agent must have one writer, so leave crook's
 hooks out where a workflow of your agents writes the contract itself.
 
-The hooks ask every session to end its turns on a closing line, outside Herdr
-too, so the output of a script that runs `claude -p` can end on one. To ask
-only the sessions in Herdr's terminals, set `"closingLine": "herdr"` in
-`~/.config/crook/config.json`. OpenCode's shared server asks all of its
-sessions or none, by whether it was started from one of Herdr's terminals.
+To turn crook off for one agent, start it with `CROOK_OFF` set to anything, as
+in `CROOK_OFF=1 claude`: it is not asked for a closing line and has no card, in
+Herdr too. To have crook only for the agents in Herdr, set `"agents":
+"integrations"` in `~/.config/crook/config.json`. `"closingLine": "herdr"`, an
+older setting, does the same. OpenCode's shared server asks all of its sessions
+for a closing line or none, by its own environment: whether it was started with
+`CROOK_OFF`, and under that setting, from one of Herdr's terminals. Which windows have
+cards goes by each window's.
 
 #### Versions
 

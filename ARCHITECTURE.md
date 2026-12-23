@@ -128,7 +128,7 @@ at once.
 
 | Part | What it stores |
 | --- | --- |
-| crook's records (`core/store/`) | A file for each agent, in a folder beside the server's files, which only the user can read: its last report as written, the harness, title and session that its reports gave, whether its turn runs, stopped or failed, how many reports it made, the prompts that wait, the integration it was last seen in, what names the dismissed card, the id of the turn's card a press was last refused on as stale, and what crook 6 called it, while a surface may still know that. Each write is made under the agent's lock and replaces the file whole. A record goes once its process has ended |
+| crook's records (`core/store/`) | A file for each agent, in a folder beside the server's files, which only the user can read: its last report as written, the harness, title and session that its reports gave, whether crook is off for it, whether its turn runs, stopped or failed, how many reports it made, the prompts that wait, the integration it was last seen in, what names the dismissed card, the id of the turn's card a press was last refused on as stale, and what crook 6 called it, while a surface may still know that. Each write is made under the agent's lock and replaces the file whole. A record goes once its process has ended |
 | Server | Its identity, an id and a signing key pair, in a file of its own, made at its first start. Its peers, each with its id, public key, address and when it was added, in a file of their own, and its open invite, the SHA-256 of its secret, the address it gave, when it expires, and the machine it is bound to once one introduced itself, in another. The registered phones, in a file of their own. Each file is readable by its user only. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, the refused reports it last logged, what its last read said of the Mac, and the latest presence report each peer sent it, all of it a copy it can lose |
 | Herdr mod | Its snoozes, the request of each agent's card the operator knows waits on them, and the requests a press of runs, in values Herdr keeps for it |
 | `crook notify`, on Linux | `$XDG_RUNTIME_DIR/crook/notify/`: a file for each banner posted and not yet closed, an expired one included, named for its group (escaped), holding the notification's id and the pid and bus name of the `crook` process that waits on it, the one process the notification service lets close it. Cleared at logout, with the notifications |
@@ -137,11 +137,15 @@ at once.
 **What the agents are given**, by crook's own writer, in each harness whose
 hooks, or plugin, `crook setup` installed: at a session's start, the instruction
 to end each turn on a closing line, which says what the turn asks of the
-operator ([`protocol/closing-line.md`](protocol/closing-line.md)), outside Herdr
-too unless crook's config says otherwise. For an agent in Herdr the writer
+operator ([`protocol/closing-line.md`](protocol/closing-line.md)). The writer
 reports, at each turn's start and end, what it read of that; before Claude Code
 shows a question prompt, the report's `prompt`; and when Claude Code stops at
-the account's usage limit, an end of the turn with a `limited` ask. A workflow
+the account's usage limit, an end of the turn with a `limited` ask. Which
+sessions get this is one function's to say, `counts` in `core/writer/`: all in
+an integration, and elsewhere those with an operator, unless the config limits
+crook to integrations. A session has one unless its harness's definition can
+tell that it has none, as in a script. With `CROOK_OFF` in its environment an
+agent is given nothing and has no card, in an integration too. A workflow
 may tell its agents more about when to end on which line, as dnbg-workflow's
 skills do, and have them pin a merge to the head commit its review judged ready.
 Any other workflow that writes the contract gets the same cards.
@@ -174,8 +178,8 @@ Any other workflow that writes the contract gets the same cards.
   report's types and the code of `crook report`, and nothing in the card
   decision, the buttons or the effects imports it or treats its reports
   differently (P4). It reports for the process that leads the process group
-  which ran the hook, when an integration has that in a foreground, and
-  otherwise not at all, nor from a subagent's hook. Whatever goes wrong, it
+  which ran the hook, in an integration or not, but not from a subagent's hook,
+  nor from a process shared between sessions, which names no agent. Whatever goes wrong, it
   exits 0, since a harness can take a failed hook as a refusal of the prompt or
   of the turn's end. `crook setup` installs the hooks, once the operator has
   said yes.
@@ -323,13 +327,15 @@ The status is that of the agent's integration, and the turn its count. An agent
 that an integration sees has its card from there, with a record or without. For
 an agent in none, or whose integration can't be read, the record says it, by
 what crook was told of the turn and not by what the report declares: `working`
-once a report starts a turn, `idle` once one ends it or is refused, `error` once
-it failed, and `blocked` while a prompt waits. The turn is then the number of
+once a report starts a turn, `idle` once one ends it or is refused, or the
+writer says it ended with nothing declared, `error` once the writer says it
+failed, and `blocked` while a prompt waits. The turn is then the number of
 its reports, or, for an agent whose integration can't be read, the one it last
 counted. A record and a status are read as of one moment, since a turn's end
 changes both. An agent that an integration was seen to have, and which that no
 longer has though it can be read, has no card: it is suspended, or behind
-another program.
+another program. Nor has one whose record says that crook is off for it,
+whatever its status.
 
 A new agent in a terminal is another process, so it inherits neither the
 previous agent's asks nor its hiding (D14).
@@ -795,12 +801,14 @@ the definition by the app that the agent's status names.
   in.
 - **A writer's definition** (`core/writer/harness.go`) holds the harness's
   command, the hooks that run `crook hook`, how to read what each sends (which
-  moment of a turn or session it is, and whether it is a subagent's), the form
+  moment of a turn or session it is, and whether it is a subagent's), how it
+  tells a session with no operator, the form
   in which a session-start hook hands the agent the instruction and the operator
   a notice, and, for a harness that can run every session's hooks in one process
   shared between them and in no terminal, how to start a session that runs its
   own. Shared code holds the turn numbers, the closing line's grammar, the
-  agent's process, the report, and the notice that a new session in such a
+  agent's process, which sessions crook serves, the report, an agent's title
+  where the harness gives none, and the notice that a new session in such a
   shared process gets no cards. Where the harness takes its hooks from is
   setup's (`core/setup/hooks.go`).
 - **OpenCode runs its hooks in no process of the agent's terminal**, so crook
