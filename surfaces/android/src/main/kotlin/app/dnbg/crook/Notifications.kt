@@ -176,11 +176,12 @@ class Notifications(
      */
     @Synchronized
     fun apply(host: String, event: Event, snoozed: Snooze?) {
+        event.card?.let { rename(host, it) }
         val showing = showing(host)
         when (event.kind) {
             Event.CARD -> {
                 val card = event.card!!
-                val shown = showing[card.agent.address]
+                val shown = showing[card.agent.key]
                 if (shown != null && !event.movesOnFrom(shown.card, shown.time)) return
                 if (snoozed != null && snoozed.covers(card)) return
                 notify(host, card, event.observedAtMs)
@@ -192,16 +193,32 @@ class Notifications(
     /**
      * Brings [host]'s notifications in line with [list]: each older than the
      * list whose card it does not have goes, unless the list has its agent as
-     * unread and the notification's card is a blocked one. It posts none: the
-     * app shows the cards itself.
+     * unread and the notification's card is a blocked one, or leaves the agent
+     * out while the machine's core could not read all of them. It posts none:
+     * the app shows the cards itself.
      */
     @Synchronized
     fun listed(host: String, list: ItemList) {
+        list.items.forEach { rename(host, it) }
         val ids = list.items.map { it.id }.toSet()
-        val unread = list.items.filter { it.unread }.map { it.agent.address }.toSet()
+        val agents = list.items.map { it.agent.key }.toSet()
+        val unread = list.items.filter { it.unread }.map { it.agent.key }.toSet()
         showing(host).values
-            .filter { it.time < list.observedAtMs && it.card.id !in ids && !(it.card.isBlocked && it.card.agent.address in unread) }
+            .filter { it.time < list.observedAtMs && it.card.id !in ids && !(it.card.isBlocked && it.card.agent.key in unread) }
+            .filter { list.unreadable.isEmpty() || it.card.agent.key in agents }
             .forEach(::cancel)
+    }
+
+    /**
+     * Moves the notification that shows under the name crook 6 gave [card]'s
+     * agent to the agent's own, without a sound. One of an earlier agent of
+     * the terminal goes.
+     */
+    private fun rename(host: String, card: Item) {
+        val to = Renaming.of(card) ?: return
+        val shown = showing(host)[card.former!!.agent] ?: return
+        cancel(shown)
+        if (to.names(shown.card.id)) post(shown.copy(card = to.card(shown.card)), channel = SILENT_CHANNEL)
     }
 
     /** Posts [card] of [host], as of [time], with a sound: a snooze of it is up. */
@@ -216,7 +233,7 @@ class Notifications(
     private fun notify(host: String, card: Item, time: Long) {
         val settings = settings()
         if (settings.alertOf(host, card) == Alert.OFF) {
-            showing(host)[card.agent.address]?.let(::cancel)
+            showing(host)[card.agent.key]?.let(::cancel)
             return
         }
         val shown = Shown(host, card, time, now(), snooze = settings.snooze)
@@ -342,7 +359,7 @@ class Notifications(
     @Synchronized
     fun begin(shown: Shown, button: Button): Boolean {
         // Gone while the operator unlocked the phone: the server says whether the card is too.
-        val current = showing(shown.host)[shown.card.agent.address]?.takeIf { it.card.id == shown.card.id } ?: return true
+        val current = showing(shown.host)[shown.card.agent.key]?.takeIf { it.card.id == shown.card.id } ?: return true
         if (current.press != Shown.State.NONE) return false
         // Typed text was meant for the button that took it.
         if (!button.typed && now() - current.changed < SETTLE_MILLIS) return false
@@ -359,7 +376,7 @@ class Notifications(
      */
     @Synchronized
     fun end(host: String, card: Item, label: String, outcome: Outcome) {
-        val showing = showing(host)[card.agent.address]
+        val showing = showing(host)[card.agent.key]
         val current = showing?.takeIf { it.card.id == card.id }
         val ended = current?.let {
             val lost = if (outcome is Outcome.Lost) " Tap to see whether the card is still there." else ""
@@ -377,7 +394,7 @@ class Notifications(
     fun showing(host: String): Map<String, Shown> = manager.activeNotifications
         .filter { it.tag?.startsWith(tag(host, "")) == true }
         .mapNotNull { shownIn(it.notification.extras) }
-        .associateBy { it.card.agent.address }
+        .associateBy { it.card.agent.key }
 
     /** The cards' notifications that show, of every machine. */
     private fun all(): List<Shown> = manager.activeNotifications.mapNotNull { shownIn(it.notification.extras) }
@@ -385,7 +402,7 @@ class Notifications(
     // No host has a space in it.
     private fun tag(host: String, agent: String) = "$host $agent"
 
-    private fun cancel(shown: Shown) = manager.cancel(tag(shown.host, shown.card.agent.address), 0)
+    private fun cancel(shown: Shown) = manager.cancel(tag(shown.host, shown.card.agent.key), 0)
 
     /**
      * Posts [shown], which alerts as its channel does if [alert]: a change to
@@ -397,7 +414,7 @@ class Notifications(
         val (host, card) = shown
         val text = notificationText(card)
         val extras = Bundle().apply { putString(EXTRA_SHOWN, wire.encodeToString(Shown.serializer(), shown)) }
-        val tag = tag(host, card.agent.address)
+        val tag = tag(host, card.agent.key)
         val channel = when {
             shown.quiet -> SILENT_CHANNEL
             alert -> channelOf(host, card)

@@ -7,7 +7,7 @@
   "required": ["protocolVersion", "result"],
   "additionalProperties": false,
   "properties": {
-    "protocolVersion": { "const": 6 },
+    "protocolVersion": { "const": 7 },
     "result": { "enum": ["ok", "stale", "error"] },
     "message": { "type": "string" },
     "untold": { "description": "On an ok result of `crook act --tell-later`: what the agent has yet to be told of it, which `crook tell <item-id> <text>` tells it.", "type": "string", "minLength": 1 }

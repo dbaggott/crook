@@ -1,34 +1,33 @@
 # Architecture
 
-The inbox shows the operator every place an agent under Herdr needs them, as a
-queue of cards with buttons, one card for each agent at most, and nothing
-else. This document is its design: how the parts fit together, who owns each
-decision, how cards are decided, named, hidden and pressed, and the principles
-a change follows. Where the code does not yet follow a
-principle, Departures says so, with the issue that removes it. How to install
-and use the inbox is in `README.md`. A `D<n>` cited as a reason is a decision
-of the inbox-contract project,
-https://github.com/dbaggott/dnbg-plugins/issues/266.
+The inbox shows the operator every place an agent needs them, as a queue of
+cards with buttons, one card for each agent at most, and nothing else. This
+document is its design: how the parts fit together, who owns each decision, how
+cards are decided, named, hidden and pressed, and the principles a change
+follows. Where the code does not yet follow a principle, Departures says so,
+with the issue that removes it. How to install and use the inbox is in
+`README.md`. A `D<n>` cited as a reason is a decision of the inbox-contract
+project, https://github.com/dbaggott/dnbg-plugins/issues/266.
 
 ## The system
 
-**What runs where.** Every machine with agents runs Herdr, its agents, and the
-inbox core. The core is one command used in two ways: *inbox-cli*, `crook ls`
-and `crook act`, run for one call, and *inbox-server*, `crook serve`, always
-running. Each machine's server serves that machine's agents
-alone (D1). Each server has an identity of its own, an id and a signing key
-pair, and knows its peers: the operator's other machines, introduced to it
-once with `crook peer`. The operator's laptop runs Herdr's app with the Herdr mod, which
-shows the cards of every machine its Herdr has added. The phone runs the
-Android app, which shows the cards of every machine whose server it was given.
-Neither surface needs the other, and the mod does not need the server, so a
-laptop needs a server for its own agents to show on the phone, and to tell the
-phone whether someone is at it, which keeps the phone quiet while they are.
-Each server also sends that report, signed, to each of its peers, and keeps
-the latest each peer sent it. Every card event carries the server's own report
-and the latest it holds from each peer, so the phone decides a card's sound
-from the reports the card carries, whichever machine the operator is at, even
-when it has held the standalone reports back.
+**What runs where.** Every machine with agents runs them, in Herdr or not, and
+the inbox core. The core is one command used in two ways: *inbox-cli*, `crook
+ls` and `crook act`, run for one call, and *inbox-server*, `crook serve`, always
+running. Each machine's server serves that machine's agents alone (D1). Each
+server has an identity of its own, an id and a signing key pair, and knows its
+peers: the operator's other machines, introduced to it once with `crook peer`.
+The operator's laptop runs Herdr's app with the Herdr mod, which shows the cards
+of every machine its Herdr has added. The phone runs the Android app, which
+shows the cards of every machine whose server it was given. Neither surface
+needs the other, and the mod does not need the server, so a laptop needs a
+server for its own agents to show on the phone, and to tell the phone whether
+someone is at it, which keeps the phone quiet while they are. Each server also
+sends that report, signed, to each of its peers, and keeps the latest each peer
+sent it. Every card event carries the server's own report and the latest it
+holds from each peer, so the phone decides a card's sound from the reports the
+card carries, whichever machine the operator is at, even when it has held the
+standalone reports back.
 
 ```mermaid
 sequenceDiagram
@@ -39,9 +38,13 @@ sequenceDiagram
     participant P as Android app
     participant D as Herdr mod (laptop)
     participant C as inbox-cli on M
-    A->>H: turn end: hc label crook (asks)
-    H-->>S: hc events: labels changed
-    S->>H: read terminals, labels, screens
+    participant R as crook's records on M
+    A->>R: turn end: crook hook (the report, with its asks)
+    A->>H: crook.changed
+    R-->>S: a record changed
+    H-->>S: hc events: status or turn changed
+    S->>R: read every record
+    S->>H: read terminals, screens
     Note over S: recompute the cards, read their facts
     S->>G: sealed event: this agent's card is now this
     G-->>P: event, kept until the phone can take it
@@ -53,233 +56,258 @@ sequenceDiagram
     S-->>P: result
     H-->>D: terminal status or labels changed
     D->>C: ls --json (over Herdr's exec on M)
-    C->>H: read terminals, labels, screens
+    C->>R: read every record
+    C->>H: read terminals, screens
     C-->>D: item list
     D->>C: act (Send, the answers)
     C->>H: recompute that card, then hc send to the agent
     C-->>D: result
 ```
 
-**How each part learns of a change.** The server follows `hc events` and reads
-Herdr again when an agent's status, turn or labels change, or a terminal ends.
-The mod watches Herdr's terminals and runs `ls` on each machine that has an
-agent, or still has cards in its list and is among Herdr's machines, when they
-change, and once a minute for GitHub's facts, so a card leaves its list only
-when its own machine's answer no longer has it or Herdr no longer has the
-machine. Each server
-publishes every change of an agent's card as an event: `card` when the agent's
-card is another one, `gone` when it has none, `facts` when what was read from
-GitHub for it changed, and, once after the server starts, `current`, which
-names the agents that have one. A card made from a turn's asks carries the
-request they belong to, which an agent repeating them after its own background
-work keeps, so a `gone` while that work runs followed by a `card` of the same
-request alerts no one again, and a snooze of the request holds over both. A
-Mac's server also publishes `presence`:
-whether someone is at it, which is input within the last 2 minutes and the
-screen unlocked, with when the last input was and whether the screen is
-locked. The phone counts the operator as away only once its own "Away after"
-has passed since that input, or at once when the screen locks. The server
-sends it once after it starts, when that or the lock changes, and every 10
-minutes while someone stays, each lasting 30 minutes unless renewed, so that a
-Mac that sleeps or stops can't keep the phone quiet for good. Each event is
-sealed for the phone's own key and goes through Google's push service, which
-can see that something changed and when, but not what. Each machine sends with
-a Firebase key of its own. The app reads a server's list when it is opened, at
-each event about its cards while it is in front, after a press, when the
-operator pulls to refresh, and when they tap a machine
-on the Machines tab; a read that failed is tried again with growing pauses, up
-to a minute, while it is in front. The Machines tab shows each read on its
-machine and when a failed one is tried again, and the app shows a machine as
-failed only once two reads in a row have failed, so that a failure the next
-read puts right is not shown. How a read failed says where it most likely
-broke: a name that does not resolve or no answer in time, a refused connection
-(nothing published at the port), Tailscale's own 502 (no server behind it), a
-connection with no answer in time (the server stuck), or
-the server's own error (Herdr unreadable, the phone refused, another version).
-The app infers the phone's side from the other machines, and when none answers,
-from whether Android routes its traffic through a VPN. An event is applied only
-if it is newer than what it changes: its agent's notification, a snooze, or
-the saved list. In front or not, it takes from the saved list each card it says
-its agent moved on from, and turns no button on; a new card still comes with
-the next read, and until then the event's time keeps its machine in play.
-Reading the list puts right whatever an event got wrong. Each time the app comes
-to the front, the Inbox tab is covered, after a moment, until every machine in
-play has answered or been shown as failed: one whose saved list has cards, or
-that has a card event newer than that list. The cover lists every machine with
-how it is doing, and the operator can uncover the cards at once.
+**How each part learns of a change.** The server watches the folder of crook's
+records, and follows each integration, as `hc events` for Herdr, and lists again
+when a record, an agent's status or turn changes, or a terminal ends. It also
+looks every few seconds whether the processes of the records still run, of those
+agents whose end no integration reports. The mod watches Herdr's terminals, on
+which crook sets the label `crook.changed` to another number whenever the record
+of the agent there changes, and runs `ls` on each machine that has an agent, or
+still has cards in its list and is among Herdr's machines, when they change, and
+once a minute for GitHub's facts, so a card leaves its list only when its own
+machine's answer no longer has it or Herdr no longer has the machine. Each
+server publishes every change of an agent's card as an event: `card` when the
+agent's card is another one, `gone` when it has none, `facts` when what was read
+from GitHub for it changed, and, once after the server starts, `current`, which
+names the agents that have one, sent only with a list whose every integration
+could be read. While one can't be, no `gone` is sent for an agent that it may
+have. A card made from a turn's asks carries the request they belong to, which
+an agent repeating them after its own background work keeps, so a `gone` while
+that work runs followed by a `card` of the same request alerts no one again, and
+a snooze of the request holds over both. A Mac's server also publishes
+`presence`: whether someone is at it, which is input within the last 2 minutes
+and the screen unlocked, with when the last input was and whether the screen is
+locked. The phone counts the operator as away only once its own "Away after" has
+passed since that input, or at once when the screen locks. The server sends it
+once after it starts, when that or the lock changes, and every 10 minutes while
+someone stays, each lasting 30 minutes unless renewed, so that a Mac that sleeps
+or stops can't keep the phone quiet for good. Each event is sealed for the
+phone's own key and goes through Google's push service, which can see that
+something changed and when, but not what. Each machine sends with a Firebase key
+of its own. The app reads a server's list when it is opened, at each event about
+its cards while it is in front, after a press, when the operator pulls to
+refresh, and when they tap a machine on the Machines tab; a read that failed is
+tried again with growing pauses, up to a minute, while it is in front. The
+Machines tab shows each read on its machine and when a failed one is tried
+again, and the app shows a machine as failed only once two reads in a row have
+failed, so that a failure the next read puts right is not shown. How a read
+failed says where it most likely broke: a name that does not resolve or no
+answer in time, a refused connection (nothing published at the port),
+Tailscale's own 502 (no server behind it), a connection with no answer in time
+(the server stuck), or the server's own error (its records unreadable, the phone
+refused, another version). The app infers the phone's side from the other
+machines, and when none answers, from whether Android routes its traffic through
+a VPN. An event is applied only if it is newer than what it changes: its agent's
+notification, a snooze, or the saved list. In front or not, it takes from the
+saved list each card it says its agent moved on from, and turns no button on; a
+new card still comes with the next read, and until then the event's time keeps
+its machine in play. Reading the list puts right whatever an event got wrong.
+Each time the app comes to the front, the Inbox tab is covered, after a moment,
+until every machine in play has answered or been shown as failed: one whose
+saved list has cards, or that has a card event newer than that list. The cover
+lists every machine with how it is doing, and the operator can uncover the cards
+at once.
 
 | Seam | What crosses it | When it fails |
 | --- | --- | --- |
-| Agent → Herdr | `crook` at each turn start and end, and with its `prompt` before a question prompt (`protocol/contract.md`) | No label, or one crook cannot read: the fallback card, or a prompt's card made from the screen |
-| Core → Herdr | `hc` reads of terminals, labels and screens; keys, text and labels written; a terminal closed | `ls` and a recompute fail; `act` fails and sends nothing more |
+| Agent → core | A report at each turn start and end, and with its `prompt` before a question prompt, by `crook report` or `crook hook` (`protocol/contract.md`) | No report, or one crook cannot read, which it refuses with why: the fallback card, or a prompt's card made from the screen |
+| Core → integration, which is Herdr | `hc` reads of terminals and screens; keys and text written, a terminal closed, `crook.changed` set | The cards that the records make stay, without the buttons that need Herdr, and the list says what could not be read and why; `act` fails and sends nothing more. Where Herdr is not installed and no running agent was seen in it, it only has no agents. A `crook.changed` that could not be set fails nothing |
 | Core → GitHub | `gh` reads of a pull request's facts, its merge state, and the merge settings and rules of its repo and base branch; the merge | A fact says what could not be read; Merge's result says why nothing merged |
 | Server → app | The item list and a press's result, over Tailscale | The app keeps the last list, less the cards an event says are gone, its buttons off, marks its cards as from a machine it can't reach, and on the Machines tab says where the read most likely broke, and why; on coming to the front, it covers the inbox while the machines in play are unsettled |
 | Server → server | Each presence report a server makes, signed with its key, to each of its peers, over Tailscale (`protocol/peer-presence-request.schema.json`) | A peer that is unreachable, or answers with a server error, is tried again with growing pauses until it takes the report or a newer one replaces it. One that refuses it, not knowing the sender or its signature, or runs a crook without the request, is not tried again until the next report, and is logged once. Either way the receiver keeps the last report it took, and the phone ends that report's quiet as it would its own: a failure ends in the card sounding within the 30-minute lease |
 | Server → Google → app | Sealed events, each card event carrying the server's latest report of whether someone is at it, and the latest it holds from each peer, and the phone's registration with each server | No key on the machine: no events, though it still shares its presence with its peers. An idle phone holds back `presence` events, which go at normal priority, but not card events, which go at high, so a card's sound is decided from the reports it carries. A card that does not fit with every peer's report goes without the oldest, rather than not at all. Google keeps an event until the phone can take it, and if it discards some, the app says that cards may have been missed, keeps the cards a lost event would have taken away until the next read, and does not wait for a lost card's machine on coming to the front |
-| Mod → core | `ls`, `act` and `tell` run on each machine | The mod says which machine failed, above its cards |
+| Mod → core | `ls`, `act` and `tell` run on each machine | The mod says which machine failed, or could not read Herdr, beneath its cards |
 
 | Part | What it stores |
 | --- | --- |
-| Herdr's labels | `crook`, the agent's; `crook.hidden`, what names the dismissed card; and `crook.refused`, the id of the turn's card a press was last refused on as stale |
-| Server | Its identity, an id and a signing key pair, in a file of its own, made at its first start. Its peers, each with its id, public key, address and when it was added, in a file of their own, and its open invite, the SHA-256 of its secret, the address it gave, when it expires, and the machine it is bound to once one introduced itself, in another. The registered phones, in a file of their own. Each file is readable by its user only. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, the refused labels it last logged, what its last read said of the Mac, and the latest presence report each peer sent it, all of it a copy it can lose |
+| crook's records (`core/store/`) | A file for each agent, in a folder beside the server's files, which only the user can read: its last report as written, the harness, title and session that its reports gave, whether its turn runs, stopped or failed, how many reports it made, the prompts that wait, the integration it was last seen in, what names the dismissed card, the id of the turn's card a press was last refused on as stale, and what crook 6 called it, while a surface may still know that. Each write is made under the agent's lock and replaces the file whole. A record goes once its process has ended |
+| Server | Its identity, an id and a signing key pair, in a file of its own, made at its first start. Its peers, each with its id, public key, address and when it was added, in a file of their own, and its open invite, the SHA-256 of its secret, the address it gave, when it expires, and the machine it is bound to once one introduced itself, in another. The registered phones, in a file of their own. Each file is readable by its user only. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, the refused reports it last logged, what its last read said of the Mac, and the latest presence report each peer sent it, all of it a copy it can lose |
 | Herdr mod | Its snoozes, the request of each agent's card the operator knows waits on them, and the requests a press of runs, in values Herdr keeps for it |
 | `crook notify`, on Linux | `$XDG_RUNTIME_DIR/crook/notify/`: a file for each banner posted and not yet closed, an expired one included, named for its group (escaped), holding the notification's id and the pid and bus name of the `crook` process that waits on it, the one process the notification service lets close it. Cleared at logout, with the notifications |
 | Android app | Its machines, their last lists, its snoozes, each with its card, the request of each agent's card the operator knows waits on them, what the operator did not get through, what their presses said and has yet to be seen, each machine's last presence, the latest presence a machine's card carried of a peer the app has no machine with that id for, with that peer's address, the time of each machine's newest card event newer than its list, each machine's identity as its registration answered, and the machines removed that have yet to drop the phone, in its saved file; its settings (theme, how each category of card notifies and with which sound, each machine's own of those, what a swipe each way does, how long a swiped or notification snooze lasts, and whether to keep quiet while someone is at a Mac, and after how long without input they count as away), in a file of their own; its key pair and id; each notification keeps its own card, the time of its event, and whether it was posted quietly |
 
 **What the agents are given**, by crook's own writer, in each harness whose
-hooks, or plugin, `crook setup` installed: at a session's start, the instruction to end
-each turn on a closing line, which says what the turn asks of the operator
-([`protocol/closing-line.md`](protocol/closing-line.md)), outside Herdr too
-unless crook's config says otherwise; at each turn's start
-and end, the `crook` label written from it; before Claude Code shows a question
-prompt, the label's `prompt`; and when Claude Code stops at the account's usage
-limit, an end of the turn with a `limited` ask. A workflow may tell its agents
-more about when to end on which line, as dnbg-workflow's skills do, and have
-them pin a merge to the head commit its review judged ready. Any other workflow
-that writes the contract gets the same cards.
+hooks, or plugin, `crook setup` installed: at a session's start, the instruction
+to end each turn on a closing line, which says what the turn asks of the
+operator ([`protocol/closing-line.md`](protocol/closing-line.md)), outside Herdr
+too unless crook's config says otherwise. For an agent in Herdr the writer
+reports, at each turn's start and end, what it read of that; before Claude Code
+shows a question prompt, the report's `prompt`; and when Claude Code stops at
+the account's usage limit, an end of the turn with a `limited` ask. A workflow
+may tell its agents more about when to end on which line, as dnbg-workflow's
+skills do, and have them pin a merge to the head commit its review judged ready.
+Any other workflow that writes the contract gets the same cards.
 
 ## Parts
 
 ```
- Agent + contract writer        Herdr                    crook core                             Surfaces
- (crook hook = reference writer)                                                                (Herdr mod, Android app)
- ─────────────────────────      ─────                    ───────────────                        ──────────────────────
- turn start: ended=false  ──▶   stores labels,     ──▶   one decision:                    ──▶   draw cards, badge;
- turn end:   ended=true,        reports status,          status × label → cards or none         Jump / Open;
-             asks (empty =      screen, keys             card keys from content                 call ls / act
-             nothing owed)                               buttons from ask + subject
-                                                         stale check on every press
- no contract ──────────────────────────────────────▶     fallback card
-                                                         effects: reply, keys, hide labels,
-                                                         merge, composed from GitHub ◀──▶ GitHub
+ Agent + contract writer                crook core                                 Surfaces
+ (crook hook = reference writer)                                                   (Herdr mod, Android app)
+ ─────────────────────────              ───────────────                            ──────────────────────
+ turn start: ended=false  ──▶ record    one decision:                       ──▶    draw cards, badge;
+ turn end:   ended=true,      of the ──▶  status × report → cards or none          Jump / Open;
+             asks (empty =    agent     card keys from content                     call ls / act
+             nothing owed)              buttons from ask + subject + abilities
+ no contract ─────────────────────▶     fallback card
+                                        stale check on every press
+ Integration (Herdr)                    effects: dismiss, in the record;
+ ─────────────────────────              merge, composed from GitHub ◀──▶ GitHub
+ status, address, title   ──────────▶
+ screen, text, keys, close  ◀───────    reply, answer, exit, close
 ```
 
-- **The contract writer**: whatever writes the `crook` label on an agent's
-  terminal. It owns when a turn starts and ends, the turn's number, and what
-  the turn asks of the operator, an empty list included, and for a merge, if it
-  judged one commit ready, which. Each write carries the pid it was written
-  for. It may also write a prompt's questions in the label, before its harness
-  shows them. The reference writer is `crook hook` (`core/writer/`),
-  which a harness runs at its hooks. It ships in the `crook` binary, as the
-  server does, and is not the core: it uses the label's types and Herdr's
-  client, and nothing in the card decision, the buttons or the effects imports
-  it or treats its labels differently (P4). It writes on the terminal whose
-  foreground process group ran the hook, and nothing where there is none, or
-  from a subagent's hook. Whatever goes wrong, it exits 0, since a harness can
-  take a failed hook as a refusal of the prompt or of the turn's end. `crook
-  setup` installs the hooks, once the operator has said yes.
-- **Herdr** runs the agents' terminals. It owns each agent's status
-  (`working`, `blocked`, `done`, `idle`, `error`) and its message, its own turn
-  count, the terminal's foreground pid, which is the agent's process, the
-  terminal's labels, its screen, and the keys and text sent to it.
-- **The core** is the `crook` command on the machine the agents run on:
-  `core/` but the writer above. It owns whether an agent has a card and what it holds, each card's id
-  and buttons, the facts about a card's subject, dismissal, the stale check,
-  and every effect a press has, the merge of a pull request included ("The
-  merge"). It keeps no state of its own, except that the
-  server stores its identity, its peers and the phones registered with it: what it needs between runs is
-  in Herdr's labels. What differs between harnesses is in each
-  harness's definition ("Harnesses" below).
-- **The server**, `crook serve` (`core/serve/`), gives a surface on
-  another device what `ls` and `act` give one on this machine, over HTTP. It
-  is the core's own functions behind two requests, so it decides nothing about
-  cards. It owns who may ask, when the list it holds is recomputed, which
-  cards have a press that list does not reflect yet, and what to publish to the
-  phones and when. On a Mac, it also owns reading whether someone is at it,
-  from `ioreg`'s idle time and screen lock, and publishing that, to the phones
-  when it has a Firebase key and to its peers either way. It keeps the latest
-  report each peer sent it, taken only with that peer's signature and only
-  when newer, and puts every report it holds on each card it publishes. It
-  never expires a peer's report, nor passes one on to another peer: the phone
-  decides which reports still count. It owns its
-  identity (`core/identity/`), made at its first start and never replaced: it
-  refuses to start on an identity file it can't use, and says how to fix it.
-  It answers each phone's registration with it. It owns its peers
-  (`core/peer/`), which it alone writes: `crook peer invite` opens a one-time
-  invite carrying its identity, address and a secret. `crook peer add` with
-  that invite on another machine takes two steps
-  (`protocol/peer-invite.md`): it introduces that machine with the secret,
-  which binds the invite to its id and key, and this one answers with its
-  own identity; then it confirms, signed with its key, and only then does
-  this machine keep it, and it keep this one. Until the confirm, the inviter
-  holds the joiner in its invite, and the joiner holds the inviter in the
-  `crook peer add` process alone, so an add that fails or is interrupted
-  keeps nothing on either side. Each step repeats with the same answer until
-  the invite expires, so `crook peer add` retries one whose answer was lost.
-  The one case left one-sided is a confirm's answer lost for good, and its
-  error says how to finish it. `crook peer ls` and `crook peer remove` read
-  and change this machine's peers only. The server and those commands change
-  the peers file and the invite under one lock. The phone plays no part. The list
-  is a copy it can lose. While an agent cannot be
-  read, it keeps the agent's last card and publishes nothing for it.
+- **The contract writer**: whatever reports an agent's turns to crook. It owns
+  when a turn starts and ends, the turn's number, and what the turn asks of the
+  operator, an empty list included, and for a merge, if it judged one commit
+  ready, which. Each report names the process it is of. It may also hold a
+  prompt's questions, before its harness shows them. The reference writer is
+  `crook hook` (`core/writer/`), which a harness runs at its hooks. It ships in
+  the `crook` binary, as the server does, and is not the core: it uses the
+  report's types and the code of `crook report`, and nothing in the card
+  decision, the buttons or the effects imports it or treats its reports
+  differently (P4). It reports for the process that leads the process group
+  which ran the hook, when an integration has that in a foreground, and
+  otherwise not at all, nor from a subagent's hook. Whatever goes wrong, it
+  exits 0, since a harness can take a failed hook as a refusal of the prompt or
+  of the turn's end. `crook setup` installs the hooks, once the operator has
+  said yes.
+- **The store** (`core/store/`) is a folder with a record for each agent. An
+  agent is a process, named by its pid and when it started, and only in a
+  process that runs several sessions at once is it one session of it. Whichever
+  command changes a record does so itself, so no agent waits on a server. A file
+  that holds no record is an empty one, which the agent's next report fills. A
+  new session in the same process replaces the old one's state, and the reports
+  go on counting. A restart of the server or of Herdr's changes nothing in it.
+- **An integration** (`core/integration/`) is something agents run in, of which
+  crook knows one, Herdr. Its definition says which agents it sees, each with
+  its process, status (`working`, `blocked`, `done`, `idle`, `error`), message,
+  turn count, address and title; says when that changes; and says which
+  abilities it has for one, and carries them out: read its screen, send it text,
+  press keys, end it and keep its place, close its place, and go to it. An
+  integration's agent and a record are the same agent when they are the same
+  process, which each read finds anew. The core gives each read of one 3 seconds
+  (`bounded`), for the list, a press and a report alike, and one that hangs
+  longer is one that can't be read. Everything but the definition and Herdr's
+  own part, `crook setup` and the mod, names no integration, and
+  `TestOnlyHerdrsPartsKnowHerdr` holds that. One function, `carrier`, chooses
+  what carries out an ability for an agent.
+- **The core** is the `crook` command on the machine the agents run on: `core/`
+  but the writer above. It owns whether an agent has a card and what it holds,
+  each card's id and buttons, the facts about a card's subject, dismissal, the
+  stale check, and every effect a press has, the merge of a pull request
+  included ("The merge"). What it needs between runs is in the store, and the
+  server's own identity, peers and phones beside it. What differs between
+  harnesses is in each harness's definition ("Harnesses" below).
+- **The server**, `crook serve` (`core/serve/`), gives a surface on another
+  device what `ls` and `act` give one on this machine, over HTTP. It is the
+  core's own functions behind two requests, so it decides nothing about cards.
+  It owns who may ask, when the list it holds is recomputed, which cards have a
+  press that list does not reflect yet, and what to publish to the phones and
+  when. On a Mac, it also owns reading whether someone is at it, from `ioreg`'s
+  idle time and screen lock, and publishing that, to the phones when it has a
+  Firebase key and to its peers either way. It keeps the latest report each peer
+  sent it, taken only with that peer's signature and only when newer, and puts
+  every report it holds on each card it publishes. It never expires a peer's
+  report, nor passes one on to another peer: the phone decides which reports
+  still count. It owns its identity (`core/identity/`), made at its first start
+  and never replaced: it refuses to start on an identity file it can't use, and
+  says how to fix it. It answers each phone's registration with it. It owns its
+  peers (`core/peer/`), which it alone writes: `crook peer invite` opens a
+  one-time invite carrying its identity, address and a secret. `crook peer add`
+  with that invite on another machine takes two steps
+  (`protocol/peer-invite.md`): it introduces that machine with the secret, which
+  binds the invite to its id and key, and this one answers with its own
+  identity; then it confirms, signed with its key, and only then does this
+  machine keep it, and it keep this one. Until the confirm, the inviter holds
+  the joiner in its invite, and the joiner holds the inviter in the `crook peer
+  add` process alone, so an add that fails or is interrupted keeps nothing on
+  either side. Each step repeats with the same answer until the invite expires,
+  so `crook peer add` retries one whose answer was lost. The one case left
+  one-sided is a confirm's answer lost for good, and its error says how to
+  finish it. `crook peer ls` and `crook peer remove` read and change this
+  machine's peers only. The server and those commands change the peers file and
+  the invite under one lock. The phone plays no part. The list is a copy it can
+  lose. While an agent cannot be read, it keeps the agent's last card and
+  publishes nothing for it. While an integration can't be read at all, its list
+  has the cards that the records make, and says so.
 - **The surfaces** draw the cards: `surfaces/herdr-mod/` in Herdr, and
-  `surfaces/android/` on a phone, from the server of each machine.
-  A surface owns the drawing, the badge, which notifications show and which
-  sound (on the phone, from the machines' presence), when to list again, the
-  navigate actions, such as Jump and Open, and snoozes, which reach no core.
-  It decides no card and runs no effect.
-  A card's structure, which parts it shows and in what order, is each
-  surface's `cardLayout` (`surfaces/herdr-mod/inbox.js`, the app's
-  `CardLayout.kt`), held to the golden files in `surfaces/card-layout/`, one
-  per item-list example: a change to the structure changes the golden files,
-  and fails the other surface's tests until it follows. A surface owns how
-  each part looks. When no card is waiting, both surfaces show the same empty
-  screen: the app's icon, `Baa-ram-ewe, baa-ram-ewe` over `There are no
-  messages for you`, and how many machines did not answer. The Herdr mod
-  prints its version at the bottom right of its pane.
-  For half a second after a button appears or moves other than by scrolling, a
-  surface ignores presses on it, and the app swipes that start on its card, so
-  that a list change does not put another button or card under a press.
-  The Herdr mod also keeps its cards in place (`placeCards` in `inbox.js`): an
-  agent keeps its slot in the list while it has a card, a new agent's slot goes
-  at the end, and while the pointer is over the pane, a slot whose card left
-  stays, empty and at its height, for that agent's next card alone. The slots
-  close once the pointer leaves or has rested for 10 seconds, or no card is
-  left. What it has to say outside the cards, what was not sent, what a press
-  said, a machine that failed and its own warnings, is in a strip pinned
-  beneath the list, so that it moves no card. The strip is there only while it
-  has something to say, takes at most 40% of the pane and then scrolls, and
-  keeps its lines in place with the same slots (`placeSlots`), a new one on top.
-  The app keeps its cards in place with the same slots (`arrange` in
-  `Queue.kt`), and an agent's next card shorter than its slot keeps the slot's
-  height. A card the operator acts on in the app takes its slot with it at the
-  touch, and one that comes back after that arrives at the end, announced over
-  the list until it has been in view. A swiped card's slot stays, taking no
-  room, while its Undo is on offer. The slots close when the operator drags
-  the list, when the reads that a pull or coming to the front asked for have
-  ended, when the Inbox tab is chosen, or when no card is left.
-  The Herdr mod reaches the laptop, a Mac or a Linux computer, inside the
-  `crook` binary, which embeds the files Herdr loads
-  (`surfaces/herdr-mod/mod.go`): `crook setup` (`core/setup/`) writes them
-  out, stamped with the build's version, links them into Herdr's mods folder
-  and docks the mod, so the laptop's mod and core come from one build. The
-  mod's banners go through terminal-notifier's Crook.app copy on a Mac and
-  `crook notify` (`core/notify/`) on Linux, which take the same calls, so only
-  the notifier differs; which banners show is the mod's alone. While the stamp
-  and the `crook` beside the mod differ, as after an upgrade not yet followed
-  by `crook setup`, the mod says so above its cards; the stamp decides nothing
-  about cards or compatibility. `crook self-upgrade` (`core/selfupgrade/`)
-  follows its upgrade with the new build's `crook setup` itself.
+  `surfaces/android/` on a phone, from the server of each machine. A surface
+  owns the drawing, the badge, which notifications show and which sound (on the
+  phone, from the machines' presence), when to list again, the navigate actions,
+  such as Jump and Open, and snoozes, which reach no core. It decides no card
+  and runs no effect. Each card says which integration its agent is in, if any:
+  the mod shows those in Herdr, since it learns of changes from Herdr alone and
+  can take the operator to no other, and the app shows all. Both show an
+  integration that a machine could not read as they show a machine that failed,
+  beside the cards that stay. A card's structure, which parts it shows and in
+  what order, is each surface's `cardLayout` (`surfaces/herdr-mod/inbox.js`, the
+  app's `CardLayout.kt`), held to the golden files in `surfaces/card-layout/`,
+  one per item-list example: a change to the structure changes the golden files,
+  and fails the other surface's tests until it follows. A surface owns how each
+  part looks. When no card is waiting, both surfaces show the same empty screen:
+  the app's icon, `Baa-ram-ewe, baa-ram-ewe` over `There are no messages for
+  you`, and how many machines did not answer. The Herdr mod prints its version
+  at the bottom right of its pane. For half a second after a button appears or
+  moves other than by scrolling, a surface ignores presses on it, and the app
+  swipes that start on its card, so that a list change does not put another
+  button or card under a press. The Herdr mod also keeps its cards in place
+  (`placeCards` in `inbox.js`): an agent keeps its slot in the list while it has
+  a card, a new agent's slot goes at the end, and while the pointer is over the
+  pane, a slot whose card left stays, empty and at its height, for that agent's
+  next card alone. The slots close once the pointer leaves or has rested for 10
+  seconds, or no card is left. What it has to say outside the cards, what was
+  not sent, what a press said, a machine that failed and its own warnings, is in
+  a strip pinned beneath the list, so that it moves no card. The strip is there
+  only while it has something to say, takes at most 40% of the pane and then
+  scrolls, and keeps its lines in place with the same slots (`placeSlots`), a
+  new one on top. The app keeps its cards in place with the same slots
+  (`arrange` in `Queue.kt`), and an agent's next card shorter than its slot
+  keeps the slot's height. A card the operator acts on in the app takes its slot
+  with it at the touch, and one that comes back after that arrives at the end,
+  announced over the list until it has been in view. A swiped card's slot stays,
+  taking no room, while its Undo is on offer. The slots close when the operator
+  drags the list, when the reads that a pull or coming to the front asked for
+  have ended, when the Inbox tab is chosen, or when no card is left. The Herdr
+  mod reaches the laptop, a Mac or a Linux computer, inside the `crook` binary,
+  which embeds the files Herdr loads (`surfaces/herdr-mod/mod.go`): `crook
+  setup` (`core/setup/`) writes them out, stamped with the build's version,
+  links them into Herdr's mods folder and docks the mod, so the laptop's mod and
+  core come from one build. The mod's banners go through terminal-notifier's
+  Crook.app copy on a Mac and `crook notify` (`core/notify/`) on Linux, which
+  take the same calls, so only the notifier differs; which banners show is the
+  mod's alone. While the stamp and the `crook` beside the mod differ, as after
+  an upgrade not yet followed by `crook setup`, the mod says so above its cards;
+  the stamp decides nothing about cards or compatibility. `crook self-upgrade`
+  (`core/selfupgrade/`) follows its upgrade with the new build's `crook setup`
+  itself.
 
 ## The contract
 
-An agent declares its next steps for the operator by writing the `crook` label,
-one versioned document: it marks each turn started, then ended with its asks,
-and an empty list means nothing is owed. In the same document a writer may put
-the questions of a prompt its harness is about to show, which the core reads to
-draw that prompt as one card. The contract is the only thing the core reads
-about an agent's intent, so any agent that writes it works with the inbox, and
-the core knows nothing of any writer, crook's own included. Its rules, the
-schema the core validates the label against, and the closing line that crook's
-writer reads a turn's asks from, are in [`protocol/`](protocol/).
+An agent declares its next steps for the operator by giving `crook report` one
+versioned document: it marks each turn started, then ended with its asks, and an
+empty list means nothing is owed. In the same document a writer may put the
+questions of a prompt its harness is about to show, which the core reads to draw
+that prompt as one card. The contract is the only thing the core reads about an
+agent's intent, so any agent that writes it works with the inbox, and the core
+knows nothing of any writer, crook's own included. Its rules, the schema the
+core validates a report against, and the closing line that crook's writer reads
+a turn's asks from, are in [`protocol/`](protocol/).
 
 ## The card decision
 
-One function decides an agent's card from its Herdr status and the state of
-its label for the current turn. `ls` and `act` both use it, and its test has one
-case per row. An agent has one card at most.
+One function decides an agent's card from its status and its last report. `ls`
+and `act` both use it, and its test has one case per row. An agent has one card
+at most.
 
-| Herdr status | Label | Card |
+| Status | Report | Card |
 | --- | --- | --- |
 | `blocked` | any | the blocked card |
 | `error` | ended, with a `limited` ask | one card with all of the turn's asks |
@@ -287,12 +315,23 @@ case per row. An agent has one card at most.
 | any other | ended, with asks | one card with all of them |
 | any other | ended, no asks | none |
 | `done` or `idle` | started, or invalid | the fallback card |
-| `done` or `idle` | missing, at a Herdr turn above 0 | the fallback card |
-| `done` or `idle` | missing, at Herdr turn 0 | none: no turn has run, as in an agent just started |
+| `done` or `idle` | missing, at a turn above 0 | the fallback card |
+| `done` or `idle` | missing, at turn 0 | none: no turn has run, as in an agent just started |
 | `working` | started, missing, or invalid | none |
 
-A label whose `pid` is not the terminal's foreground pid is another agent's, so
-it counts as missing, and a new agent in a terminal inherits neither the
+The status is that of the agent's integration, and the turn its count. An agent
+that an integration sees has its card from there, with a record or without. For
+an agent in none, or whose integration can't be read, the record says it, by
+what crook was told of the turn and not by what the report declares: `working`
+once a report starts a turn, `idle` once one ends it or is refused, `error` once
+it failed, and `blocked` while a prompt waits. The turn is then the number of
+its reports, or, for an agent whose integration can't be read, the one it last
+counted. A record and a status are read as of one moment, since a turn's end
+changes both. An agent that an integration was seen to have, and which that no
+longer has though it can be read, has no card: it is suspended, or behind
+another program.
+
+A new agent in a terminal is another process, so it inherits neither the
 previous agent's asks nor its hiding (D14).
 
 Herdr's turn does not reset when a new agent starts in a terminal another agent
@@ -301,58 +340,61 @@ terminal, gets the fallback card before its first turn ends, which dismissing
 it hides until then. In a new terminal it gets none.
 
 Every card also carries what the core read of its agent to decide it: on its
-`agent`, the terminal's pid and the host's turn and status message, beside the
-status; in its `report`, the `crook` label as written, with why it was refused
-and what the decision made of it. Each list names the crook release that made
-it, `crookVersion`. A surface shows these, with the crook version, when the
-operator asks, for a card that is not what they expect, and nothing decides by
-them.
+`agent`, its pid and the turn and message, beside the status; in its `report`,
+the agent's last report as written, with why it was refused and what the
+decision made of it. Each list names the crook release that made it,
+`crookVersion`. A surface shows these, with the crook version, when the operator
+asks, for a card that is not what they expect, and nothing decides by them.
 
 A card holds one ask or more. The cards, with the ask kind each carries:
 
-- **A turn's card** holds the turn's asks, in the label's order, each
-  `question`, `check`, `merge`, `done` or `limited` as it says. A subject a provider claims, such
-  as a GitHub PR, adds its facts to its ask.
-- **The blocked card**, `blocked`, has one ask, which shows Herdr's status message. When the harness has a
-  picker reader and the screen shows a picker, it carries the picker's question
-  and one button per option that answers it. An option that types an answer,
-  such as Claude Code's "Type something else", is one whose button takes text,
-  in each harness where a live run has shown that to work (the `box` readers in
-  `core/inbox/picker.go`), and has no button elsewhere or while its open box
-  holds a draft. One that leaves the picker unanswered, "Chat about this", has none.
-  When the question says in how long the harness will answer it, the card says
-  "soon" for the time, which would be out of date. When the picker is a page of
-  the `prompt` of the agent's label, the question comes from the label, where
-  no terminal has wrapped it, and an option's button also shows its
-  description, from there too. A picker whose options are check boxes has no
-  option buttons, since one press can't answer it.
+- **A turn's card** holds the turn's asks, in the report's order, each
+  `question`, `check`, `merge`, `done` or `limited` as it says. A subject a
+  provider claims, such as a GitHub PR, adds its facts to its ask.
+- **The blocked card**, `blocked`, has one ask, which shows the status's
+  message. When the harness has a picker reader and the screen shows a picker,
+  it carries the picker's question and one button per option that answers it. An
+  option that types an answer, such as Claude Code's "Type something else", is
+  one whose button takes text, in each harness where a live run has shown that
+  to work (the `box` readers in `core/inbox/picker.go`), and has no button
+  elsewhere or while its open box holds a draft. One that leaves the picker
+  unanswered, "Chat about this", has none. When the question says in how long
+  the harness will answer it, the card says "soon" for the time, which would be
+  out of date. When the picker is a page of the `prompt` of the agent's report,
+  the question comes from the report, where no terminal has wrapped it, and an
+  option's button also shows its description, from there too. A picker whose
+  options are check boxes has no option buttons, since one press can't answer
+  it.
 - **A prompt's card**, the blocked card of an agent at a prompt that one Send
   can fill in, has one `blocked` ask for each question, with its options and
-  their descriptions, and whether it takes several of them, from the `prompt`
-  of the agent's label. The prompt counts
-  only while it is the prompt on the screen: in a valid label written for the
-  agent's pid, with one of its pages on the screen as the harness's definition
-  reads it. Send can fill in the prompt when its questions have different texts,
-  the definition can fill in each, and there are two or more, or the only one
-  takes several answers. A lone question that takes one answer needs no Send:
-  its card is the blocked card above, as is any other prompt's.
-- **The error card**, `error`, shows Herdr's status message, or "The agent reported an
-  error" when there is none. It replaces any asks the label has, but those of
-  a turn that ended with a `limited` ask: Claude Code reports a stop at the
-  usage limit as an error, and the writer, not Herdr, knows it was the limit.
+  their descriptions, and whether it takes several of them, from the `prompt` of
+  the agent's report. The prompt counts only while it is the prompt on the
+  screen: in a valid report, with one of its pages on the screen as the
+  harness's definition reads it. Send can fill in the prompt when its questions
+  have different texts, the definition can fill in each, and there are two or
+  more, or the only one takes several answers. A lone question that takes one
+  answer needs no Send: its card is the blocked card above, as is any other
+  prompt's.
+- **The error card**, `error`, shows the status's message, or "The agent
+  reported an error" when there is none. It replaces any asks the report has,
+  but those of a turn that ended with a `limited` ask: Claude Code reports a
+  stop at the usage limit as an error, and the writer, not the status, knows it
+  was the limit.
 - **The fallback card**, `stopped`, is that of an agent waiting for a prompt
-  with no ended label. When the label is missing, it says that the agent is
-  waiting and has reported no next steps, which holds also for one that has run
-  no turn yet. When the label was started or invalid, it says the agent stopped
-  without declaring its next steps, plus, for an invalid one, which side to
-  update when it is of another version, older or newer than the core's, or its
-  validation error otherwise. It shows no screen text.
+  with no ended report. When there is none, it says that the agent is waiting
+  and has reported no next steps, which holds also for one that has run no turn
+  yet. When the report was started or invalid, it says the agent stopped without
+  declaring its next steps, plus, for an invalid one, which side to update when
+  it is of another version, older or newer than the core's, or its validation
+  error otherwise. It shows no screen text.
 
 One function builds every card's buttons, from its source, its asks' kinds and
-subjects, and whether a merge ask names a head and a method. One button waits on
-GitHub: Merge on an ask that leaves either open is added with what was read of
-its pull request ("The merge"). A card has its own
-buttons, and each ask the buttons of that ask alone:
+subjects, whether a merge ask names a head and a method, and what can be carried
+out for the agent: a button is there only when something can. So an agent in no
+integration, or whose integration can't be read, has Dismiss, Open and Merge,
+and none of the others below. One button waits on GitHub: Merge on an ask that
+leaves either open is added with what was read of its pull request ("The
+merge"). A card has its own buttons, and each ask the buttons of that ask alone:
 
 - a turn's card: Reply, which sends the answer given to each ask, Jump and
   Dismiss, and Exit agent and Close terminal when it holds a `done` ask. Each ask has Open
@@ -362,9 +404,9 @@ buttons, and each ask the buttons of that ask alone:
   Dismiss, since hiding it would leave the agent stuck unseen;
 - a prompt's card: Answer, which fills in the whole prompt, and Jump;
 - the fallback card: Reply, which sends the agent its next prompt, Jump and
-  Dismiss, and Exit agent and Close terminal when the label is missing. A started or invalid
-  label is a turn cut off before its end, or a writer of another version, and
-  its agent may still owe work;
+  Dismiss, and Exit agent and Close terminal when there is no report. A started
+  or invalid one is a turn cut off before its end, or a writer of another
+  version, and its agent may still owe work;
 - the error card: Jump and Dismiss.
 
 Exit agent and Close terminal are offered only while the agent is `done` or `idle`, so that they
@@ -378,27 +420,29 @@ hiding").
 
 ## Card identity and hiding
 
-A card's id is `<address>:<pid>:<turn>:<key>`.
+A card's id is `<agent>:<turn>:<key>`. Everything that is kept of an agent, on
+every side, is kept by its name, never by where it runs.
 
-- The pid is the terminal's foreground pid, so a new agent in the terminal
-  starts with a new card (D14).
-- The turn is the label's turn when the agent has a valid label of its own pid,
-  and Herdr's turn otherwise. The label's turn carries a `w` prefix, so the two never
-  match.
+- The agent is `<pid>-<start>`, the process and when it started, which no other
+  process of the machine ever has, so a new agent starts with a new card (D14).
+  A session of a process that runs several is `<pid>-<start>-<session>`.
+- The turn is the report's turn when that is valid, and otherwise the status's
+  ("The card decision"). The report's turn carries a `w` prefix, so the two
+  never match.
 - A turn's card has the key `turn`. A writer gives every turn end a number of
-  its own, so the turn names the card, and the next turn end makes a new one.
-  It also carries its *request*, `<address>:<pid>:w<request>`, the turn that
-  first raised its asks, which the label's `request` says (the turn's own when
-  absent), and a digest of its distinct asks, each run of whitespace one space.
-  Status cards have neither.
+  its own, so the turn names the card, and the next turn end makes a new one. It
+  also carries its *request*, `<agent>:w<request>`, the turn that first raised
+  its asks, which the report's `request` says (the turn's own when absent), and
+  a digest of its distinct asks, each run of whitespace one space. Status cards
+  have neither.
 - A status card's key is its kind, then what names what it shows. For a blocked
-  card whose label's `prompt` is the prompt on the screen, that is the
-  prompt's `id`, the harness's id of the tool call, whatever the card shows, so
-  the same prompt asked again is a new card. Otherwise it is a short hash of
-  what the card shows: its text, and for a blocked card with a picker, the
-  picker's digest. A countdown on the screen counts for neither, nor does a
-  draft in a picker's text box, so the card and its buttons stay the same while
-  the number changes and the operator types, and once it stops.
+  card whose report's `prompt` is the prompt on the screen, that is the prompt's
+  `id`, the harness's id of the tool call, whatever the card shows, so the same
+  prompt asked again is a new card. Otherwise it is a short hash of what the
+  card shows: its text, and for a blocked card with a picker, the picker's
+  digest. A countdown on the screen counts for neither, nor does a draft in a
+  picker's text box, so the card and its buttons stay the same while the number
+  changes and the operator types, and once it stops.
 
 An ask's key names it on its card: the `id` its writer gave it, or otherwise a
 short hash of its kind, subject, text, options, command, head and method. An ask that repeats an
@@ -408,21 +452,34 @@ reaches the question after the one it was meant for.
 
 **A request** is asks an agent repeats with no word from the operator in
 between, named by the turn that first raised them. When a task notification
-starts a turn, the writer carries the asks the operator has not answered in
-the label's `open`, and at the turn's end, asks that repeat them keep its
+starts a turn, the writer carries the asks the operator has not answered in the
+report's `open`, and at the turn's end, asks that repeat them keep its
 `request`; one function in `core/writer/` decides that, by the rule
-`protocol/contract.md` states. Anything the operator says or presses ends it:
-a turn they start, a message they type, a prompt, a dismissal of other asks,
-and a press `act` refused as stale, for which it writes `crook.refused`. So
-does any doubt, such as a turn whose start the writer did not see.
+`protocol/contract.md` states. Anything the operator says or presses ends it: a
+turn they start, a message they type, a prompt, a dismissal of other asks, and a
+press `act` refused as stale, which the record keeps. So does any doubt, such as
+a turn whose start the writer did not see.
 
-Dismissal lives in one label per agent, `crook.hidden`. For a card with a
-request it holds the request and the digest, `<request>:<digest>`, so a
-dismissal lasts while the agent repeats the same asks, and the same request in
-other words shows again. For any other card it holds the card's id. A card is
-hidden while that value is its own. The value carries the pid and a turn, so
-there is nothing to prune, and two presses at once cannot lose one (D7). A
-value an older version wrote matches no card, so it hides nothing.
+Dismissal lives in the agent's record, in one field. For a card with a request
+it holds the request and the digest, `<request>:<digest>`, so a dismissal lasts
+while the agent repeats the same asks, and the same request in other words shows
+again. For any other card it holds the card's id. A card is hidden while that
+value is its own. It goes with the record, so there is nothing to prune, and
+each write is made under the agent's lock, so two presses at once cannot lose
+one (D7).
+
+**Names from crook 6.** crook 6 named an agent by its Herdr terminal's address,
+and kept its report, its dismissal and the refused press in labels there. An
+agent in Herdr with no record starts from those, in Herdr's definition, and
+crook then removes them. One that is suspended just then starts from them too.
+As long as the request that was carried over lasts, or until the agent's next
+turn when there was none, its card also gives the id, request and agent it had
+then, as `former`. The id of a refused report's card ends there before its
+digest, which was of crook 6's own words, and a surface matches by what an id
+begins with. A surface that holds a notification, a snooze or a known request
+under those moves it to the new name, and alerts for nothing it had. An event
+that names agents alone says nothing of one the app still holds under an
+address.
 
 **Alerts.** A card of a turn's asks alerts unless the operator knows its
 request waits on them. Each surface keeps, for each agent, the request they
@@ -433,21 +490,21 @@ runs for, does not alert. On the phone a card that does not alert posts
 silently, so the shade shows the current card; the mod posts no banner. A
 status card alerts as before.
 
-A snooze is the surface's own. A surface keeps the card's id, its agent,
-whether it is a blocked card, and when the snooze ends, and leaves the card
-out of its queue and its count until then. A snooze of a card with a request
-is of the request, and holds over its repeats with the same end; one with no
-time limit only over the same asks, by the digest. A snooze ends when its time
-is up, when the operator wakes it, or when its agent has a card it does not
-cover: for a request's, a card of another turn's asks, since a status card
-neither ends it nor is hidden by it. A card that is only missing ends nothing,
-because `ls` leaves out a terminal it could not read, and in the app a `gone`,
-or a `current` without the agent, only takes away the card a request's snooze
-holds; one whose time is up with no card posts nothing, and the request's next
-card alerts. While a blocked card is snoozed, a blocked card of the same
-agent whose screen could not be read, which the list marks `unread`, is hidden
-too and ends nothing, since it may be the same prompt. The Herdr mod keeps its
-snoozes in a value Herdr keeps for it, and the app in its saved file.
+A snooze is the surface's own. A surface keeps the card's id, its agent, whether
+it is a blocked card, and when the snooze ends, and leaves the card out of its
+queue and its count until then. A snooze of a card with a request is of the
+request, and holds over its repeats with the same end; one with no time limit
+only over the same asks, by the digest. A snooze ends when its time is up, when
+the operator wakes it, or when its agent has a card it does not cover: for a
+request's, a card of another turn's asks, since a status card neither ends it
+nor is hidden by it. A card that is only missing ends nothing, because `ls`
+leaves out an agent it could not read, and in the app a `gone`, or a `current`
+without the agent, only takes away the card a request's snooze holds; one whose
+time is up with no card posts nothing, and the request's next card alerts. While
+a blocked card is snoozed, a blocked card of the same agent whose screen could
+not be read, which the list marks `unread`, is hidden too and ends nothing,
+since it may be the same prompt. The Herdr mod keeps its snoozes in a value
+Herdr keeps for it, and the app in its saved file.
 
 ## The press model
 
@@ -458,15 +515,16 @@ crook tell <item-id> <text>
 crook serve
 ```
 
-- **`ls`** computes every card from Herdr's terminals each time it runs. It
-  reads the facts about each subject, and composes each merge ask's command,
-  all at the same time and within `FactsTimeout` (10 s). A subject it could not
-  read in time gets a fact saying so, and `ls` still succeeds.
+- **`ls`** computes every card from the records and the integrations each time
+  it runs. It reads the facts about each subject, and composes each merge ask's
+  command, all at the same time and within `FactsTimeout` (10 s). A subject it
+  could not read in time gets a fact saying so, and `ls` still succeeds.
 - **Each button is an action**, either navigate or effect. A surface runs a
   navigate action, such as Jump to a terminal or Open of a URL, itself. An
   effect action goes to `act`: Reply, Answer, a picker option, Dismiss, Merge,
   Exit agent and Close terminal. A press names the card, the action, and for an ask's button, that
   ask's `key`.
+- **Dismiss is done once the record holds it**, and needs no integration.
 - **`act`** recomputes the pressed card first (`core/inbox/act.go`), and prints
   `"result":"stale"` without acting when the card, the ask, an answer's ask or
   the action is gone. A
@@ -525,11 +583,12 @@ crook serve
   question. Someone at the terminal can still move the prompt between a check
   and its key.
 - **Exit agent ends the agent and leaves its terminal**, back at the shell that
-  started it, with SIGTERM to the terminal's foreground process group, which
-  needs no text typed past a draft. A harness that does not give the terminal back in order on SIGTERM
-  has a quit key in its definition instead, as Codex has, pressed until it
-  ends, and not once it works again. The press is done once Herdr no longer reports the agent, which has no
-  card then. It asks for no confirmation, since the terminal stays.
+  started it, with SIGTERM to the agent's process group, which needs no text
+  typed past a draft. A harness that does not give the terminal back in order on
+  SIGTERM has a quit key in its definition instead, as Codex has, pressed until
+  it ends, and not once it works again. The press is done once its integration
+  no longer reports the agent, which has no card then. It asks for no
+  confirmation, since the terminal stays.
 - **Close terminal ends the agent's program and removes its terminal**, with
   `hc kill` and then `hc rm`. Nothing brings either back, so a surface runs
   it only once its button has been held down, and shows the hold filling up.
@@ -537,11 +596,12 @@ crook serve
   confirmed instead.
 - **`serve`** answers `GET /v3/cards` with the last list it computed, without
   waiting on GitHub, and runs the press in a `POST /v3/act` as `act` does. It
-  recomputes the list when Herdr reports a change to an agent's status, turn
-  or labels or the end of a terminal, after every press, and soon after a
-  recompute that failed, and at no other time: Herdr reports nothing when a
-  prompt moves to its next question, and a prompt's card does not need it.
-  When the last recompute failed, it answers an error rather than an old list.
+  recomputes the list when a record changes or its process ends, when Herdr
+  reports a change to an agent's status or turn or the end of a terminal, after
+  every press, and soon after a recompute that failed, and at no other time:
+  Herdr reports nothing when a prompt moves to its next question, and a prompt's
+  card does not need it. When the last recompute failed, it answers an error
+  rather than an old list, but an integration that can't be read fails none.
 - **`serve` reads facts apart from the cards**: for a card that has just
   appeared, for every card when a request for the cards carries `fresh`, and
   after a Merge press for its pull request. A recompute keeps the facts it has,
@@ -641,15 +701,15 @@ by which method: the ask's `head` and `method`. The core decides the rest.
   `merge`, and classic branch protection's linear history, as it holds for the operator.
   Once the PR is no longer open, only the repo's settings count, since its base
   branch may be gone.
-- **Merge's id carries what the ask leaves open.** The core keeps no state, so
-  the button does: its id is `merge` when the ask names both a head and a
-  method, and otherwise goes on with the commit, the method or both, as in
-  `merge-<sha>-squash`, as a picker option's id carries its picker's digest. A
-  press so merges the commit its card showed and no later one, by the method
-  composed then, also when the operator's own has changed since, and a press
-  that carries what its ask names is stale. Until the PR is read, an ask that
-  leaves either open has no Merge, so a phone's notification, sent before the
-  read, has none either.
+- **Merge's id carries what the ask leaves open.** The core keeps nothing of
+  what a list said, so the button does: its id is `merge` when the ask names
+  both a head and a method, and otherwise goes on with the commit, the method or
+  both, as in `merge-<sha>-squash`, as a picker option's id carries its picker's
+  digest. A press so merges the commit its card showed and no later one, by the
+  method composed then, also when the operator's own has changed since, and a
+  press that carries what its ask names is stale. Until the PR is read, an ask
+  that leaves either open has no Merge, so a phone's notification, sent before
+  the read, has none either.
 - **The form** comes from one read of the PR and one of what its repo and base
   branch allow, in this order: `none` with the PR's state, `merged` or `closed`, as the
   reason when it is no longer open, since that is final whatever its head;
@@ -683,17 +743,19 @@ by which method: the ask's `head` and `method`. The core decides the rest.
   over 15 seconds. A `gh` and
   a read that both failed leave it unknown, which is an error. A PR that was
   merged before the press is already merged.
-- **A merge that went through is the operator's answer to its ask.** `act`
-  sends it to the agent as Reply sends an answer, in crook's own words with the
-  PR's URL, which say "merged" only when GitHub does: also for a PR already
-  merged, whose merge the agent may not know of. It goes to the agent that
-  asked, by its pid, whatever its card is by then, since a merge can outlast
-  the card; when that agent has gone, there is no one to tell. Without
+- **A merge that went through is the operator's answer to its ask.** `act` sends
+  it to the agent as Reply sends an answer, in crook's own words with the PR's
+  URL, which say "merged" only when GitHub does: also for a PR already merged,
+  whose merge the agent may not know of. It goes to the agent that asked,
+  whatever its card is by then, since a merge can outlast the card; when that
+  agent has gone, there is no one to tell. When nothing can send to the agent,
+  as in no integration, the result is `ok` all the same, since pressing again
+  would not help, and its message says that the agent was not told. Without
   `--tell-later`, below, the result is `ok` only once the agent is told: a send
-  that fails is an error that says the PR merged and the agent was not told,
-  and pressing Merge again tells it, except for a PR in a merge queue, which
-  GitHub refuses to merge twice, where Reply does. A merge that did not go
-  through, or is unknown, tells the agent nothing.
+  that fails is an error that says the PR merged and the agent was not told, and
+  pressing Merge again tells it, except for a PR in a merge queue, which GitHub
+  refuses to merge twice, where Reply does. A merge that did not go through, or
+  is unknown, tells the agent nothing.
 - **The mod shows what came of a merge before the agent is told**, since `hc
   send` waits for a draft in the agent's terminal, which can take a minute or
   more. It presses with `--tell-later`, which an action that takes it says as
@@ -728,26 +790,27 @@ the definition by the app that the agent's status names.
   with a question that takes several answers only as the versions draw it whose
   keys a live run has shown to work, so an older one's card is made from the
   screen.
-- **The core's shared code holds** the card decision, when a label's `prompt` counts,
-  the card made from it, and the order of the steps that fill a prompt in.
+- **The core's shared code holds** the card decision, when a report's `prompt`
+  counts, the card made from it, and the order of the steps that fill a prompt
+  in.
 - **A writer's definition** (`core/writer/harness.go`) holds the harness's
   command, the hooks that run `crook hook`, how to read what each sends (which
-  moment of a turn or session it is, and whether it is a subagent's), the
-  form in which a session-start hook hands the agent the instruction and the
-  operator a notice, and, for a harness that can run every session's hooks in
-  one process shared between them and in no terminal, how to start a session
-  that runs its own. Shared code holds the turn numbers, the closing line's
-  grammar, the terminal lookup, the write, and the notice that a new session
-  in such a shared process gets no cards. Where the harness takes its hooks
-  from is setup's (`core/setup/hooks.go`).
+  moment of a turn or session it is, and whether it is a subagent's), the form
+  in which a session-start hook hands the agent the instruction and the operator
+  a notice, and, for a harness that can run every session's hooks in one process
+  shared between them and in no terminal, how to start a session that runs its
+  own. Shared code holds the turn numbers, the closing line's grammar, the
+  agent's process, the report, and the notice that a new session in such a
+  shared process gets no cards. Where the harness takes its hooks from is
+  setup's (`core/setup/hooks.go`).
 - **OpenCode runs its hooks in no process of the agent's terminal**, so crook
   has a plugin in each of its windows (`core/setup/opencode/`) that runs `crook
   hook` for the root session the window shows. One function reads the session's
   state from its transcript, whatever changed it: a turn, an undo, or the
   operator's move to another session. It decides nothing about asks or the
-  label. The plugin's
-  part in OpenCode's shared server only gives the agents the instruction, which
-  needs no terminal and must be in a session's first request.
+  report. The plugin's part in OpenCode's shared server only gives the agents
+  the instruction, which needs no terminal and must be in a session's first
+  request.
 - **Adding a harness** to the core takes a definition, whose picker reader is
   tested against screens recorded from it, and its entry in the function that
   chooses one. Adding it to the writer takes a definition there, tested on hook
@@ -761,17 +824,17 @@ retired one leaves a gap.
 
 - **P1. A card is a next step an agent declared, through the contract, for a
   turn its writer says has ended.** Only the agent knows whether its turn needs
-  the operator, and Herdr's status cannot tell an agent that stopped from one
+  the operator, and its status cannot tell an agent that stopped from one
   waiting on its own background work (D1).
-- **P2. Herdr's status makes a card only where the agent cannot declare: blocked
-  at a prompt, failed, or stopped after a turn without the contract.** A blocked
-  or failed agent needs the operator whatever its label says, so blocked and
-  error override the label, except a `limited` ask the writer declared for the
-  failed turn: only the writer knows a failure was the usage limit (D1, D4,
-  [operator's sign-off](https://github.com/dbaggott/crook/issues/21#issuecomment-7874795999)).
-- **P3. An ended turn with no asks gets no card, whatever Herdr's status.** A
-  main session ends turns to wait on its subagents, and only its writer can say
-  it owes nothing then (D3).
+- **P2. Its status makes a card only where the agent cannot declare: blocked at
+  a prompt, failed, or stopped after a turn without the contract.** A blocked or
+  failed agent needs the operator whatever its report says, so blocked and error
+  override the report, except a `limited` ask the writer declared for the failed
+  turn: only the writer knows a failure was the usage limit (D1, D4, [operator's
+  sign-off](https://github.com/dbaggott/crook/issues/21#issuecomment-7874795999)).
+- **P3. An ended turn with no asks gets no card, whatever its status.** A main
+  session ends turns to wait on its subagents, and only its writer can say it
+  owes nothing then (D3).
 - **P4. The contract is the interface, and the core knows nothing of any writer
   or workflow.** Any agent that writes the contract works with the inbox, and
   what a press does depends on the subject, not on who asked (D2, D10).
@@ -793,10 +856,9 @@ retired one leaves a gap.
   pressed it (D7, D12,
   [304-D22](https://github.com/dbaggott/dnbg-plugins/issues/304#issuecomment-7754786423),
   [crook 83](https://github.com/dbaggott/crook/issues/83)).
-- **P9. Dismissal lives in one label per agent, holding what names the one
+- **P9. Dismissal lives in the agent's record, holding what names the one
   dismissed card, its request and digest or else its id; a snooze lives on its
-  surface.** The value carries its turn, so nothing piles up on the
-  terminal (D8,
+  surface.** The record goes with its agent, so nothing piles up (D8,
   [304-D22](https://github.com/dbaggott/dnbg-plugins/issues/304#issuecomment-7754786423)).
 - **P10. Merge runs no agent-written text, and merges one commit by one
   method: the core composes the merge itself, taking from the ask only the PR
@@ -820,6 +882,11 @@ retired one leaves a gap.
   missing, never a reason to offer less. A detail that is given is kept to, and
   crook acts on no guess: an ask that could mean either of two pull requests
   gets no Merge.
+- **P13. crook stands on its own. Herdr and whatever else agents run in are
+  integrations: each adds what it knows and can do, none decides a card, and a
+  card offers only what can be carried out.** What an agent asks of the operator
+  does not depend on what draws its terminal ([operator's
+  sign-off](https://github.com/dbaggott/crook/issues/146)).
 
 ## Departures
 

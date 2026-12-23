@@ -1,0 +1,59 @@
+{
+  "protocolVersion": 7,
+  "crookVersion": "7.0.0",
+  "items": [
+    {
+      "id": "61200-1766246000000000:w4:turn",
+      "agent": { "name": "61200-1766246000000000", "folder": "/Users/me/src/acme-api", "title": "", "harness": "claude-code", "status": "idle", "pid": 61200, "turn": 7 },
+      "asks": [
+        {
+          "key": "8a4b7c21",
+          "kind": "question",
+          "text": "Which database should the tests use?",
+          "options": [{ "label": "The shared one", "description": "Slower to start" }, { "label": "One for each run" }],
+          "actions": []
+        },
+        {
+          "key": "f4d1e0aa",
+          "kind": "check",
+          "text": "Review the schema change",
+          "subject": { "url": "https://github.com/acme/api/pull/571", "kind": "github-pr" },
+          "actions": [
+            { "id": "open", "label": "Open", "kind": "navigate", "target": { "url": "https://github.com/acme/api/pull/571" } }
+          ]
+        }
+      ],
+      "actions": [
+        { "id": "dismiss", "label": "Dismiss", "kind": "effect" }
+      ],
+      "source": "report"
+    },
+    {
+      "id": "61377-1766246000000000-0199c1f2-7c1e-7d52-9a44-3f0c5b6a7d18:w2:turn",
+      "agent": { "name": "61377-1766246000000000-0199c1f2-7c1e-7d52-9a44-3f0c5b6a7d18", "folder": "/Users/me/src/orchard", "title": "Prune the old trees", "harness": "codex", "status": "idle", "pid": 61377, "turn": 3 },
+      "asks": [
+        { "key": "c1e2a7b0", "kind": "question", "text": "Delete the branches that are merged?", "actions": [] }
+      ],
+      "actions": [
+        { "id": "dismiss", "label": "Dismiss", "kind": "effect" }
+      ],
+      "source": "report"
+    },
+    {
+      "id": "61544-1766246000000000:w8:blocked-toolu_01Ji5ffsJxUe6PiJp8jKwGQg",
+      "agent": { "name": "61544-1766246000000000", "folder": "/Users/me/src/orchard", "title": "Settings page", "harness": "claude-code", "status": "blocked", "pid": 61544, "turn": 15 },
+      "asks": [
+        { "key": "2f9d6c40", "kind": "blocked", "text": "Bash: rm -rf build", "actions": [] },
+        {
+          "key": "c4b76bbd",
+          "kind": "blocked",
+          "text": "Which colour should the settings page header have?",
+          "options": [{ "label": "Red", "description": "Warm" }, { "label": "Green" }],
+          "actions": []
+        }
+      ],
+      "actions": [],
+      "source": "status"
+    }
+  ]
+}

@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/dbaggott/crook/core/store"
 )
 
 // fakeProvider claims URLs under https://p/ and records each Facts call. Each
@@ -54,30 +56,32 @@ func (p *fakeProvider) Facts(ctx context.Context, url string) []Fact {
 	return []Fact{{Name: "url", Value: url}}
 }
 
-func subjectLabel(t *testing.T, turn uint64, subjects ...string) string {
+func subjectReport(t *testing.T, turn uint64, subjects ...string) string {
 	t.Helper()
-	l := Label{Version: LabelVersion, Writer: "test", Pid: agentPid, Turn: turn, Ended: true}
+	l := Report{Version: ReportVersion, Writer: "test", Turn: turn, Ended: true}
 	for i, s := range subjects {
-		l.Asks = append(l.Asks, LabelAsk{Kind: KindCheck, Text: "look", Subject: s, ID: "s" + strconv.Itoa(i)})
+		l.Asks = append(l.Asks, ReportAsk{Kind: KindCheck, Text: "look", Subject: s, ID: "s" + strconv.Itoa(i)})
 	}
-	return labelJSON(t, l)
+	return reportJSON(t, l)
 }
 
 // ls reads each distinct claimed URL's facts once, all at the same time,
 // under one deadline, and none for an unclaimed URL or a hidden card.
 func TestItemsFetchFactsOncePerURL(t *testing.T) {
-	l, err := ParseLabel(subjectLabel(t, 4, "https://p/hidden"))
+	l, err := ParseReport(subjectReport(t, 4, "https://p/hidden"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	hidden := map[string]string{
-		LabelKey:  subjectLabel(t, 4, "https://p/hidden"),
-		HiddenKey: RequestID("t2", agentPid, 4) + ":" + AsksDigest(l.Asks),
-	}
-	f := newFakeHC(
-		agent("t1", StateDone, 7, map[string]string{LabelKey: subjectLabel(t, 7, "https://p/a", "https://p/b", "https://other/c")}),
-		agent("t2", StateIdle, 4, hidden),
+	f := newFakeHC(t,
+		inTerm("t1", StateDone, 7, subjectReport(t, 7, "https://p/a", "https://p/b", "https://other/c")),
+		inTerm("t2", StateIdle, 4, subjectReport(t, 4, "https://p/hidden")),
 	)
+	if err := f.store.Update(f.nameOf("t2"), func(r *store.Record, _ bool) error {
+		r.Dismissed = RequestID(nameAt("t2"), 4) + ":" + AsksDigest(l.Asks)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	p := newFakeProvider(2)
 	in := f.inbox()
 	in.Providers = []SubjectProvider{p}
@@ -110,10 +114,10 @@ func TestItemsFetchFactsOncePerURL(t *testing.T) {
 
 // Facts are put on a copy, so that a server can keep the cards without them.
 func TestWithReadingsLeavesItsItems(t *testing.T) {
-	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: subjectLabel(t, 7, "https://p/a", "https://p/b")}))
+	f := newFakeHC(t, inTerm("t1", StateDone, 7, subjectReport(t, 7, "https://p/a", "https://p/b")))
 	in := f.inbox()
 	in.Providers = []SubjectProvider{newFakeProvider(1)}
-	its, _, _ := in.Items(t.Context())
+	its := listed(t, in)
 	refs := Subjects(its)
 	if len(refs) != 2 {
 		t.Fatalf("subjects = %+v, want two", refs)
@@ -130,7 +134,7 @@ func TestWithReadingsLeavesItsItems(t *testing.T) {
 // A press recomputes its item with subjects claimed, so it sees their kind
 // and actions, but reads no facts.
 func TestActReadsNoFacts(t *testing.T) {
-	f := newFakeHC(agent("t1", StateDone, 7, map[string]string{LabelKey: subjectLabel(t, 7, "https://p/a")}))
+	f := newFakeHC(t, inTerm("t1", StateDone, 7, subjectReport(t, 7, "https://p/a")))
 	p := newFakeProvider(1)
 	in := f.inbox()
 	in.Providers = []SubjectProvider{p}

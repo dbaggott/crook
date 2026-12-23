@@ -6,7 +6,7 @@
 // The protocol is protocol/; nothing here decides what an agent
 // needs.
 
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 // Herdr names a terminal on another machine `<machine>/<id>`; null is this
 // computer, which is how `exec`'s `on` names it too.
@@ -54,15 +54,17 @@ export function machinesToAsk(terminals, answered, known, bannered = []) {
 }
 
 // What, in Herdr's terminals, a fresh `ls` could answer differently: each
-// agent's status and turn, and its labels, where a dismissal is kept,
-// when the terminal carries them (`hc ls --json` does not). This surface's
+// agent's status and turn, and its labels, one of which the core changes with
+// its record of the agent, when the terminal carries them (`hc ls --json` does
+// not). This surface's
 // own presses fetch again on their result regardless.
 export function agentsKey(terminals) {
   return JSON.stringify(terminals.filter((t) => t.status).map((t) => [t.address, t.status, t.turn ?? null, t.labels ?? null]));
 }
 
-// An `ls --json`: its items, and the version of the crook that sent it, or
-// null when it names none. Its error says which side to update when the
+// An `ls --json`: its items, the version of the crook that sent it, or
+// null when it names none, and `unread`, a line for the integrations that its
+// core could not read, null when it read them all. Its error says which side to update when the
 // protocol versions differ.
 export function parseItemList(stdout) {
   const list = JSON.parse(stdout);
@@ -71,7 +73,16 @@ export function parseItemList(stdout) {
   if (version > PROTOCOL_VERSION) throw new Error("its crook is newer than this mod. Upgrade crook on this computer with brew or the curl installer, then run crook setup.");
   if (version < PROTOCOL_VERSION) throw new Error("its crook is older than this mod. Upgrade crook there with brew or the curl installer.");
   if (!Array.isArray(list.items)) throw new Error("not an item list");
-  return { items: list.items, crookVersion: typeof list.crookVersion === "string" ? list.crookVersion : null };
+  const unread = (list.unreadable ?? []).map((u) => `could not read ${u.title}: ${u.error}`).join("\n") || null;
+  return { items: list.items, crookVersion: typeof list.crookVersion === "string" ? list.crookVersion : null, unread };
+}
+
+// The items of the agents in Herdr, which are those this inbox shows.
+export const inHerdr = (items) => items.filter((item) => item.agent.integration === "herdr");
+
+// What an agent is called: its title, or else the place it runs in.
+export function agentTitle({ title, address, folder, name }) {
+  return title || address || folder?.split("/").filter(Boolean).at(-1) || name;
 }
 
 // Compares two strings with their runs of digits as numbers, so `t2` comes
@@ -89,14 +100,16 @@ function naturalCompare(a, b) {
 }
 
 // The machines' items as cards: this computer's first, then each machine's by
-// name, and within a machine by agent address, none of which moves when
+// name, and within a machine by agent address or else name, none of which moves when
 // Herdr's terminals change order. Keys are machine-qualified, since two
 // machines' cores can both have a `t2`.
 export function toCards(results) {
   const cards = results.flatMap(({ machine, items }) => items.map((item) => (
-    { key: qualify(machine, item.id), agentKey: qualify(machine, item.agent.address), request: item.request ? qualify(machine, item.request) : null, machine, item })));
+    { key: qualify(machine, item.id), agentKey: qualify(machine, item.agent.name), request: item.request ? qualify(machine, item.request) : null, machine, item })));
+  const place = ({ item: { agent } }) => agent.address ?? agent.name;
   const byMachine = (a, b) => (a.machine !== null) - (b.machine !== null) || naturalCompare(a.machine ?? "", b.machine ?? "");
-  return cards.sort((a, b) => byMachine(a, b) || naturalCompare(a.item.agent.address, b.item.agent.address));
+  for (const card of cards) if (card.item.former) card.former = formerOf(card).key;
+  return cards.sort((a, b) => byMachine(a, b) || naturalCompare(place(a), place(b)));
 }
 
 // Slots, { key, shown, least }, brought in line with `entries`: the entry that
@@ -121,6 +134,30 @@ export function placeSlots(slots, entries, held, keyOf = (entry) => entry.key) {
 // so that the empty inbox shows.
 export function placeCards(slots, cards, held) {
   return cards.length === 0 ? [] : placeSlots(slots, cards, held, (card) => card.agentKey);
+}
+
+// What crook 6 called a card, as `key`, which its key then began with, and
+// `agentKey` do now, with
+// `prefix`, what its agent's ids and requests began with, or null for a card that
+// crook 6 never listed.
+function formerOf({ machine, item: { agent, former } }) {
+  if (!former) return null;
+  const at = (id) => qualify(machine, id);
+  return { key: at(former.id), agentKey: at(former.agent), prefix: at(`${former.agent}:${agent.pid}:`) };
+}
+
+// The snoozes and `aware` with what crook 6 left there moved to the cards'
+// names. What is of an agent with no card yet stays, for the card to come.
+export function moveFormer(cards, snoozes, aware) {
+  for (const card of cards) {
+    const was = formerOf(card);
+    if (!was) continue;
+    const moved = (id) => (id?.startsWith(was.key) ? card.key : id?.startsWith(was.prefix) ? `${card.agentKey}:${id.slice(was.prefix.length)}` : id);
+    snoozes = snoozes.map((s) => (s.agentKey === was.agentKey ? { ...s, key: moved(s.key), agentKey: card.agentKey, request: moved(s.request) } : s));
+    const { [was.agentKey]: request, ...rest } = aware;
+    if (request !== undefined) aware = { [card.agentKey]: moved(request), ...rest };
+  }
+  return { snoozes, aware };
 }
 
 // The key of one ask of a card.
@@ -148,7 +185,7 @@ const ends = (snooze, card) => card.agentKey === snooze.agentKey && !covers(snoo
 
 // The snoozes that go on: those whose time is not up and whose agent has no
 // card that ends them. A card that is only missing ends none, because the
-// core leaves out a terminal it could not read, and the agent of a request
+// core leaves out an agent it could not read, and the agent of a request
 // has none while its own turn runs.
 export function liveSnoozes(snoozes, cards, now) {
   return snoozes.filter((s) => s.until > now && !cards.some((c) => ends(s, c)));
@@ -215,8 +252,9 @@ export function filledIn(card, choices, texts) {
   });
 }
 
-// Whether an ask has options to choose from.
-export const hasChoices = (ask) => ask.options?.length > 0;
+// Whether an ask of `card` has options to choose from, which it has only where
+// Send can deliver one.
+export const hasChoices = (card, ask) => ask.options?.length > 0 && sendOf(card) !== undefined;
 
 // The options chosen for an ask, `chosen` by label, once option `label` is
 // pressed: it is taken back when it was chosen, and otherwise chosen, beside the
@@ -330,7 +368,7 @@ export function undoneReason({ result, message }) {
 function unsentEntry(card, { ask, action, text, answers }, reason) {
   const question = (key) => card.item.asks.find((a) => a.key === key)?.text ?? "";
   return {
-    agent: card.item.agent.title || card.item.agent.address,
+    agent: agentTitle(card.item.agent),
     machine: card.machine,
     ask: ask ?? null,
     action: action.id,
@@ -416,7 +454,7 @@ export const SAID_MS = 10000;
 export function sayDone(said, card, message) {
   if (!message) return said;
   const number = Math.max(0, ...said.map((e) => e.number)) + 1;
-  return [...said, { number, agent: card.item.agent.title || card.item.agent.address, machine: card.machine, text: message, since: null }];
+  return [...said, { number, agent: agentTitle(card.item.agent), machine: card.machine, text: message, since: null }];
 }
 
 // `said` at `now`, `visible` telling whether an entry is in view: without
@@ -506,10 +544,12 @@ export function bannerMachines(delivered) {
 
 // Which banners to post and which to remove. `delivered` is the inbox's
 // banners showing; `seen` is the card keys already accounted for; `cards` are
-// the cards shown now, each { key, agentKey, request }; `aware` is, by
+// the cards shown now, each { key, agentKey, request, former? }, `former`
+// being what the key that crook 6 gave it began with; `aware` is, by
 // agentKey, the request the operator knows waits on them; `pressing` is the
 // requests with a press running; `answered` is the machines whose answers
-// those cards come from; `known` is the machines Herdr has; `seed` is the
+// those cards come from and are whole, their cores having read every
+// integration; `known` is the machines Herdr has; `seed` is the
 // cards of machines answering for the first time since the mod started, or
 // since they last had no agent; `active` is whether Herdr is the active app.
 //
@@ -520,11 +560,14 @@ export function bannerMachines(delivered) {
 // one when it is new to `seen`, under the same conditions, and leaves `aware`
 // as it is. A banner whose card is not shown is removed when its machine
 // answered, or when Herdr no longer has its machine, those from an earlier run
-// included; a machine not yet answered says nothing about its cards. `seen`
-// comes back as the keys shown, so a card that leaves and returns is new
-// again, and `aware` with what the operator now knows.
+// included; a machine not in `answered` says nothing about its missing cards.
+// The banner that crook 6 posted for a card is the card's. `seen` comes back as
+// the keys shown, so a card that leaves and returns is new again, and `aware` with what the operator now knows.
 export function bannerPlan({ delivered, seen, cards, aware, pressing, answered, known, seed, active }) {
-  const now = new Set(cards.map((c) => c.key)), has = new Set(known);
+  const has = new Set(known);
+  const gone = (key) => answered.has(machineOf(key)) || !herdrHas(has, machineOf(key));
+  const now = new Set([...cards.map((c) => c.key), ...[...seen].filter((key) => !gone(key))]);
+  const shows = (key) => cards.some((c) => key === c.key || (c.former && key.startsWith(c.former)));
   const post = [], knows = { ...aware };
   for (const { key, agentKey, request } of cards) {
     const alerts = request ? !pressing.has(request) && knows[agentKey] !== request : !seen.has(key);
@@ -532,8 +575,7 @@ export function bannerPlan({ delivered, seen, cards, aware, pressing, answered, 
     if (!active && !seed.has(key)) post.push(key);
     if (request) knows[agentKey] = request;
   }
-  const gone = (machine) => answered.has(machine) || !herdrHas(has, machine);
-  const remove = [...delivered].filter((g) => !now.has(bannerKey(g)) && gone(machineOf(bannerKey(g))));
+  const remove = [...delivered].filter((g) => !shows(bannerKey(g)) && gone(bannerKey(g)));
   return { post, remove, seen: now, aware: knows };
 }
 
@@ -569,8 +611,8 @@ export function showShellCommand(herdrApp, command, terminal) {
 export function bannerText(card) {
   const { agent, asks: [ask, ...more] } = card.item;
   return {
-    title: agent.title || agent.address,
-    subtitle: agent.where,
+    title: agentTitle(agent),
+    subtitle: agent.where ?? "",
     message: (ask.text.split("\n")[0] || ask.kind) + (more.length ? ` (+${more.length} more)` : ""),
   };
 }
@@ -748,6 +790,10 @@ export function whereLine(where, title) {
   return /^\d+$/.test(tab) ? `tab ${tab}` : tab;
 }
 
+// The line that says where an agent runs: its integration's place, or else its
+// folder.
+export const placeLine = ({ where, title, folder }) => whereLine(where, title) || folder;
+
 // An ask's Open, which the card draws as its subject's reference rather than
 // as a button, or undefined.
 export function openAction(actions) {
@@ -782,7 +828,7 @@ export function cardLayout(item) {
     const parts = [
       a.subject && "subject",
       "text",
-      hasChoices(a) && "choices",
+      a.options?.length > 0 && (hasChoices(card, a) ? "choices" : "options"),
       a.command != null && "command",
       shownFacts(a.subject).length > 0 && "facts",
       buttons.length > 0 && "buttons",
@@ -791,7 +837,7 @@ export function cardLayout(item) {
     return { key: a.key, ...(several && { number: i + 1 }), parts, ...(buttons.length > 0 && { buttons }) };
   };
   return {
-    header: ["title", whereLine(item.agent.where, item.agent.title) && "where", "machine"].filter(Boolean),
+    header: ["title", placeLine(item.agent) && "where", "machine"].filter(Boolean),
     corner: [
       item.report && "info",
       ...item.actions.filter((a) => a.kind === "navigate").map((a) => a.id),
@@ -933,7 +979,7 @@ export function inView(list, key, view) {
 }
 
 // What a card's info shows of what the core read of its agent, or null when
-// its crook sends no report: readable lines, the label as written, laid out
+// its crook sends no report: readable lines, the report as written, laid out
 // when it is JSON, and the card as listed, without the report. `list` is what
 // is known of the list holding it: `fetched`, when it was asked for, and
 // `crookVersion`, the crook that sent it. Times are Unix milliseconds, `now`
@@ -942,22 +988,21 @@ export function debugInfo(item, { fetched, crookVersion } = {}, now) {
   const r = item.report;
   if (!r) return null;
   const a = item.agent;
-  let label = null;
-  if (r.raw !== undefined) try { label = JSON.parse(r.raw); } catch { /* shown as written */ }
-  const valid = label !== null && typeof label === "object" && !Array.isArray(label);
+  let report = null;
+  if (r.raw !== undefined) try { report = JSON.parse(r.raw); } catch { /* shown as written */ }
+  const valid = report !== null && typeof report === "object" && !Array.isArray(report);
   const lines = [];
-  if (valid && Number.isInteger(label.time)) lines.push(`Agent reported ${clock(label.time)}, ${ago(now - label.time)}`);
+  if (valid && Number.isInteger(report.time)) lines.push(`Agent reported ${clock(report.time)}, ${ago(now - report.time)}`);
   if (fetched !== undefined) lines.push(`Cards fetched ${clock(fetched)}, ${ago(now - fetched)}`);
   if (crookVersion) lines.push(`crook ${crookVersion}`);
-  lines.push(`Terminal pid ${a.pid}, Herdr turn ${a.turn}, ${a.status}`);
-  if (a.message) lines.push(`Herdr says: ${a.message}`);
+  lines.push(a.address ? `Terminal pid ${a.pid}, Herdr turn ${a.turn}, ${a.status}` : `Process ${a.pid}, turn ${a.turn}, ${a.status}`);
+  if (a.message) lines.push(`${a.address ? "Herdr" : "Its status"} says: ${a.message}`);
   if (r.state === "none") lines.push("The agent has reported nothing");
-  else if (r.state === "otherAgent") lines.push(`Reported by another agent, pid ${label.pid}`);
   else if (r.state === "refused") lines.push(`Report refused: ${r.error}`);
   const { report: _read, ...card } = item;
   return {
     lines,
-    label: r.raw === undefined ? null : valid ? JSON.stringify(label, null, 2) : r.raw,
+    report: r.raw === undefined ? null : valid ? JSON.stringify(report, null, 2) : r.raw,
     card: JSON.stringify(card, null, 2),
   };
 }

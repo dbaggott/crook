@@ -1,8 +1,7 @@
 {
-  "version": 7,
+  "version": 8,
   "writer": "crook",
   "time": 1766246400000,
-  "pid": 48810,
   "turn": 13,
   "ended": true,
   "asks": [

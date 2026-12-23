@@ -105,18 +105,24 @@ func eventCard(it inbox.Item, with extras, limit int) *inbox.Item {
 	c := &inbox.Item{
 		ID: it.ID,
 		Agent: inbox.Agent{
-			Address: it.Agent.Address,
-			Where:   cut(it.Agent.Where, maxLabel),
-			Title:   cut(it.Agent.Title, maxLabel),
-			Harness: it.Agent.Harness,
-			Status:  it.Agent.Status,
-			Pid:     it.Agent.Pid,
-			Turn:    it.Agent.Turn,
+			Name:        it.Agent.Name,
+			Integration: it.Agent.Integration,
+			Address:     it.Agent.Address,
+			Where:       cut(it.Agent.Where, maxLabel),
+			Folder:      cutStart(it.Agent.Folder, maxLabel),
+			Title:       cut(it.Agent.Title, maxLabel),
+			Harness:     it.Agent.Harness,
+			Status:      it.Agent.Status,
+			Pid:         it.Agent.Pid,
+			Turn:        it.Agent.Turn,
 		},
 		Asks:    []inbox.Ask{},
 		Actions: effects(it.Actions, with.buttons),
 		Source:  it.Source,
 		Unread:  it.Unread,
+		Request: it.Request,
+		Digest:  it.Digest,
+		Former:  it.Former,
 	}
 	for _, a := range it.Asks {
 		text := cut(strings.TrimSpace(a.Text), limit)
@@ -158,4 +164,14 @@ func cut(s string, limit int) string {
 		return ""
 	}
 	return string(r[:limit-1]) + "…"
+}
+
+// cutStart returns s, or an ellipsis and its end when it is longer than limit
+// characters: the end of a folder's path tells it from others.
+func cutStart(s string, limit int) string {
+	r := []rune(s)
+	if len(r) <= limit {
+		return s
+	}
+	return "…" + string(r[len(r)-limit+1:])
 }

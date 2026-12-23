@@ -165,7 +165,7 @@ class HttpServer(private val base: HttpUrl, client: OkHttpClient = OkHttpClient(
             result == null -> if (status == 502) Fault.SERVER else Fault.STRANGER
             version != null -> Fault.VERSION
             status == 403 -> Fault.REFUSED
-            status == 503 -> Fault.HERDR
+            status == 503 -> Fault.CARDS
             else -> Fault.STRANGER
         }
         return NotServing(version ?: result?.message ?: "HTTP $status", fault)
@@ -192,7 +192,7 @@ private class OnceBody(json: String) : RequestBody() {
 }
 
 /** What has to be up, in order, for the phone to have a machine's cards. */
-enum class Need { PHONE, MACHINE, PUBLISHED, SERVER, HERDR }
+enum class Need { PHONE, MACHINE, PUBLISHED, SERVER }
 
 /**
  * Where a read of a machine's cards most likely broke, as far as how it failed
@@ -215,8 +215,8 @@ enum class Fault(val reached: Need?, val down: Need? = null) {
     SERVER(Need.PUBLISHED, Need.SERVER),
     /** Tailscale took the request, and the server did not answer in time. */
     STUCK(Need.PUBLISHED, Need.SERVER),
-    /** The server answered that it can't read Herdr. */
-    HERDR(Need.SERVER, Need.HERDR),
+    /** The server answered that it has no cards to give. */
+    CARDS(Need.SERVER),
     /** The server refused this phone. */
     REFUSED(Need.SERVER),
     /** The server is of another version. */

@@ -1,6 +1,6 @@
 // Package writer is crook's own contract writer, `crook hook`: an agent
-// harness runs it at its hooks, and it writes the `crook` label on the agent's
-// terminal and tells the agent how to end a turn. When to write what is
+// harness runs it at its hooks, and it reports the agent's turn as `crook
+// report` does and tells the agent how to end a turn. When to write what is
 // protocol/contract.md, and how a turn's end is read protocol/closing-line.md.
 package writer
 
@@ -19,11 +19,11 @@ import (
 	"time"
 
 	"github.com/dbaggott/crook/core/config"
-	"github.com/dbaggott/crook/core/herdr"
 	"github.com/dbaggott/crook/core/inbox"
+	"github.com/dbaggott/crook/core/store"
 )
 
-// name is what the label calls this writer.
+// name is what a report calls this writer.
 const name = "crook"
 
 // instruction tells an agent how to end a turn, for closingAsks to read.
@@ -32,36 +32,34 @@ const name = "crook"
 var instruction string
 
 // Env is what a hook runs with, passed in so that a test can stand in for the
-// harness and Herdr.
+// harness and what it runs in.
 type Env struct {
 	In       io.Reader
 	Out, Err io.Writer
-	Herdr    herdr.Client
+	// Inbox takes the reports.
+	Inbox *inbox.Inbox
 	// Group is a process's group, or 0 when it has none.
 	Group func(pid int) int
 	// Detached reports whether the process that leads a group is in no
 	// terminal's foreground.
 	Detached func(group int) bool
-	// Settle is how long the first write of an agent waits for Herdr to know
-	// that the harness runs in one of its terminals.
+	// Settle is how long the first report of an agent waits for the integration
+	// it runs in to know it.
 	Settle time.Duration
 	// Instruct is whether a session's start gives the instruction.
 	Instruct bool
 	Now      func() time.Time
 }
 
-// inHerdr reports whether getenv is that of a program in one of Herdr's
-// terminals.
-func inHerdr(getenv func(string) string) bool { return getenv("HC_TERMINAL_ID") != "" }
-
-// Instruct is Env's Instruct on a real run, closingLine being the config's.
-func Instruct(getenv func(string) string, closingLine string) bool {
-	return closingLine != config.InHerdr || inHerdr(getenv)
+// Instruct is Env's Instruct on a real run, closingLine being the config's and
+// hosted whether the hook runs in an integration.
+func Instruct(hosted bool, closingLine string) bool {
+	return closingLine != config.InIntegrations || hosted
 }
 
-// Settle is Env's Settle on a real run: none outside Herdr's terminals.
-func Settle(getenv func(string) string) time.Duration {
-	if !inHerdr(getenv) {
+// Settle is Env's Settle on a real run: none outside an integration.
+func Settle(hosted bool) time.Duration {
+	if !hosted {
 		return 0
 	}
 	return time.Second
@@ -101,9 +99,9 @@ const sharedNotice = "crook can't tell which terminal this session is in, becaus
 	"outside any terminal, so the inbox will show no cards for it. " +
 	"For its cards, start it in a terminal with `%s`."
 
-// herdrAnswersWithin is how long the notice waits on Herdr, which holds back
-// the instruction it is printed with.
-var herdrAnswersWithin = 2 * time.Second
+// answersWithin is how long the notice waits on the integrations, which holds
+// back the instruction it is printed with.
+var answersWithin = 2 * time.Second
 
 // Main runs one hook of the harness args names, by its name and its pid. It has no exit code to
 // return, and no panic leaves it: to a harness, a hook's failure can mean that
@@ -149,8 +147,8 @@ func hook(ctx context.Context, env Env, args []string) error {
 		group = env.Group(pid)
 	}
 	if e.moment == sessionStarted && h.sharedFix != "" && env.Detached(group) {
-		// Such a process is in no terminal, so none is waited for or written.
-		if e.startup && herdrHasTerminals(ctx, env.Herdr) {
+		// Such a process is in no terminal, so no agent is waited for.
+		if e.startup && inUse(ctx, env.Inbox) {
 			out.notice = fmt.Sprintf(sharedNotice, h.sharedFix)
 		}
 		return say(env, h, out)
@@ -158,7 +156,7 @@ func hook(ctx context.Context, env Env, args []string) error {
 	if err := say(env, h, out); err != nil || e.moment == noMoment {
 		return err
 	}
-	return write(ctx, env, group, e)
+	return report(ctx, env, h, group, e)
 }
 
 // say prints out, if there is anything to hand on.
@@ -169,124 +167,92 @@ func say(env Env, h Harness, out sessionOutput) error {
 	return h.output(env.Out, out)
 }
 
-// herdrHasTerminals reports whether Herdr answers with a terminal on this
-// machine: without one, crook is not in use here.
-func herdrHasTerminals(ctx context.Context, hc herdr.Client) bool {
-	ctx, cancel := context.WithTimeout(ctx, herdrAnswersWithin)
+// inUse reports whether an integration answers that it has a place here:
+// without one, the notice's session would have had no card anyway.
+func inUse(ctx context.Context, in *inbox.Inbox) bool {
+	ctx, cancel := context.WithTimeout(ctx, answersWithin)
 	defer cancel()
-	addresses, err := hc.List(ctx)
-	return err == nil && len(addresses) > 0
+	return in.InUse(ctx)
 }
 
-// settlePoll is how often a session's start looks for its terminal.
+// settlePoll is how often a session's start looks for its agent.
 const settlePoll = 50 * time.Millisecond
 
-// write writes e's label on the agent's terminal, or nothing where the agent
-// runs in none.
-func write(ctx context.Context, env Env, group int, e event) error {
-	t, ok, err := terminalOf(ctx, env.Herdr, group)
+// report makes e's report for the agent whose process leads group, or none for
+// one in no integration.
+func report(ctx context.Context, env Env, h Harness, group int, e event) error {
+	r, err := env.Inbox.Reporter(ctx, group, "")
 	if e.moment == sessionStarted || e.settle {
 		// Herdr learns which process a terminal runs a moment after it
 		// starts (0.2 s, observed), and a harness's first hook can be sooner.
-		for deadline := time.Now().Add(env.Settle); !ok && time.Now().Before(deadline); {
+		for deadline := time.Now().Add(env.Settle); !r.Integrated() && time.Now().Before(deadline); {
 			time.Sleep(settlePoll)
-			t, ok, err = terminalOf(ctx, env.Herdr, group)
+			r, err = env.Inbox.Reporter(ctx, group, "")
 		}
 	}
-	if err != nil || !ok {
+	if !r.Integrated() {
 		return err
 	}
-	said := spoken{hidden: t.Labels[inbox.HiddenKey], refused: t.Labels[inbox.RefusedKey]}
-	value, err := encode(next(current(t.Labels[inbox.LabelKey]), e, group, env.Now(), said))
-	if err != nil {
-		return err
-	}
-	return env.Herdr.Label(ctx, t.Address, inbox.LabelKey, value)
+	return env.Inbox.Take(ctx, r, func(last store.Record) (string, error) {
+		now := next(current(last.Report), e, env.Now(), spoken{dismissed: last.Dismissed, refused: last.Refused})
+		now.Harness, now.Session = h.App, e.session
+		return encode(now)
+	})
 }
 
-// terminalOf is the terminal on this machine whose foreground process group is
-// group, which is false when there is none. The environment's HC_TERMINAL_ID
-// is not asked: a harness that runs every session's hooks in one shared server,
-// as Codex's daemon does, passes on that of the terminal that started it. That
-// server has a process group of its own, so its hooks find no terminal.
-func terminalOf(ctx context.Context, hc herdr.Client, group int) (herdr.Terminal, bool, error) {
-	if group <= 0 {
-		return herdr.Terminal{}, false, nil
-	}
-	addresses, err := hc.List(ctx)
-	if err != nil {
-		return herdr.Terminal{}, false, err
-	}
-	var failed error
-	for _, a := range addresses {
-		t, err := hc.Get(ctx, a)
-		if err != nil {
-			// It may have ended since the list was read.
-			failed = errors.Join(failed, err)
-			continue
-		}
-		if t.Pid() == group {
-			t.Address = a
-			return t, true, nil
-		}
-	}
-	return herdr.Terminal{}, false, failed
-}
-
-// current is the label a terminal has, or the zero label when it has none
+// current is the agent's last report, or the zero report when it made none
 // that is valid.
-func current(value string) inbox.Label {
-	l, err := inbox.ParseLabel(value)
-	if err != nil || l.Turn >= inbox.MaxTurn {
-		return inbox.Label{}
+func current(last string) inbox.Report {
+	r, err := inbox.ParseReport(last)
+	if err != nil || r.Turn >= inbox.MaxTurn {
+		return inbox.Report{}
 	}
-	return l
+	return r
 }
 
-// spoken is what the operator's presses left on the agent's terminal: the
-// dismissed card, as inbox.HiddenKey holds it, and the turn's card a press was
-// refused on, as inbox.RefusedKey does.
-type spoken struct{ hidden, refused string }
+// spoken is what the operator's presses left in the agent's record: the
+// dismissed card, and the turn's card a press was refused on.
+type spoken struct{ dismissed, refused string }
 
-// next is the label that follows last at e, for the agent whose process is
-// pid, with said on its terminal.
-func next(last inbox.Label, e event, pid int, now time.Time, said spoken) inbox.Label {
-	own := last.Pid == pid
-	l := inbox.Label{
-		Version: inbox.LabelVersion, Writer: name, Time: now.UnixMilli(), Pid: pid,
-		Turn: last.Turn + 1, Asks: []inbox.LabelAsk{},
+// next is the report that follows last at e, with said in the agent's record.
+func next(last inbox.Report, e event, now time.Time, said spoken) inbox.Report {
+	// A zero report is none.
+	reported := last.Version != 0
+	r := inbox.Report{
+		Version: inbox.ReportVersion, Writer: name, Time: now.UnixMilli(),
+		Turn: last.Turn + 1, Asks: []inbox.ReportAsk{},
 	}
 	switch e.moment {
 	case sessionStarted:
-		l.Ended = true
+		r.Ended = true
 	case turnStarted:
-		if e.byAgent && own {
-			l.Open = unanswered(last)
+		if e.byAgent && reported {
+			r.Open = unanswered(last)
 		}
 	case turnEnded:
 		var open *inbox.Open
-		if own && !last.Ended {
-			l.Turn, open = last.Turn, last.Open
+		if reported && !last.Ended {
+			r.Turn, open = last.Turn, last.Open
 		}
-		l.Ended, l.Asks = true, append(l.Asks, e.asks...)
-		// Without a request, a label's asks are its own turn's.
-		if open != nil && len(l.Asks) > 0 && repeats(open.Asks, l.Asks) && !said.answered(open.Request, l.Asks, pid) {
-			l.Request = &open.Request
+		r.Ended, r.Asks = true, append(r.Asks, e.asks...)
+		// Without a request, a report's asks are its own turn's.
+		if open != nil && len(r.Asks) > 0 && repeats(open.Asks, r.Asks) && !said.answered(open.Request, r.Asks) {
+			r.Request = &open.Request
 		}
 	case promptShown:
 		// The turn goes on only once the operator has dealt with the prompt.
-		if own {
-			l.Turn, l.Ended, l.Asks, l.Request = last.Turn, last.Ended, last.Asks, last.Request
+		if reported {
+			r.Turn, r.Ended, r.Asks, r.Request = last.Turn, last.Ended, last.Asks, last.Request
 		}
-		l.Prompt = e.prompt
+		r.Prompt = e.prompt
 	}
-	return l
+	return r
 }
 
-// unanswered is what last, the agent's own label, leaves the operator owing
+// unanswered is what last, the agent's report, leaves the operator owing
 // as a turn that the agent's own work started begins: the asks of the turn
 // that ended, or what the turn that runs carries, if any.
-func unanswered(last inbox.Label) *inbox.Open {
+func unanswered(last inbox.Report) *inbox.Open {
 	switch {
 	case last.Ended && len(last.Asks) > 0:
 		return &inbox.Open{Request: last.RequestTurn(), Asks: last.Asks}
@@ -296,18 +262,17 @@ func unanswered(last inbox.Label) *inbox.Open {
 	return nil
 }
 
-// answered reports whether a press of the operator's on the agent whose
-// process is pid makes asks, which repeat those of request, a new request: a
+// answered reports whether a press of the operator's makes asks, which repeat those of request, a new request: a
 // press refused on a card of the request or a later one, or a dismissal of the
 // request that asks would not keep hidden, since they say something else.
-func (s spoken) answered(request uint64, asks []inbox.LabelAsk, pid int) bool {
-	if _, p, turn, _, err := inbox.ParseItemID(s.refused); err == nil && p == pid {
+func (s spoken) answered(request uint64, asks []inbox.ReportAsk) bool {
+	if _, turn, _, err := inbox.ParseItemID(s.refused); err == nil {
 		if n, ok := writerTurn(turn); ok && n >= request {
 			return true
 		}
 	}
-	_, p, turn, dismissed, err := inbox.ParseItemID(s.hidden)
-	if err != nil || p != pid || turn != inbox.WriterTurn(request) {
+	_, turn, dismissed, err := inbox.ParseItemID(s.dismissed)
+	if err != nil || turn != inbox.WriterTurn(request) {
 		return false
 	}
 	return dismissed != inbox.AsksDigest(asks)
@@ -323,15 +288,15 @@ func writerTurn(key string) (uint64, bool) {
 	return n, err == nil
 }
 
-// encode is l as the label's value, once crook itself can read it.
-func encode(l inbox.Label) (string, error) {
+// encode is r as JSON, once crook itself can read it.
+func encode(r inbox.Report) (string, error) {
 	var b bytes.Buffer
-	if err := inbox.WriteJSON(&b, l); err != nil {
+	if err := inbox.WriteJSON(&b, r); err != nil {
 		return "", err
 	}
 	value := string(bytes.TrimSpace(b.Bytes()))
-	if _, err := inbox.ParseLabel(value); err != nil {
-		return "", fmt.Errorf("the label to write is not valid: %w", err)
+	if _, err := inbox.ParseReport(value); err != nil {
+		return "", fmt.Errorf("the report to make is not valid: %w", err)
 	}
 	return value, nil
 }

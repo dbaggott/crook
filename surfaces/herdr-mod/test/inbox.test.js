@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, answerText, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, chooseOption, debugInfo, categoryColor, categoryOf, needsHold, outside, dismissSaid, dismissUnsent, filledIn, inView, leftUnsent, listPlaces, messageText, needsAll, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, navigation, nextAsk,
+  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, agentTitle, answerText, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, chooseOption, debugInfo, categoryColor, categoryOf, needsHold, outside, dismissSaid, dismissUnsent, filledIn, inHerdr, inView, leftUnsent, listPlaces, messageText, needsAll, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, moveFormer, navigation, nextAsk,
   notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, placeSlots, pressEnded, pressStarted, pruneMarks, SAID_MS, saidAt, sayDone, ScrollArea, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, tellArgs, textMarkdown, toCards, toldOutcome, TURN_DELAY_MS, unaware, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
 } from "../inbox.js";
 
@@ -68,22 +68,22 @@ test("a press's message is led by its ask's number only on a card that numbers i
 });
 
 test("an agent's several asks are on its one card, each with its own buttons", () => {
-  const c = toCards([{ machine: "vps", items: parseItemList(read("item-list.json")).items }]).find((c) => c.agentKey === "vps/t12");
-  assert.equal(c.key, "vps/t12:48810:w9:turn");
-  assert.deepEqual(c.item.asks.map((a) => askKey(c, a)), ["vps/t12:48810:w9:turn/90aecfa2", "vps/t12:48810:w9:turn/old-flag"]);
+  const c = toCards([{ machine: "vps", items: parseItemList(read("item-list.json")).items }]).find((c) => c.agentKey === "vps/48810-1766246000000000");
+  assert.equal(c.key, "vps/48810-1766246000000000:w9:turn");
+  assert.deepEqual(c.item.asks.map((a) => askKey(c, a)), ["vps/48810-1766246000000000:w9:turn/90aecfa2", "vps/48810-1766246000000000:w9:turn/old-flag"]);
   assert.deepEqual(c.item.asks.map((a) => a.actions.map((b) => b.id)), [["open", "merge"], []]);
 });
 
 test("the same terminal id on two machines is two agents", () => {
-  const items = parseItemList(read("item-list.json")).items.filter((i) => i.agent.address === "t8");
+  const items = parseItemList(read("item-list.json")).items.filter((i) => i.agent.name === "51234-1766246000000000");
   const cards = toCards([{ machine: null, items }, { machine: "vps", items }]);
-  assert.deepEqual(cards.map((c) => c.agentKey), ["t8", "vps/t8"]);
-  assert.deepEqual(cards.map((c) => c.key), ["t8:51234:22:blocked-b8140e27", "vps/t8:51234:22:blocked-b8140e27"]);
+  assert.deepEqual(cards.map((c) => c.agentKey), ["51234-1766246000000000", "vps/51234-1766246000000000"]);
+  assert.deepEqual(cards.map((c) => c.key), ["51234-1766246000000000:22:blocked-b8140e27", "vps/51234-1766246000000000:22:blocked-b8140e27"]);
 });
 
 test("a list of another protocol version says which side to update", () => {
   assert.throws(() => parseItemList(JSON.stringify({ protocolVersion: 4, items: [] })), /older than this mod. Upgrade crook there with brew or the curl installer/);
-  assert.throws(() => parseItemList(JSON.stringify({ protocolVersion: 7, items: [] })), /newer than this mod. Upgrade crook on this computer .* then run crook setup/);
+  assert.throws(() => parseItemList(JSON.stringify({ protocolVersion: 8, items: [] })), /newer than this mod. Upgrade crook on this computer .* then run crook setup/);
   assert.throws(() => parseItemList("{}"), /not an item list/);
   assert.throws(() => parseItemList("not json"));
 });
@@ -91,7 +91,7 @@ test("a list of another protocol version says which side to update", () => {
 // A card of agent t1: turn is its id's turn and key, blocked or unread as given,
 // and of the request of turn `request` of the agent when one is given.
 const cardOf = (turn, { blocked = false, unread, agent = "t1", request } = {}) => toCards([{ machine: null, items: [{
-  id: `${agent}:7:${turn}`, agent: { address: agent }, asks: [{ key: "k", kind: blocked ? "blocked" : "question", text: "?" }], actions: [], ...(unread && { unread }),
+  id: `${agent}:7:${turn}`, agent: { name: agent, address: agent }, asks: [{ key: "k", kind: blocked ? "blocked" : "question", text: "?" }], actions: [], ...(unread && { unread }),
   ...(request && { request: `${agent}:7:${request}`, digest: "d" }),
 }] }])[0];
 
@@ -183,14 +183,14 @@ test("an answer box stays through a change of the list for as long as its ask is
   const items = parseItemList(read("item-list.json")).items;
   const of = (items) => toCards([{ machine: null, items }]);
   const first = boxPlan(new Map(), of([items[2]]));
-  assert.deepEqual(first.make.map((b) => b.key), ["t12:48810:w9:turn/90aecfa2", "t12:48810:w9:turn/old-flag"]);
+  assert.deepEqual(first.make.map((b) => b.key), ["48810-1766246000000000:w9:turn/90aecfa2", "48810-1766246000000000:w9:turn/old-flag"]);
   const have = new Map(first.make.map((b) => [b.key, "typed"]));
   assert.deepEqual(boxPlan(have, of([items[2], { ...items[2], id: "t9:1:w1:turn" }])), {
     make: [{ key: "t9:1:w1:turn/90aecfa2", card: of([{ ...items[2], id: "t9:1:w1:turn" }])[0], ask: items[2].asks[0] },
       { key: "t9:1:w1:turn/old-flag", card: of([{ ...items[2], id: "t9:1:w1:turn" }])[0], ask: items[2].asks[1] }],
     free: [],
   });
-  assert.deepEqual(boxPlan(have, of([{ ...items[2], asks: [items[2].asks[1]] }])), { make: [], free: ["t12:48810:w9:turn/90aecfa2"] });
+  assert.deepEqual(boxPlan(have, of([{ ...items[2], asks: [items[2].asks[1]] }])), { make: [], free: ["48810-1766246000000000:w9:turn/90aecfa2"] });
   assert.deepEqual(boxPlan(have, []).free, [...have.keys()]);
 });
 
@@ -198,7 +198,7 @@ const card = (file) => toCards([{ machine: "vps", items: parseItemList(read(file
 const asksOf = (c) => c.item.asks.map((a) => askKey(c, a));
 
 test("a reply sends the answers given, each with its ask, and needs one", () => {
-  const c = toCards([{ machine: "vps", items: parseItemList(read("item-list.json")).items }]).find((c) => c.agentKey === "vps/t12");
+  const c = toCards([{ machine: "vps", items: parseItemList(read("item-list.json")).items }]).find((c) => c.agentKey === "vps/48810-1766246000000000");
   const [first, second] = asksOf(c);
   assert.equal(needsAll(c), false);
   assert.equal(canSend(c, filledIn(c, new Map(), new Map([[first, " \n"]]))), false);
@@ -343,7 +343,7 @@ test("a machine Herdr no longer has is not asked for its cards", () => {
 });
 
 test("cards keep their order when Herdr's terminals change theirs", () => {
-  const item = (address) => ({ id: `${address}:1:w1:turn`, agent: { address }, asks: [], actions: [] });
+  const item = (address) => ({ id: `${address}:1:w1:turn`, agent: { name: address, address }, asks: [], actions: [] });
   const order = (results) => toCards(results).map((c) => c.agentKey);
   const want = ["t2", "t12", "lab/t1", "vps/t3", "vps/t10"];
   assert.deepEqual(order([{ machine: null, items: [item("t2"), item("t12")] }, { machine: "lab", items: [item("t1")] }, { machine: "vps", items: [item("t3"), item("t10")] }]), want);
@@ -367,7 +367,7 @@ test("Jump focuses an agent a pane shows and peeks at one no pane shows", () => 
 });
 
 test("a press names its ask, its text and its answers", () => {
-  const id = "t12:48810:w9:turn";
+  const id = "48810-1766246000000000:w9:turn";
   assert.deepEqual(actArgs(id, { action: { id: "dismiss" } }), ["act", id, "dismiss"]);
   assert.deepEqual(actArgs(id, { ask: "a", action: { id: "merge" } }), ["act", id, "merge", "--ask", "a"]);
   assert.deepEqual(actArgs(id, { ask: "p", action: { id: "option-4-x", input: "text" }, text: "a pear" }), ["act", id, "option-4-x", "--ask", "p", "--text", "a pear"]);
@@ -895,7 +895,7 @@ test("a second failure on the same button replaces the first", () => {
 });
 
 test("a card that leaves with typed text yields a line carrying that text, until it is dismissed", () => {
-  const c = toCards([{ machine: "vps", items: parseItemList(read("item-list.json")).items }]).find((c) => c.agentKey === "vps/t12");
+  const c = toCards([{ machine: "vps", items: parseItemList(read("item-list.json")).items }]).find((c) => c.agentKey === "vps/48810-1766246000000000");
   const reply = sendOf(c);
   const drafts = [{ card: c, press: { action: reply, answers: [{ ask: "old-flag", text: "Drop it" }] } }];
   assert.deepEqual(cardsLeft([], [c], drafts), []);
@@ -953,7 +953,7 @@ test("two cards that left keep a line each, also for the same button", () => {
 
 test("what was filled in for an ask that left its listed card is a line; the rest stays", () => {
   const items = parseItemList(read("item-list.json")).items;
-  const c = toCards([{ machine: "vps", items }]).find((c) => c.agentKey === "vps/t12");
+  const c = toCards([{ machine: "vps", items }]).find((c) => c.agentKey === "vps/48810-1766246000000000");
   const [first, second] = c.item.asks;
   const without = toCards([{ machine: "vps", items: items.map((i) => (i === c.item ? { ...i, asks: [first] } : i)) }]);
   const answers = [{ ask: first.key, text: "Yes" }, { ask: second.key, text: "Drop it" }];
@@ -995,38 +995,107 @@ test("the empty inbox says how many machines did not answer, as the Android app 
 
 test("a list names the crook that sent it", () => {
   assert.equal(parseItemList(read("item-list.json")).crookVersion, "3.0.0");
-  assert.equal(parseItemList(JSON.stringify({ protocolVersion: 6, items: [] })).crookVersion, null);
+  assert.equal(parseItemList(JSON.stringify({ protocolVersion: 7, items: [] })).crookVersion, null);
 });
 
-test("a card's info reads when the agent reported, the crook that listed it, its pid and turn, and shows the label laid out and the card without the report", () => {
-  const label = { version: 4, writer: "crook", time: Date.UTC(2026, 11, 20, 12), pid: 7, turn: 9, ended: true, asks: [] };
-  const agent = { status: "idle", pid: 7, turn: 12 };
-  const item = { id: "t1:7:w9:turn", agent, asks: [], report: { raw: JSON.stringify(label), state: "ended" } };
-  const info = debugInfo(item, { fetched: label.time + 30000, crookVersion: "3.0.0" }, label.time + 5 * 60000);
+test("a card's info reads when the agent reported, the crook that listed it, its pid and turn, and shows the report laid out and the card without the report", () => {
+  const report = { version: 8, writer: "crook", time: Date.UTC(2026, 11, 20, 12), turn: 9, ended: true, asks: [] };
+  const agent = { address: "t1", status: "idle", pid: 7, turn: 12 };
+  const item = { id: "t1:7:w9:turn", agent, asks: [], report: { raw: JSON.stringify(report), state: "ended" } };
+  const info = debugInfo(item, { fetched: report.time + 30000, crookVersion: "3.0.0" }, report.time + 5 * 60000);
   assert.match(info.lines[0], /^Agent reported \d{4}-\d\d-\d\d \d\d:\d\d:\d\d, 5m ago$/);
   assert.match(info.lines[1], /^Cards fetched .*, 4m ago$/);
   assert.deepEqual(info.lines.slice(2), ["crook 3.0.0", "Terminal pid 7, Herdr turn 12, idle"]);
-  assert.equal(info.label, JSON.stringify(label, null, 2));
+  assert.equal(info.report, JSON.stringify(report, null, 2));
   assert.deepEqual(JSON.parse(info.card), { id: "t1:7:w9:turn", agent, asks: [] });
 });
 
-test("a card's info says when the label is another agent's, refused, or missing, and is null from a crook that sends no report", () => {
-  const item = (report, message) => ({ id: "t1:7:3:stopped-1", agent: { status: "done", pid: 7, turn: 3, message }, asks: [], report });
-  const other = debugInfo(item({ raw: '{"version":7,"writer":"w","time":1,"pid":8,"turn":2,"ended":false,"asks":[]}', state: "otherAgent" }), {}, 1000);
-  assert.ok(other.lines.includes("Reported by another agent, pid 8"));
-  // A refused label is not another agent's, whatever pid it carries, or none.
-  for (const label of ['{"version":3,"writer":"w","pid":8,"turn":2,"ended":false,"asks":[]}', '{"version":7,"writer":"w","time":1,"turn":3,"ended":true,"asks":[]}']) {
-    const lines = debugInfo(item({ raw: label, error: "e", state: "refused" }), {}, 2).lines;
-    assert.deepEqual(lines.filter((l) => !l.startsWith("Agent reported")), ["Terminal pid 7, Herdr turn 3, done", "Report refused: e"]);
-  }
-  const refused = debugInfo(item({ raw: "not json", error: "invalid character", state: "refused" }, "Stopped"), {}, 0);
+test("a card's info says when the report is refused or missing, and is null from a crook that sends none", () => {
+  const item = (report, agent) => ({ id: "7-1:3:stopped-1", agent: { address: "t1", status: "done", pid: 7, turn: 3, ...agent }, asks: [], report });
+  const refused = debugInfo(item({ raw: "not json", error: "invalid character", state: "refused" }, { message: "Stopped" }), {}, 0);
   assert.deepEqual(refused.lines, ["Terminal pid 7, Herdr turn 3, done", "Herdr says: Stopped", "Report refused: invalid character"]);
-  assert.equal(refused.label, "not json");
+  assert.equal(refused.report, "not json");
   const none = debugInfo(item({ state: "none" }), {}, 0);
   assert.deepEqual(none.lines, ["Terminal pid 7, Herdr turn 3, done", "The agent has reported nothing"]);
-  assert.equal(none.label, null);
+  assert.equal(none.report, null);
   assert.equal(debugInfo(item(undefined), {}, 0), null);
 });
+
+test("a card's info names no Herdr where Herdr says nothing of the agent", () => {
+  const item = { id: "7-1:3:stopped-1", agent: { status: "error", pid: 7, turn: 3, message: "Overloaded" }, asks: [], report: { state: "none" } };
+  assert.deepEqual(debugInfo(item, {}, 0).lines, ["Process 7, turn 3, error", "Its status says: Overloaded", "The agent has reported nothing"]);
+});
+
+test("the inbox shows the agents in Herdr alone", () => {
+  assert.deepEqual(inHerdr(parseItemList(read("item-list.no-integration.json")).items), []);
+  assert.equal(inHerdr(parseItemList(read("item-list.upgraded.json")).items).length, 1);
+});
+
+test("an agent is called by its title, or else its place, its folder or its name", () => {
+  const agent = { title: "api", address: "t1", folder: "/src/acme-api/", name: "7-1" };
+  const names = ["title", "address", "folder"].map((gone) => { delete agent[gone]; return agentTitle(agent); });
+  assert.deepEqual(names, ["t1", "acme-api", "7-1"]);
+});
+
+test("a list whose core could not read Herdr says so beside its cards", () => {
+  const { items, unread } = parseItemList(read("item-list.upgraded.json"));
+  assert.equal(items.length, 1);
+  assert.equal(unread, "could not read Herdr: hc ls --json: exit status 1: no Herdr is running");
+  assert.equal(parseItemList(read("item-list.json")).unread, null);
+});
+
+// A machine whose core can't read Herdr leaves out the cards that Herdr makes.
+test("a card missing from a list that is not whole keeps its banner, and gets no second one", () => {
+  const away = plan(["a"], ["a"], [], false, [], { answered: [] });
+  assert.deepEqual([away.remove, [...away.seen]], [[], ["a"]]);
+  assert.deepEqual(plan(["a"], [...away.seen], ["a"], false).post, []);
+  assert.deepEqual(plan(["a"], [...away.seen], [], false).remove, [bannerGroup("a")]);
+});
+
+// What crook 6 left: the card of t12's repeat in turn 6 of its request of turn
+// 5, on this computer and on another.
+for (const machine of [null, "vps"]) {
+  const at = (id) => (machine === null ? id : `${machine}/${id}`);
+  const [card] = toCards([{ machine, items: parseItemList(read("item-list.upgraded.json")).items }]);
+  const agent = at("48810-1766246000000000");
+  const snooze = { key: at("t12:48810:w5:turn"), agentKey: at("t12"), request: at("t12:48810:w5"), blocked: false, until: 100 };
+
+  test(`what crook 6 left of an agent moves to its name, ${machine ?? "here"}`, () => {
+    const other = { ...snooze, key: at("t9:7:w1:turn"), agentKey: at("t9"), request: at("t9:7:w1") };
+    const { snoozes, aware } = moveFormer([card], [snooze, other], { [at("t12")]: at("t12:48810:w5"), [at("t9")]: at("t9:7:w1") });
+    assert.deepEqual(snoozes, [{ ...snooze, key: `${agent}:w5:turn`, agentKey: agent, request: `${agent}:w5` }, other]);
+    assert.deepEqual(aware, { [agent]: `${agent}:w5`, [at("t9")]: at("t9:7:w1") });
+    assert.deepEqual(awake([card], liveSnoozes(snoozes, [card], 50)), []);
+    assert.deepEqual(awake([card], liveSnoozes(snoozes, [card], 100)), [card]);
+    assert.deepEqual(moveFormer([card], snoozes, aware), { snoozes, aware });
+  });
+
+  test(`a snooze of another process that was in the terminal ends as before, ${machine ?? "here"}`, () => {
+    const { snoozes } = moveFormer([card], [{ ...snooze, key: at("t12:7:w5:turn"), request: at("t12:7:w5") }], {});
+    assert.deepEqual(liveSnoozes(snoozes, [card], 50), []);
+  });
+
+  test(`a refused label's card keeps its snooze and its banner, whatever crook 6 said of it, ${machine ?? "here"}`, () => {
+    const [refused] = toCards([{ machine, items: [{ ...card.item, id: "48810-1766246000000000:9:stopped-ee7d93c7", request: undefined, former: { id: "t12:48810:9:stopped-", agent: "t12" } }] }]);
+    const { snoozes } = moveFormer([refused], [{ ...snooze, key: at("t12:48810:9:stopped-0123abcd"), request: null }], {});
+    assert.deepEqual(awake([refused], liveSnoozes(snoozes, [refused], 50)), []);
+    const group = bannerGroup(at("t12:48810:9:stopped-0123abcd"));
+    const upgraded = { ...quiet, delivered: new Set([group]), answered: new Set([machine]), known: [machine] };
+    const first = bannerPlan({ ...upgraded, cards: [refused], seed: new Set([refused.key]) });
+    assert.deepEqual([first.post, first.remove], [[], []]);
+    const earlier = moveFormer([refused], [{ ...snooze, key: at("t12:48810:8:stopped-0123abcd"), request: null }], {});
+    assert.deepEqual(liveSnoozes(earlier.snoozes, [refused], 50), []);
+  });
+
+  test(`the banner crook 6 posted for a card stays the card's, and goes with it, ${machine ?? "here"}`, () => {
+    const group = bannerGroup(at("t12:48810:w6:turn"));
+    const upgraded = { ...quiet, delivered: new Set([group]), answered: new Set([machine]), known: [machine] };
+    const first = bannerPlan({ ...upgraded, cards: [card], seed: new Set([card.key]) });
+    assert.deepEqual([first.post, first.remove], [[], []]);
+    assert.deepEqual(bannerPlan({ ...upgraded, cards: [card], seen: first.seen, aware: first.aware }).post, []);
+    assert.deepEqual(bannerPlan({ ...upgraded, cards: [], seen: first.seen, aware: first.aware }).remove, [group]);
+  });
+}
 
 // A fetch's plan for the cards shown, after one that left `before`: its
 // `seen` and `aware`, which the mod keeps between fetches.
@@ -1127,7 +1196,7 @@ test("a status card leaves what the operator knows as it is", () => {
 });
 
 test("a card's request is qualified by its machine, as its key is", () => {
-  const [c] = toCards([{ machine: "vps", items: [{ id: "t1:7:w2:turn", agent: { address: "t1" }, asks: [], actions: [], request: "t1:7:w1" }] }]);
+  const [c] = toCards([{ machine: "vps", items: [{ id: "t1:7:w2:turn", agent: { name: "t1", address: "t1" }, asks: [], actions: [], request: "t1:7:w1" }] }]);
   assert.equal(c.request, "vps/t1:7:w1");
   assert.equal(cardOf("3:error-a").request, null);
 });

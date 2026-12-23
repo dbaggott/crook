@@ -63,7 +63,7 @@ func validate(t *testing.T, s *jsonschema.Schema, data []byte) error {
 func TestExamples(t *testing.T) {
 	types := map[string]func() any{
 		"item-list":   func() any { return &ItemList{} },
-		"label":       func() any { return &Label{} },
+		"report":      func() any { return &Report{} },
 		"act-result":  func() any { return &ActResult{} },
 		"act-request": func() any { return &ActRequest{} },
 		"event":       func() any { return &Event{} },
@@ -101,9 +101,9 @@ func TestExamples(t *testing.T) {
 			if err := dec.Decode(newT()); err != nil {
 				t.Errorf("decode: %v", err)
 			}
-			if name == "label" {
-				if _, err := ParseLabel(string(data)); err != nil {
-					t.Errorf("ParseLabel: %v", err)
+			if name == "report" {
+				if _, err := ParseReport(string(data)); err != nil {
+					t.Errorf("ParseReport: %v", err)
 				}
 			}
 			if name == "act-request" {
@@ -136,14 +136,12 @@ func example(t *testing.T, name string) []byte {
 // The examples of a blocked card are the cards of the prompts they were made
 // from, so that they show what the core answers.
 func TestPickerExamples(t *testing.T) {
-	prompt := blockedOn(readScreen(t, "screen-claude-code-prompt-first.txt"))
-	prompt.terms["t1"].Foreground.Pid = 48810
-	prompt.terms["t1"].Labels[LabelKey] = string(example(t, "label.prompt.json"))
-	several := blockedOn(readScreen(t, "screen-claude-code-multi-first.txt"))
-	several.terms["t1"].Foreground.Pid = 48810
-	several.terms["t1"].Labels[LabelKey] = string(example(t, "label.several-answers.json"))
+	prompt := blockedOn(t, readScreen(t, "screen-claude-code-prompt-first.txt"))
+	prompt.report("t1", string(example(t, "report.prompt.json")))
+	several := blockedOn(t, readScreen(t, "screen-claude-code-multi-first.txt"))
+	several.report("t1", string(example(t, "report.several-answers.json")))
 	for name, f := range map[string]*fakeHC{
-		"item-list.picker.json":          blockedOn(readScreen(t, "screen-claude-code-ask.txt")),
+		"item-list.picker.json":          blockedOn(t, readScreen(t, "screen-claude-code-ask.txt")),
 		"item-list.prompt.json":          prompt,
 		"item-list.several-answers.json": several,
 	} {
@@ -160,16 +158,16 @@ func TestPickerExamples(t *testing.T) {
 }
 
 func TestLsOutputValidates(t *testing.T) {
-	blocked := agent("t4", StateBlocked, 3, nil)
+	blocked := inTerm("t4", StateBlocked, 3, "")
 	blocked.Status.Msg = "Pick one"
-	f := newFakeHC(
-		agent("t1", StateDone, 7, map[string]string{LabelKey: labelJSON(t, twoAsks(7))}),
-		agent("t2", StateIdle, 2, nil),
-		agent("t3", StateIdle, 2, map[string]string{LabelKey: "{"}),
+	f := newFakeHC(t,
+		inTerm("t1", StateDone, 7, reportJSON(t, twoAsks(7))),
+		inTerm("t2", StateIdle, 2, ""),
+		inTerm("t3", StateIdle, 2, "{"),
 		blocked,
-		agent("t5", StateError, 4, nil),
-		agent("t6", StateBlocked, 4, nil),
-		agent("t7", StateWorking, 4, map[string]string{LabelKey: writerLabel(t, 9, true)}),
+		inTerm("t5", StateError, 4, ""),
+		inTerm("t6", StateBlocked, 4, ""),
+		inTerm("t7", StateWorking, 4, writerReport(t, 9, true)),
 	)
 	f.unreadable["t4"] = "unavailable"
 	f.screens["t2"] = "done\n"
@@ -200,109 +198,113 @@ func TestLsOutputValidates(t *testing.T) {
 	}
 }
 
-// ParseLabel and the schema accept and refuse the same labels.
-func TestLabelAgreesWithSchema(t *testing.T) {
-	s := schema(t, "label")
+// ParseReport and the schema accept and refuse the same reports.
+func TestReportAgreesWithSchema(t *testing.T) {
+	s := schema(t, "report")
 	cases := []string{
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":0,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","subject":"https://x.y/z","command":"c","options":["a"]}]}`,
-		`{"version":1,"writer":"w","pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"writer":"w","pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":7,"time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":-1,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3.0,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3e0,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3.5,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":1e30,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":9007199254740991,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":9007199254740991.0,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":9007199254740992,"ended":true,"asks":[]}`,
-		`{"version":3.0,"writer":"w","pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":"3","ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":null,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[],"extra":1}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"blocked","text":"t"}]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":""}]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check"}]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","subject":"ftp://x"}]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","subject":"https:///x"}]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","more":1}]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[]}}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[]} {}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","subject":"HTTPS://x.y"}]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","subject":"http://?q"}]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":false,"asks":[]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":null,"asks":[]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":1,"asks":[]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":"true","asks":[]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"asks":[]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"pr-42"}]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"A.b_c-9"}]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":""}]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"a:b"}]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"a b"}]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":null}]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":42}]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":"0123456789abcdef0123456789abcdef01234567"}]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":"0123456789ABCDEF0123456789ABCDEF01234567"}]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":"0123456789abcdef0123456789abcdef0123456"}]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":"0123456789abcdef0123456789abcdef012345670"}]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":""}]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":null}]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":42}]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":" 0123456789abcdef0123456789abcdef01234567"}]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":1,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":2147483647,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":2147483648,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":0,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":-7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7.0,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7.5,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":"7","turn":3,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":1766246400000,"pid":null,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":1,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":0,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":-1,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":1.5,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":"1","pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":9007199254740991,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":9007199254740992,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":7.0,"writer":"w","time":1,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":7.5,"writer":"w","time":1,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":"4","writer":"w","time":1,"pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":3,"writer":"w","pid":7,"turn":3,"ended":true,"asks":[]}`,
-		`{"version":7,"writer":"w","time":1,"pid":7,"turn":3,"ended":true,"asks":[],"since":1}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":0,"ended":true,"asks":[]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","subject":"https://x.y/z","command":"c","options":["a"]}]}`,
+		`{"version":1,"writer":"w","turn":3,"ended":true,"asks":[]}`,
+		`{"writer":"w","turn":3,"ended":true,"asks":[]}`,
+		`{"version":8,"time":1766246400000,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":8,"writer":"","time":1766246400000,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"ended":true,"asks":[]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":-1,"ended":true,"asks":[]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3.0,"ended":true,"asks":[]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3e0,"ended":true,"asks":[]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3.5,"ended":true,"asks":[]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":1e30,"ended":true,"asks":[]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":9007199254740991,"ended":true,"asks":[]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":9007199254740991.0,"ended":true,"asks":[]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":9007199254740992,"ended":true,"asks":[]}`,
+		`{"version":3.0,"writer":"w","turn":3,"ended":true,"asks":[]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":"3","ended":true,"asks":[]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":null,"ended":true,"asks":[]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[],"extra":1}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[{"kind":"blocked","text":"t"}]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[{"kind":"check","text":""}]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[{"kind":"check"}]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","subject":"ftp://x"}]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","subject":"https:///x"}]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","more":1}]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[]}}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[]} {}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","subject":"HTTPS://x.y"}]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","subject":"http://?q"}]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":false,"asks":[]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":null,"asks":[]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":1,"asks":[]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":"true","asks":[]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"asks":[]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"pr-42"}]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"A.b_c-9"}]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":""}]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"a:b"}]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":"a b"}]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":null}]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":42}]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":"0123456789abcdef0123456789abcdef01234567"}]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":"0123456789ABCDEF0123456789ABCDEF01234567"}]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":"0123456789abcdef0123456789abcdef0123456"}]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":"0123456789abcdef0123456789abcdef012345670"}]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":""}]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":null}]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":42}]}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":" 0123456789abcdef0123456789abcdef01234567"}]}`,
+		`{"version":8,"writer":"w","turn":3,"ended":true,"asks":[]}`,
+		`{"version":8,"writer":"w","time":1,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":8,"writer":"w","time":0,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":8,"writer":"w","time":-1,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":8,"writer":"w","time":1.5,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":8,"writer":"w","time":"1","turn":3,"ended":true,"asks":[]}`,
+		`{"version":8,"writer":"w","time":9007199254740991,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":8,"writer":"w","time":9007199254740992,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":8.0,"writer":"w","time":1,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":8.5,"writer":"w","time":1,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":"4","writer":"w","time":1,"turn":3,"ended":true,"asks":[]}`,
+		`{"version":3,"writer":"w","turn":3,"ended":true,"asks":[]}`,
+		`{"version":8,"writer":"w","time":1,"turn":3,"ended":true,"asks":[],"since":1}`,
+		`{"version":8,"writer":"w","time":1,"turn":3,"ended":true,"asks":[],"pid":7}`,
+		`{"version":8,"writer":"w","time":1,"turn":3,"ended":true,"asks":[],"harness":"codex","title":"The API","session":{"id":"a:b","folder":"/x","transcript":"/y"}}`,
+		`{"version":8,"writer":"w","time":1,"turn":3,"ended":true,"asks":[],"session":{"id":"s"}}`,
+		`{"version":8,"writer":"w","time":1,"turn":3,"ended":true,"asks":[],"harness":""}`,
+		`{"version":8,"writer":"w","time":1,"turn":3,"ended":true,"asks":[],"harness":null}`,
+		`{"version":8,"writer":"w","time":1,"turn":3,"ended":true,"asks":[],"title":""}`,
+		`{"version":8,"writer":"w","time":1,"turn":3,"ended":true,"asks":[],"title":7}`,
+		`{"version":8,"writer":"w","time":1,"turn":3,"ended":true,"asks":[],"session":null}`,
+		`{"version":8,"writer":"w","time":1,"turn":3,"ended":true,"asks":[],"session":{}}`,
+		`{"version":8,"writer":"w","time":1,"turn":3,"ended":true,"asks":[],"session":{"id":""}}`,
+		`{"version":8,"writer":"w","time":1,"turn":3,"ended":true,"asks":[],"session":{"id":"s","folder":""}}`,
+		`{"version":8,"writer":"w","time":1,"turn":3,"ended":true,"asks":[],"session":{"id":"s","transcript":null}}`,
+		`{"version":8,"writer":"w","time":1,"turn":3,"ended":true,"asks":[],"session":{"id":"s","more":1}}`,
+		`{"version":8,"writer":"w","time":1,"turn":3,"ended":true,"asks":[],"session":"s"}`,
 	}
 	for _, c := range cases {
 		schemaOK := validate(t, s, []byte(c)) == nil
-		_, err := ParseLabel(c)
+		_, err := ParseReport(c)
 		if schemaOK != (err == nil) {
-			t.Errorf("%s: schema accepts=%v, ParseLabel err=%v", c, schemaOK, err)
+			t.Errorf("%s: schema accepts=%v, ParseReport err=%v", c, schemaOK, err)
 		}
 	}
 }
 
-// ParseLabel and the schema accept and refuse the same prompts.
-func TestLabelPromptAgreesWithSchema(t *testing.T) {
-	s := schema(t, "label")
+// ParseReport and the schema accept and refuse the same prompts.
+func TestReportPromptAgreesWithSchema(t *testing.T) {
+	s := schema(t, "report")
 	const question = `{"text":"t","header":"h","options":[{"label":"a","description":"d"},{"label":"b"}],"multiSelect":false}`
 	label := func(prompt string) string {
-		return `{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":false,"asks":[],"prompt":` + prompt + `}`
+		return `{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":false,"asks":[],"prompt":` + prompt + `}`
 	}
 	questions := func(qs string) string { return label(`{"id":"toolu_1","questions":` + qs + `}`) }
 	accepted := []string{
 		questions(`[` + question + `]`),
 		questions(`[` + question + `,` + question + `]`),
 		questions(`[{"text":"t","header":"","options":[],"multiSelect":true}]`),
-		`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t"}],"prompt":{"id":"toolu_1","questions":[` + question + `]}}`,
+		`{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t"}],"prompt":{"id":"toolu_1","questions":[` + question + `]}}`,
 	}
 	refused := []string{
 		questions(`[]`),
@@ -333,25 +335,25 @@ func TestLabelPromptAgreesWithSchema(t *testing.T) {
 	}
 	for want, cases := range map[bool][]string{true: accepted, false: refused} {
 		for _, c := range cases {
-			_, err := ParseLabel(c)
+			_, err := ParseReport(c)
 			if schemaOK := validate(t, s, []byte(c)) == nil; schemaOK != want || (err == nil) != want {
-				t.Errorf("%s: schema accepts=%v, ParseLabel err=%v, want accepted=%v", c, schemaOK, err, want)
+				t.Errorf("%s: schema accepts=%v, ParseReport err=%v, want accepted=%v", c, schemaOK, err, want)
 			}
 		}
 	}
 }
 
-// A label must say whether its turn has ended, and an ask's id holds no `:`,
+// A report must say whether its turn has ended, and an ask's id holds no `:`,
 // which separates the parts of an item id.
-func TestLabelEndedAndID(t *testing.T) {
-	s := schema(t, "label")
-	if _, err := ParseLabel(`{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"asks":[]}`); err == nil || !strings.Contains(err.Error(), "ended") {
+func TestReportEndedAndID(t *testing.T) {
+	s := schema(t, "report")
+	if _, err := ParseReport(`{"version":8,"writer":"w","time":1766246400000,"turn":3,"asks":[]}`); err == nil || !strings.Contains(err.Error(), "ended") {
 		t.Errorf("no ended: err = %v, want one naming ended", err)
 	}
 	label := func(id string) string {
-		return `{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":` + id + `}]}`
+		return `{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[{"kind":"check","text":"t","id":` + id + `}]}`
 	}
-	l, err := ParseLabel(label(`"pr-42"`))
+	l, err := ParseReport(label(`"pr-42"`))
 	if err != nil || l.Asks[0].ID != "pr-42" {
 		t.Errorf("id pr-42: ask = %+v, err = %v", l.Asks, err)
 	}
@@ -359,7 +361,7 @@ func TestLabelEndedAndID(t *testing.T) {
 		t.Errorf("schema refuses id pr-42: %v", err)
 	}
 	for _, bad := range []string{`"a:b"`, `""`, `"a b"`, `null`, `42`} {
-		if _, err := ParseLabel(label(bad)); err == nil || !strings.Contains(err.Error(), "id") {
+		if _, err := ParseReport(label(bad)); err == nil || !strings.Contains(err.Error(), "id") {
 			t.Errorf("id %s: err = %v, want one naming id", bad, err)
 		}
 		if validate(t, s, []byte(label(bad))) == nil {
@@ -368,33 +370,33 @@ func TestLabelEndedAndID(t *testing.T) {
 	}
 }
 
-// An ask's head is read when it is a commit SHA, and a label with any other
+// An ask's head is read when it is a commit SHA, and a report with any other
 // head is refused.
-func TestLabelHead(t *testing.T) {
+func TestReportHead(t *testing.T) {
 	const sha = "0123456789abcdef0123456789abcdef01234567"
 	label := func(head string) string {
-		return `{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":` + head + `}]}`
+		return `{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","head":` + head + `}]}`
 	}
-	l, err := ParseLabel(label(`"` + sha + `"`))
+	l, err := ParseReport(label(`"` + sha + `"`))
 	if err != nil || l.Asks[0].Head != sha {
 		t.Errorf("head = %+v, %v, want %s", l.Asks, err, sha)
 	}
 	for _, bad := range []string{`"0123456789ABCDEF0123456789abcdef01234567"`, `"` + sha[:39] + `"`, `""`, `null`, `7`} {
-		if _, err := ParseLabel(label(bad)); err == nil {
+		if _, err := ParseReport(label(bad)); err == nil {
 			t.Errorf("head %s: accepted, want refused", bad)
 		}
 	}
 }
 
-// ParseLabel and the schema accept the three merge methods and no other.
-func TestLabelMethod(t *testing.T) {
-	s := schema(t, "label")
+// ParseReport and the schema accept the three merge methods and no other.
+func TestReportMethod(t *testing.T) {
+	s := schema(t, "report")
 	for method, want := range map[string]string{
 		`"squash"`: MethodSquash, `"merge"`: MethodMerge, `"rebase"`: MethodRebase,
 		`"Squash"`: "", `"--squash"`: "", `""`: "", `null`: "", `7`: "",
 	} {
-		label := `{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","method":` + method + `}]}`
-		l, err := ParseLabel(label)
+		label := `{"version":8,"writer":"w","time":1766246400000,"turn":3,"ended":true,"asks":[{"kind":"merge","text":"t","subject":"https://github.com/o/r/pull/1","method":` + method + `}]}`
+		l, err := ParseReport(label)
 		if (err == nil) != (want != "") || err == nil && l.Asks[0].Method != want {
 			t.Errorf("method %s: %+v, %v, want %q", method, l.Asks, err, want)
 		}
@@ -404,12 +406,12 @@ func TestLabelMethod(t *testing.T) {
 	}
 }
 
-// ParseLabel and the schema accept and refuse the same requests and opens: a
-// request on an ended label with asks, and an open on a started one.
-func TestLabelRequestAndOpen(t *testing.T) {
-	s := schema(t, "label")
+// ParseReport and the schema accept and refuse the same requests and opens: a
+// request on an ended report with asks, and an open on a started one.
+func TestReportRequestAndOpen(t *testing.T) {
+	s := schema(t, "report")
 	const (
-		head  = `{"version":7,"writer":"w","time":1766246400000,"pid":7,"turn":9,`
+		head  = `{"version":8,"writer":"w","time":1766246400000,"turn":9,`
 		check = `{"kind":"check","text":"t"}`
 	)
 	cases := []struct {
@@ -436,16 +438,16 @@ func TestLabelRequestAndOpen(t *testing.T) {
 	}
 	for _, c := range cases {
 		schemaOK := validate(t, s, []byte(c.label)) == nil
-		_, err := ParseLabel(c.label)
+		_, err := ParseReport(c.label)
 		if schemaOK != c.want || (err == nil) != c.want {
-			t.Errorf("%s: schema accepts=%v, ParseLabel err=%v, want accepted=%v", c.label, schemaOK, err, c.want)
+			t.Errorf("%s: schema accepts=%v, ParseReport err=%v, want accepted=%v", c.label, schemaOK, err, c.want)
 		}
 	}
-	l, err := ParseLabel(head + `"ended":false,"asks":[],"open":{"request":7,"asks":[` + check + `]}}`)
-	if want := (&Open{Request: 7, Asks: []LabelAsk{{Kind: KindCheck, Text: "t"}}}); err != nil || !reflect.DeepEqual(l.Open, want) {
+	l, err := ParseReport(head + `"ended":false,"asks":[],"open":{"request":7,"asks":[` + check + `]}}`)
+	if want := (&Open{Request: 7, Asks: []ReportAsk{{Kind: KindCheck, Text: "t"}}}); err != nil || !reflect.DeepEqual(l.Open, want) {
 		t.Errorf("open = %+v, %v, want %+v", l.Open, err, want)
 	}
-	l, err = ParseLabel(head + `"ended":true,"asks":[` + check + `],"request":7}`)
+	l, err = ParseReport(head + `"ended":true,"asks":[` + check + `],"request":7}`)
 	if err != nil || l.RequestTurn() != 7 {
 		t.Errorf("request = %d, %v, want 7", l.RequestTurn(), err)
 	}

@@ -9,7 +9,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/dbaggott/crook/core/herdr"
+	"github.com/dbaggott/crook/core/integration"
+	"github.com/dbaggott/crook/core/store"
 )
 
 // Press is one button press: an action on an item, with the operator's input.
@@ -31,7 +32,7 @@ type Press struct {
 
 // Press checks a request and returns the press it asks for.
 func (r ActRequest) Press() (Press, error) {
-	if _, _, _, _, err := ParseItemID(r.Item); err != nil {
+	if _, _, _, err := ParseItemID(r.Item); err != nil {
 		return Press{}, err
 	}
 	if r.Action == "" {
@@ -40,7 +41,7 @@ func (r ActRequest) Press() (Press, error) {
 	return Press{ItemID: r.Item, ActionID: r.Action, Ask: r.Ask, Text: r.Text, Answers: r.Answers}, nil
 }
 
-// StartsTurn reports whether the press types into the agent's terminal, so
+// StartsTurn reports whether the press types to the agent, so
 // that its card goes only once the agent has started on what was typed.
 func (p Press) StartsTurn() bool {
 	return p.ActionID == ActReply || p.Merges() || p.drivesPicker()
@@ -71,7 +72,7 @@ func Failed(err error) ActResult {
 // into a terminal is the operator's own, and a picker option's key is the
 // number its harness's reader read.
 func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
-	address, _, _, _, err := ParseItemID(p.ItemID)
+	name, _, _, err := ParseItemID(p.ItemID)
 	if err != nil {
 		return Failed(err)
 	}
@@ -79,30 +80,39 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 		in.picking.Lock()
 		defer in.picking.Unlock()
 	}
-	t, err := in.Herdr.Get(ctx, address)
-	if herdr.IsNotFound(err) {
+	if !in.Processes.Runs(name.Process) {
 		return stale()
 	}
-	if err != nil {
-		return Failed(err)
+	a, unread := in.find(ctx, name)
+	if !a.recorded && a.in == nil {
+		if unread != nil {
+			return Failed(unread)
+		}
+		return stale()
 	}
-	item, ok := in.TerminalItem(ctx, t)
-	if !ok || item.ID != p.ItemID {
-		return in.refuse(ctx, t, p, ok && hidden(t, item))
+	// While the agent's integration can't be read, what its record alone does
+	// not offer may be there all the same.
+	refuse := func(hidden bool) ActResult {
+		if unread != nil {
+			return Failed(unread)
+		}
+		return in.refuse(ctx, a, p, hidden)
 	}
-	if hidden(t, item) {
-		return in.refuse(ctx, t, p, true)
+	item, ok := in.AgentItem(ctx, a)
+	dismissed := ok && a.record.Dismissed == item.Dismissed()
+	if !ok || item.ID != p.ItemID || dismissed {
+		return refuse(dismissed)
 	}
 	if ask := item.ask(p.Ask); ask != nil && in.Merger != nil {
 		// Act reads no facts, so the recomputed ask lacks the Merge that
 		// WithReadings adds.
 		if pin, ok := ask.pressedMerge(p.ActionID); ok {
-			return in.merge(ctx, t, item.Asks, *ask, pin, p.TellLater)
+			return in.merge(ctx, a, item.Asks, *ask, pin, p.TellLater)
 		}
 	}
 	action := item.button(p.Ask, p.ActionID)
 	if action == nil {
-		return in.refuse(ctx, t, p, false)
+		return refuse(false)
 	}
 	if action.Kind != ActionEffect {
 		return Failed(fmt.Errorf("%s is a navigate action, which the surface runs", action.ID))
@@ -112,32 +122,35 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 	}
 	for _, a := range p.Answers {
 		if item.ask(a.Ask) == nil {
-			return in.refuse(ctx, t, p, false)
+			return refuse(false)
 		}
 	}
+	// What the card offers, something can carry out.
 	switch action.ID {
 	case ActAnswer:
 		var answers []askAnswer
 		if answers, err = promptAnswers(item, p.Answers); err == nil {
-			err = in.fillPrompt(ctx, t, item.prompt, answers)
+			err = in.fillPrompt(ctx, a, item.prompt, answers)
 		}
 	case ActReply:
 		var text string
 		if text, err = replyText(item.Asks, p.Answers); err == nil {
-			err = in.Herdr.Send(ctx, address, text)
+			sends, _ := a.carrier(integration.SendText)
+			err = sends.Send(ctx, a.seen, text)
 		}
 	case ActDismiss:
-		err = in.Herdr.Label(ctx, address, HiddenKey, item.Dismissed())
+		err = in.dismiss(ctx, a, item)
 	case ActExit:
-		err = in.exitAgent(ctx, t)
+		err = in.exitAgent(ctx, a)
 	case ActClose:
-		err = in.closeTerminal(ctx, address)
+		closes, _ := a.carrier(integration.ClosePlace)
+		err = closes.Close(ctx, a.seen)
 	default:
 		o, ok := item.option(action.ID)
 		if !ok {
 			return Failed(fmt.Errorf("no effect for action %s", action.ID))
 		}
-		err = in.pressOption(ctx, t, *item.picker, o, p.Text)
+		err = in.pressOption(ctx, a, *item.picker, o, p.Text)
 	}
 	if err != nil {
 		return Failed(err)
@@ -145,10 +158,27 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 	return ActResult{ProtocolVersion: ProtocolVersion, Result: ResultOK}
 }
 
-// merge merges the PR of ask as pin says, one of the asks on the card of the agent
-// in t, and unless nothing merged, sends that agent what came of it as the
-// operator's answer to ask, or with tellLater leaves that to the caller.
-func (in *Inbox) merge(ctx context.Context, t herdr.Terminal, asks []Ask, ask Ask, pin MergePin, tellLater bool) ActResult {
+// dismiss has a's record name item, its card, as the one the operator
+// dismissed.
+func (in *Inbox) dismiss(ctx context.Context, a agent, item Item) error {
+	err := in.Store.Update(a.name, func(r *store.Record, exists bool) error {
+		if !exists {
+			*r = a.first()
+		}
+		r.Dismissed = item.Dismissed()
+		return nil
+	})
+	if err == nil {
+		in.changed(ctx, a)
+	}
+	return err
+}
+
+// merge merges the PR of ask as pin says, one of the asks on the card of agent
+// a, and unless nothing merged, sends the agent what came of it as the
+// operator's answer to ask, or with tellLater leaves that to the caller. An
+// agent that nothing can tell is not told, which the result says.
+func (in *Inbox) merge(ctx context.Context, a agent, asks []Ask, ask Ask, pin MergePin, tellLater bool) ActResult {
 	res, err := in.Merger.Merge(ctx, ask.Subject.URL, pin)
 	if err != nil {
 		return Failed(fmt.Errorf("could not confirm the merge: %w", err))
@@ -158,19 +188,26 @@ func (in *Inbox) merge(ctx context.Context, t herdr.Terminal, asks []Ask, ask As
 	}
 	operator, agent := res.sentences(ask.Subject.URL)
 	done := ActResult{ProtocolVersion: ProtocolVersion, Result: ResultOK, Message: operator + "."}
+	if !a.unreadable && !a.can(integration.SendText) {
+		done.Message = operator + ", and " + errUntellable.Error() + "."
+		return done
+	}
 	text, err := replyText(asks, []Answer{{Ask: ask.Key, Text: agent}})
 	if err == nil && tellLater {
 		done.Untold = text
 		return done
 	}
 	if err == nil {
-		err = in.tell(ctx, t.Address, t.Pid(), text)
+		err = in.tell(ctx, a.name, text)
 	}
 	if err != nil {
 		return Failed(fmt.Errorf("%s, but the agent could not be told: %w", operator, err))
 	}
 	return done
 }
+
+// errUntellable is that crook has no way to tell the agent anything.
+var errUntellable = errors.New("the agent was not told, since crook can't send it anything where it runs")
 
 // sentences says what came of a merge that went through: to the operator,
 // without its full stop, and to the agent that asked for the merge of prURL.
@@ -192,12 +229,12 @@ func (r MergeResult) sentences(prURL string) (operator, agent string) {
 // Tell sends the agent whose card was itemID the text that a press with
 // TellLater left untold.
 func (in *Inbox) Tell(ctx context.Context, itemID, text string) ActResult {
-	address, pid, _, _, err := ParseItemID(itemID)
+	name, _, _, err := ParseItemID(itemID)
 	if err == nil && text == "" {
 		err = errors.New("there is no text to tell the agent")
 	}
 	if err == nil {
-		err = in.tell(ctx, address, pid, text)
+		err = in.tell(ctx, name, text)
 	}
 	if err != nil {
 		return Failed(err)
@@ -205,17 +242,24 @@ func (in *Inbox) Tell(ctx context.Context, itemID, text string) ActResult {
 	return ActResult{ProtocolVersion: ProtocolVersion, Result: ResultOK}
 }
 
-// tell sends text to the agent with pid at address, whatever its card is now.
-// When that agent has gone, there is no one to tell.
-func (in *Inbox) tell(ctx context.Context, address string, pid int, text string) error {
-	now, err := in.Herdr.Get(ctx, address)
-	if herdr.IsNotFound(err) || err == nil && now.Pid() != pid {
+// tell sends text to the agent, whatever its card is now. When it has gone,
+// there is no one to tell.
+func (in *Inbox) tell(ctx context.Context, name store.Agent, text string) error {
+	if !in.Processes.Runs(name.Process) {
 		return nil
 	}
-	if err != nil {
+	a, err := in.find(ctx, name)
+	switch {
+	case a.in == nil && err != nil:
 		return err
+	case a.in == nil && (a.left() || !a.recorded):
+		return nil
 	}
-	return in.Herdr.Send(ctx, address, text)
+	sends, ok := a.carrier(integration.SendText)
+	if !ok {
+		return errUntellable
+	}
+	return sends.Send(ctx, a.seen, text)
 }
 
 // ask returns the item's ask with key, or nil.
@@ -259,22 +303,22 @@ func (it *Item) option(id string) (PickerOption, bool) {
 	return PickerOption{}, false
 }
 
-// pressOption selects option o of picker p, which t's screen shows, and types
+// pressOption selects option o of picker p, which a's screen shows, and types
 // text into it when it is a typed option. What a number key does depends on
 // the screen: it selects an option, unless a text box is open, which takes it
 // as text.
-func (in *Inbox) pressOption(ctx context.Context, t herdr.Terminal, p Picker, o PickerOption, text string) error {
+func (in *Inbox) pressOption(ctx context.Context, a agent, p Picker, o PickerOption, text string) error {
 	if p.Typing != 0 && p.Typing != o.Number {
-		if err := in.Herdr.Keys(ctx, t.Address, p.leaveBox); err != nil {
+		if err := a.in.Keys(ctx, a.seen, p.leaveBox); err != nil {
 			return err
 		}
-		if err := in.awaitPicker(ctx, t, p.Digest, func(now Picker) bool { return now.Typing == 0 }); err != nil {
+		if err := in.awaitPicker(ctx, a, p.Digest, func(now Picker) bool { return now.Typing == 0 }); err != nil {
 			return fmt.Errorf("%q was not pressed, since the text box in the agent's terminal stayed open: %w", o.Label, err)
 		}
 		p.Typing = 0
 	}
 	if p.Typing == 0 {
-		if err := in.Herdr.Keys(ctx, t.Address, o.key()); err != nil {
+		if err := a.in.Keys(ctx, a.seen, o.key()); err != nil {
 			return err
 		}
 	}
@@ -283,10 +327,10 @@ func (in *Inbox) pressOption(ctx context.Context, t herdr.Terminal, p Picker, o 
 	}
 	// The text goes wherever the terminal's focus is, so only into the box.
 	ready := func(now Picker) bool { return now.Typing == o.Number && slices.Contains(now.Options, o) }
-	if err := in.awaitPicker(ctx, t, p.Digest, ready); err != nil {
+	if err := in.awaitPicker(ctx, a, p.Digest, ready); err != nil {
 		return fmt.Errorf("the answer was not typed, since the agent's terminal did not show an empty text box for it: %w", err)
 	}
-	return in.Herdr.Answer(ctx, t.Address, text)
+	return a.in.Answer(ctx, a.seen, text)
 }
 
 const (
@@ -296,21 +340,21 @@ const (
 	redrawPoll    = 50 * time.Millisecond
 )
 
-// awaitPicker reads t's screen until it shows the picker digest names in the
+// awaitPicker reads a's screen until it shows the picker digest names in the
 // state ready wants, or fails once redrawTimeout has passed.
-func (in *Inbox) awaitPicker(ctx context.Context, t herdr.Terminal, digest string, ready func(Picker) bool) error {
-	return in.awaitScreen(ctx, t, func(screen string) bool {
-		p, ok := ReadPicker(t.Status.App, screen)
+func (in *Inbox) awaitPicker(ctx context.Context, a agent, digest string, ready func(Picker) bool) error {
+	return in.awaitScreen(ctx, a, func(screen string) bool {
+		p, ok := ReadPicker(a.harness(), screen)
 		return ok && p.Digest == digest && ready(p)
 	})
 }
 
-// awaitScreen reads t's screen until ready accepts it, or fails once
+// awaitScreen reads a's screen until ready accepts it, or fails once
 // redrawTimeout has passed.
-func (in *Inbox) awaitScreen(ctx context.Context, t herdr.Terminal, ready func(screen string) bool) error {
+func (in *Inbox) awaitScreen(ctx context.Context, a agent, ready func(screen string) bool) error {
 	deadline := time.Now().Add(redrawTimeout)
 	for {
-		screen, err := in.Herdr.Read(ctx, t.Address)
+		screen, err := a.in.Screen(ctx, a.seen)
 		if err != nil {
 			return err
 		}
@@ -329,50 +373,50 @@ func (in *Inbox) awaitScreen(ctx context.Context, t herdr.Terminal, ready func(s
 }
 
 const (
-	// finishTimeout bounds how long Close waits for a killed agent's terminal
-	// to finish before it removes it, and Exit for the agent to end.
-	finishTimeout = 5 * time.Second
+	// exitTimeout bounds how long Exit waits for the agent to end.
+	exitTimeout = 5 * time.Second
 	// quitPoll is how long Exit gives a harness to end on its quit key before
 	// it presses the key again.
 	quitPoll = 500 * time.Millisecond
 )
 
-// exitAgent ends the agent in t and leaves its terminal to the program that
-// started it. It returns once Herdr no longer reports the agent, so that the
-// next list has no card for it. SIGTERM goes to the whole foreground group,
-// since its leader can be a script that started the agent.
-func (in *Inbox) exitAgent(ctx context.Context, t herdr.Terminal) error {
-	key := harnessOf(t.Status.App).quitKey()
-	if key == "" {
-		if err := in.terminate(t.Pid()); err != nil && !errors.Is(err, syscall.ESRCH) {
+// exitAgent ends agent a and leaves its place to the program that started it.
+// It returns once the integration no longer reports the agent, so that the next
+// list has no card for it. SIGTERM goes to the whole process group, since its
+// leader can be a script that started the agent.
+func (in *Inbox) exitAgent(ctx context.Context, a agent) error {
+	key := harnessOf(a.harness()).quitKey()
+	if key == "" || !a.can(integration.PressKeys) {
+		key = ""
+		if err := in.terminate(a.name.Pid); err != nil && !errors.Is(err, syscall.ESRCH) {
 			return fmt.Errorf("the agent could not be ended: %w", err)
 		}
 	}
-	deadline := time.Now().Add(finishTimeout)
+	deadline := time.Now().Add(exitTimeout)
 	var pressed time.Time
 	for {
-		now, err := in.Herdr.Get(ctx, t.Address)
-		if herdr.IsNotFound(err) {
-			return nil
-		}
+		now, there, err := a.in.At(ctx, a.seen)
 		if err != nil {
 			return fmt.Errorf("the agent was asked to exit, but its terminal could not be read: %w", err)
 		}
-		ended := now.Pid() != t.Pid()
-		if ended && now.Status == nil {
+		if !there {
+			return nil
+		}
+		ended := now.Pid != a.name.Pid
+		if ended && now.Harness == "" {
 			return nil
 		}
 		if !time.Now().Before(deadline) {
 			if ended {
-				return fmt.Errorf("the agent ended, but Herdr still reported one in its terminal after %s", finishTimeout)
+				return fmt.Errorf("the agent ended, but %s still reported one in its terminal after %s", a.in.Title(), exitTimeout)
 			}
-			return fmt.Errorf("the agent was asked to exit, but was still running after %s", finishTimeout)
+			return fmt.Errorf("the agent was asked to exit, but was still running after %s", exitTimeout)
 		}
-		if key != "" && !ended && now.Status != nil && time.Since(pressed) >= quitPoll {
-			if !stopped(now) {
+		if key != "" && !ended && now.Harness != "" && time.Since(pressed) >= quitPoll {
+			if !stopped(now.State) {
 				return errors.New("the agent was not ended, since it started to work")
 			}
-			if err := in.Herdr.Keys(ctx, t.Address, key); err != nil {
+			if err := a.in.Keys(ctx, a.seen, key); err != nil {
 				return fmt.Errorf("the agent could not be asked to exit: %w", err)
 			}
 			pressed = time.Now()
@@ -385,54 +429,29 @@ func (in *Inbox) exitAgent(ctx context.Context, t herdr.Terminal) error {
 	}
 }
 
-// closeTerminal ends the agent at address and removes its terminal, once the
-// terminal has finished.
-func (in *Inbox) closeTerminal(ctx context.Context, address string) error {
-	if err := in.Herdr.Kill(ctx, address); err != nil {
-		return err
-	}
-	deadline := time.Now().Add(finishTimeout)
-	for {
-		t, err := in.Herdr.Get(ctx, address)
-		if herdr.IsNotFound(err) {
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("the agent was ended, but its terminal could not be read: %w", err)
-		}
-		if t.Pid() == 0 {
-			break
-		}
-		if !time.Now().Before(deadline) {
-			return fmt.Errorf("the agent was ended, but its terminal did not finish within %s, so it was not removed", finishTimeout)
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(redrawPoll):
-		}
-	}
-	if err := in.Herdr.Remove(ctx, address); err != nil {
-		return fmt.Errorf("the agent was ended, but its terminal was not removed: %w", err)
-	}
-	return nil
-}
-
 // refuse refuses press p as stale. On a turn's card, any press is the
 // operator's word on its request, which they think is now off their hands, so
-// it leaves the card's id in RefusedKey on t, for the writer to make what the
-// agent asks next a new request. A Dismiss on a terminal whose current card is
-// hidden leaves none: that dismissal already went through, and the next
-// identical repeat stays hidden.
-func (in *Inbox) refuse(ctx context.Context, t herdr.Terminal, p Press, currentHidden bool) ActResult {
-	_, _, _, key, _ := ParseItemID(p.ItemID)
+// it leaves the card's id in a's record, for the writer to make what the agent
+// asks next a new request. A Dismiss on an agent whose current card is hidden
+// leaves none: that dismissal already went through, and the next identical
+// repeat stays hidden.
+func (in *Inbox) refuse(ctx context.Context, a agent, p Press, currentHidden bool) ActResult {
+	_, _, key, _ := ParseItemID(p.ItemID)
 	if key != askCardKey || p.ActionID == ActDismiss && currentHidden {
 		return stale()
 	}
+	err := in.Store.Update(a.name, func(r *store.Record, exists bool) error {
+		if exists {
+			r.Refused = p.ItemID
+		}
+		return nil
+	})
 	result := stale()
-	if err := in.Herdr.Label(ctx, t.Address, RefusedKey, p.ItemID); err != nil {
-		result.Message += ", and the refused press could not be recorded on the agent's terminal: " + err.Error()
+	if err != nil {
+		result.Message += ", and the refused press could not be recorded: " + err.Error()
+		return result
 	}
+	in.changed(ctx, a)
 	return result
 }
 

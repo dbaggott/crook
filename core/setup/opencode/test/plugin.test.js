@@ -102,7 +102,7 @@ test("each turn is reported once at its start and once at its end", async () => 
   assert.deepEqual(sent, [fresh, started, ended("Done."), started, ended("Done.")])
 })
 
-test("a turn that declares nothing leaves its label started, and the next one starts", async () => {
+test("a turn that declares nothing leaves its report started, and the next one starts", async () => {
   for (const outcome of ["failed", "interrupted"]) {
     const turn = [user(), said("Half"), idle(outcome)]
     const sent = await sentFor(...[turn.slice(0, 2), turn, turn, [...turn, user()]].map((m) => stateOf("s1", m)))

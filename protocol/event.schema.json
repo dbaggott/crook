@@ -7,7 +7,7 @@
   "required": ["protocolVersion", "machine", "observedAtMs", "kind"],
   "additionalProperties": false,
   "properties": {
-    "protocolVersion": { "const": 6 },
+    "protocolVersion": { "const": 7 },
     "machine": {
       "description": "The machine's tailnet name.",
       "type": "string",
@@ -24,17 +24,12 @@
       "$ref": "item-list.schema.json#/$defs/item"
     },
     "agent": {
-      "description": "For `gone`, the address of an agent that has no card any more, and for `facts`, of one whose card's facts from GitHub changed.",
+      "description": "For `gone`, the name of an agent that has no card any more, and for `facts`, of one whose card's facts from GitHub changed.",
       "type": "string",
       "minLength": 1
     },
     "agents": {
-      "description": "For `current`, which the server sends once after it starts: the addresses of the agents that have a card. A surface removes the notifications of every other agent of the machine, except those in `unread`.",
-      "type": "array",
-      "items": { "type": "string", "minLength": 1 }
-    },
-    "unread": {
-      "description": "For `current`: the addresses of the agents that could not be read.",
+      "description": "For `current`, which the server sends once after it starts, when it has read every agent: the names of the agents that have a card. A surface removes the notifications of every other agent of the machine.",
       "type": "array",
       "items": { "type": "string", "minLength": 1 }
     },
@@ -83,10 +78,10 @@
     }
   },
   "allOf": [
-    { "if": { "properties": { "kind": { "const": "card" } } }, "then": { "required": ["card"], "properties": { "agent": false, "agents": false, "unread": false } } },
-    { "if": { "properties": { "kind": { "enum": ["gone", "facts"] } } }, "then": { "required": ["agent"], "properties": { "card": false, "agents": false, "unread": false, "presence": false } } },
-    { "if": { "properties": { "kind": { "const": "current" } } }, "then": { "properties": { "card": false, "agent": false, "presence": false } } },
-    { "if": { "properties": { "kind": { "const": "presence" } } }, "then": { "required": ["present", "lastInputAtMs"], "properties": { "card": false, "agent": false, "agents": false, "unread": false, "presence": false } }, "else": { "properties": { "present": false, "presentUntilMs": false, "lastInputAtMs": false, "locked": false } } },
+    { "if": { "properties": { "kind": { "const": "card" } } }, "then": { "required": ["card"], "properties": { "agent": false, "agents": false } } },
+    { "if": { "properties": { "kind": { "enum": ["gone", "facts"] } } }, "then": { "required": ["agent"], "properties": { "card": false, "agents": false, "presence": false } } },
+    { "if": { "properties": { "kind": { "const": "current" } } }, "then": { "required": ["agents"], "properties": { "card": false, "agent": false, "presence": false } } },
+    { "if": { "properties": { "kind": { "const": "presence" } } }, "then": { "required": ["present", "lastInputAtMs"], "properties": { "card": false, "agent": false, "agents": false, "presence": false } }, "else": { "properties": { "present": false, "presentUntilMs": false, "lastInputAtMs": false, "locked": false } } },
     { "if": { "required": ["present"], "properties": { "present": { "const": true } } }, "then": { "required": ["presentUntilMs"], "properties": { "locked": false } }, "else": { "properties": { "presentUntilMs": false } } }
   ]
 }

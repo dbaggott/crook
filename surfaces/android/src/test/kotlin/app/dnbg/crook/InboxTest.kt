@@ -42,7 +42,7 @@ class InboxTest {
                 return press
             }
             reads += request.url.encodedQuery.orEmpty()
-            val list = list ?: return MockResponse.Builder().code(503).body("""{"protocolVersion":6,"result":"error","message":"could not reach Herdr"}""").build()
+            val list = list ?: return MockResponse.Builder().code(503).body("""{"protocolVersion":7,"result":"error","message":"could not read its records"}""").build()
             return MockResponse.Builder().body(wire.encodeToString(ItemList.serializer(), list)).build()
         }
     }
@@ -152,7 +152,7 @@ class InboxTest {
         inbox.refresh()
         val failed = inbox.until { all -> all.any { it.link is Link.Failed } }
         val cremini = failed.first { it.host == "cremini" }
-        assertEquals(Link.Failed("could not reach Herdr", Fault.HERDR), cremini.link)
+        assertEquals(Link.Failed("could not read its records", Fault.CARDS), cremini.link)
         assertEquals(1_000L, cremini.readAt)
         assertFalse(failed.card("turn", "cremini").enabled)
         assertTrue(failed.card("turn", "enoki").enabled)
@@ -598,8 +598,8 @@ class InboxTest {
     private fun unreachable(list: ItemList, time: Long = 100) =
         Machine("enoki", list.copy(observedAtMs = time), readAt = 1, link = Link.Failed("no answer"), answeredLast = false)
 
-    private fun event(kind: String, at: Long, card: Item? = null, agent: String? = null, agents: List<String> = emptyList(), unread: List<String> = emptyList()) =
-        Event(PROTOCOL_VERSION, "enoki", at, kind, card, agent, agents, unread)
+    private fun event(kind: String, at: Long, card: Item? = null, agent: String? = null, agents: List<String> = emptyList()) =
+        Event(PROTOCOL_VERSION, "enoki", at, kind, card, agent, agents)
 
     @Test
     fun `a newer event takes away the cards it says their agents moved on from, and nothing else`() {
@@ -609,13 +609,13 @@ class InboxTest {
         fun leftAfter(event: Event) = machine.heard(event).items.map { it.id.substringAfterLast(":") }
         val all = list.items.map { it.id.substringAfterLast(":") }
         assertEquals("another card", all - "turn", leftAfter(event(Event.CARD, 200, turn.copy(id = turn.id + "0"))))
-        assertEquals("gone", all - "turn", leftAfter(event(Event.GONE, 200, agent = turn.agent.address)))
-        assertEquals("current", listOf("turn"), leftAfter(event(Event.CURRENT, 200, agents = listOf(turn.agent.address))))
+        assertEquals("gone", all - "turn", leftAfter(event(Event.GONE, 200, agent = turn.agent.key)))
+        assertEquals("current", listOf("turn"), leftAfter(event(Event.CURRENT, 200, agents = listOf(turn.agent.key))))
         assertEquals("the same card", all, leftAfter(event(Event.CARD, 200, turn)))
-        assertEquals("facts", all, leftAfter(event(Event.FACTS, 200, agent = turn.agent.address)))
+        assertEquals("facts", all, leftAfter(event(Event.FACTS, 200, agent = turn.agent.key)))
         assertEquals("an older card", all, leftAfter(event(Event.CARD, 50, turn.copy(id = turn.id + "0"))))
-        assertEquals("a gone as old", all, leftAfter(event(Event.GONE, 100, agent = turn.agent.address)))
-        assertEquals("any event is newer than ls", all - "turn", unreachable(list, time = 0).heard(event(Event.GONE, 1, agent = turn.agent.address)).items.map { it.id.substringAfterLast(":") })
+        assertEquals("a gone as old", all, leftAfter(event(Event.GONE, 100, agent = turn.agent.key)))
+        assertEquals("any event is newer than ls", all - "turn", unreachable(list, time = 0).heard(event(Event.GONE, 1, agent = turn.agent.key)).items.map { it.id.substringAfterLast(":") })
     }
 
     @Test
@@ -624,7 +624,6 @@ class InboxTest {
         val blocked = list.item("blocked-b8140e27")
         val unread = Examples.list("item-list.unread.json").items.single().copy(id = blocked.id.replace("22", "23"), agent = blocked.agent)
         assertTrue(blocked in unreachable(list).heard(event(Event.CARD, 200, unread)).items)
-        assertTrue(blocked in unreachable(list).heard(event(Event.CURRENT, 200, unread = listOf(blocked.agent.address))).items)
         val turn = list.item("turn")
         assertFalse(turn in unreachable(list).heard(event(Event.CARD, 200, unread.copy(agent = turn.agent))).items)
     }
@@ -635,7 +634,7 @@ class InboxTest {
         val item = list.item("turn")
         val press = Press(1, item, null, item.action("reply"), Input(answers = answers), Outcome.Done(null), settled = true)
         val machine = unreachable(list).fill(item, item.action("reply"), answers).copy(presses = mapOf(item.id to press))
-        val after = machine.heard(event(Event.GONE, 200, agent = item.agent.address))
+        val after = machine.heard(event(Event.GONE, 200, agent = item.agent.key))
         assertEquals(listOf(given()), after.left.map { it.answers })
         assertTrue(after.presses.isEmpty())
         assertEquals(listOf(machine.link, machine.readAt, machine.answeredLast, 100L), listOf(after.link, after.readAt, after.answeredLast, after.list!!.observedAtMs))
@@ -646,7 +645,7 @@ class InboxTest {
         val list = Examples.list("item-list.json")
         val item = list.item("turn")
         val press = Press(1, item, null, item.action("reply"), Input(answers = answers))
-        val trimmed = unreachable(list).start(press).heard(event(Event.GONE, 200, agent = item.agent.address))
+        val trimmed = unreachable(list).start(press).heard(event(Event.GONE, 200, agent = item.agent.key))
         assertEquals(listOf(given()), trimmed.end(press, Outcome.Stale).left.map { it.answers })
     }
 
@@ -658,7 +657,7 @@ class InboxTest {
         store.save(Saved(listOf(SavedMachine("enoki", list, readAt = 1))))
         val running = Job(coroutineContext[Job])
         val inbox = Inbox(store, CoroutineScope(coroutineContext + running), now = { clock }) { HttpServer(server(it).web.url("/")) }
-        inbox.heard("enoki", event(Event.GONE, 200, agent = turn.agent.address))
+        inbox.heard("enoki", event(Event.GONE, 200, agent = turn.agent.key))
         withTimeout(5.seconds) { while (store.load().machines.single().list!!.items.any { it.id == turn.id }) delay(10) }
         assertEquals(list.items - turn, store.load().machines.single().list!!.items)
         running.cancelAndJoin()
@@ -740,7 +739,7 @@ class InboxTest {
         assertTrue(heard.inPlay)
         assertEquals("the newest is kept", 300L, heard.heard(event(Event.CARD, 300, card)).heard(event(Event.CARD, 250, card)).heardCardAt)
         assertEquals("not newer than the list", null, empty.heard(event(Event.CARD, 100, card)).heardCardAt)
-        assertEquals("not a card", null, empty.heard(event(Event.GONE, 200, agent = card.agent.address)).heardCardAt)
+        assertEquals("not a card", null, empty.heard(event(Event.GONE, 200, agent = card.agent.key)).heardCardAt)
         assertEquals("an older read", 200L, heard.read(list.copy(items = emptyList(), observedAtMs = 150), 1, emptySet()).heardCardAt)
         val read = heard.read(list.copy(items = emptyList(), observedAtMs = 200), 1, emptySet())
         assertEquals("a read as new", null, read.heardCardAt)

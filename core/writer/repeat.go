@@ -15,7 +15,7 @@ const similarWords = 0.8
 // distinct asks pair up in order, each with the same kind, subject, head,
 // method, options and command, and a similar text. A merge ask's command is left out:
 // the core composes its own. This is the rule protocol/contract.md states.
-func repeats(open, asks []inbox.LabelAsk) bool {
+func repeats(open, asks []inbox.ReportAsk) bool {
 	a, b := inbox.DistinctAsks(open), inbox.DistinctAsks(asks)
 	if len(a) != len(b) {
 		return false
@@ -29,7 +29,7 @@ func repeats(open, asks []inbox.LabelAsk) bool {
 }
 
 // sameAsk reports whether b asks what a does, perhaps in other words.
-func sameAsk(a, b inbox.LabelAsk) bool {
+func sameAsk(a, b inbox.ReportAsk) bool {
 	return a.Kind == b.Kind && a.Subject == b.Subject && a.Head == b.Head && a.Method == b.Method &&
 		slices.Equal(a.Options, b.Options) &&
 		(a.Kind == inbox.KindMerge || a.Command == b.Command) &&

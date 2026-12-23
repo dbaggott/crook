@@ -9,30 +9,29 @@ class MachineHelpTest {
 
     @Test
     fun `what a machine answered with marks every need before the broken one up`() {
-        assertEquals("✓✓✗??", glyphs(Fault.UNPUBLISHED))
-        assertEquals("✓✓✓✗?", glyphs(Fault.SERVER))
-        assertEquals("✓✓✓✗?", glyphs(Fault.STUCK))
-        assertEquals("✓✓✓✓✗", glyphs(Fault.HERDR))
-        assertEquals("✓✓✓✓?", glyphs(Fault.REFUSED))
-        assertEquals("✓✓???", glyphs(Fault.STRANGER))
+        assertEquals("✓✓✗?", glyphs(Fault.UNPUBLISHED))
+        assertEquals("✓✓✓✗", glyphs(Fault.SERVER))
+        assertEquals("✓✓✓✗", glyphs(Fault.STUCK))
+        assertEquals("✓✓✓✓", glyphs(Fault.CARDS))
+        assertEquals("✓✓✓✓", glyphs(Fault.REFUSED))
+        assertEquals("✓✓??", glyphs(Fault.STRANGER))
     }
 
     @Test
     fun `no answer blames nothing past the phone`() {
-        assertEquals("?????", glyphs(Fault.SILENT))
-        assertEquals("✓????", glyphs(Fault.SILENT, phone = true))
-        assertEquals(true, hintText(Fault.SILENT, phone = true)?.contains("firewall"))
-        assertEquals(true, hintText(Fault.SILENT, phone = null)?.contains("this phone"))
-        assertEquals("✗????", glyphs(Fault.NAME, phone = false))
+        assertEquals("????", glyphs(Fault.SILENT))
+        assertEquals("✓???", glyphs(Fault.SILENT, phone = true))
+        assertEquals(true, hintText(Fault.SILENT, phone = true).contains("firewall"))
+        assertEquals(true, hintText(Fault.SILENT, phone = null).contains("this phone"))
+        assertEquals("✗???", glyphs(Fault.NAME, phone = false))
         // Tailscale resolves a machine that is off, so a name that doesn't resolve is the name's fault.
-        assertEquals("✓????", glyphs(Fault.NAME, phone = true))
-        assertEquals("✓????", glyphs(Fault.UNKNOWN, phone = true))
+        assertEquals("✓???", glyphs(Fault.NAME, phone = true))
+        assertEquals("✓???", glyphs(Fault.UNKNOWN, phone = true))
     }
 
     @Test
-    fun `a hint the checklist says already is left out`() {
-        assertNull(hintText(Fault.HERDR, phone = null))
-        assertEquals(true, hintText(Fault.SILENT, phone = false)?.startsWith("No machine answers"))
+    fun `a phone off the tailnet is the hint, whatever the machine's fault`() {
+        assertEquals(true, hintText(Fault.SILENT, phone = false).startsWith("No machine answers"))
     }
 
     private val up = Machine("cremini", link = Link.Reachable)
@@ -41,7 +40,7 @@ class MachineHelpTest {
     @Test
     fun `the phone is on the tailnet once any machine answers, whatever its VPN`() {
         assertEquals(true, phoneOnTailnet(listOf(up, failed(Fault.SILENT)), onVpn = { false }))
-        assertEquals(true, phoneOnTailnet(listOf(failed(Fault.HERDR), failed(Fault.SILENT, "the-potato")), onVpn = { false }))
+        assertEquals(true, phoneOnTailnet(listOf(failed(Fault.CARDS), failed(Fault.SILENT, "the-potato")), onVpn = { false }))
     }
 
     @Test

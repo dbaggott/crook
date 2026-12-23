@@ -10,22 +10,22 @@ import (
 )
 
 // Each example under protocol/examples/closing-line/ is a final message,
-// <case>.md, and the label it gives, <case>.json.
+// <case>.md, and the report it makes, <case>.json.
 func TestClosingLineExamples(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join(examples, "*.md"))
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no examples: %v", err)
 	}
-	labels, _ := filepath.Glob(filepath.Join(examples, "*.json"))
-	if len(labels) != len(files) {
-		t.Errorf("%d messages and %d labels", len(files), len(labels))
+	reports, _ := filepath.Glob(filepath.Join(examples, "*.json"))
+	if len(reports) != len(files) {
+		t.Errorf("%d messages and %d reports", len(files), len(reports))
 	}
 	end := drivers(t)[0].end
 	for _, file := range files {
 		t.Run(filepath.Base(file), func(t *testing.T) {
-			f := newHC("")
+			f := newHC(t, "")
 			f.run(t, "claude", end(t, read(t, file)))
-			wantLabel(t, f.written(t), label(t, strings.TrimSuffix(file, ".md")+".json"))
+			wantReport(t, f.written(t), parsed(t, strings.TrimSuffix(file, ".md")+".json"))
 		})
 	}
 }
@@ -35,7 +35,7 @@ func TestClosingAsks(t *testing.T) {
 		check, question, merge = inbox.KindCheck, inbox.KindQuestion, inbox.KindMerge
 		closed                 = "nothing is running; this session can be closed. Merged https://github.com/o/r/pull/7."
 	)
-	type asks = []inbox.LabelAsk
+	type asks = []inbox.ReportAsk
 	for _, c := range []struct {
 		name, message string
 		want          asks
@@ -232,7 +232,7 @@ func TestMergeCommandForms(t *testing.T) {
 		{"merge " + pr5, "gh pr merge 5 --match-head-commit $(git rev-parse HEAD)", inbox.KindCheck, pr5, ""},
 	} {
 		got, _ := closingAsks("**Your move:** " + c.text + "\n\n```\n" + c.command + "\n```")
-		want := inbox.LabelAsk{Kind: c.kind, Text: c.text, Command: c.command, Subject: c.subject, Head: c.head}
+		want := inbox.ReportAsk{Kind: c.kind, Text: c.text, Command: c.command, Subject: c.subject, Head: c.head}
 		if c.kind == inbox.KindMerge && (strings.Contains(c.command, "--squash") || strings.Contains(c.command, " -sd")) {
 			want.Method = inbox.MethodSquash
 		}
@@ -245,7 +245,7 @@ func TestMergeCommandForms(t *testing.T) {
 // A lead with no action declares nothing, so the turn stays as it was.
 func TestALeadWithNoActionWritesNothing(t *testing.T) {
 	for _, message := range []string{"**Your move:**", "**Your move:** \n\n"} {
-		f := newHC(at(5, false))
+		f := newHC(t, at(5, false))
 		f.run(t, "claude", drivers(t)[0].end(t, message))
 		f.wantNothing(t)
 	}
@@ -341,7 +341,7 @@ func TestMergeMethod(t *testing.T) {
 			message += "\n\n```\n" + c.command + "\n```"
 		}
 		got, _ := closingAsks(message)
-		want := inbox.LabelAsk{Kind: inbox.KindMerge, Text: c.text, Command: c.command, Subject: pr5, Method: c.want}
+		want := inbox.ReportAsk{Kind: inbox.KindMerge, Text: c.text, Command: c.command, Subject: pr5, Method: c.want}
 		if c.want == "?" {
 			want.Kind, want.Method = inbox.KindCheck, ""
 			if !strings.Contains(c.text, pr5) {
@@ -422,9 +422,9 @@ func TestSeveralMerges(t *testing.T) {
 		if c.command != "" {
 			message += "\n\n```\n" + c.command + "\n```"
 		}
-		var want []inbox.LabelAsk
+		var want []inbox.ReportAsk
 		for _, a := range c.want {
-			want = append(want, inbox.LabelAsk{Kind: a.kind, Text: c.text, Subject: a.subject, Command: c.command, Head: a.head, Method: a.method})
+			want = append(want, inbox.ReportAsk{Kind: a.kind, Text: c.text, Subject: a.subject, Command: c.command, Head: a.head, Method: a.method})
 		}
 		if got, _ := closingAsks(message); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s\n%s:\n got %+v\nwant %+v", c.text, c.command, got, want)

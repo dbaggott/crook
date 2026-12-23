@@ -10,13 +10,15 @@ import (
 	"strings"
 
 	"github.com/dbaggott/crook/core/inbox"
+	"github.com/dbaggott/crook/core/store"
 )
 
 // Harness is the definition of one agent harness: which of its hooks run
 // `crook hook`, and how to read what it sends them.
 type Harness struct {
-	// Name is the harness's command, which `crook hook` takes.
-	Name string
+	// Name is the harness's command, which `crook hook` takes, and App what an
+	// agent's status calls it.
+	Name, App string
 	// Hooks are the hooks that run `crook hook <Name>`: none in a harness where
 	// a plugin of crook's own runs it.
 	Hooks []Hook
@@ -43,14 +45,14 @@ type Hook struct {
 	Tool string
 }
 
-// Harnesses are the harnesses crook writes the label for.
+// Harnesses are the harnesses crook reports for.
 var Harnesses = []Harness{claudeCode, codex, antigravity, openCode}
 
 // moment is what a hook event says of the agent's turn.
 type moment int
 
 const (
-	// noMoment is one that writes no label.
+	// noMoment is one that makes no report.
 	noMoment moment = iota
 	turnStarted
 	turnEnded
@@ -65,10 +67,12 @@ const (
 type event struct {
 	moment moment
 	// asks are those of a turn that ended.
-	asks []inbox.LabelAsk
+	asks []inbox.ReportAsk
 	// prompt is the one about to be shown.
 	prompt *inbox.Prompt
-	// settle is whether Herdr may not know the agent's terminal yet.
+	// session is the session it is of, when the hook names one.
+	session *store.Session
+	// settle is whether an integration may not know the agent yet.
 	settle bool
 	// byAgent marks a turn that the agent's own background work started, such
 	// as a task's notification, and not the operator.
@@ -109,7 +113,10 @@ func plainText(w io.Writer, o sessionOutput) error {
 // claudeInput is the hook input of Claude Code, and of Codex, which took its
 // shape.
 type claudeInput struct {
-	Event string `json:"hook_event_name"`
+	Event      string `json:"hook_event_name"`
+	Session    string `json:"session_id"`
+	Folder     string `json:"cwd"`
+	Transcript string `json:"transcript_path"`
 	// AgentID is a subagent's, and empty in the main session.
 	AgentID string `json:"agent_id"`
 	Source  string `json:"source"`
@@ -125,6 +132,20 @@ type claudeInput struct {
 	ToolInput json.RawMessage `json:"tool_input"`
 }
 
+// of is e as an event of the session that in names.
+func (in claudeInput) of(e event, err error) (event, error) {
+	e.session = sessionOf(in.Session, in.Folder, in.Transcript)
+	return e, err
+}
+
+// sessionOf is the session with id, or nil when that is empty.
+func sessionOf(id, folder, transcript string) *store.Session {
+	if id == "" {
+		return nil
+	}
+	return &store.Session{ID: id, Folder: folder, Transcript: transcript}
+}
+
 const askTool = "AskUserQuestion"
 
 // taskNotification starts the prompt of a turn that Claude Code starts when a
@@ -133,7 +154,7 @@ const askTool = "AskUserQuestion"
 const taskNotification = "<task-notification>"
 
 var claudeCode = Harness{
-	Name: "claude",
+	Name: "claude", App: "claude-code",
 	Hooks: []Hook{
 		{Event: "SessionStart"}, {Event: "UserPromptSubmit"}, {Event: "Stop"}, {Event: "StopFailure"},
 		{Event: "PreToolUse", Tool: askTool},
@@ -144,24 +165,28 @@ var claudeCode = Harness{
 		if err := json.Unmarshal(input, &in); err != nil || in.AgentID != "" {
 			return event{}, err
 		}
-		switch in.Event {
-		case "SessionStart":
-			return sessionFrom(in.Source), nil
-		case "UserPromptSubmit":
-			return event{moment: turnStarted, byAgent: strings.HasPrefix(in.Prompt, taskNotification)}, nil
-		case "Stop":
-			return endedOn(in.Message), nil
-		case "StopFailure":
-			if in.Error == "rate_limit" {
-				return event{moment: turnEnded, asks: []inbox.LabelAsk{limitedAsk(in.Message)}}, nil
-			}
-		case "PreToolUse":
-			if in.Tool == askTool {
-				return claudePrompt(in)
-			}
-		}
-		return event{}, nil
+		return in.of(claudeEvent(in))
 	},
+}
+
+func claudeEvent(in claudeInput) (event, error) {
+	switch in.Event {
+	case "SessionStart":
+		return sessionFrom(in.Source), nil
+	case "UserPromptSubmit":
+		return event{moment: turnStarted, byAgent: strings.HasPrefix(in.Prompt, taskNotification)}, nil
+	case "Stop":
+		return endedOn(in.Message), nil
+	case "StopFailure":
+		if in.Error == "rate_limit" {
+			return event{moment: turnEnded, asks: []inbox.ReportAsk{limitedAsk(in.Message)}}, nil
+		}
+	case "PreToolUse":
+		if in.Tool == askTool {
+			return claudePrompt(in)
+		}
+	}
+	return event{}, nil
 }
 
 // claudePrompt is the prompt an AskUserQuestion call shows. A call with a
@@ -202,7 +227,7 @@ func claudePrompt(in claudeInput) (event, error) {
 }
 
 var codex = Harness{
-	Name:  "codex",
+	Name: "codex", App: "codex",
 	Hooks: []Hook{{Event: "SessionStart"}, {Event: "UserPromptSubmit"}, {Event: "Stop"}},
 	// Codex shows a hook's systemMessage to the operator and keeps it from the
 	// agent, which gets the additionalContext (observed with Codex 0.179.0).
@@ -227,24 +252,28 @@ var codex = Harness{
 		if err := json.Unmarshal(input, &in); err != nil || in.AgentID != "" {
 			return event{}, err
 		}
-		switch in.Event {
-		case "SessionStart":
-			return sessionFrom(in.Source), nil
-		case "UserPromptSubmit":
-			return event{moment: turnStarted}, nil
-		case "Stop":
-			// A turn that ends on Codex's question tool has no final message:
-			// it declared nothing, which does not say that nothing is owed.
-			if in.Message != "" {
-				return endedOn(in.Message), nil
-			}
-		}
-		return event{}, nil
+		return in.of(codexEvent(in), nil)
 	},
 }
 
+func codexEvent(in claudeInput) event {
+	switch in.Event {
+	case "SessionStart":
+		return sessionFrom(in.Source)
+	case "UserPromptSubmit":
+		return event{moment: turnStarted}
+	case "Stop":
+		// A turn that ends on Codex's question tool has no final message:
+		// it declared nothing, which does not say that nothing is owed.
+		if in.Message != "" {
+			return endedOn(in.Message)
+		}
+	}
+	return event{}
+}
+
 var antigravity = Harness{
-	Name:  "agy",
+	Name: "agy", App: "antigravity",
 	Hooks: []Hook{{Event: "SessionStart"}, {Event: "PreInvocation"}, {Event: "Stop"}},
 	output: func(w io.Writer, o sessionOutput) error {
 		type message struct {
@@ -275,14 +304,16 @@ var antigravity = Harness{
 			return event{instruct: true}, nil
 		case "PreInvocation":
 			if in.Invocation != nil && *in.Invocation == 0 {
-				return event{moment: turnStarted}, nil
+				return event{moment: turnStarted, session: sessionOf(in.Conversation, "", in.Transcript)}, nil
 			}
 		case "Stop":
 			message, err := lastResponse(in.Transcript)
 			if err != nil || message == "" {
 				return event{}, err
 			}
-			return endedOn(message), nil
+			e := endedOn(message)
+			e.session = sessionOf(in.Conversation, "", in.Transcript)
+			return e, nil
 		}
 		return event{}, nil
 	},
@@ -326,7 +357,7 @@ type openCodeInput struct {
 }
 
 var openCode = Harness{
-	Name:   "opencode",
+	Name: "opencode", App: "opencode",
 	output: plainText,
 	read: func(input []byte) (event, error) {
 		var in openCodeInput
@@ -343,7 +374,7 @@ var openCode = Harness{
 			}
 			e = endedOn(in.Message)
 			if e.moment == noMoment {
-				// The label may be another session's, so it can't be left as it is.
+				// The last report may be another session's, so it can't be left as it is.
 				e.moment = turnStarted
 			}
 		case "session-start":

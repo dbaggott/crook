@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 // Runner runs `hc` with args and returns what it printed on stdout.
@@ -26,7 +27,11 @@ type Error struct {
 	Command string
 	Kind    string
 	Message string
+	// Err is why hc could not be run or how it exited, or nil.
+	Err error
 }
+
+func (e *Error) Unwrap() error { return e.Err }
 
 func (e *Error) Error() string {
 	if e.Kind == "" {
@@ -49,11 +54,14 @@ type ExecRunner struct{}
 
 func (ExecRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "hc", args...)
+	// A child hc leaves holding the pipes open would otherwise keep Output
+	// waiting past ctx's end.
+	cmd.WaitDelay = time.Second
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		e := &Error{Command: args[0], Message: err.Error() + ": " + strings.TrimSpace(stderr.String())}
+		e := &Error{Command: args[0], Message: err.Error() + ": " + strings.TrimSpace(stderr.String()), Err: err}
 		var report struct {
 			Error struct {
 				Kind    string `json:"kind"`

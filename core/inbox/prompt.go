@@ -8,11 +8,9 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
-
-	"github.com/dbaggott/crook/core/herdr"
 )
 
-// shownPrompt returns the page of p, a prompt from the agent's own label, that
+// shownPrompt returns the page of p, a prompt from the agent's own report, that
 // is on screen, as h reads it, or false when none is.
 func shownPrompt(h harness, p *Prompt, screen string) (promptPage, bool) {
 	if p == nil {
@@ -146,14 +144,14 @@ func promptAnswers(item Item, answers []Answer) ([]askAnswer, error) {
 // a line or a line break.
 const maxDraftKeys = 100
 
-// fillPrompt answers the questions qs of the prompt on t's screen, from
+// fillPrompt answers the questions qs of the prompt on a's screen, from
 // whichever of its pages that shows, and submits it. Every key goes by the
 // page the screen shows then, because once the prompt is gone the same key
 // does something else, and because a number pressed in a text box is typed
 // into it. At any other page than the expected one it stops.
-func (in *Inbox) fillPrompt(ctx context.Context, t herdr.Terminal, qs []PromptQuestion, answers []askAnswer) error {
-	h := harnessOf(t.Status.App)
-	f := promptFill{in: in, ctx: ctx, t: t, h: h, keys: h.keys(), qs: qs}
+func (in *Inbox) fillPrompt(ctx context.Context, a agent, qs []PromptQuestion, answers []askAnswer) error {
+	h := harnessOf(a.harness())
+	f := promptFill{in: in, ctx: ctx, a: a, h: h, keys: h.keys(), qs: qs}
 	answered, err := f.run(answers)
 	if err == nil {
 		return nil
@@ -175,7 +173,7 @@ func (in *Inbox) fillPrompt(ctx context.Context, t herdr.Terminal, qs []PromptQu
 type promptFill struct {
 	in   *Inbox
 	ctx  context.Context
-	t    herdr.Terminal
+	a    agent
 	h    harness
 	keys promptKeys
 	qs   []PromptQuestion
@@ -201,11 +199,11 @@ func (f *promptFill) run(answers []askAnswer) (answered int, err error) {
 		}
 	}
 	if len(f.qs) > 1 {
-		if err := f.in.Herdr.Keys(f.ctx, f.t.Address, f.keys.submit); err != nil {
+		if err := f.a.in.Keys(f.ctx, f.a.seen, f.keys.submit); err != nil {
 			return len(answers), err
 		}
 	}
-	err = f.in.awaitScreen(f.ctx, f.t, func(screen string) bool {
+	err = f.in.awaitScreen(f.ctx, f.a, func(screen string) bool {
 		_, shown := f.h.page(screen, f.qs)
 		return !shown
 	})
@@ -240,7 +238,7 @@ func (f *promptFill) answer(a askAnswer) error {
 			return err
 		}
 	}
-	if err := f.in.Herdr.Answer(f.ctx, f.t.Address, a.text); err != nil {
+	if err := f.a.in.Answer(f.ctx, f.a.seen, a.text); err != nil {
 		return err
 	}
 	return f.await(f.name(next), func(p promptPage) bool { return p.at == next })
@@ -275,7 +273,7 @@ func (f *promptFill) answerSeveral(a askAnswer) error {
 		if f.page.draft {
 			return errors.New("the text box in the agent's terminal is not empty")
 		}
-		if err := f.in.Herdr.Answer(f.ctx, f.t.Address, a.text); err != nil {
+		if err := f.a.in.Answer(f.ctx, f.a.seen, a.text); err != nil {
 			return err
 		}
 		want[f.page.typed-1] = true
@@ -291,7 +289,7 @@ func (f *promptFill) answerSeveral(a askAnswer) error {
 		return errors.New("the options ticked in the agent's terminal are not the ones chosen")
 	}
 	if len(f.qs) == 1 {
-		return f.in.Herdr.Keys(f.ctx, f.t.Address, f.keys.confirm)
+		return f.a.in.Keys(f.ctx, f.a.seen, f.keys.confirm)
 	}
 	return f.press(f.keys.confirm, f.page.at+1)
 }
@@ -351,7 +349,7 @@ func (f *promptFill) leaveBox() error {
 // do presses key and waits for the same page in the state want asks for, which
 // what names.
 func (f *promptFill) do(key, what string, want func(promptPage) bool) error {
-	if err := f.in.Herdr.Keys(f.ctx, f.t.Address, key); err != nil {
+	if err := f.a.in.Keys(f.ctx, f.a.seen, key); err != nil {
 		return err
 	}
 	at := f.page.at
@@ -360,7 +358,7 @@ func (f *promptFill) do(key, what string, want func(promptPage) bool) error {
 
 // press presses key and waits for page at.
 func (f *promptFill) press(key string, at int) error {
-	if err := f.in.Herdr.Keys(f.ctx, f.t.Address, key); err != nil {
+	if err := f.a.in.Keys(f.ctx, f.a.seen, key); err != nil {
 		return err
 	}
 	return f.await(f.name(at), func(p promptPage) bool { return p.at == at })
@@ -375,7 +373,7 @@ func (f *promptFill) name(at int) string {
 
 // await waits for a page that want accepts, which what names, and keeps it.
 func (f *promptFill) await(what string, want func(promptPage) bool) error {
-	err := f.in.awaitScreen(f.ctx, f.t, func(screen string) bool {
+	err := f.in.awaitScreen(f.ctx, f.a, func(screen string) bool {
 		p, ok := f.h.page(screen, f.qs)
 		if !ok || !want(p) {
 			return false

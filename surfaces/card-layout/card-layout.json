@@ -1,6 +1,6 @@
 [
   {
-    "item": "t8:51234:22:blocked-b8140e27",
+    "item": "51234-1766246000000000:22:blocked-b8140e27",
     "layout": {
       "header": ["title", "where", "machine"],
       "corner": ["info", "jump", "snooze"],
@@ -15,7 +15,7 @@
     }
   },
   {
-    "item": "cremini/t2:6120:46:stopped-c1982a96",
+    "item": "6120-1766246000000000:46:stopped-c1982a96",
     "layout": {
       "header": ["title", "where", "machine"],
       "corner": ["info", "jump", "snooze", "dismiss"],
@@ -30,7 +30,7 @@
     }
   },
   {
-    "item": "t12:48810:w9:turn",
+    "item": "48810-1766246000000000:w9:turn",
     "layout": {
       "header": ["title", "where", "machine"],
       "corner": ["jump", "snooze", "dismiss"],

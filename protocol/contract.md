@@ -1,81 +1,104 @@
 # The crook contract
 
-An agent tells its operator what it needs from them by writing the `crook`
-label on its Herdr terminal:
+An agent tells its operator what it needs from them by giving crook a report:
 
 ```bash
-hc label <terminal> crook=<json>
+crook report <pid> <<< '<json>'
 ```
 
-The value is one JSON document, which [`label.schema.json`](label.schema.json)
+The report is one JSON document, which [`report.schema.json`](report.schema.json)
 describes: the agent's turn, what the turn asks of the operator, and the
 prompt of questions its harness showed in the turn, if any. This file says when
-to write it and what to put in it. Any agent can be a writer. The reference
-writer is crook's own, `crook hook` (`core/writer/`), which agent harnesses run
-at their hooks. It reads a turn's asks from the line the agent ends the turn on
+to make one and what to put in it. Any agent can be a writer, wherever it
+runs. The reference writer is crook's own, `crook hook` (`core/writer/`), which
+agent harnesses run at their hooks. It reads a turn's asks from the line the
+agent ends the turn on
 ([`closing-line.md`](closing-line.md)).
+
+## Which agent
+
+`<pid>` names the agent: its process, which leads the process group that its
+hooks and tools run in, so that in a terminal it is the leader of the
+foreground process group. crook keeps the agent's last report until that
+process ends. Another process, even one that the system gives the same pid
+later, is another agent, with a turn count and requests of its own.
+
+A process that runs several sessions at once is one agent for each: its writer
+adds `--session <id>`, the harness's id of the session, 1 to 64 letters,
+digits, `.`, `_` and `-`. Any other process is one agent whatever sessions it
+shows, and its writer leaves the option out.
+
+`crook report` ends with exit status 0 once crook has the report. When the
+report is not valid, or no such process runs, it exits with 1 and prints why. A
+report that is not valid replaces the last one all the same, and the agent's
+card says that the agent stopped and why its report could not be read.
+
+`crook report --last <pid>` prints what crook has, for the next report to go on
+from, as `{"report", "dismissed", "refused"}`: the last report, as the string
+that was written, and what "Requests" says of the other two. Each is left out
+when there is none.
 
 ## The version
 
 `version` is the contract's version, and crook reads only the version it knows.
 A change to any part of the contract changes it, except one to when a writer
-writes that leaves every document as readable as before. A document crook cannot
+writes that leaves every report as readable as before. A report crook cannot
 read, one of another version included, shows the operator neither its asks nor
 its prompt. For one of another version, crook says which side to update: the
 writer, when its version is older, and crook, when it is newer. It reads
 `version` and `writer` alone to tell, so a writer keeps both, as they are, in
 every version.
 
-## When to write
+## When to report
 
-A writer keeps its own turn count, `turn`, starting from the label's when the
-label is valid, and from 0 otherwise. It does not reset the count when the
-agent restarts in the same terminal, so an old dismissal never matches a new
-turn.
+A writer keeps its own turn count, `turn`, starting from the last report's when
+that is valid, and from 0 otherwise.
 
-- **At each turn start**, write the next turn number, `ended: false`, no asks
+- **At each turn start**, report the next turn number, `ended: false`, no asks
   and no `prompt`. This includes a turn that something other than the operator
-  started, such as a background task's notification. Such a turn also writes
-  `open` (see "Requests") when the label it replaces is the writer's own and
-  has asks the operator has not answered.
-- **At each turn end**, write `ended: true`, the turn's asks, their `request`
+  started, such as a background task's notification. Such a turn also has
+  `open` (see "Requests") when the report it replaces has asks the operator has
+  not answered.
+- **At each turn end**, report `ended: true`, the turn's asks, their `request`
   when it is an earlier turn's (see "Requests"), and no `prompt`.
-  When the label says turn `N` started, and has the writer's own `pid`, the end
-  is turn `N`. When it says a turn has already ended, has another `pid`, or
-  there is no valid label, no start was seen: write the next number.
+  When the last report says turn `N` started, the end is turn `N`. When it says a
+  turn has already ended, or there is no valid one, no start was seen: use the
+  next number.
   A turn that the harness ends because the account reached its usage limit
   ends too: its asks are one `limited` ask.
-- **At a new or cleared session's start**, write the next turn number,
-  `ended: true`, no asks and no `prompt`, so the terminal stops showing the
-  previous session's asks. A resumed or compacted session writes nothing then,
+- **At a new or cleared session's start**, report the next turn number,
+  `ended: true`, no asks and no `prompt`, so that the agent's card stops showing
+  the previous session's asks. A resumed or compacted session reports nothing then,
   since its turn may still be running.
-- **When the terminal moves to another session whose state the writer knows**,
-  write that state: a turn started when one is running or ended with nothing
+- **When the agent moves to another session whose state the writer knows**,
+  report that state: a turn started when one is running or ended with nothing
   declared, the last turn's end with its asks, or a new session's start.
-- **Just before the harness shows a prompt of questions**, write the label as
-  it stands with that prompt as its `prompt`, so that the label always holds
-  the turn's last prompt. When the label is not valid or has another `pid`, no
-  start was seen: write what a turn start would, with the `prompt`. A writer
-  whose harness shows no such prompt never writes one.
+- **Just before the harness shows a prompt of questions**, make the last report
+  again with that prompt as its `prompt`, so that the last report always holds
+  the turn's last prompt. When it is not valid, no start was seen: report what a
+  turn start would, with the `prompt`. A writer whose harness shows no such
+  prompt never gives one.
 
 A prompt so lasts until its turn ends, and a later turn never holds an earlier
-turn's prompt. No write but a turn start's carries `open`, and no write but a
-turn end's, or a prompt's write over it, carries `request`.
+turn's prompt. No report but a turn start's carries `open`, and none but a turn
+end's, or a prompt's made over it, carries `request`.
 
-A write of the prompt reads the label and writes it back whole. That is safe
-because **one agent's writes to its terminal never run at once**, which the
-contract requires of a writer: each write finishes before the agent goes on to
-its next.
+A report that goes on from the last one loses nothing because **one agent's
+reports never run at once**, which the contract requires of a writer: each
+finishes before the agent goes on to its next.
 
-## What to write
+## What to report
 
-- **`time`** is when the label was written, in Unix milliseconds, on the
+- **`time`** is when the report was made, in Unix milliseconds, on the
   agent's machine's clock. crook shows it to the operator looking into a card,
   and decides nothing by it.
-- **`pid`** is the terminal's foreground pid as Herdr reports it at the write
-  (`hc get --json`, `.foreground.pid`): the agent's own process, also while a
-  hook or a tool of the agent's runs. A label with any other pid is another
-  agent's, which crook reads as no label.
+- **`harness`**, **`title`** and **`session`** are optional, and say what the
+  agent is where nothing else does: its harness, named as its status names it
+  (`claude-code`, `codex`, `antigravity`, `opencode`), what it is about, and the
+  harness's session it shows, with its `id` and, when the writer knows them, the
+  paths of its `folder` and its `transcript`. crook keeps each from the last
+  report that had it. A report with another session's `id` starts afresh: what
+  the operator dismissed or was refused was the other session's.
 - **`asks`** lists what the turn needs from the operator. An empty list means
   nothing is owed.
 - **Each ask has a `kind`**, saying what it asks of the operator:
@@ -104,12 +127,12 @@ its next.
   branch's rules do not allow it. Without one, Merge uses the operator's own
   method on GitHub, and the card's command shows it. A writer that was given
   several methods does not write a `merge` ask without one.
-- **A turn's asks are one card**, which shows them in the label's order and
+- **A turn's asks are one card**, which shows them in the report's order and
   sends the operator's answers to them back as one message.
 - **`id`** is optional: the writer's own key for the ask, which names it on its
   card, so that an answer typed for it stays with it when the writer rewrites
   the ask's text within a turn. It is 1 to 64 letters, digits, `.`, `_` and
-  `-`, and should be shared with no other ask of the label: crook keys a
+  `-`, and should be shared with no other ask of the report: crook keys a
   later ask that repeats an `id` on its content instead.
 - **Asks identical in kind, subject, text, options, command, head and method are
   one ask.**
@@ -121,10 +144,10 @@ named by the turn that first raised them. crook alerts the operator once for a
 request, a snooze holds over its repeats, and a dismissal over those whose asks
 are identical. A writer that never writes these fields gets a request per turn.
 
-- **`request`**, on an ended label with asks, is the number of the turn that
-  first raised them. Absent, it is the label's own `turn`.
-- **`open`**, on a started label, is `{request, asks}`: the asks the operator has
-  not answered, carried from the label before, with their request. Only the
+- **`request`**, on an ended report with asks, is the number of the turn that
+  first raised them. Absent, it is the report's own `turn`.
+- **`open`**, on a started report, is `{request, asks}`: the asks the operator has
+  not answered, carried from the report before, with their request. Only the
   writer reads it, at the turn's end.
 
 **At a turn end**, the turn keeps `open`'s `request` when its asks repeat
@@ -136,25 +159,24 @@ length of the longest common subsequence of their words, over the count of
 words in both, is at least 0.8.
 
 **The operator said something** when they started a turn or typed a message
-while the agent's own turn ran, which a writer marks by writing no `open` at
-that turn start, or by dropping it, and when crook's terminal labels say so:
+while the agent's own turn ran, which a writer marks by giving no `open` at
+that turn start, or by dropping it, and when `crook report --last` says so:
 
-- **`crook.hidden`** holds what names the card the operator dismissed. For a
+- **`dismissed`** holds what names the card the operator dismissed. For a
   card of a turn's asks it is `<request>:<digest>`, the card's request,
-  `<address>:<pid>:w<turn>`, and a digest of its asks. When that request is
+  `<agent>:w<turn>`, and a digest of its asks. When that request is
   `open`'s, only asks with that digest keep it.
-- **`crook.refused`** holds the id of a turn's card, `<address>:<pid>:w<turn>:turn`,
-  on which crook refused a press as stale. When its pid is the
-  agent's and its turn is `open`'s request or later, the turn's asks start a
-  new request.
+- **`refused`** holds the id of a turn's card, `<agent>:w<turn>:turn`, on
+  which crook refused a press as stale. When its turn is `open`'s request or
+  later, the turn's asks start a new request.
 
 Doubt starts a new request too: a turn whose start was not seen, a new or
-cleared session, and a label that is not valid or is another pid's.
+cleared session, and a last report that is not valid.
 
 ## The prompt
 
 A writer whose harness shows a prompt of questions one at a time may write it
-as the label's `prompt`, so that crook can show all the questions on one card
+as the report's `prompt`, so that crook can show all the questions on one card
 and fill the prompt in. crook uses it only while the agent is blocked and the
 screen shows one of its pages.
 

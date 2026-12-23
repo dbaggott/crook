@@ -7,7 +7,7 @@
   "required": ["item", "action"],
   "additionalProperties": false,
   "properties": {
-    "item": { "description": "The pressed card's id, from the item list.", "type": "string", "pattern": "^.+:[0-9]+:w?[0-9]+:[A-Za-z0-9._-]+$" },
+    "item": { "description": "The pressed card's id, from the item list.", "type": "string", "pattern": "^[0-9]+-[0-9]+(-[A-Za-z0-9._-]{1,64})?:w?[0-9]+:[A-Za-z0-9._-]+$" },
     "action": { "description": "The id of an effect action of the card, or, with ask, of that ask.", "type": "string", "minLength": 1 },
     "ask": { "description": "The key of the ask whose button it is. Missing for a button of the card.", "type": "string", "minLength": 1 },
     "text": { "description": "For an action whose input is text.", "type": "string" },

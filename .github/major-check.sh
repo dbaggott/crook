@@ -21,8 +21,8 @@ cd "$(git rev-parse --show-toplevel)"
 # the rest of the text the pattern matches can change freely.
 numbers=(
   'core/inbox/types.go|const ProtocolVersion = [0-9]+'
-  'core/inbox/types.go|const LabelVersion = [0-9]+'
-  'protocol/label.schema.json|"version": \{[^}]*"const": [0-9]+'
+  'core/inbox/types.go|const ReportVersion = [0-9]+'
+  'protocol/report.schema.json|"version": \{[^}]*"const": [0-9]+'
   'core/serve/serve.go|"[A-Z]+ /v[0-9]+'
 )
 

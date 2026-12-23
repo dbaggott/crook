@@ -58,23 +58,23 @@ class NotificationsTest {
     private val dismiss = Action("dismiss", "Dismiss", "effect")
 
     /** The card [turn] of the agent [agent], with [asks], of the request its agent's turn [request] raised, if given. */
-    private fun card(turn: String, agent: String = "t1", asks: List<Ask> = listOf(Ask("q", "question", "Text of $turn", actions = emptyList())), actions: List<Action> = listOf(reply, dismiss), unread: Boolean = false, request: String? = null) =
-        Item("$agent:7:$turn:card", Agent(agent, "orchard / 1", "orchard", "claude-code", "done", 7, 1), asks, actions, "label", unread, request = request?.let { "$agent:7:$it" }, digest = request?.let { "d" })
+    private fun card(turn: String, agent: String = "101-5", asks: List<Ask> = listOf(Ask("q", "question", "Text of $turn", actions = emptyList())), actions: List<Action> = listOf(reply, dismiss), unread: Boolean = false, request: String? = null) =
+        Item("$agent:$turn:card", Agent(agent, "orchard", "claude-code", "done", 7, 1, integration = "herdr", address = "at $agent", where = "orchard / 1"), asks, actions, "report", unread, request = request?.let { "$agent:$it" }, digest = request?.let { "d" })
 
-    private fun blocked(turn: String, agent: String = "t1", unread: Boolean = false) =
+    private fun blocked(turn: String, agent: String = "101-5", unread: Boolean = false) =
         card(turn, agent, listOf(Ask("blocked-$turn", "blocked", "Allow it?", actions = emptyList())), emptyList(), unread)
 
     private var time = 100L
 
-    private fun event(kind: String, card: Item? = null, agent: String? = null, agents: List<String> = emptyList(), unread: List<String> = emptyList(), at: Long = ++time) =
-        Event(PROTOCOL_VERSION, HOST, at, kind, card, agent, agents, unread)
+    private fun event(kind: String, card: Item? = null, agent: String? = null, agents: List<String> = emptyList(), at: Long = ++time) =
+        Event(PROTOCOL_VERSION, HOST, at, kind, card, agent, agents)
 
     private fun apply(e: Event, snoozed: Snooze? = null) = notifications.apply(HOST, e, snoozed)
     private fun cardEvent(card: Item, at: Long = ++time) = apply(event(Event.CARD, card, at = at))
 
     private fun showing(): Map<String, Notification> = manager.activeNotifications.filter { it.tag?.startsWith("$HOST ") == true }
         .associate { it.tag.substringAfter(' ') to it.notification }
-    private fun shown(agent: String = "t1") = Notifications.shownIn(showing().getValue(agent).extras)!!
+    private fun shown(agent: String = "101-5") = Notifications.shownIn(showing().getValue(agent).extras)!!
     private fun text(n: Notification) = n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
     private fun labels(n: Notification) = n.actions.orEmpty().map { it.title.toString() }
 
@@ -89,10 +89,10 @@ class NotificationsTest {
         quietUntil = { 50_000 }
         cardEvent(card("w1"))
         clock += 1
-        cardEvent(card("w1", agent = "t2"))
+        cardEvent(card("w1", agent = "102-5"))
         assertEquals(listOf(false, false), showing().values.map(::sounds))
-        assertEquals("cards-silent", showing().getValue("t1").channelId)
-        assertTrue(shown("t1").quiet && shown("t2").quiet)
+        assertEquals("cards-silent", showing().getValue("101-5").channelId)
+        assertTrue(shown("101-5").quiet && shown("102-5").quiet)
 
         notifications.settleQuiet()
         // Each quiet card asked for the wake too.
@@ -101,13 +101,13 @@ class NotificationsTest {
 
         quietUntil = { null }
         notifications.settleQuiet()
-        assertTrue(sounds(showing().getValue("t2")))
-        assertFalse(sounds(showing().getValue("t1")))
-        assertEquals("cards-silent", showing().getValue("t1").channelId)
-        assertFalse(shown("t1").quiet || shown("t2").quiet)
+        assertTrue(sounds(showing().getValue("102-5")))
+        assertFalse(sounds(showing().getValue("101-5")))
+        assertEquals("cards-silent", showing().getValue("101-5").channelId)
+        assertFalse(shown("101-5").quiet || shown("102-5").quiet)
 
         // Nothing is owed any more.
-        cardEvent(card("w2", agent = "t3"))
+        cardEvent(card("w2", agent = "103-5"))
         val before = showing().mapValues { it.value.`when` to it.value.channelId }
         notifications.settleQuiet()
         assertEquals(before, showing().mapValues { it.value.`when` to it.value.channelId })
@@ -127,7 +127,7 @@ class NotificationsTest {
         settings = Settings().machine(HOST) { it.alerting(Category.WAITING, Alert.SILENT) }
         quietUntil = { null }
         notifications.settleQuiet()
-        assertFalse(sounds(showing().getValue("t1")))
+        assertFalse(sounds(showing().getValue("101-5")))
         assertFalse(shown().quiet)
     }
 
@@ -137,10 +137,10 @@ class NotificationsTest {
         cardEvent(card("w1"))
         notifications.opened()
         assertFalse(shown().quiet)
-        assertFalse(sounds(showing().getValue("t1")))
+        assertFalse(sounds(showing().getValue("101-5")))
         quietUntil = { null }
         notifications.settleQuiet()
-        assertFalse(sounds(showing().getValue("t1")))
+        assertFalse(sounds(showing().getValue("101-5")))
     }
 
     @Test
@@ -148,9 +148,9 @@ class NotificationsTest {
         quietUntil = { 50_000 }
         cardEvent(card("w1"))
         quietUntil = { null }
-        cardEvent(card("w1", agent = "t2"))
-        assertTrue(sounds(showing().getValue("t2")))
-        assertFalse(shown("t1").quiet)
+        cardEvent(card("w1", agent = "102-5"))
+        assertTrue(sounds(showing().getValue("102-5")))
+        assertFalse(shown("101-5").quiet)
     }
 
     @Test
@@ -158,7 +158,7 @@ class NotificationsTest {
         quietUntil = { 50_000 }
         settings = Settings().machine(HOST) { it.alerting(Category.WAITING, Alert.SILENT) }
         cardEvent(card("w1"))
-        assertEquals("cards-silent", showing().getValue("t1").channelId)
+        assertEquals("cards-silent", showing().getValue("101-5").channelId)
         assertFalse(shown().quiet)
         settings = Settings().machine(HOST) { it.alerting(Category.WAITING, Alert.OFF) }
         notifications.forget(HOST)
@@ -171,7 +171,7 @@ class NotificationsTest {
         quietUntil = { 50_000 }
         settings = Settings(quietAtComputer = false)
         cardEvent(card("w1"))
-        assertTrue(sounds(showing().getValue("t1")))
+        assertTrue(sounds(showing().getValue("101-5")))
         assertFalse(shown().quiet)
         notifications.settleQuiet()
         assertEquals(emptyList<Long>(), wakes)
@@ -181,7 +181,7 @@ class NotificationsTest {
     fun `a snooze that is up while someone is at a machine posts silently`() {
         quietUntil = { 50_000 }
         notifications.snoozeUp(HOST, card("w1"), 5)
-        assertFalse(sounds(showing().getValue("t1")))
+        assertFalse(sounds(showing().getValue("101-5")))
         assertTrue(shown().quiet)
     }
 
@@ -191,13 +191,13 @@ class NotificationsTest {
         manager.getNotificationChannel("cards").let { manager.createNotificationChannel(it.apply { enableVibration(false) }) }
         settings = Settings().machine(HOST) { it.copy(sound = gong) }
         cardEvent(card("w1"))
-        val channel = manager.getNotificationChannel(showing().getValue("t1").channelId)
+        val channel = manager.getNotificationChannel(showing().getValue("101-5").channelId)
         assertEquals(gong, channel.sound.toString())
         assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
         assertFalse(channel.shouldVibrate())
         settings = Settings()
         notifications.settled(listOf(HOST))
-        assertEquals(setOf("t1"), showing().keys)
+        assertEquals(setOf("101-5"), showing().keys)
         notifications.forget(HOST)
         notifications.settled(listOf(HOST))
         assertNull(manager.getNotificationChannel(channel.id))
@@ -215,7 +215,7 @@ class NotificationsTest {
     fun `a silent machine's cards show without a sound, and an off one's not at all`() {
         settings = Settings().machine(HOST) { it.alerting(Category.WAITING, Alert.SILENT) }
         cardEvent(card("w1"))
-        assertEquals(NotificationManager.IMPORTANCE_LOW, manager.getNotificationChannel(showing().getValue("t1").channelId).importance)
+        assertEquals(NotificationManager.IMPORTANCE_LOW, manager.getNotificationChannel(showing().getValue("101-5").channelId).importance)
         settings = settings.machine(HOST) { it.alerting(Category.WAITING, Alert.OFF) }
         notifications.settled(listOf(HOST))
         assertEquals(emptyMap<String, Notification>(), showing())
@@ -228,17 +228,17 @@ class NotificationsTest {
         val merge = card("w1", asks = listOf(Ask("m", "merge", "Merge it", actions = emptyList())))
         fun channelOf(agent: String) = showing().getValue(agent).channelId
         cardEvent(merge)
-        cardEvent(card("w1", agent = "t2"))
-        assertEquals("cards-silent", channelOf("t1"))
-        assertEquals("cards", channelOf("t2"))
+        cardEvent(card("w1", agent = "102-5"))
+        assertEquals("cards-silent", channelOf("101-5"))
+        assertEquals("cards", channelOf("102-5"))
         settings = Settings().machine(HOST) { it.alerting(Category.DONE, Alert.SOUND) }
-        cardEvent(merge.copy(id = "t1:7:w2:card"))
-        assertEquals("cards", channelOf("t1"))
+        cardEvent(merge.copy(id = "101-5:w2:card"))
+        assertEquals("cards", channelOf("101-5"))
         settings = Settings().alerting(Category.DONE, Alert.OFF)
         notifications.settled(listOf(HOST))
-        assertEquals(setOf("t2"), showing().keys)
-        cardEvent(merge.copy(id = "t1:7:w3:card"))
-        assertEquals(setOf("t2"), showing().keys)
+        assertEquals(setOf("102-5"), showing().keys)
+        cardEvent(merge.copy(id = "101-5:w3:card"))
+        assertEquals(setOf("102-5"), showing().keys)
         assertEquals(setOf("cards", "cards-silent"), manager.notificationChannels.map { it.id }.toSet())
     }
 
@@ -254,7 +254,7 @@ class NotificationsTest {
     fun `a notification's Snooze lasts as long as the settings said when it was posted`() {
         settings = Settings(snooze = 15 * 60_000L)
         cardEvent(card("w1"))
-        assertEquals(listOf("Reply", "Dismiss", "Snooze 15 minutes"), labels(showing().getValue("t1")))
+        assertEquals(listOf("Reply", "Dismiss", "Snooze 15 minutes"), labels(showing().getValue("101-5")))
         settings = Settings()
         assertEquals(15 * 60_000L, shown().snooze)
     }
@@ -262,17 +262,17 @@ class NotificationsTest {
     @Test
     fun `an agent has one notification, which its next card replaces with a sound`() {
         cardEvent(card("w1"))
-        val first = showing().getValue("t1")
+        val first = showing().getValue("101-5")
         assertEquals("orchard", first.extras.getString(Notification.EXTRA_TITLE))
         assertEquals("tab 1 · enoki", first.extras.getCharSequence(Notification.EXTRA_SUB_TEXT).toString())
         assertEquals(listOf("Reply", "Dismiss", "Snooze 20 minutes"), labels(first))
         assertTrue(first.actions.all { it.isAuthenticationRequired })
         cardEvent(card("w2"))
-        assertEquals(setOf("t1"), showing().keys)
+        assertEquals(setOf("101-5"), showing().keys)
         assertEquals(card("w2").id, shown().card.id)
-        assertFalse(silent(showing().getValue("t1")))
-        cardEvent(card("w1", agent = "t2"))
-        assertEquals(setOf("t1", "t2"), showing().keys)
+        assertFalse(silent(showing().getValue("101-5")))
+        cardEvent(card("w1", agent = "102-5"))
+        assertEquals(setOf("101-5", "102-5"), showing().keys)
     }
 
     @Test
@@ -282,7 +282,7 @@ class NotificationsTest {
         cardEvent(card("w1"), at = 300)
         assertEquals(posted, shown())
         cardEvent(card("w2"), at = 150)
-        apply(event(Event.GONE, agent = "t1", at = 150))
+        apply(event(Event.GONE, agent = "101-5", at = 150))
         apply(event(Event.CURRENT, at = 150))
         assertEquals(posted, shown())
     }
@@ -290,12 +290,12 @@ class NotificationsTest {
     @Test
     fun `gone and current take away what they say is gone`() {
         cardEvent(card("w1"))
-        cardEvent(card("w1", agent = "t2"))
-        cardEvent(card("w1", agent = "t3"))
-        apply(event(Event.GONE, agent = "t1"))
-        assertEquals(setOf("t2", "t3"), showing().keys)
-        apply(event(Event.CURRENT, agents = listOf("t2"), unread = listOf("t3")))
-        assertEquals(setOf("t2", "t3"), showing().keys)
+        cardEvent(card("w1", agent = "102-5"))
+        cardEvent(card("w1", agent = "103-5"))
+        apply(event(Event.GONE, agent = "101-5"))
+        assertEquals(setOf("102-5", "103-5"), showing().keys)
+        apply(event(Event.CURRENT, agents = listOf("102-5", "103-5")))
+        assertEquals(setOf("102-5", "103-5"), showing().keys)
         apply(event(Event.CURRENT, agents = emptyList()))
         assertEquals(emptySet<String>(), showing().keys)
     }
@@ -303,13 +303,13 @@ class NotificationsTest {
     @Test
     fun `a facts event changes no notification, one swiped away included`() {
         cardEvent(card("w1"))
-        cardEvent(card("w1", agent = "t2"))
-        manager.cancel("$HOST t2", 0)
+        cardEvent(card("w1", agent = "102-5"))
+        manager.cancel("$HOST 102-5", 0)
         val before = shown()
-        apply(event(Event.FACTS, agent = "t1"))
-        apply(event(Event.FACTS, agent = "t2"))
+        apply(event(Event.FACTS, agent = "101-5"))
+        apply(event(Event.FACTS, agent = "102-5"))
         assertEquals(before, shown())
-        assertEquals(setOf("t1"), showing().keys)
+        assertEquals(setOf("101-5"), showing().keys)
     }
 
     @Test
@@ -318,29 +318,29 @@ class NotificationsTest {
         cardEvent(blocked("4", unread = true))
         assertEquals(blocked("3").id, shown().card.id)
 
-        val snoozed = Snooze(blocked("3", agent = "t2").id, "t2", blocked = true, until = Long.MAX_VALUE)
-        apply(event(Event.CARD, blocked("4", agent = "t2", unread = true)), snoozed)
-        assertNull(showing()["t2"])
+        val snoozed = Snooze(blocked("3", agent = "102-5").id, "102-5", blocked = true, until = Long.MAX_VALUE)
+        apply(event(Event.CARD, blocked("4", agent = "102-5", unread = true)), snoozed)
+        assertNull(showing()["102-5"])
 
-        cardEvent(blocked("4", agent = "t3", unread = true))
-        assertTrue(shown("t3").card.unread)
+        cardEvent(blocked("4", agent = "103-5", unread = true))
+        assertTrue(shown("103-5").card.unread)
     }
 
     @Test
     fun `a running snooze of the same card holds its event back`() {
-        val snoozed = Snooze(card("w1").id, "t1", blocked = false, until = Long.MAX_VALUE)
+        val snoozed = Snooze(card("w1").id, "101-5", blocked = false, until = Long.MAX_VALUE)
         apply(event(Event.CARD, card("w1")), snoozed)
-        assertNull(showing()["t1"])
+        assertNull(showing()["101-5"])
     }
 
     @Test
     fun `a notification holds the whole of an ask within Android's limit, and numbers several`() {
         val long = "Keep the old flag?\n".repeat(53)
         cardEvent(card("w1", asks = listOf(Ask("q", "question", long, actions = emptyList()))))
-        assertEquals(long.trim(), text(showing().getValue("t1")))
+        assertEquals(long.trim(), text(showing().getValue("101-5")))
         val two = listOf(Ask("a", "question", "First?", actions = emptyList()), Ask("b", "question", "Second?", actions = emptyList()))
         cardEvent(card("w2", asks = two))
-        assertEquals("1. First?\n\n2. Second?", text(showing().getValue("t1")))
+        assertEquals("1. First?\n\n2. Second?", text(showing().getValue("101-5")))
         fun fruit(vararg options: String) = Ask("q", "question", "Fruit?", options.map { Option(it) }, actions = emptyList())
         assertEquals("Fruit?", notificationText(card("w3", asks = listOf(fruit("Apple", "Banana")))))
         assertEquals("Fruit?\n- A\n- B\n- C\n- D", notificationText(card("w3", asks = listOf(fruit("A", "B", "C", "D")))))
@@ -351,11 +351,11 @@ class NotificationsTest {
     @Test
     fun `reading a list takes away what it does not have, but not a newer card's, nor a blocked one whose agent is unread, and posts none`() {
         cardEvent(card("w1"), at = 100)
-        cardEvent(card("w1", agent = "t2"), at = 300)
-        cardEvent(blocked("3", agent = "t3"), at = 100)
-        cardEvent(card("w1", agent = "t4"), at = 100)
-        notifications.listed(HOST, ItemList(PROTOCOL_VERSION, "dev", items = listOf(card("w1", agent = "t4"), blocked("4", agent = "t3", unread = true), card("w9", agent = "t5")), observedAtMs = 200))
-        assertEquals(setOf("t2", "t3", "t4"), showing().keys)
+        cardEvent(card("w1", agent = "102-5"), at = 300)
+        cardEvent(blocked("3", agent = "103-5"), at = 100)
+        cardEvent(card("w1", agent = "104-5"), at = 100)
+        notifications.listed(HOST, ItemList(PROTOCOL_VERSION, "dev", items = listOf(card("w1", agent = "104-5"), blocked("4", agent = "103-5", unread = true), card("w9", agent = "105-5")), observedAtMs = 200))
+        assertEquals(setOf("102-5", "103-5", "104-5"), showing().keys)
     }
 
     @Test
@@ -387,7 +387,7 @@ class NotificationsTest {
     @Test
     fun `tapping a notification opens its card`() {
         cardEvent(card("w1"))
-        val intent: Intent = shadowOf(showing().getValue("t1").contentIntent).savedIntent
+        val intent: Intent = shadowOf(showing().getValue("101-5").contentIntent).savedIntent
         assertEquals(MainActivity::class.java.name, intent.component!!.className)
         assertEquals(listOf(HOST, card("w1").id), listOf(EXTRA_HOST, EXTRA_CARD).map(intent::getStringExtra))
     }
@@ -407,7 +407,7 @@ class NotificationsTest {
         val button = shown().buttons.first()
         assertTrue(notifications.begin(shown(), button))
         assertFalse(notifications.begin(shown(), button))
-        assertEquals(emptyList<String>(), labels(showing().getValue("t1")))
+        assertEquals(emptyList<String>(), labels(showing().getValue("101-5")))
         notifications.end(HOST, card("w1"), "Reply", Outcome.Done(null))
         assertTrue(shown().result!!.contains("done"))
     }
@@ -481,9 +481,9 @@ class NotificationsTest {
             take(inbox, Event(PROTOCOL_VERSION, HOST, ++time, Event.PRESENCE, present = true, presentUntilMs = until))
             assertEquals(listOf(until), wakes)
             take(inbox, event(Event.CARD, card("w1")))
-            assertFalse(sounds(showing().getValue("t1")))
+            assertFalse(sounds(showing().getValue("101-5")))
             take(inbox, Event(PROTOCOL_VERSION, HOST, ++time, Event.PRESENCE, present = false))
-            assertTrue(sounds(showing().getValue("t1")))
+            assertTrue(sounds(showing().getValue("101-5")))
             assertTrue(server.reads.isEmpty())
         }
     }
@@ -528,7 +528,7 @@ class NotificationsTest {
         presenceAmong(listOf(SavedMachine(HOST), SavedMachine("other.ts.net", presence = away, identity = Identity("other", "key")))) { inbox ->
             take(inbox, carryingPeer(card("w1"), "other", "other.ts.net"))
             assertTrue(shown().quiet)
-            assertFalse(sounds(showing().getValue("t1")))
+            assertFalse(sounds(showing().getValue("101-5")))
             assertTrue(inbox.machines.value.single { it.host == "other.ts.net" }.presence!!.present)
         }
     }
@@ -538,7 +538,7 @@ class NotificationsTest {
         presenceOn(HOST) { inbox ->
             take(inbox, carryingPeer(card("w1"), "shiitake", "shiitake.ts.net"))
             assertTrue(shown().quiet)
-            assertFalse(sounds(showing().getValue("t1")))
+            assertFalse(sounds(showing().getValue("101-5")))
             withTimeout(5.seconds) { while (Store(inboxFile).load().machines.all { it.relayed.isEmpty() }) delay(10) }
         }
         // As QuietWorker finds it, with the app started for it alone.
@@ -555,7 +555,7 @@ class NotificationsTest {
             presence(inbox, false, clock - 20 * MINUTE)
             take(inbox, carrying(card("w1"), present = true))
             assertTrue(shown().quiet)
-            assertFalse(sounds(showing().getValue("t1")))
+            assertFalse(sounds(showing().getValue("101-5")))
         }
     }
 
@@ -565,9 +565,9 @@ class NotificationsTest {
             presence(inbox, true, clock)
             take(inbox, event(Event.CARD, card("w1")))
             assertTrue(shown().quiet)
-            take(inbox, carrying(card("w1", agent = "t2"), present = false, locked = true))
-            assertTrue(sounds(showing().getValue("t2")))
-            assertFalse(sounds(showing().getValue("t1")))
+            take(inbox, carrying(card("w1", agent = "102-5"), present = false, locked = true))
+            assertTrue(sounds(showing().getValue("102-5")))
+            assertFalse(sounds(showing().getValue("101-5")))
             assertFalse(shown().quiet)
         }
     }
@@ -577,10 +577,10 @@ class NotificationsTest {
         presenceOn(HOST) { inbox ->
             presence(inbox, true, clock)
             take(inbox, event(Event.CARD, card("w1")))
-            val done = card("w1", agent = "t2", asks = listOf(Ask("d", "done", "Done.", actions = emptyList())))
+            val done = card("w1", agent = "102-5", asks = listOf(Ask("d", "done", "Done.", actions = emptyList())))
             take(inbox, carrying(done, present = false, locked = true))
-            assertFalse(sounds(showing().getValue("t2")))
-            assertTrue(sounds(showing().getValue("t1")))
+            assertFalse(sounds(showing().getValue("102-5")))
+            assertTrue(sounds(showing().getValue("101-5")))
             assertFalse(shown().quiet)
         }
     }
@@ -593,11 +593,11 @@ class NotificationsTest {
             presence(inbox, false, input)
             take(inbox, event(Event.CARD, card("w1")))
             assertTrue(shown().quiet)
-            assertFalse(sounds(showing().getValue("t1")))
+            assertFalse(sounds(showing().getValue("101-5")))
             assertEquals(input + 10 * MINUTE, wakes.last())
             clock = input + 10 * MINUTE
             notifications.settleQuiet()
-            assertTrue(sounds(showing().getValue("t1")))
+            assertTrue(sounds(showing().getValue("101-5")))
         }
     }
 
@@ -614,7 +614,7 @@ class NotificationsTest {
             clock = input + 10 * MINUTE
             notifications.settleQuiet()
             assertTrue(shown().quiet)
-            assertFalse(sounds(showing().getValue("t1")))
+            assertFalse(sounds(showing().getValue("101-5")))
         }
     }
 
@@ -626,7 +626,7 @@ class NotificationsTest {
             take(inbox, event(Event.CARD, card("w1")))
             assertTrue(shown().quiet)
             presence(inbox, false, clock, locked = true)
-            assertTrue(sounds(showing().getValue("t1")))
+            assertTrue(sounds(showing().getValue("101-5")))
             assertFalse(shown().quiet)
         }
     }
@@ -645,7 +645,7 @@ class NotificationsTest {
             assertEquals(until, wakes.last())
             clock = until
             notifications.settleQuiet()
-            assertTrue(sounds(showing().getValue("t1")))
+            assertTrue(sounds(showing().getValue("101-5")))
         }
     }
 
@@ -664,7 +664,7 @@ class NotificationsTest {
             clock = input + 6 * MINUTE
             settings = settings.copy(awayAfter = 5 * MINUTE)
             notifications.settleQuiet()
-            assertTrue(sounds(showing().getValue("t1")))
+            assertTrue(sounds(showing().getValue("101-5")))
         }
     }
 
@@ -675,14 +675,14 @@ class NotificationsTest {
             notifications.opened()
             take(inbox, event(Event.CARD, card("w1")))
             assertTrue(shown().quiet)
-            assertFalse(sounds(showing().getValue("t1")))
+            assertFalse(sounds(showing().getValue("101-5")))
         }
     }
 
     @Test
     fun `every kind of event with the app in front reads the list`() = inFront { inbox, server ->
         val before = server.reads.size
-        for (kind in listOf(Event.GONE, Event.FACTS, Event.CURRENT)) take(inbox, event(kind, agent = "t1".takeIf { kind != Event.CURRENT }))
+        for (kind in listOf(Event.GONE, Event.FACTS, Event.CURRENT)) take(inbox, event(kind, agent = "101-5".takeIf { kind != Event.CURRENT }))
         assertEquals(before + 3, server.reads.size)
     }
 
@@ -693,7 +693,7 @@ class NotificationsTest {
         process(server) { _, presses -> presses.run(presses.accept(typed)) }
         assertEquals(listOf(ActRequest(card("w1").id, "reply", answers = listOf(Answer("q", "Drop it")))), server.presses)
 
-        apply(event(Event.GONE, agent = "t1"))
+        apply(event(Event.GONE, agent = "101-5"))
         assertTrue(showing().isEmpty())
         process(server) { inbox, _ ->
             val front = launch { inbox.follow() }
@@ -798,7 +798,7 @@ class NotificationsTest {
             snoozeUp(HOST, card("w1").id, inbox, notifications)
             assertEquals(card("w1").id, shown().card.id)
             assertEquals(5L, shown().time)
-            assertFalse(silent(showing().getValue("t1")))
+            assertFalse(silent(showing().getValue("101-5")))
             assertTrue(inbox.machines.value.single().snoozes.isEmpty())
         }
     }
@@ -824,8 +824,8 @@ class NotificationsTest {
     private fun knowing() {
         notifications = Notifications(
             context, settings = { settings }, now = { clock }, quietUntil = { quietUntil() }, wakeAt = { wakes += it },
-            knows = { _, c -> c.request != null && aware[c.agent.address] == c.request },
-            alerted = { _, c -> alerts += c.id; c.request?.let { aware[c.agent.address] = it } },
+            knows = { _, c -> c.request != null && aware[c.agent.key] == c.request },
+            alerted = { _, c -> alerts += c.id; c.request?.let { aware[c.agent.key] = it } },
         )
     }
 
@@ -833,29 +833,29 @@ class NotificationsTest {
     fun `a repeat of a request already alerted for posts silently, whatever came between`() {
         knowing()
         cardEvent(card("w1", request = "w1"))
-        assertTrue(sounds(showing().getValue("t1")))
+        assertTrue(sounds(showing().getValue("101-5")))
         assertEquals(listOf(card("w1", request = "w1").id), alerts)
         // Its own turn: the notification goes, as today.
-        apply(event(Event.GONE, agent = "t1"))
+        apply(event(Event.GONE, agent = "101-5"))
         assertTrue(showing().isEmpty())
         cardEvent(card("w3", request = "w1"))
         assertEquals(card("w3", request = "w1").id, shown().card.id)
-        assertEquals("cards-silent", showing().getValue("t1").channelId)
-        assertFalse(sounds(showing().getValue("t1")))
+        assertEquals("cards-silent", showing().getValue("101-5").channelId)
+        assertFalse(sounds(showing().getValue("101-5")))
         // A prompt between alerts, and leaves the request known.
         cardEvent(blocked("4"))
-        assertTrue(sounds(showing().getValue("t1")))
+        assertTrue(sounds(showing().getValue("101-5")))
         cardEvent(card("w5", request = "w1"))
-        assertFalse(sounds(showing().getValue("t1")))
+        assertFalse(sounds(showing().getValue("101-5")))
     }
 
     @Test
     fun `a request never alerted for alerts, also when its first card was missed`() {
         knowing()
         cardEvent(card("w4", request = "w3"))
-        assertTrue(sounds(showing().getValue("t1")))
+        assertTrue(sounds(showing().getValue("101-5")))
         cardEvent(card("w5", request = "w5"))
-        assertTrue(sounds(showing().getValue("t1")))
+        assertTrue(sounds(showing().getValue("101-5")))
     }
 
     @Test
@@ -867,13 +867,13 @@ class NotificationsTest {
         assertEquals(emptyList<String>(), alerts)
         cardEvent(card("w2", request = "w1"))
         assertTrue(shown().quiet)
-        cardEvent(card("w1", agent = "t2", request = "w1"))
+        cardEvent(card("w1", agent = "102-5", request = "w1"))
         quietUntil = { null }
         notifications.settleQuiet()
         // Only the newest sounds, and both requests count as alerted for.
-        assertEquals(mapOf("t1" to "t1:7:w1", "t2" to "t2:7:w1"), aware)
+        assertEquals(mapOf("101-5" to "101-5:w1", "102-5" to "102-5:w1"), aware)
         cardEvent(card("w3", request = "w1"))
-        assertFalse(sounds(showing().getValue("t1")))
+        assertFalse(sounds(showing().getValue("101-5")))
     }
 
     @Test
@@ -886,27 +886,27 @@ class NotificationsTest {
             // The touch clears what the operator knows.
             aware.clear()
             notifications.end(HOST, card("w1", request = "w1"), "Reply", outcome)
-            assertTrue("$outcome", sounds(showing().getValue("t1")))
+            assertTrue("$outcome", sounds(showing().getValue("101-5")))
             assertTrue("$outcome", shown().result!!.isNotEmpty())
-            apply(event(Event.GONE, agent = "t1"))
+            apply(event(Event.GONE, agent = "101-5"))
         }
         // A repeat that replaced the pressed card's notification alerts too, unless the operator knows of it again.
         cardEvent(card("w1", request = "w1"))
         cardEvent(card("w2", request = "w1"))
-        assertFalse(sounds(showing().getValue("t1")))
+        assertFalse(sounds(showing().getValue("101-5")))
         notifications.end(HOST, card("w1", request = "w1"), "Reply", Outcome.Stale)
-        assertFalse("known again by then", sounds(showing().getValue("t1")))
+        assertFalse("known again by then", sounds(showing().getValue("101-5")))
         aware.clear()
         notifications.end(HOST, card("w1", request = "w1"), "Reply", Outcome.Stale)
-        assertTrue(sounds(showing().getValue("t1")))
-        apply(event(Event.GONE, agent = "t1"))
+        assertTrue(sounds(showing().getValue("101-5")))
+        apply(event(Event.GONE, agent = "101-5"))
 
         cardEvent(card("w1", request = "w1"))
         clock += 1000
         notifications.begin(shown(), shown().buttons.first())
         aware.clear()
         notifications.end(HOST, card("w1", request = "w1"), "Reply", Outcome.Done(null))
-        assertFalse(sounds(showing().getValue("t1")))
+        assertFalse(sounds(showing().getValue("101-5")))
     }
 
     /** Runs [body] with notifications that ask the app's inbox what the operator knows of, as the app makes them. */
@@ -920,13 +920,13 @@ class NotificationsTest {
         Store(inboxFile).save(Saved(listOf(SavedMachine(HOST))))
         wired(FakeServer(Outcome.Done(null))) { inbox, _ ->
             take(inbox, event(Event.CARD, card("w1", request = "w1")))
-            assertTrue(sounds(showing().getValue("t1")))
+            assertTrue(sounds(showing().getValue("101-5")))
             delay(100)
         }
         manager.cancelAll()
         wired(FakeServer(Outcome.Done(null))) { inbox, _ ->
             take(inbox, event(Event.CARD, card("w2", request = "w1")))
-            assertFalse(sounds(showing().getValue("t1")))
+            assertFalse(sounds(showing().getValue("101-5")))
         }
     }
 
@@ -940,9 +940,9 @@ class NotificationsTest {
             inbox.touched(HOST, press.card)
             inbox.running(HOST, press.card)
             take(inbox, event(Event.CARD, card("w2", request = "w1")))
-            assertFalse("a repeat while the press runs", sounds(showing().getValue("t1")))
+            assertFalse("a repeat while the press runs", sounds(showing().getValue("101-5")))
             presses.run(presses.accept(press))
-            assertTrue(sounds(showing().getValue("t1")))
+            assertTrue(sounds(showing().getValue("101-5")))
         }
     }
 
@@ -956,7 +956,7 @@ class NotificationsTest {
             assertEquals(listOf("Merged into main."), inbox.machines.value.single().said.map { it.text })
             assertEquals("saved at once", inbox.machines.value.single().said, Store(inboxFile).load().machines.single().said)
             take(inbox, event(Event.CARD, card("w2", request = "w1")))
-            assertTrue(sounds(showing().getValue("t1")))
+            assertTrue(sounds(showing().getValue("101-5")))
         }
     }
 
@@ -967,13 +967,13 @@ class NotificationsTest {
             take(inbox, event(Event.CARD, card("w1", request = "w1")))
             inbox.snooze(HOST, card("w1", request = "w1"), millis = 0, time = time)
             notifications.remove(HOST, card("w1", request = "w1").id)
-            take(inbox, event(Event.GONE, agent = "t1"))
+            take(inbox, event(Event.GONE, agent = "101-5"))
             assertEquals(1, inbox.machines.value.single().snoozes.size)
             delay(1)
             snoozeUp(HOST, card("w1", request = "w1").id, inbox, notifications)
             assertTrue(showing().isEmpty())
             take(inbox, event(Event.CARD, card("w2", request = "w1")))
-            assertTrue(sounds(showing().getValue("t1")))
+            assertTrue(sounds(showing().getValue("101-5")))
         }
     }
 
@@ -989,7 +989,7 @@ class NotificationsTest {
             delay(1)
             snoozeUp(HOST, card("w1", request = "w1").id, inbox, notifications)
             assertEquals(card("w2", request = "w1").id, shown().card.id)
-            assertTrue(sounds(showing().getValue("t1")))
+            assertTrue(sounds(showing().getValue("101-5")))
         }
     }
 
@@ -1001,7 +1001,7 @@ class NotificationsTest {
             // As the receiver does when the press can't be kept: touched, and never running.
             inbox.touched(HOST, card("w1", request = "w1"))
             notifications.end(HOST, card("w1", request = "w1"), "Reply", Outcome.Failed("could not keep the press: disk full"))
-            assertTrue(sounds(showing().getValue("t1")))
+            assertTrue(sounds(showing().getValue("101-5")))
         }
     }
 
@@ -1020,4 +1020,163 @@ class NotificationsTest {
             assertEquals(blocked("3").id, shown().card.id)
         }
     }
+
+    // Everything below starts from what 6.3.0 wrote: the text of its file and
+    // of its notifications, and the names it gave.
+
+    /** A card of 6.3.0 as it wrote it: turn [turn] of terminal t1's process 7, of the request of turn 5. */
+    private fun card6(turn: Int) = """{"id":"t1:7:w$turn:turn","agent":{"address":"t1","where":"orchard / 1","title":"orchard","harness":"claude-code","status":"idle","pid":7,"turn":31},""" +
+        """"asks":[{"key":"q","kind":"question","text":"Keep the old flag?","actions":[]}],"actions":[{"id":"reply","label":"Reply","kind":"effect","input":"answers"},{"id":"dismiss","label":"Dismiss","kind":"effect"}],""" +
+        """"source":"label","request":"t1:7:w5","digest":"5d1e7c42"}"""
+
+    /** The same agent's card since: turn [turn], of the request of turn 5 as it was carried over, or of [request]. */
+    private fun card7(turn: Int, request: Int = 5) = Item(
+        "7-900:w$turn:turn",
+        Agent("7-900", "orchard", "claude-code", "idle", 7, 31, integration = "herdr", address = "t1", where = "orchard / 1"),
+        listOf(Ask("q", "question", "Keep the old flag?", actions = emptyList())), listOf(reply, dismiss), "report",
+        request = "7-900:w$request", digest = "5d1e7c42",
+        former = Former("t1:7:w$turn:turn", "t1", "t1:7:w5").takeIf { request == 5 },
+    )
+
+    /** Has the notification of [card6] show, as 6.3.0 posted it at [time]. */
+    private fun posted6(turn: Int, time: Long = 100, quiet: Boolean = false) {
+        val shown = """{"host":"$HOST","card":${card6(turn)},"time":$time,"posted":$time,"quiet":$quiet}"""
+        manager.notify("$HOST t1", 0, Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.notification).addExtras(android.os.Bundle().apply { putString("app.dnbg.crook.shown", shown) }).build())
+    }
+
+    /** An inbox that starts from a file of 6.3.0 with [fields] of the machine, and the notifications that go by it. */
+    private fun upgraded(fields: String, body: suspend (Inbox) -> Unit) = runBlocking {
+        folder.root.resolve("inbox.json").writeText(
+            """{"machines":[{"host":"$HOST","cards":${kotlinx.serialization.json.JsonPrimitive("""{"protocolVersion":6,"crookVersion":"6.3.0","items":[${card6(5)}]}""")},"readAt":90,$fields}]}""",
+        )
+        val running = Job(coroutineContext[Job])
+        val inbox = Inbox(Store(folder.root.resolve("inbox.json")), CoroutineScope(coroutineContext + running), now = { clock }) { throw IOException("off") }
+        notifications = Notifications(context, settings = { settings }, now = { clock }, quietUntil = { quietUntil() }, wakeAt = { wakes += it }, knows = inbox::knows, alerted = inbox::know)
+        body(inbox)
+        running.cancelAndJoin()
+    }
+
+    private val known6 = """"aware":{"t1":"t1:7:w5"}"""
+    private fun snoozed6(until: Long) = """"snoozes":[{"id":"t1:7:w5:turn","agent":"t1","blocked":false,"until":$until,"card":${card6(5)},"time":100,"request":"t1:7:w5"}]"""
+
+    @Test
+    fun `a notification of 6_3_0 moves to its agent's name without a sound, for the same card and for a repeat of it`() {
+        for (turn in listOf(5, 6)) upgraded(known6) { inbox ->
+            manager.cancelAll()
+            posted6(5)
+            receive(event(Event.CARD, card7(turn)), inbox, notifications, CoroutineScope(coroutineContext()))
+            assertEquals(setOf("7-900"), showing().keys)
+            assertEquals(card7(turn).id, shown("7-900").card.id)
+            assertFalse(sounds(showing().getValue("7-900")))
+            // What the operator has not answered goes on as one request, and a new one alerts.
+            receive(event(Event.CARD, card7(7)), inbox, notifications, CoroutineScope(coroutineContext()))
+            assertFalse(sounds(showing().getValue("7-900")))
+            receive(event(Event.CARD, card7(8, request = 8)), inbox, notifications, CoroutineScope(coroutineContext()))
+            assertTrue(sounds(showing().getValue("7-900")))
+        }
+    }
+
+    @Test
+    fun `a notification of 6_3_0 that was dismissed on the phone does not alert again`() = upgraded(known6) { inbox ->
+        receive(event(Event.CARD, card7(6)), inbox, notifications, CoroutineScope(coroutineContext()))
+        assertFalse(sounds(showing().getValue("7-900")))
+    }
+
+    @Test
+    fun `the sound a notification of 6_3_0 owes is still owed under its agent's name`() = upgraded(""""aware":{}""") { inbox ->
+        posted6(5, quiet = true)
+        receive(event(Event.CARD, card7(5)), inbox, notifications, CoroutineScope(coroutineContext()))
+        assertTrue(shown("7-900").quiet)
+        assertFalse(sounds(showing().getValue("7-900")))
+        notifications.settleQuiet()
+        assertTrue(sounds(showing().getValue("7-900")))
+    }
+
+    @Test
+    fun `the card of a report that 6_3_0 refused keeps its snooze and its notification, whatever 6_3_0 said of it`() {
+        fun old(json: String) = json.replace("t1:7:w5:turn", "t1:7:31:stopped-0123abcd").replace(""","request":"t1:7:w5","digest":"5d1e7c42"""", "").replace(""","request":"t1:7:w5"""", "")
+        val refused = card7(5).copy(
+            id = "7-900:31:stopped-ee7d93c7", asks = listOf(Ask("stopped-ee7d93c7", "stopped", "Its report is not valid", actions = emptyList())),
+            source = "status", request = null, digest = null, former = Former("t1:7:31:stopped-", "t1"),
+        )
+        upgraded(old(snoozed6(50_000))) { inbox ->
+            receive(event(Event.CARD, refused), inbox, notifications, CoroutineScope(coroutineContext()))
+            assertEquals(emptySet<String>(), showing().keys)
+            assertEquals(refused.id, inbox.machines.value.single().snoozes.single().id)
+        }
+        val shown = old("""{"host":"$HOST","card":${card6(5)},"time":100,"posted":100,"quiet":false}""")
+        manager.notify("$HOST t1", 0, Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.notification).addExtras(android.os.Bundle().apply { putString("app.dnbg.crook.shown", shown) }).build())
+        notifications.listed(HOST, ItemList(PROTOCOL_VERSION, "dev", listOf(refused), observedAtMs = 200))
+        assertEquals(refused.id, shown("7-900").card.id)
+        assertFalse(sounds(showing().getValue("7-900")))
+    }
+
+    @Test
+    fun `an event that names the agents alone leaves what is held under a name of 6_3_0`() = upgraded(snoozed6(50_000)) { inbox ->
+        posted6(5)
+        receive(event(Event.CURRENT, agents = listOf("9-1")), inbox, notifications, CoroutineScope(coroutineContext()))
+        assertEquals(setOf("t1"), showing().keys)
+        assertEquals(1, inbox.machines.value.single().snoozes.size)
+    }
+
+    @Test
+    fun `a list takes away the notification of 6_3_0 whose agent has no card, and moves the others`() {
+        posted6(5)
+        notifications.listed(HOST, ItemList(PROTOCOL_VERSION, "dev", listOf(card7(5)), observedAtMs = 200))
+        assertEquals(setOf("7-900"), showing().keys)
+        assertFalse(sounds(showing().getValue("7-900")))
+        manager.cancelAll()
+        posted6(5)
+        notifications.listed(HOST, ItemList(PROTOCOL_VERSION, "dev", emptyList(), observedAtMs = 200))
+        assertEquals(emptySet<String>(), showing().keys)
+        // An earlier process of the terminal is another agent.
+        posted6(5)
+        val other = card7(5).let { it.copy(id = "8-900:w5:turn", agent = it.agent.copy(name = "8-900", pid = 8), former = Former("t1:8:w5:turn", "t1")) }
+        notifications.listed(HOST, ItemList(PROTOCOL_VERSION, "dev", listOf(other), observedAtMs = 200))
+        assertEquals(emptySet<String>(), showing().keys)
+    }
+
+    @Test
+    fun `a list that is not whole takes away no notification of an agent it leaves out`() {
+        cardEvent(card("w1"), at = 100)
+        cardEvent(card("w1", agent = "102-5"), at = 100)
+        val unreadable = listOf(Unreadable("herdr", "Herdr", "no Herdr is running"))
+        notifications.listed(HOST, ItemList(PROTOCOL_VERSION, "dev", listOf(card("w2")), observedAtMs = 200, unreadable = unreadable))
+        assertEquals(setOf("102-5"), showing().keys)
+    }
+
+    @Test
+    fun `a snooze of 6_3_0 holds its card's repeats under the agent's name until its time, also asked for by its old name`() = upgraded(snoozed6(50_000)) { inbox ->
+        posted6(5)
+        notifications.remove(HOST, "t1:7:w5:turn")
+        receive(event(Event.CARD, card7(6)), inbox, notifications, CoroutineScope(coroutineContext()))
+        assertEquals(emptySet<String>(), showing().keys)
+        val snooze = inbox.machines.value.single().snoozes.single()
+        assertEquals(listOf("7-900:w5:turn", "7-900", "7-900:w5", 50_000L), listOf(snooze.id, snooze.agent, snooze.request, snooze.until))
+        assertEquals(card7(6), snooze.card)
+
+        clock = 50_000
+        // The work that 6.3.0 left to run then names the card as it did.
+        snoozeUp(HOST, "t1:7:w5:turn", inbox, notifications)
+        assertEquals(card7(6).id, shown("7-900").card.id)
+        assertTrue(sounds(showing().getValue("7-900")))
+        assertEquals(emptyList<Snooze>(), inbox.machines.value.single().snoozes)
+    }
+
+    @Test
+    fun `a new request ends a snooze of 6_3_0, and an earlier process's ends with the first card`() {
+        upgraded(snoozed6(50_000)) { inbox ->
+            receive(event(Event.CARD, card7(5)), inbox, notifications, CoroutineScope(coroutineContext()))
+            receive(event(Event.CARD, card7(8, request = 8)), inbox, notifications, CoroutineScope(coroutineContext()))
+            assertEquals(emptyList<Snooze>(), inbox.machines.value.single().snoozes)
+        }
+        upgraded(snoozed6(50_000)) { inbox ->
+            val other = card7(5).let { it.copy(id = "8-900:w5:turn", request = "8-900:w5", agent = it.agent.copy(name = "8-900", pid = 8), former = Former("t1:8:w5:turn", "t1", "t1:8:w5")) }
+            receive(event(Event.CARD, other), inbox, notifications, CoroutineScope(coroutineContext()))
+            assertEquals(emptyList<Snooze>(), inbox.machines.value.single().snoozes)
+            assertTrue(sounds(showing().getValue("8-900")))
+        }
+    }
+
+    private suspend fun coroutineContext() = kotlin.coroutines.coroutineContext
 }

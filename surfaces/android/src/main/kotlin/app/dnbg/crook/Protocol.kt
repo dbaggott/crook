@@ -7,7 +7,7 @@ import kotlinx.serialization.json.Json
 
 // The server's messages, as protocol/ describes them.
 
-const val PROTOCOL_VERSION = 6
+const val PROTOCOL_VERSION = 7
 
 @OptIn(ExperimentalSerializationApi::class)
 val wire = Json {
@@ -24,7 +24,13 @@ data class ItemList(
     val pressed: List<String> = emptyList(),
     /** When the server began to compute it, in Unix milliseconds on the clock of its events, or 0 from `ls`. */
     val observedAtMs: Long = 0,
+    /** The integrations its core could not read, whose agents it may have left out. */
+    val unreadable: List<Unreadable> = emptyList(),
 )
+
+/** An integration that a machine's core could not read, named by [title], and why. */
+@Serializable
+data class Unreadable(val integration: String, val title: String, val error: String)
 
 /** One agent's card. */
 @Serializable
@@ -37,20 +43,26 @@ data class Item(
     val source: String,
     /** A blocked card whose screen could not be read, which may be any prompt of its agent. */
     val unread: Boolean = false,
-    /** What the core made of the agent's `crook` label to decide the card, from a crook that sends it. */
+    /** What the core made of the agent's report to decide the card, from a crook that sends it. */
     val report: Report? = null,
     /** On a card of a turn's asks, the request they belong to, which their repeats keep, and a digest of them. */
     val request: String? = null,
     val digest: String? = null,
+    /** What crook 6 called it, while the app may still hold something under that. */
+    val former: Former? = null,
 )
 
-/** What the core made of an agent's `crook` label to decide its card, for the operator to look into. Nothing decides by it. */
+/** A card's [id], [agent] and [request] as crook 6 named them. */
+@Serializable
+data class Former(val id: String, val agent: String, val request: String? = null)
+
+/** What the core made of an agent's report to decide its card, for the operator to look into. Nothing decides by it. */
 @Serializable
 data class Report(
-    /** The label as read, and why it was refused. */
+    /** The report as it was made, and why it was refused. */
     val raw: String? = null,
     val error: String? = null,
-    /** What the card decision made of the label: none, refused, otherAgent, started or ended. */
+    /** What the card decision made of the report: none, refused, started or ended. */
     val state: String,
 )
 
@@ -59,17 +71,25 @@ val Item.isBlocked: Boolean get() = asks.firstOrNull()?.kind == "blocked"
 
 @Serializable
 data class Agent(
-    val address: String,
-    val where: String,
+    /** Names it on its machine. Empty in a card of crook 6, which the app may still hold. */
+    val name: String = "",
     val title: String,
     val harness: String,
     val status: String,
-    /** The terminal's foreground pid, and the host's turn count. */
     val pid: Int,
     val turn: Long,
-    /** The host's status message. */
+    /** What its status says. */
     val message: String? = null,
-)
+    /** The integration it is in, or null for none, and its address there, which only Jump goes by, and what the operator calls that place. */
+    val integration: String? = null,
+    val address: String? = null,
+    val where: String = "",
+    /** The folder its session works in. */
+    val folder: String? = null,
+) {
+    /** What the app keys everything it holds of the agent by. */
+    val key: String get() = name.ifEmpty { address.orEmpty() }
+}
 
 @Serializable
 data class Ask(
@@ -145,11 +165,10 @@ data class Event(
     val kind: String,
     /** For a [CARD]: the agent's card, cut short to fit. */
     val card: Item? = null,
-    /** For [GONE] and [FACTS]: the agent's address. */
+    /** For [GONE] and [FACTS]: the agent's name. */
     val agent: String? = null,
-    /** For [CURRENT]: the agents that have a card, and those that could not be read. */
+    /** For [CURRENT]: the agents that have a card. */
     val agents: List<String> = emptyList(),
-    val unread: List<String> = emptyList(),
     /**
      * For a [PRESENCE]: whether someone is at the machine, and if so, until
      * when unless renewed; when its last input was; and, when away, whether
@@ -163,7 +182,7 @@ data class Event(
     val presence: List<PresenceEntry> = emptyList(),
 ) {
     /** The agent it is about, or null for a [CURRENT] or a [PRESENCE]. */
-    val about: String? get() = card?.agent?.address ?: agent
+    val about: String? get() = card?.agent?.key ?: agent
 
     companion object {
         const val CARD = "card"

@@ -1,10 +1,10 @@
 {
-  "protocolVersion": 6,
+  "protocolVersion": 7,
   "crookVersion": "6.0.0",
   "items": [
     {
-      "id": "t12:48810:w10:blocked-toolu_01Vb7hYw2cQm9sKx4LrTnE5d",
-      "agent": { "address": "t12", "where": "orchard / 2", "title": "orchard", "harness": "claude-code", "status": "blocked", "pid": 48810, "turn": 32 },
+      "id": "48810-1766246000000000:w10:blocked-toolu_01Vb7hYw2cQm9sKx4LrTnE5d",
+      "agent": { "name": "48810-1766246000000000", "integration": "herdr", "address": "t12", "where": "orchard / 2", "title": "orchard", "harness": "claude-code", "status": "blocked", "pid": 48810, "turn": 32 },
       "asks": [
         {
           "key": "95ec7498",

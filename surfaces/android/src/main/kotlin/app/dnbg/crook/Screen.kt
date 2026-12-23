@@ -436,6 +436,8 @@ private fun Crook(modifier: Modifier) {
 enum class Health(val word: String, val color: Color) {
     UP("up", Color(0xFF4CAF50)),
     CONNECTING("connecting", Color(0xFFFFC107)),
+    // Up, but its core could not read everything its agents run in.
+    PARTLY("partly up", Color(0xFFFF9800)),
     // Up but not serving its cards: something on it needs the operator.
     NOT_SERVING("not serving", Color(0xFFFF9800)),
     // A machine that is off may well be meant to be: grey, not an alarm.
@@ -443,7 +445,7 @@ enum class Health(val word: String, val color: Color) {
 }
 
 val Machine.health: Health get() = when (val link = link) {
-    Link.Reachable -> Health.UP
+    Link.Reachable -> if (unreadable.isEmpty()) Health.UP else Health.PARTLY
     Link.Waiting -> Health.CONNECTING
     is Link.Failed -> if (link.answered) Health.NOT_SERVING else Health.UNREACHABLE
 }
@@ -598,6 +600,7 @@ private fun MachineRow(machine: Machine, phone: Boolean?, now: Long, awayAfter: 
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     MachineTitle(machine.host)
                     Muted(machineStatus(machine, now))
+                    machine.unreadable.forEach { Muted("Could not read ${it.title}: ${it.error}") }
                     machine.presence?.quietUntil(now, awayAfter)?.let { Muted("You're at this machine · until ${timeText(it)}") }
                     for (peer in machine.relayed) {
                         peer.presence.quietUntil(now, awayAfter)?.let { Muted("You're at ${machineName(peer.address)} · until ${timeText(it)}") }
@@ -1481,7 +1484,7 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
     }
 }
 
-/** What crook read of a card's agent: [info]'s lines, then the label and the card, each selectable to copy. */
+/** What crook read of a card's agent: [info]'s lines, then the report and the card, each selectable to copy. */
 @Composable
 private fun DebugBlock(info: DebugInfo) = Inset {
     info.lines.forEach { Muted(it) }
@@ -1490,7 +1493,7 @@ private fun DebugBlock(info: DebugInfo) = Inset {
         Text(title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(top = 4.dp))
         SelectionContainer { Muted(text, fontFamily = FontFamily.Monospace) }
     }
-    info.label?.let { raw("Agent's report (crook label)", it) }
+    info.report?.let { raw("Agent's report", it) }
     raw("Card", info.card)
 }
 
@@ -1549,6 +1552,16 @@ private fun AskBlock(card: Card, ask: Ask, layout: AskLayout, buttons: ButtonMov
                     ) {
                         if (ask.multiSelect) Checkbox(chosen, onCheckedChange = null, enabled = card.enabled) else RadioButton(chosen, onClick = null, enabled = card.enabled)
                         Column(Modifier.padding(start = 8.dp, top = 4.dp, bottom = 4.dp)) {
+                            Text(option.label, style = MaterialTheme.typography.bodyMedium)
+                            option.description?.let { Muted(it) }
+                        }
+                    }
+                }
+            }
+            AskPart.OPTIONS -> SelectionContainer {
+                Column(Modifier.padding(start = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (option in ask.options) {
+                        Column {
                             Text(option.label, style = MaterialTheme.typography.bodyMedium)
                             option.description?.let { Muted(it) }
                         }
@@ -1656,7 +1669,7 @@ private fun AskBlock(card: Card, ask: Ask, layout: AskLayout, buttons: ButtonMov
 @Composable
 private fun PlaceLine(host: String, agent: Agent, machine: Machine, parts: List<HeaderPart>) {
     val health = machine.health
-    val where = whereLine(agent.title, agent.where)
+    val where = whereLine(agent)
     val name = machineName(host)
     val down = health != Health.UP
     val readAt = machine.readAt?.takeIf { down }?.let { "as of ${timeText(it)}" }

@@ -2,12 +2,12 @@
 
 The line an agent ends a turn on, for crook's own contract writer, `crook
 hook`, to read what the turn asks of the operator. The writer turns it into the
-asks of the `crook` label, whose fields and kinds are
-[`contract.md`](contract.md)'s. An agent whose workflow writes the label itself
+asks of its report, whose fields and kinds are
+[`contract.md`](contract.md)'s. An agent whose workflow makes the report itself
 needs none of this.
 
 The examples in [`examples/closing-line/`](examples/closing-line/) are each a
-turn's final message, `<case>.md`, and the label it gives, `<case>.json`.
+turn's final message, `<case>.md`, and the report it makes, `<case>.json`.
 
 ## The two leads
 
@@ -37,8 +37,8 @@ the same three. The other delimiter inside it is text.
 - **`nothing` or `none`** after the lead, in any case, with any punctuation
   after it and no more, has no asks.
 - **A lead with nothing after it**, on its line or beneath it, declares
-  neither that something is owed nor that nothing is. The writer writes no
-  label, so the turn stays as its start left it.
+  neither that something is owed nor that nothing is. The writer makes no
+  report, so the turn stays as its start left it.
 - **Otherwise it is one action or several**, each one ask, but for one that
   asks for several merges ("Several merges in one action"). The actions start on
   the lead's own line, or, when that ends at the lead, on the next line that is

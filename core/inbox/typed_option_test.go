@@ -75,7 +75,7 @@ func TestPressPickerOptions(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				f := blockedOn(c.screen)
+				f := blockedOn(t, c.screen)
 				f.redraws = c.redraws
 				res := pressLabel(t, f, c.label, c.text)
 				if (c.err == "" && res.Result != ResultOK) || (c.err != "" && (res.Result != ResultError || !strings.Contains(res.Message, c.err))) {
@@ -93,7 +93,7 @@ func TestPressPickerOptions(t *testing.T) {
 // types the answer and no number.
 func TestPressTypedOptionAgainAfterAFailure(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		f := blockedOn(onRed)
+		f := blockedOn(t, onRed)
 		if res := pressLabel(t, f, "Type something else", typedText); res.Result != ResultError {
 			t.Fatalf("first press = %+v, want an error", res)
 		}
@@ -109,7 +109,7 @@ func TestPressTypedOptionAgainAfterAFailure(t *testing.T) {
 
 // Antigravity's text box is left with its own key.
 func TestPressPlainOptionWithAntigravityBoxOpen(t *testing.T) {
-	f := blockedOn(readScreen(t, "screen-antigravity-question-typing.txt"))
+	f := blockedOn(t, readScreen(t, "screen-antigravity-question-typing.txt"))
 	f.terms["t1"].Status.App = "antigravity"
 	f.redraws = map[string]string{"esc": readScreen(t, "screen-antigravity-question-write-in-closed.txt")}
 	if res := pressLabel(t, f, "Red", ""); res.Result != ResultOK {
@@ -123,7 +123,7 @@ func TestPressPlainOptionWithAntigravityBoxOpen(t *testing.T) {
 // Of two presses at once, the second goes by the screen the first left, where
 // another "esc" would skip Antigravity's question.
 func TestPressesOfOnePickerTakeTurns(t *testing.T) {
-	f := blockedOn(readScreen(t, "screen-antigravity-question-typing.txt"))
+	f := blockedOn(t, readScreen(t, "screen-antigravity-question-typing.txt"))
 	f.terms["t1"].Status.App = "antigravity"
 	f.redraws = map[string]string{"esc": readScreen(t, "screen-antigravity-question-write-in-closed.txt"), "1": answered}
 	it := items(t, f)[0]
@@ -144,7 +144,7 @@ func TestPressesOfOnePickerTakeTurns(t *testing.T) {
 }
 
 func TestPressTypedOptionOfReplacedPicker(t *testing.T) {
-	f := blockedOn(onRed)
+	f := blockedOn(t, onRed)
 	it := items(t, f)[0]
 	f.screens["t1"] = strings.Replace(onTyped, "Which?", "Which one?", 1)
 	res := f.inbox().Act(t.Context(), Press{ItemID: it.ID, Ask: it.Asks[0].Key, ActionID: it.Asks[0].Actions[2].ID, Text: typedText})

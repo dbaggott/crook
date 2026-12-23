@@ -1,10 +1,10 @@
 {
-  "protocolVersion": 6,
+  "protocolVersion": 7,
   "crookVersion": "3.0.0",
   "items": [
     {
-      "id": "t12:48810:w12:turn",
-      "agent": { "address": "t12", "where": "acme / 1", "title": "acme api issue 214", "harness": "claude-code", "status": "idle", "pid": 48810, "turn": 31 },
+      "id": "48810-1766246000000000:w12:turn",
+      "agent": { "name": "48810-1766246000000000", "integration": "herdr", "address": "t12", "where": "acme / 1", "title": "acme api issue 214", "harness": "claude-code", "status": "idle", "pid": 48810, "turn": 31 },
       "asks": [
         {
           "key": "fb92ce12",
@@ -23,11 +23,11 @@
         { "id": "exit", "label": "Exit agent", "kind": "effect" },
         { "id": "close", "label": "Close terminal", "kind": "effect" }
       ],
-      "source": "label"
+      "source": "report"
     },
     {
-      "id": "t14:50112:w13:turn",
-      "agent": { "address": "t14", "where": "acme / 2", "title": "acme web", "harness": "claude-code", "status": "error", "pid": 50112, "turn": 31 },
+      "id": "50112-1766246000000000:w13:turn",
+      "agent": { "name": "50112-1766246000000000", "integration": "herdr", "address": "t14", "where": "acme / 2", "title": "acme web", "harness": "claude-code", "status": "error", "pid": 50112, "turn": 31 },
       "asks": [
         {
           "key": "bd2fbd02",
@@ -41,7 +41,7 @@
         { "id": "jump", "label": "Jump", "kind": "navigate", "target": { "terminal": "t14" } },
         { "id": "dismiss", "label": "Dismiss", "kind": "effect" }
       ],
-      "source": "label"
+      "source": "report"
     }
   ]
 }

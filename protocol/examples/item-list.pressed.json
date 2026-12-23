@@ -1,10 +1,10 @@
 {
-  "protocolVersion": 6,
+  "protocolVersion": 7,
   "crookVersion": "3.0.0",
   "items": [
     {
-      "id": "t12:48810:w9:turn",
-      "agent": { "address": "t12", "where": "dnbg-plugins / 1", "title": "dnbg-plugins issue 214", "harness": "claude-code", "status": "idle", "pid": 48810, "turn": 31 },
+      "id": "48810-1766246000000000:w9:turn",
+      "agent": { "name": "48810-1766246000000000", "integration": "herdr", "address": "t12", "where": "dnbg-plugins / 1", "title": "dnbg-plugins issue 214", "harness": "claude-code", "status": "idle", "pid": 48810, "turn": 31 },
       "asks": [
         {
           "key": "old-flag",
@@ -19,8 +19,8 @@
         { "id": "jump", "label": "Jump", "kind": "navigate", "target": { "terminal": "t12" } },
         { "id": "dismiss", "label": "Dismiss", "kind": "effect" }
       ],
-      "source": "label"
+      "source": "report"
     }
   ],
-  "pressed": ["t12:48810:w9:turn"]
+  "pressed": ["48810-1766246000000000:w9:turn"]
 }

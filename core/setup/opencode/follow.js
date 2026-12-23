@@ -34,12 +34,12 @@ export function stateOf(id, messages, { undone, whole = false } = {}) {
     .map((part) => part.text)
     .join("\n")
   // A turn that ended any other way declared nothing, which does not say that
-  // nothing is owed: its label stays that of a started turn.
+  // nothing is owed: its report stays that of a started turn.
   if (idle.outcome !== "succeeded" || !message) return { id, end: idle.id, input: { moment: "turn-start" } }
   return { id, end: idle.id, input: { moment: "turn-end", message } }
 }
 
-// isReported is whether the label that state last left says next already: the
+// isReported is whether the report that state last left says next already: the
 // same state, or the end of its turn when that declared nothing.
 function isReported(last, next) {
   return (

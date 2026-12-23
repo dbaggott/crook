@@ -14,8 +14,8 @@ class QueueTest {
     fun `two machines' cards are one queue, one for each agent, with the same terminal on each kept apart`() {
         val queue = queue(listOf(machine("enoki.ts.net", cards), machine("cremini.ts.net", Examples.list("item-list.pressed.json"))), now = 0)
         assertEquals(
-            listOf("enoki.ts.net" to "t8", "enoki.ts.net" to "cremini/t2", "enoki.ts.net" to "t12", "cremini.ts.net" to "t12"),
-            queue.map { it.key.host to it.item.agent.address },
+            listOf("enoki.ts.net" to "51234-1766246000000000", "enoki.ts.net" to "6120-1766246000000000", "enoki.ts.net" to "48810-1766246000000000", "cremini.ts.net" to "48810-1766246000000000"),
+            queue.map { it.key.host to it.item.agent.key },
         )
         assertEquals(queue.size, queue.map { it.key }.toSet().size)
         assertEquals(listOf(true, true, true, false), queue.map { it.enabled })
@@ -149,14 +149,14 @@ class QueueTest {
             snoozed.heard(Event(PROTOCOL_VERSION, "m", at, kind, card, agent, agents)).snoozes.size
         val other = turn.copy(id = turn.id + "0")
         assertEquals("another card", 0, after(Event.CARD, 200, other))
-        assertEquals("gone", 0, after(Event.GONE, 200, agent = turn.agent.address))
+        assertEquals("gone", 0, after(Event.GONE, 200, agent = turn.agent.key))
         assertEquals("current without it", 0, after(Event.CURRENT, 200))
         assertEquals("the same card", 1, after(Event.CARD, 200, turn))
-        assertEquals("current with it", 1, after(Event.CURRENT, 200, agents = listOf(turn.agent.address)))
-        assertEquals("facts", 1, after(Event.FACTS, 200, agent = turn.agent.address))
+        assertEquals("current with it", 1, after(Event.CURRENT, 200, agents = listOf(turn.agent.key)))
+        assertEquals("facts", 1, after(Event.FACTS, 200, agent = turn.agent.key))
         assertEquals("an older card", 1, after(Event.CARD, 50, other))
-        assertEquals("an older gone", 1, after(Event.GONE, 100, agent = turn.agent.address))
-        assertEquals("another agent's", 1, after(Event.GONE, 200, agent = "elsewhere"))
+        assertEquals("an older gone", 1, after(Event.GONE, 100, agent = turn.agent.key))
+        assertEquals("another agent's", 1, after(Event.GONE, 200, agent = "1-1"))
         assertEquals(turn, snoozed.snoozes.single().card)
     }
 
@@ -178,18 +178,18 @@ class QueueTest {
         assertEquals(at(20, 14) - at(19, 15), untilNext(at(19, 15), 14, 0, zone))
     }
 
-    /** The card of agent [address] on [host], [n] its turn: a next card of the same agent has another [n]. */
-    private fun card(host: String, address: String, n: Int = 1): Card {
-        val item = cards.item("turn").let { it.copy(id = "$address:1:w$n:turn", agent = it.agent.copy(address = address)) }
+    /** The card of agent [name] on [host], [n] its turn: a next card of the same agent has another [n]. */
+    private fun card(host: String, name: String, n: Int = 1): Card {
+        val item = cards.item("turn").let { it.copy(id = "$name:1:w$n:turn", agent = it.agent.copy(name = name)) }
         return Card(Key(host, item.id), item, enabled = true, press = null, drafts = emptyList())
     }
 
-    /** Each slot as its agent's address, `-` for an empty one, `~` before a put-away one. */
+    /** Each slot as its agent's name, `-` for an empty one, `~` before a put-away one. */
     private fun List<Slot>.shape() = map {
         when (it) {
             is Slot.Showing -> it.card.item.id.substringBefore(":1:")
             is Slot.Empty -> "-"
-            is Slot.Away -> "~" + it.agent.address
+            is Slot.Away -> "~" + it.agent.name
         }
     }
 
@@ -197,7 +197,7 @@ class QueueTest {
         arrange(slots, shown, away, taken, heights)
 
     @Test
-    fun `a new agent's card goes at the end whatever its machine, and the same address on two machines is two agents`() {
+    fun `a new agent's card goes at the end whatever its machine, and the same name on two machines is two agents`() {
         val a = card("enoki", "a")
         val b = card("enoki", "b")
         val first = arranged(emptyList(), listOf(a, b))
@@ -268,8 +268,8 @@ class QueueTest {
     }
 
     /** The example's turn card again, as its turn [turn], of the request [request], with the asks [digest] names. */
-    private fun repeat(turn: Int, request: String = "t12:48810:w7", digest: String = "5d1e7c42") =
-        cards.item("turn").copy(id = "t12:48810:w$turn:turn", request = request, digest = digest)
+    private fun repeat(turn: Int, request: String = "48810-1766246000000000:w7", digest: String = "5d1e7c42") =
+        cards.item("turn").copy(id = "48810-1766246000000000:w$turn:turn", request = request, digest = digest)
 
     private fun event(kind: String, at: Long, card: Item? = null, agent: String? = null, agents: List<String> = emptyList()) =
         Event(PROTOCOL_VERSION, "m", at, kind, card, agent, agents)
@@ -283,7 +283,7 @@ class QueueTest {
         assertEquals(repeat(10).id, repeated.snoozes.single().card!!.id)
         assertTrue(repeated.snoozes.single().covers(repeat(11)))
         // Its own turn runs: the card goes, and the snooze stays without it.
-        for (gone in listOf(event(Event.GONE, 300, agent = turn.agent.address), event(Event.CURRENT, 300))) {
+        for (gone in listOf(event(Event.GONE, 300, agent = turn.agent.key), event(Event.CURRENT, 300))) {
             val working = repeated.heard(gone)
             assertEquals(1, working.snoozes.size)
             assertEquals(null, working.snoozes.single().card)
@@ -300,8 +300,8 @@ class QueueTest {
         val listed = repeated.snoozes.single().listed(cards.copy(items = listOf(blocked), observedAtMs = 300))
         assertEquals(null, listed.card)
         assertEquals(repeat(10).id, repeated.snoozes.single().listed(cards.copy(items = emptyList(), observedAtMs = 300)).card!!.id)
-        assertEquals(0, repeated.heard(event(Event.CARD, 300, repeat(12, request = "t12:48810:w12"))).snoozes.size)
-        assertEquals("an older card of another request", 1, repeated.heard(event(Event.CARD, 150, repeat(12, request = "t12:48810:w12"))).snoozes.size)
+        assertEquals(0, repeated.heard(event(Event.CARD, 300, repeat(12, request = "48810-1766246000000000:w12"))).snoozes.size)
+        assertEquals("an older card of another request", 1, repeated.heard(event(Event.CARD, 150, repeat(12, request = "48810-1766246000000000:w12"))).snoozes.size)
     }
 
     @Test
@@ -320,10 +320,10 @@ class QueueTest {
         val read = Machine("m").read(cards, 60, emptySet())
         assertTrue(read.knows(turn))
         assertTrue(read.knows(repeat(10)))
-        assertFalse(read.knows(repeat(10, request = "t12:48810:w10")))
+        assertFalse(read.knows(repeat(10, request = "48810-1766246000000000:w10")))
         assertFalse("a status card has no request", read.knows(cards.item("blocked-b8140e27")))
         assertFalse(read.snooze(turn, until = 1_000).knows(turn))
-        assertFalse(read.unaware(turn.agent.address).knows(turn))
+        assertFalse(read.unaware(turn.agent.key).knows(turn))
         // A snoozed card is not shown, so a read does not make it known.
         val snoozed = Machine("m").snooze(turn, until = 1_000).read(cards, 60, emptySet())
         assertFalse(snoozed.knows(turn))
@@ -331,5 +331,26 @@ class QueueTest {
         val pressing = Machine("m").start(Press(1, turn, null, Action("reply", "Reply", "effect", "answers")))
         assertTrue(pressing.knows(repeat(10)))
         assertFalse(pressing.end(pressing.presses.values.single(), Outcome.Stale).knows(repeat(10)))
+    }
+
+    @Test
+    fun `an agent is called by its title, or else its place, its folder or its name, and is said to run in its place or its folder`() {
+        val agent = Agent("7-1", "api", "codex", "idle", 7, 1, integration = "herdr", address = "t1", where = "acme / 1", folder = "/src/acme-api")
+        assertEquals("api", agentTitle(agent))
+        assertEquals("t1", agentTitle(agent.copy(title = "")))
+        assertEquals("acme-api", agentTitle(agent.copy(title = "", address = null)))
+        assertEquals("7-1", agentTitle(agent.copy(title = "", address = null, folder = null)))
+        assertEquals("acme / 1 · mac", placeLine("mac.ts.net", agent))
+        assertEquals("/src/acme-api · mac", placeLine("mac.ts.net", agent.copy(where = "")))
+        assertEquals("mac", placeLine("mac.ts.net", agent.copy(where = "", folder = null)))
+    }
+
+    @Test
+    fun `a machine whose core could not read Herdr is partly up, with the cards it has`() {
+        val list = Examples.list("item-list.upgraded.json")
+        val machine = machine("m", list).copy(link = Link.Reachable)
+        assertEquals(Health.PARTLY, machine.health)
+        assertEquals(list.items, machine.shown(0))
+        assertEquals(Health.UP, machine.copy(list = list.copy(unreadable = emptyList())).health)
     }
 }
