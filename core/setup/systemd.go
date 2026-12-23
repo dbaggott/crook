@@ -157,6 +157,25 @@ WantedBy=default.target
 	return os.WriteFile(path, []byte(unit), 0o644)
 }
 
+func (d systemd) variable(ctx context.Context, s *run, name string) (string, error) {
+	unit, _ := d.manager(ctx, s)
+	data, err := os.ReadFile(unit)
+	if err != nil {
+		return "", err
+	}
+	for line := range strings.Lines(string(data)) {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(line), `Environment="`+name+"="); ok {
+			return unitUnquote(strings.TrimSuffix(v, `"`)), nil
+		}
+	}
+	return "", nil
+}
+
+// unitUnquote undoes what unitQuote does between the quotes.
+func unitUnquote(v string) string {
+	return strings.NewReplacer(`\\`, `\`, `\"`, `"`, `\n`, "\n", "%%", "%").Replace(v)
+}
+
 // unitQuote quotes v as one word of a unit file setting: in double quotes,
 // with backslash, quote and newline escaped, and % doubled so it is not a
 // specifier.

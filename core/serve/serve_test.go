@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -150,7 +151,11 @@ func (f *fakeHC) Run(ctx context.Context, args ...string) ([]byte, error) {
 func (f *fakeHC) Stream(ctx context.Context, line func([]byte), _ ...string) error {
 	f.mu.Lock()
 	f.streams++
+	missing := errors.Is(f.fail, exec.ErrNotFound)
 	f.mu.Unlock()
+	if missing {
+		return exec.ErrNotFound
+	}
 	for {
 		select {
 		case l := <-f.lines:
@@ -402,6 +407,30 @@ func TestRestartsAnEndedStream(t *testing.T) {
 			t.Errorf("%d streams, %d recomputes on the second, want 2 and 1", hc.streams, hc.count()-before)
 		}
 	})
+}
+
+// A machine without Herdr has nothing to follow there, until one of its agents
+// was seen in it.
+func TestAHerdrThatIsNotHereIsNotFollowed(t *testing.T) {
+	for _, had := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			hc := newHC()
+			hc.fail = exec.ErrNotFound
+			s := newServer(t, hc)
+			// The fake's own agents were seen in Herdr.
+			if !had {
+				if err := s.inbox.Store.Prune(func(store.Agent) bool { return true }); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 10*retryDelay)
+			defer cancel()
+			s.followIntegration(ctx, s.inbox.Integrations[0])
+			if gone := ctx.Err() == nil; gone == had || !had && hc.streams != 1 {
+				t.Errorf("had agents %t: stopped following %t after %d streams", had, gone, hc.streams)
+			}
+		})
+	}
 }
 
 // fakePRs claims pr5, and reads its facts as the number of times it was asked

@@ -111,6 +111,9 @@ func (s *run) setUpHooks() {
 	for _, h := range here {
 		s.changeHooks(h, true)
 	}
+	if len(here) > 0 && !c.Limited() {
+		s.say(`agents in ordinary terminals have cards too; for those in Herdr alone, set "agents": "%s" in %s`, config.InIntegrations, path)
+	}
 }
 
 // harnessHere reports whether h is installed: its command is on the login

@@ -607,6 +607,65 @@ func TestTake(t *testing.T) {
 	}
 }
 
+// What became of a turn is kept beside a report that stays, and keeping
+// neither writes nothing.
+func TestTakeKeepsWhatATurnCameTo(t *testing.T) {
+	f := newFakeHC(t)
+	name := f.aloneAt(agentPid, store.Record{Report: writerReport(t, 7, false), Turn: store.Running, Reports: 1})
+	in := f.inbox()
+	record := func() store.Record {
+		t.Helper()
+		r, _, err := f.store.Get(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	take := func(told Told) store.Record {
+		t.Helper()
+		r, err := in.Reporter(t.Context(), agentPid, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := in.Take(t.Context(), r, func(store.Record) (Told, error) { return told, nil }); err != nil {
+			t.Fatal(err)
+		}
+		return record()
+	}
+	before := record()
+	if now := take(Told{Keep: true}); !reflect.DeepEqual(now, before) {
+		t.Errorf("record = %+v, want it as it was", now)
+	}
+	if now := take(Told{Keep: true, Turn: store.Failed, Message: "API Error"}); now.Report != before.Report || now.Reports != 1 || now.Turn != store.Failed || now.Message != "API Error" {
+		t.Errorf("record = %+v, want the report and a failed turn", now)
+	}
+	if now := take(Told{Report: writerReport(t, 8, false)}); now.Turn != store.Running || now.Message != "" {
+		t.Errorf("record = %+v, want a turn that runs", now)
+	}
+}
+
+// Its status alone would give it a card in each of these.
+func TestAnAgentCrookIsOffForHasNoCard(t *testing.T) {
+	for _, state := range []string{StateDone, StateBlocked, StateError} {
+		f := newFakeHC(t, inTerm("t1", state, 9, writerReport(t, 7, true)))
+		in := f.inbox()
+		r, err := in.Reporter(t.Context(), agentPid, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := in.TurnOff(t.Context(), r); err != nil {
+			t.Fatal(err)
+		}
+		if its := listed(t, in); len(its) != 0 {
+			t.Errorf("%s: items = %+v, want none", state, its)
+		}
+		f.down = errors.New("no hc")
+		if l, err := in.Items(t.Context()); err != nil || len(l.Items) != 0 {
+			t.Errorf("%s, while Herdr can't be read: %+v, %v", state, l.Items, err)
+		}
+	}
+}
+
 // Another session in the agent's process is owed nothing of the last one's.
 func TestAnotherSessionStartsAfresh(t *testing.T) {
 	f := newFakeHC(t, inTerm("t1", StateDone, 7, ""))

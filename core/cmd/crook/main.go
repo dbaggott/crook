@@ -475,7 +475,7 @@ func setupEnv(ctx context.Context, stdout, stderr io.Writer) (setup.Env, error) 
 	}
 	return setup.Env{
 		OS: runtime.GOOS, Getenv: os.Getenv, Home: home, Version: version, Executable: exe,
-		LoginPath: loginPath, Mod: herdrmod.Files, Runner: runner,
+		LoginPath: loginPath, Shell: loginShell(), Mod: herdrmod.Files, Runner: runner,
 		// Proxy unset: the server is on localhost.
 		HTTP: &http.Client{Transport: &http.Transport{}},
 		Out:  stdout, Err: stderr,
@@ -509,13 +509,12 @@ func selfUpgrade(ctx context.Context, args []string, stdout, stderr io.Writer) i
 	})
 }
 
-// loginPath is the PATH of the login shell, $SHELL or else zsh.
+// loginShell is $SHELL or else zsh.
+func loginShell() string { return cmp.Or(os.Getenv("SHELL"), "/bin/zsh") }
+
+// loginPath is the PATH of the login shell.
 func loginPath(ctx context.Context, r setup.Runner) (string, error) {
-	shell := os.Getenv("SHELL")
-	if shell == "" {
-		shell = "/bin/zsh"
-	}
-	path, err := setup.LoginPath(ctx, r, shell)
+	path, err := setup.LoginPath(ctx, r, loginShell())
 	if err != nil {
 		return "", fmt.Errorf("could not read your login shell's PATH: %w", err)
 	}

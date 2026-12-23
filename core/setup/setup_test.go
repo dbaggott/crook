@@ -52,8 +52,12 @@ type fixture struct {
 	// failed switch prints.
 	cloneCode, switchCode int
 	switchStderr          string
-	calls                 []string
-	out, err              bytes.Buffer
+	// How hc ls exits.
+	hcCode int
+	// The XDG_STATE_HOME that launchd gives apps, and that the login shell has.
+	launchdState, loginState string
+	calls                    []string
+	out, err                 bytes.Buffer
 }
 
 var mod = fstest.MapFS{
@@ -99,6 +103,7 @@ func newFixture(t *testing.T) *fixture {
 		Version:    "1.2.0",
 		Executable: filepath.Join(f.bin, "crook"),
 		LoginPath:  f.bin,
+		Shell:      "/bin/zsh",
 		Mod:        mod,
 		Runner:     f,
 		HTTP:       &http.Client{Transport: f},
@@ -150,8 +155,14 @@ func (f *fixture) Run(_ context.Context, path string, args ...string) (Result, e
 		return Result{Code: f.notifyCode, Stderr: f.notifyStderr}, nil
 	case "codesign":
 		return Result{Code: f.codesignCode, Stderr: "codesign failed"}, nil
+	case "hc":
+		return Result{Code: f.hcCode, Stderr: "hc: no core"}, nil
+	case "env":
+		return Result{Stdout: "welcome\n<value>" + f.loginState + "</value>\n"}, nil
 	case "launchctl":
 		switch args[0] {
+		case "getenv":
+			return Result{Stdout: f.launchdState + "\n"}, nil
 		case "bootstrap":
 			if f.noBootstrap {
 				return Result{Code: 5, Stderr: "Bootstrap failed: 5: Input/output error"}, nil
@@ -506,7 +517,7 @@ func TestEachStepLeftIsNamedAndExitsOne(t *testing.T) {
 			f.env.Executable = filepath.Join(f.t.TempDir(), "crook")
 			f.write(f.env.Executable, "")
 		}, "this crook ("},
-		{"no hc", func(f *fixture) { os.Remove(filepath.Join(f.bin, "hc")) }, "Herdr's hc is not on your login shell's PATH"},
+		{"hc fails", func(f *fixture) { f.hcCode = 1 }, "Herdr can't be read: hc ls: exit 1: hc: no core"},
 		{"no gh", func(f *fixture) { os.Remove(filepath.Join(f.bin, "gh")) }, "gh is not on your login shell's PATH"},
 		{"no herdr-app", func(f *fixture) { os.Remove(filepath.Join(f.bin, "herdr-app")) }, "herdr-app is not on your login shell's PATH"},
 		{"no terminal-notifier", func(f *fixture) { os.Remove(filepath.Join(f.bin, "brew")) }, "for banners, run: brew install terminal-notifier && crook setup"},
@@ -768,7 +779,7 @@ func (s shellRunner) Run(context.Context, string, ...string) (Result, error) {
 }
 
 func TestLoginPathSkipsWhatStartupFilesPrint(t *testing.T) {
-	got, err := LoginPath(context.Background(), shellRunner("welcome from a startup file\n<path>x\n\n<path>/a:/b</path>\n"), "zsh")
+	got, err := LoginPath(context.Background(), shellRunner("welcome from a startup file\n<value>x\n\n<value>/a:/b</value>\n"), "zsh")
 	if err != nil || got != "/a:/b" {
 		t.Errorf("%q, %v", got, err)
 	}
