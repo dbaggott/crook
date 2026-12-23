@@ -795,7 +795,7 @@ class ScreenTest {
 
     @Test
     fun `a card in no integration names its folder and has no Jump, and options that nothing can answer are text`() {
-        show("item-list.no-integration.json", "61200-1766246000000000:w4:turn")
+        show("item-list.no-integration.json", "turn")
         screen.onNodeWithText("/Users/me/src/acme-api · ", substring = true).assertIsDisplayed()
         screen.onNodeWithText("Which database should the tests use?", substring = true).assertIsDisplayed()
         screen.onNodeWithText("One for each run").assertIsDisplayed()
