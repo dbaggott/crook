@@ -28,6 +28,7 @@ import (
 	"github.com/dbaggott/crook/core/notify"
 	"github.com/dbaggott/crook/core/peer"
 	"github.com/dbaggott/crook/core/presence"
+	"github.com/dbaggott/crook/core/process"
 	"github.com/dbaggott/crook/core/push"
 	"github.com/dbaggott/crook/core/selfupgrade"
 	"github.com/dbaggott/crook/core/serve"
@@ -159,7 +160,8 @@ func run(ctx context.Context, in *inbox.Inbox, args []string, stdin io.Reader, s
 		writer.Main(ctx, writer.Env{
 			In: stdin, Out: stdout, Err: stderr,
 			Inbox: in, Group: writer.ProcessGroup, Detached: writer.Detached,
-			Settle: writer.Settle(hosted), Instruct: writer.Instruct(hosted, c.ClosingLine), Now: time.Now,
+			Getenv: os.Getenv, Args: process.Args,
+			Settle: writer.Settle(hosted), Hosted: hosted, Limited: c.Limited(), Now: time.Now,
 		}, args[1:])
 		return 0
 	case "notify":
@@ -263,7 +265,9 @@ func report(ctx context.Context, in *inbox.Inbox, args []string, stdin io.Reader
 	if err != nil {
 		return failed(err)
 	}
-	if err := in.Take(ctx, r, func(store.Record) (string, error) { return strings.TrimSpace(string(text)), nil }); err != nil {
+	if err := in.Take(ctx, r, func(store.Record) (inbox.Told, error) {
+		return inbox.Told{Report: strings.TrimSpace(string(text))}, nil
+	}); err != nil {
 		return failed(err)
 	}
 	return 0

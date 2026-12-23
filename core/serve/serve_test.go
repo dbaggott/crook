@@ -244,7 +244,7 @@ func start(t *testing.T, s *Server) {
 	wg.Go(func() { s.keepList(ctx) })
 	wg.Go(func() { s.keepFacts(ctx) })
 	for _, g := range s.inbox.Integrations {
-		wg.Go(func() { s.follow(ctx, g.Title(), g.Watch) })
+		wg.Go(func() { s.followIntegration(ctx, g) })
 	}
 	wg.Go(func() { s.watchEnds(ctx) })
 	t.Cleanup(func() { cancel(); wg.Wait() })

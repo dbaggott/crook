@@ -247,7 +247,7 @@ func TestHangingIntegration(t *testing.T) {
 		for _, pid := range []int{agentPid, 300} {
 			timed("a report", func() {
 				r, _ := in.Reporter(t.Context(), pid, "")
-				if err := in.Take(t.Context(), r, func(store.Record) (string, error) { return doneReport(t, 8), nil }); err != nil {
+				if err := in.Take(t.Context(), r, func(store.Record) (Told, error) { return Told{Report: doneReport(t, 8)}, nil }); err != nil {
 					t.Errorf("the report of %d: %v", pid, err)
 				}
 			})
@@ -381,7 +381,7 @@ func TestBrokenRecordIsWrittenAnew(t *testing.T) {
 	if err != nil || !r.Integrated() {
 		t.Fatalf("reporter = %+v, %v", r, err)
 	}
-	if err := in.Take(t.Context(), r, func(store.Record) (string, error) { return writerReport(t, 7, true), nil }); err != nil {
+	if err := in.Take(t.Context(), r, func(store.Record) (Told, error) { return Told{Report: writerReport(t, 7, true)}, nil }); err != nil {
 		t.Fatal(err)
 	}
 	if its := listed(t, in); len(its) != 1 || its[0].Source != SourceReport {
@@ -478,7 +478,7 @@ func TestUpgradeFromLabels(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := in.Take(t.Context(), who, func(store.Record) (string, error) { return reportJSON(t, r), nil }); err != nil {
+		if err := in.Take(t.Context(), who, func(store.Record) (Told, error) { return Told{Report: reportJSON(t, r)}, nil }); err != nil {
 			t.Fatal(err)
 		}
 		for _, it := range listed(t, in) {
@@ -577,7 +577,7 @@ func TestTake(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return in.Take(t.Context(), r, func(store.Record) (string, error) { return report, nil })
+		return in.Take(t.Context(), r, func(store.Record) (Told, error) { return Told{Report: report}, nil })
 	}
 	if err := take(agentPid, "{"); err == nil {
 		t.Error("a report that is not valid was no error")
@@ -602,7 +602,7 @@ func TestTake(t *testing.T) {
 	}
 	failed := errors.New("no")
 	r, _ := in.Reporter(t.Context(), agentPid, "")
-	if err := in.Take(t.Context(), r, func(store.Record) (string, error) { return "x", failed }); err != failed || f.record("t1").Reports != 2 {
+	if err := in.Take(t.Context(), r, func(store.Record) (Told, error) { return Told{Report: "x"}, failed }); err != failed || f.record("t1").Reports != 2 {
 		t.Errorf("err = %v, record %+v, want the failure and nothing kept", err, f.record("t1"))
 	}
 }
@@ -637,7 +637,7 @@ func TestSessionsOfOneProcess(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := in.Take(t.Context(), r, func(store.Record) (string, error) { return writerReport(t, 3, true), nil }); err != nil {
+		if err := in.Take(t.Context(), r, func(store.Record) (Told, error) { return Told{Report: writerReport(t, 3, true)}, nil }); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -57,3 +57,11 @@ func groupRuns(group int) bool {
 	}
 	return false
 }
+
+func arguments(pid int) []string {
+	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+	if err != nil || len(data) == 0 {
+		return nil
+	}
+	return split(data)
+}

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { EventEmitter } from "node:events"
 import { test } from "node:test"
-import { loading, readBack, reporter, stateOf } from "../follow.js"
+import { loading, readBack, reporter, stateOf, withSession } from "../follow.js"
 import { hookRunner } from "../hook.js"
 import { instruct } from "../server.js"
 
@@ -12,7 +12,7 @@ const said = (...text) => ({
   type: "assistant",
   content: [{ type: "tool", id: "t" }, ...text.map((t) => ({ type: "text", text: t }))],
 })
-const idle = (outcome = "succeeded") => ({ id: `i${++ids}`, type: "idle", outcome })
+const idle = (outcome = "succeeded", error) => ({ id: `i${++ids}`, type: "idle", outcome, error })
 const settled = () => new Promise((resolve) => setTimeout(resolve, 5))
 
 const started = { moment: "turn-start" }
@@ -31,10 +31,10 @@ test("a session's state is its last turn's", () => {
     ["running again", [...first, user()], started],
     ["ended", first, ended("One.")],
     ["ended on the last message's text, each part on its own line", [user(), said("Working."), said("Two.", "**Done:** all."), idle()], ended("Two.\n**Done:** all.")],
-    ["ended with no text", [user(), said(), idle()], started],
-    ["a later turn said nothing: not the earlier turn's message", [...first, user(), idle()], started],
-    ["failed", [user(), said("Half"), idle("failed")], started],
-    ["interrupted", [user(), said("Half"), idle("interrupted")], started],
+    ["ended with no text", [user(), said(), idle()], ended("")],
+    ["a later turn said nothing: not the earlier turn's message", [...first, user(), idle()], ended("")],
+    ["failed", [user(), said("Half"), idle("failed", { message: "No route." })], { moment: "turn-failed", message: "No route." }],
+    ["interrupted", [user(), said("Half"), idle("interrupted")], ended("")],
     ["shut down in its turn: no idle message", [...first, user(), said("Half")], started],
     ["compacting", [...first, compaction()], ended("One.")],
     ["compacted", [...first, compaction(), idle()], ended("One.")],
@@ -43,6 +43,21 @@ test("a session's state is its last turn's", () => {
   ]) {
     assert.deepEqual(inputOf(messages), want, name)
   }
+})
+
+test("a state has the turn's prompt, and its session", () => {
+  const asked = { ...user(), text: "Fix it.\nSoon." }
+  assert.deepEqual(inputOf([asked]), { ...started, prompt: asked.text })
+  const state = stateOf("s1", [asked, said("Done."), idle()])
+  assert.deepEqual(state.input, { ...ended("Done."), prompt: asked.text })
+  const info = { title: "Fixing it", location: { directory: "/repo" } }
+  assert.deepEqual(withSession(state, info).input, { ...state.input, session: { id: "s1", folder: "/repo", title: "Fixing it" } })
+  for (const title of [undefined, "New session", "New session - 2026-12-23T07:42:04.128Z"]) {
+    assert.equal(withSession(state, { title }).input.session.title, "", title)
+  }
+  assert.deepEqual(withSession(state).input.session, { id: "s1", folder: "", title: "" })
+  const home = stateOf(null, [], { whole: true })
+  assert.equal(withSession(home), home)
 })
 
 test("what the operator undid is not in the state", () => {
@@ -102,11 +117,11 @@ test("each turn is reported once at its start and once at its end", async () => 
   assert.deepEqual(sent, [fresh, started, ended("Done."), started, ended("Done.")])
 })
 
-test("a turn that declares nothing leaves its report started, and the next one starts", async () => {
-  for (const outcome of ["failed", "interrupted"]) {
+test("a turn that declares nothing is told to have ended, once, and the next one starts", async () => {
+  for (const [outcome, want] of [["failed", { moment: "turn-failed", message: "" }], ["interrupted", ended("")]]) {
     const turn = [user(), said("Half"), idle(outcome)]
     const sent = await sentFor(...[turn.slice(0, 2), turn, turn, [...turn, user()]].map((m) => stateOf("s1", m)))
-    assert.deepEqual(sent, [started, started], outcome)
+    assert.deepEqual(sent, [started, want, started], outcome)
   }
 })
 

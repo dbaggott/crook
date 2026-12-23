@@ -3,7 +3,7 @@
 // it at their hooks.
 import { spawn } from "node:child_process"
 import { createEffect, createMemo, createRoot, createSignal, on, onCleanup } from "solid-js"
-import { loading, readBack, reporter, stateOf } from "./follow.js"
+import { loading, readBack, reporter, stateOf, withSession } from "./follow.js"
 import { hookRunner } from "./hook.js"
 
 // pageSize is how many messages a read of an older part of a transcript asks for.
@@ -64,16 +64,18 @@ export default {
         if (id === null) return reports.report(stateOf(null, [], { whole: true }))
         const known = transcript()
         if (known.id !== id) return
-        if (!known.loaded) return reports.report(stateOf(id))
-        const undone = session.get(id)?.revert?.messageID
+        const info = session.get(id)
+        const report = (state) => reports.report(withSession(state, info))
+        if (!known.loaded) return report(stateOf(id))
+        const undone = info?.revert?.messageID
         const loaded = session.message.list(id)
         const state = stateOf(id, loaded, { undone })
-        if (state) return reports.report(state)
+        if (state) return report(state)
         const before = older()
         if (before.known !== known || before.undone !== undone) return void readOlder(known, undone)
         const ids = new Set(loaded.map((m) => m.id))
         const messages = before.messages && [...before.messages.filter((m) => !ids.has(m.id)), ...loaded]
-        reports.report(stateOf(id, messages, { undone, whole: before.whole }) ?? stateOf(id))
+        report(stateOf(id, messages, { undone, whole: before.whole }) ?? stateOf(id))
       })
       return dispose
     })

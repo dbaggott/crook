@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -285,12 +286,17 @@ func (in *Inbox) changed(ctx context.Context, a agent) {
 	}
 }
 
-// InUse reports whether any integration has a place on this machine.
-func (in *Inbox) InUse(ctx context.Context) bool {
-	return slices.ContainsFunc(in.Integrations, func(g integration.Integration) bool {
-		used, err := g.InUse(ctx)
-		return err == nil && used
-	})
+// Absent reports whether err, which kept g from being read or followed, is that
+// g is not on this machine and has had none of its agents, so that nothing is
+// wrong.
+func (in *Inbox) Absent(g integration.Integration, err error) bool {
+	records, _ := in.Store.All()
+	return uninstalled(err, had(records, g))
+}
+
+// had reports whether an agent of records was last seen in g.
+func had(records map[store.Agent]store.Record, g integration.Integration) bool {
+	return slices.ContainsFunc(slices.Collect(maps.Values(records)), func(r store.Record) bool { return r.Integration == g.Name() })
 }
 
 // Hosted reports whether getenv is that of a program started in a place of an
@@ -337,21 +343,43 @@ func (r Reporter) Record() store.Record { return r.record }
 // could last be read.
 func (r Reporter) Integrated() bool { return r.in != nil || r.unreadable }
 
-// Take keeps the report that write makes of the agent's record as it is then,
-// with no other write of the record in between. It keeps one that is not valid
+// Told is what a writer tells crook of its agent.
+type Told struct {
+	// Report is the agent's report, unless Keep has the last one stay.
+	Report string
+	Keep   bool
+	// Turn, unless it is empty, is what became of the agent's turn where the
+	// report does not say it, and Message what a failed one said.
+	Turn    store.Turn
+	Message string
+}
+
+// nothing reports whether t leaves the agent's record as it is.
+func (t Told) nothing() bool { return t.Keep && t.Turn == "" }
+
+// Take keeps what write tells, given the agent's record as it is then, with no
+// other write of the record in between. It keeps a report that is not valid
 // too, so that the operator learns that the agent stopped, and fails with why.
 // It keeps nothing when write fails.
-func (in *Inbox) Take(ctx context.Context, r Reporter, write func(last store.Record) (string, error)) error {
+func (in *Inbox) Take(ctx context.Context, r Reporter, write func(last store.Record) (Told, error)) error {
 	var refused error
+	var told Told
 	err := in.Store.Update(r.name, func(rec *store.Record, exists bool) error {
+		last := *rec
 		if !exists {
-			*rec = r.first()
+			last = r.first()
 		}
-		report, err := write(*rec)
-		if err != nil {
+		var err error
+		if told, err = write(last); err != nil || told.nothing() {
 			return err
 		}
-		refused = take(rec, report)
+		*rec = last
+		if !told.Keep {
+			refused = take(rec, told.Report)
+		}
+		if told.Turn != "" {
+			rec.Turn, rec.Message = told.Turn, told.Message
+		}
 		if r.in != nil {
 			r.saw(rec)
 			// For the card while the integration can't be read.
@@ -359,11 +387,27 @@ func (in *Inbox) Take(ctx context.Context, r Reporter, write func(last store.Rec
 		}
 		return nil
 	})
-	if err != nil {
+	if err != nil || told.nothing() {
 		return err
 	}
 	in.changed(ctx, r.agent)
 	return refused
+}
+
+// TurnOff keeps that crook is off for the agent, which is in an integration,
+// in place of all it had of it.
+func (in *Inbox) TurnOff(ctx context.Context, r Reporter) error {
+	if r.record.Off {
+		return nil
+	}
+	err := in.Store.Update(r.name, func(rec *store.Record, _ bool) error {
+		*rec = store.Record{Off: true, Integration: cmp.Or(r.first().Integration, rec.Integration)}
+		return nil
+	})
+	if err == nil {
+		in.changed(ctx, r.agent)
+	}
+	return err
 }
 
 // take puts report in r, and returns why it is not valid, if it is not. Such a
@@ -392,6 +436,7 @@ func take(r *store.Record, report string) error {
 	if now.Session != nil {
 		if r.Session.ID != "" && now.Session.ID != r.Session.ID {
 			r.Waiting, r.Dismissed, r.Refused = nil, "", ""
+			r.Title = now.Title
 		}
 		r.Session = *now.Session
 	}

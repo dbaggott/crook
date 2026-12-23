@@ -50,15 +50,24 @@ type Config struct {
 	// Phone is whether the operator wants this machine's server, for their
 	// phone, or nil when they have not said.
 	Phone *bool `json:"phone,omitempty"`
-	// ClosingLine is which sessions crook's hooks tell to end turns on a
-	// closing line: InIntegrations, or, when empty, every one.
+	// Agents is which agents crook serves: InIntegrations, or, when empty, every
+	// one that has an operator.
+	Agents string `json:"agents,omitempty"`
+	// ClosingLine is what an operator whose scripts run agents outside Herdr
+	// set before Agents was there: closingLineInHerdr means InIntegrations.
 	ClosingLine string `json:"closingLine,omitempty"`
 }
 
-// InIntegrations is the ClosingLine of an operator whose scripts run agents
-// outside any integration, where crook reads no closing line. Its value is from
-// when Herdr was the only one.
-const InIntegrations = "herdr"
+// InIntegrations is the Agents of an operator who wants crook only for the
+// agents in an integration.
+const InIntegrations = "integrations"
+
+const closingLineInHerdr = "herdr"
+
+// Limited reports whether crook serves only the agents in an integration.
+func (c Config) Limited() bool {
+	return c.Agents == InIntegrations || c.ClosingLine == closingLineInHerdr
+}
 
 // Server is what the inbox server checks each request against.
 type Server struct {
@@ -82,29 +91,32 @@ func KeyPath(getenv func(string) string, home string) string {
 // PhonesPath returns the registered phones' path: under $XDG_STATE_HOME, or
 // home's .local/state when that is unset.
 func PhonesPath(getenv func(string) string, home string) string {
-	return filepath.Join(base(getenv, "XDG_STATE_HOME", home, ".local", "state"), PhonesFile)
+	return filepath.Join(base(getenv, StateHome, home, ".local", "state"), PhonesFile)
 }
 
 // IdentityPath returns this machine's identity's path, beside the phones'.
 func IdentityPath(getenv func(string) string, home string) string {
-	return filepath.Join(base(getenv, "XDG_STATE_HOME", home, ".local", "state"), IdentityFile)
+	return filepath.Join(base(getenv, StateHome, home, ".local", "state"), IdentityFile)
 }
 
 // PeersPath returns this machine's peers' path, beside its identity.
 func PeersPath(getenv func(string) string, home string) string {
-	return filepath.Join(base(getenv, "XDG_STATE_HOME", home, ".local", "state"), PeersFile)
+	return filepath.Join(base(getenv, StateHome, home, ".local", "state"), PeersFile)
 }
 
 // InvitePath returns this machine's open invite's path, beside its peers.
 func InvitePath(getenv func(string) string, home string) string {
-	return filepath.Join(base(getenv, "XDG_STATE_HOME", home, ".local", "state"), InviteFile)
+	return filepath.Join(base(getenv, StateHome, home, ".local", "state"), InviteFile)
 }
 
 // AgentsPath returns the path of the folder of the agents' records, beside the
 // phones.
 func AgentsPath(getenv func(string) string, home string) string {
-	return filepath.Join(base(getenv, "XDG_STATE_HOME", home, ".local", "state"), AgentsDir)
+	return filepath.Join(base(getenv, StateHome, home, ".local", "state"), AgentsDir)
 }
+
+// StateHome is the variable that names the user's state directory.
+const StateHome = "XDG_STATE_HOME"
 
 // base returns the folder the variable names, or the one under home when it
 // is unset.

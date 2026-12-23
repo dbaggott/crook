@@ -89,6 +89,8 @@ type Waiting struct {
 
 // Record is what crook keeps of one agent.
 type Record struct {
+	// Off is whether crook is turned off for the agent, which then has no card.
+	Off bool `json:"off,omitempty"`
 	// Report is the agent's last report as it was written, also one that
 	// crook could not read. It is empty for an agent that has made none.
 	Report string `json:"report,omitempty"`

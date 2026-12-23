@@ -1,6 +1,8 @@
 package process
 
 import (
+	"bytes"
+	"encoding/binary"
 	"fmt"
 	"slices"
 
@@ -25,4 +27,20 @@ func started(pid int) (string, bool) {
 func groupRuns(group int) bool {
 	members, err := unix.SysctlKinfoProcSlice("kern.proc.pgrp", group)
 	return err == nil && slices.ContainsFunc(members, func(k unix.KinfoProc) bool { return k.Proc.P_stat != zombie })
+}
+
+// arguments reads KERN_PROCARGS2: how many arguments there are, the program's
+// path, padding, the arguments and the environment.
+func arguments(pid int) []string {
+	data, err := unix.SysctlRaw("kern.procargs2", pid)
+	if err != nil || len(data) < 4 {
+		return nil
+	}
+	count := int(binary.NativeEndian.Uint32(data))
+	path := bytes.IndexByte(data[4:], 0)
+	if path < 0 {
+		return nil
+	}
+	all := split(bytes.TrimLeft(data[4+path:], "\x00"))
+	return all[:min(count, len(all))]
 }

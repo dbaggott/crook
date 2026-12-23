@@ -28,22 +28,18 @@ func codexStart(t *testing.T, out string) (notice, told string) {
 
 func TestANewSessionInCodexsDaemonTellsTheOperator(t *testing.T) {
 	d := drivers(t)[1]
-	for _, untold := range []bool{false, true} {
-		f := newHC(t, at(5, false))
-		f.detached, f.untold = true, untold
-		// Herdr would never know a terminal for it, and it does not wait for one.
-		f.late, f.settle = 1<<30, time.Hour
-		notice, told := codexStart(t, f.run(t, "codex", d.session("startup")))
-		if !strings.Contains(notice, "`codex --no-daemon`") {
-			t.Errorf("notice %q, want the fix", notice)
-		}
-		if want := map[bool]string{false: instruction, true: ""}[untold]; told != want {
-			t.Errorf("untold %t: told %q", untold, told)
-		}
-		f.wantNothing(t)
-		if f.lists != 1 {
-			t.Errorf("listed Herdr's terminals %d times, want once", f.lists)
-		}
+	f := newHC(t, "")
+	f.detached = true
+	// No integration would ever know it, and it does not wait for one.
+	f.late, f.settle = 1<<30, time.Hour
+	notice, told := codexStart(t, f.run(t, "codex", d.session("startup")))
+	if !strings.Contains(notice, "`codex --no-daemon`") || told != instruction {
+		t.Errorf("notice %q, told %q; want the fix and the instruction", notice, told)
+	}
+	f.run(t, "codex", d.end(t, "**Your move:** merge."))
+	f.wantNothing(t)
+	if f.lists != 0 {
+		t.Errorf("listed Herdr's terminals %d times", f.lists)
 	}
 }
 
@@ -56,9 +52,7 @@ func TestOnlyANewSessionInASharedProcessIsNoticed(t *testing.T) {
 		reports bool
 	}{
 		{name: "--no-daemon in Herdr", set: func(*fakeHC) {}, reports: true},
-		{name: "--no-daemon outside Herdr", set: func(f *fakeHC) { f.foreground = `{"pid":1}` }},
-		{name: "hc fails", set: func(f *fakeHC) { f.detached, f.fail = true, "ls" }},
-		{name: "no terminal on this machine", set: func(f *fakeHC) { f.detached, f.addresses = true, []string{"m/t3"} }},
+		{name: "--no-daemon outside Herdr", set: func(f *fakeHC) { f.foreground = `{"pid":1}` }, reports: true},
 	} {
 		f := newHC(t, at(5, false))
 		c.set(f)
@@ -79,15 +73,7 @@ func TestOnlyANewSessionInASharedProcessIsNoticed(t *testing.T) {
 		}
 		f.wantNothing(t)
 	}
-	// The instruction goes out without the notice when Herdr does not answer.
 	f := newHC(t, at(5, false))
-	f.detached, f.hang = true, "ls"
-	defer func(within time.Duration) { answersWithin = within }(answersWithin)
-	answersWithin = 10 * time.Millisecond
-	if out := f.run(t, "codex", d.session("startup")); !sameOutput(out, d.told) {
-		t.Errorf("Herdr hangs: printed %q", out)
-	}
-	f = newHC(t, at(5, false))
 	f.detached = true
 	if out := f.run(t, "codex", d.dispatched(t, d.session("startup"))); out != "" {
 		t.Errorf("a subagent's start printed %q", out)

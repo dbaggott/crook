@@ -34,18 +34,19 @@ func (*Herdr) Title() string { return "Herdr" }
 
 func (*Herdr) Hosts(getenv func(string) string) bool { return getenv("HC_TERMINAL_ID") != "" }
 
-func (h *Herdr) InUse(ctx context.Context) (bool, error) {
-	addresses, err := h.list(ctx)
-	return len(addresses) > 0, err
-}
-
 // list returns the addresses of the terminals.
 func (h *Herdr) list(ctx context.Context) ([]string, error) {
 	addresses, err := h.client.List(ctx)
+	return addresses, installed(err)
+}
+
+// installed is err, which running hc gave, as ErrNotInstalled when there is no
+// hc to run.
+func installed(err error) error {
 	if errors.Is(err, exec.ErrNotFound) {
-		err = fmt.Errorf("%w: %w", ErrNotInstalled, err)
+		return fmt.Errorf("%w: %w", ErrNotInstalled, err)
 	}
-	return addresses, err
+	return err
 }
 
 func (h *Herdr) Agents(ctx context.Context) ([]Agent, []Unread, error) {
@@ -120,7 +121,7 @@ func seenIn(address string, t herdr.Terminal) Agent {
 }
 
 func (h *Herdr) Watch(ctx context.Context, changed func()) error {
-	return herdr.Watch(ctx, h.events, changed)
+	return installed(herdr.Watch(ctx, h.events, changed))
 }
 
 // changedLabel is the one label crook writes. Herdr tells its app, on every
