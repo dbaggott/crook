@@ -404,7 +404,7 @@ func (in *Inbox) Take(ctx context.Context, r Reporter, write func(last store.Rec
 		// until the turn ends, for who left it to see that it was.
 		rec.Listening = slices.DeleteFunc(rec.Listening, func(l store.Listener) bool {
 			if l.Taken {
-				return told.Turn != "" && told.Turn != store.Running
+				return rec.Turn != store.Running
 			}
 			return !slices.ContainsFunc(rec.Waiting, func(w store.Waiting) bool { return w.ID == l.ID })
 		})

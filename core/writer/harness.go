@@ -126,8 +126,10 @@ type event struct {
 	permission string
 	cut        bool
 	input      json.RawMessage
-	// subagent is the id of the subagent whose prompt it is, or empty.
+	// subagent is the id of the subagent whose prompt it is, or empty, and
+	// stopped the ids of those that a turn's start tells have stopped.
 	subagent string
+	stopped  []string
 	// unaskable is whether there is no use in asking the agent what it needs at
 	// this turn's end, as when a hook had the turn go on already, and awaitsReply
 	// whether the harness runs a hook beside this one that awaits the operator's
@@ -286,13 +288,17 @@ const askTool = "AskUserQuestion"
 // UserPromptSubmit hook runs for it, and for a message the operator types while a turn runs.
 const taskNotification = "<task-notification>"
 
+// taskID is where such a prompt names a task that ended, a subagent by its id.
+var taskID = regexp.MustCompile(`<task-id>([^<]+)</task-id>`)
+
 var claudeCode = Harness{
 	Name: "claude", App: "claude-code",
 	Hooks: []Hook{
 		{Event: "SessionStart"}, {Event: "UserPromptSubmit"}, {Event: "Stop"}, {Event: "StopFailure"},
 		{Event: "Stop", Timeout: listenTimeout, AwaitsReply: true},
 		{Event: "PreToolUse", Matcher: askTool}, {Event: "PostToolUse", Matcher: askTool},
-		{Event: "PermissionRequest", Timeout: listenTimeout}, {Event: "Notification", Matcher: "permission_prompt"}, {Event: "PostToolBatch"},
+		{Event: "PermissionRequest", Timeout: listenTimeout}, {Event: "Notification", Matcher: "permission_prompt"},
+		{Event: "PostToolBatch"}, {Event: "SubagentStop"},
 		{Event: "SessionEnd", Timeout: sessionEndTimeout},
 	},
 	output: plainText,
@@ -302,7 +308,7 @@ var claudeCode = Harness{
 	read: func(input []byte) (event, error) {
 		var in claudeInput
 		// A subagent's permission is asked of the operator too.
-		of := []string{"PermissionRequest", "PostToolBatch"}
+		of := []string{"PermissionRequest", "PostToolBatch", "SubagentStop"}
 		if err := json.Unmarshal(input, &in); err != nil || in.AgentID != "" && !slices.Contains(of, in.Event) {
 			return event{}, err
 		}
@@ -341,7 +347,11 @@ func claudeEvent(in claudeInput) (event, error) {
 		return e, nil
 	case "UserPromptSubmit":
 		if strings.HasPrefix(in.Prompt, taskNotification) {
-			return event{moment: turnStarted, byAgent: true, title: in.Title}, nil
+			e := event{moment: turnStarted, byAgent: true, title: in.Title}
+			for _, id := range taskID.FindAllStringSubmatch(in.Prompt, -1) {
+				e.stopped = append(e.stopped, id[1])
+			}
+			return e, nil
 		}
 		return event{moment: turnStarted, message: in.Prompt, title: in.Title}, nil
 	case "Stop":
@@ -367,11 +377,14 @@ func claudeEvent(in claudeInput) (event, error) {
 		e := event{moment: promptAsked, subagent: in.AgentID, input: in.ToolInput}
 		if in.Tool != askTool {
 			e.permission, e.cut = claudePermission(in)
+			return e, nil
 		}
-		return e, nil
+		asked, err := claudePrompt(in)
+		e.prompt = asked.prompt
+		return e, err
 	case "Notification":
 		return event{moment: promptsWait}, nil
-	case "PostToolBatch":
+	case "PostToolBatch", "SubagentStop":
 		return event{moment: promptsOver, subagent: in.AgentID}, nil
 	}
 	return event{}, nil
@@ -404,15 +417,20 @@ func claudeAnswers(in claudeInput) (event, error) {
 const permissionLength = 2000
 
 // claudePermission says what a permission is asked for: the tool, and the
-// command it runs, or else its input as JSON, and whether that is cut.
+// command it runs, or else its input as JSON, and whether that is cut. A
+// command stands alone only when the rest of the input changes nothing about
+// what it may do.
 func claudePermission(in claudeInput) (text string, cut bool) {
-	var command struct {
-		Command string `json:"command"`
-	}
-	_ = json.Unmarshal(in.ToolInput, &command)
-	input := []rune(command.Command)
-	if len(input) == 0 {
-		input = []rune(string(in.ToolInput))
+	input := []rune(string(in.ToolInput))
+	var fields map[string]any
+	_ = json.Unmarshal(in.ToolInput, &fields)
+	if command, ok := fields["command"].(string); ok && command != "" {
+		for _, harmless := range []string{"command", "description", "timeout", "run_in_background"} {
+			delete(fields, harmless)
+		}
+		if len(fields) == 0 {
+			input = []rune(command)
+		}
 	}
 	if len(input) > permissionLength {
 		input, cut = append(input[:permissionLength], '…'), true

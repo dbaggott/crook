@@ -406,9 +406,6 @@ func fallbackCard(state reportState, reportErr error, final string) card {
 	if state == reportMissing {
 		return statusCard(KindStopped, "The agent is waiting for a prompt. It hasn't reported any next steps.", nil)
 	}
-	if final != "" {
-		return statusCard(KindStopped, "The agent stopped without saying whether it needs you. It last said:\n\n"+ending(quotable(final)), nil)
-	}
 	text := "The agent stopped without declaring its next steps."
 	var version *VersionError
 	switch {
@@ -416,6 +413,9 @@ func fallbackCard(state reportState, reportErr error, final string) card {
 		text += " " + version.Error()
 	case reportErr != nil:
 		text += " Its report is not valid: " + reportErr.Error()
+	}
+	if final != "" {
+		text += " It last said:\n\n" + ending(quotable(final))
 	}
 	return statusCard(KindStopped, text, nil)
 }
@@ -491,7 +491,7 @@ func waitingCard(r store.Record, prompt *Prompt) card {
 	c := card{source: SourceStatus}
 	var shown []string
 	for _, w := range r.Shown() {
-		if w.Question && prompt != nil {
+		if prompt != nil && w.Prompt == prompt.ID {
 			c = promptCard(*prompt)
 			if r.Listens(w.ID) && distinct(prompt.Questions) {
 				c.listener, c.promptID = w.ID, prompt.ID
@@ -604,9 +604,9 @@ func (in *Inbox) item(a agent, turn string, c card) Item {
 const inTerminal = "Answer it in the agent's terminal."
 
 // waits reports whether the ask wants an answer that no button of its own
-// gives.
+// gives. A merge may get its button once its pull request is read.
 func (a Ask) waits() bool {
-	return a.Kind != KindDone && a.Kind != KindError &&
+	return a.Kind != KindDone && a.Kind != KindError && !a.isMerge() &&
 		!slices.ContainsFunc(a.Actions, func(o Action) bool { return o.Kind == ActionEffect })
 }
 

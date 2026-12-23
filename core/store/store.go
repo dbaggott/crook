@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/dbaggott/crook/core/process"
 	"github.com/fsnotify/fsnotify"
@@ -87,10 +88,10 @@ type Waiting struct {
 	ID string `json:"id"`
 	// Subagent is the id of the subagent whose prompt it is, or empty.
 	Subagent string `json:"subagent,omitempty"`
-	// Question marks the prompt of questions in the agent's report, and Text is
-	// what any other asks for.
-	Question bool   `json:"question,omitempty"`
-	Text     string `json:"text,omitempty"`
+	// Prompt is the id of the prompt of questions in the agent's report that it
+	// is, or empty, and Text what any other asks for.
+	Prompt string `json:"prompt,omitempty"`
+	Text   string `json:"text,omitempty"`
 	// Shown is whether it has waited long enough to need a card.
 	Shown bool `json:"shown,omitempty"`
 }
@@ -100,10 +101,11 @@ type Listener struct {
 	// ID is that of the prompt it answers, or for the end of a turn,
 	// TurnListener's.
 	ID string `json:"id"`
-	// Answer is the one left for it, and Taken whether it took it. It then
-	// listens no more.
-	Answer string `json:"answer,omitempty"`
-	Taken  bool   `json:"taken,omitempty"`
+	// Answer is the one left for it, which counts until UntilMs, in case who
+	// left it is gone, and Taken whether it took it. It then listens no more.
+	Answer  string `json:"answer,omitempty"`
+	UntilMs int64  `json:"untilMs,omitempty"`
+	Taken   bool   `json:"taken,omitempty"`
 }
 
 // Record is what crook keeps of one agent.
@@ -168,6 +170,11 @@ func (r *Record) Listener(id string) *Listener {
 		}
 	}
 	return nil
+}
+
+// Holds reports whether an answer waits for l to take it.
+func (l Listener) Holds() bool {
+	return !l.Taken && l.Answer != "" && time.Now().UnixMilli() < l.UntilMs
 }
 
 // Listens reports whether a hook listens at id.

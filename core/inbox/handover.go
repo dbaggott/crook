@@ -60,10 +60,11 @@ func (in *Inbox) give(ctx context.Context, name store.Agent, id, answer string) 
 		switch {
 		case l == nil || l.Taken:
 			return fmt.Errorf("it was not sent, since %w", errMovedOn)
-		case l.Answer != "":
+		case l.Holds():
 			return errors.New("it was not sent, since another answer is on its way to the agent")
 		}
-		l.Answer = answer
+		// Past the wait, so that it is this function that takes it back.
+		l.Answer, l.UntilMs = answer, time.Now().Add(2*takeTimeout).UnixMilli()
 		return nil
 	})
 	if err != nil {
@@ -144,7 +145,7 @@ func (in *Inbox) Listen(ctx context.Context, r Reporter, which func(store.Record
 		case l == nil && id == "" && starting:
 		case l == nil || l.Taken:
 			return "", nil
-		case l.Answer != "":
+		case l.Holds():
 			if answer, err := in.take(r.name, id); answer != "" || err != nil {
 				return answer, err
 			}
@@ -161,7 +162,7 @@ func (in *Inbox) Listen(ctx context.Context, r Reporter, which func(store.Record
 // prompt that got one waits no longer.
 func (in *Inbox) take(name store.Agent, id string) (answer string, err error) {
 	err = in.Store.Update(name, func(r *store.Record, _ bool) error {
-		if l := r.Listener(id); l != nil && !l.Taken && l.Answer != "" {
+		if l := r.Listener(id); l != nil && l.Holds() {
 			answer, l.Taken = l.Answer, true
 			r.Waiting = without(r.Waiting, id)
 		}

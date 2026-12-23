@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -310,7 +311,7 @@ func (s session) over(w store.Waiting) bool {
 		return false
 	case turnStarted:
 		// The terminal takes no message while it shows a prompt.
-		return !s.event.byAgent || w.Subagent == ""
+		return !s.event.byAgent || w.Subagent == "" || slices.Contains(s.event.stopped, w.Subagent)
 	case sessionStarted, sessionEnded:
 		return true
 	}
@@ -321,19 +322,21 @@ func (s session) over(w store.Waiting) bool {
 // and where that shows it meanwhile, listens for the operator's answer.
 func (s session) prompt(ctx context.Context, r inbox.Reporter) error {
 	e, in := s.event, s.env.Inbox
-	w := store.Waiting{ID: fmt.Sprintf("question-%d", s.env.Now().UnixNano()), Subagent: e.subagent, Question: e.subagent == "", Text: "The agent asks a question."}
+	w := store.Waiting{ID: fmt.Sprintf("question-%d", s.env.Now().UnixNano()), Subagent: e.subagent, Text: "The agent asks a question."}
 	if e.permission != "" {
-		w.ID, w.Question = in.LogPermission(r, e.permission), false
-		if w.Text = e.permission; w.Subagent != "" {
-			w.Text = "For a subagent, " + w.Text
-		}
+		w.ID, w.Text = in.LogPermission(r, e.permission), e.permission
+	} else {
+		w.Prompt = reportedAs(r.Record(), e.prompt)
+	}
+	if w.Subagent != "" {
+		w.Text = "For a subagent, " + w.Text
 	}
 	if !s.plain(r, r.Record()) {
 		return nil
 	}
 	// Claude Code shows a background subagent's prompt only once its hooks have
 	// ended, and nobody can allow what they can't read whole.
-	listens := s.harness.answer != nil && e.subagent == "" && !e.cut
+	listens := s.harness.answer != nil && e.subagent == "" && !e.cut && (e.permission != "" || w.Prompt != "")
 	if err := in.PromptAsked(r, w, listens); err != nil || !listens {
 		return err
 	}
@@ -349,6 +352,17 @@ func (s session) prompt(ctx context.Context, r inbox.Reporter) error {
 		v.Why = strings.TrimSpace(denyIntro + v.Why)
 	}
 	return s.harness.answer(s.env.Out, e.input, v)
+}
+
+// reportedAs is the id that the report in rec gives the prompt with p's
+// questions, or empty when it holds another or none, so that crook can't show
+// what it would answer.
+func reportedAs(rec store.Record, p *inbox.Prompt) string {
+	last, err := inbox.ParseReport(rec.Report)
+	if err != nil || p == nil || last.Prompt == nil || !reflect.DeepEqual(last.Prompt.Questions, p.Questions) {
+		return ""
+	}
+	return last.Prompt.ID
 }
 
 // denyIntro precedes why the operator denied a permission.

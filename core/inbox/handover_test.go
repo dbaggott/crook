@@ -187,3 +187,40 @@ func TestAReplyNothingTakesIsWithdrawn(t *testing.T) {
 		})
 	}
 }
+
+// Who left an answer can be gone before it took it back.
+func TestAnAbandonedAnswerCountsNoLonger(t *testing.T) {
+	f := newFakeHC(t)
+	name, card := awaited(t, f, doneReport(t, 7))
+	key := items(t, f)[0].Asks[0].Key
+	if err := f.store.Update(name, func(r *store.Record, _ bool) error {
+		r.Listening[0].Answer, r.Listening[0].UntilMs = "old", 1
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	took := hook(t, f, name)
+	in := New(f.store, nil)
+	in.Processes = f
+	res := in.Act(t.Context(), Press{ItemID: card, ActionID: ActReply, Answers: []Answer{{Ask: key, Text: "new"}}})
+	if text := took(); res.Result != ResultOK || text != "new" {
+		t.Errorf("the reply is %+v, and the agent got %q", res, text)
+	}
+}
+
+func TestOnlyWhatNoButtonAnswersPointsToTheTerminal(t *testing.T) {
+	for kind, want := range map[string]bool{KindMerge: false, KindCheck: true} {
+		f := newFakeHC(t)
+		f.aloneAt(300, store.Record{Report: mergeReport(t, writer, kind, mergePR, ""), Turn: store.Stopped, Reports: 3})
+		if text := listed(t, mergeInbox(f, &fakeMerger{}))[0].Asks[0].Text; strings.Contains(text, inTerminal) != want {
+			t.Errorf("%s says %q", kind, text)
+		}
+	}
+}
+
+func TestTheFallbackCardSaysWhyAReportIsRefusedBesideTheLastWords(t *testing.T) {
+	c := fallbackCard(reportRefused, errors.New("bad"), "Shall I?")
+	if text := c.asks[0].Text; !strings.Contains(text, "not valid: bad") || !strings.HasSuffix(text, "Shall I?") {
+		t.Errorf("it says %q", text)
+	}
+}

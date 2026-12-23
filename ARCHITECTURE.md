@@ -393,7 +393,8 @@ A card holds one ask or more. The cards, with the ask kind each carries:
   harness's hooks told of its prompts: one `blocked` ask for each permission,
   with what is asked for, or else a prompt's card as above, for any number of
   questions. A prompt leaves when it is answered through crook or refused, when
-  the tool calls it was part of are done, or when the operator types a message.
+  the tool calls it was part of are done, when its subagent stops, or when the
+  operator types a message.
   Claude Code tells no hook of a "Yes" in the terminal, so until then the card
   can show a prompt that was already allowed.
 - **The error card**, `error`, shows the status's message, or "The agent

@@ -190,8 +190,9 @@ func TestEachOfSeveralPermissionsIsAnsweredAlone(t *testing.T) {
 func TestAPromptThatOnlyTheTerminalAnswersSaysSo(t *testing.T) {
 	start, notified, _ := claude(t)
 	for name, input := range map[string]string{
-		"a subagent's": permissionFor("rm x", "sub"),
-		"a long one":   permissionFor("rm x "+strings.Repeat("y", permissionLength), ""),
+		"a subagent's":                  permissionFor("rm x", "sub"),
+		"a long one":                    permissionFor("rm x "+strings.Repeat("y", permissionLength), ""),
+		"a question crook has not read": `{"hook_event_name":"PermissionRequest","session_id":"s1","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Which?","options":[{"label":"A","preview":"x"}]}]}}`,
 	} {
 		f := newPlain(t)
 		f.run(t, "claude", start)
@@ -267,5 +268,63 @@ func TestNoHookListensAtAPromptInHerdr(t *testing.T) {
 	}
 	if r := f.record(t); len(r.Waiting)+len(r.Listening) > 0 {
 		t.Errorf("kept %+v", r)
+	}
+}
+
+// A command can carry more than its text, such as leave to skip the sandbox.
+func TestAPermissionShowsAllThatItAllows(t *testing.T) {
+	for input, want := range map[string]string{
+		`{"command":"make","description":"Build","timeout":5}`: "Bash: make",
+		`{"command":"make","dangerouslyDisableSandbox":true}`:  `Bash: {"command":"make","dangerouslyDisableSandbox":true}`,
+		`{"command":"write","path":"~/.ssh/config"}`:           `Bash: {"command":"write","path":"~/.ssh/config"}`,
+	} {
+		if got, cut := claudePermission(claudeInput{Tool: "Bash", ToolInput: json.RawMessage(input)}); got != want || cut {
+			t.Errorf("%s shows %q, %t", input, got, cut)
+		}
+	}
+}
+
+// Otherwise an answer would go to a question that the card doesn't show.
+func TestAnEarlierPromptIsNotShownForAnotherQuestion(t *testing.T) {
+	f := newPlain(t)
+	f.run(t, "claude", drivers(t)[0].start)
+	f.run(t, "claude", read(t, "testdata/prompt-hook.json"))
+	f.run(t, "claude", `{"hook_event_name":"PermissionRequest","session_id":"s1","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Another?","options":[{"label":"A"}]}]}}`)
+	f.run(t, "claude", waits)
+	if c := f.wantCard(t, inbox.KindBlocked, "The agent asks a question."); len(c.Asks[0].Actions)+len(c.Actions) > 0 {
+		t.Errorf("it has buttons: %+v", c)
+	}
+}
+
+// One that is stopped at its prompt runs no more tools.
+func TestAStoppedSubagentsPromptLeaves(t *testing.T) {
+	d := drivers(t)[0]
+	for name, stopped := range map[string]string{
+		"its hook":          `{"hook_event_name":"SubagentStop","session_id":"s1","agent_id":"sub"}`,
+		"the agent is told": with(t, d.start, map[string]any{"prompt": taskNotification + "\n<task-id>sub</task-id>"}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newPlain(t)
+			f.run(t, "claude", d.start)
+			f.run(t, "claude", permissionFor("rm x", "sub"))
+			f.run(t, "claude", permissionFor("rm y", "other"))
+			f.run(t, "claude", waits)
+			f.run(t, "claude", stopped)
+			f.wantCard(t, inbox.KindBlocked, "Bash: rm y")
+		})
+	}
+}
+
+func TestAnAnswerThatWasTakenGoesWithItsTurn(t *testing.T) {
+	start, _, end := claude(t)
+	f := newPlain(t)
+	f.run(t, "claude", start)
+	p := f.prompt(t, permissionFor("rm x", ""))
+	f.run(t, "claude", waits)
+	f.press(t, f.wantCard(t, inbox.KindBlocked, "rm x"), "Allow", "")
+	p.printed(t)
+	f.run(t, "claude", end("**Done:** it runs."))
+	if r := f.record(t); len(r.Listening) != 1 || r.Listening[0].Taken {
+		t.Errorf("kept %+v, want only what listens for a reply", r.Listening)
 	}
 }
