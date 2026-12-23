@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 6.3.0 — 2026-12-23
+
+- A question's choices are on its card to pick from, in the Herdr mod, the Android app and a lone question's notification, when an agent lists them beneath a question that ends in `?`. Pick one and press Send, or type your own answer. crook now tells agents to put the whole question on their closing line, and a list there is no longer lost when a blank line comes before it. Restart your agents to give them the new instruction.
+
 ## 6.2.2 — 2026-12-22
 
 - The Herdr inbox's notices no longer move the cards. What was not sent, what a press said, a machine that did not answer and the mod's own warnings are now in a strip at the bottom of the pane, there only while it has something to say, and a notice that goes while the pointer is over the pane leaves its space until the pointer leaves.
