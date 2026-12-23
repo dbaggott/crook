@@ -2,6 +2,16 @@
 
 <!-- releases below -->
 
+## 7.0.0 — 2026-12-23
+
+- crook keeps what it knows of each agent itself, and no longer in labels on the
+  agent's Herdr terminal, so cards stay, without the buttons that need Herdr,
+  while Herdr can't be read. Upgrade crook on every machine and the app together.
+  Your cards, dismissals and snoozes carry over, and nothing alerts again.
+  An agent's workflow of your own that wrote the `crook` label now pipes the
+  same document, without its `pid` and as version 8, to `crook report <pid>`,
+  from any process, in Herdr or not.
+
 ## 6.3.0 — 2026-12-23
 
 - A question's choices are on its card to pick from, in the Herdr mod, the Android app and a lone question's notification, when an agent lists them beneath a question that ends in `?`. Pick one and press Send, or type your own answer. crook now tells agents to put the whole question on their closing line, and a list there is no longer lost when a blank line comes before it. Restart your agents to give them the new instruction.
