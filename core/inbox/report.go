@@ -36,6 +36,9 @@ const maxTime = 1<<53 - 1
 // A report of another version is a *VersionError.
 func ParseReport(value string) (Report, error) {
 	var r Report
+	if value == "" {
+		return r, errors.New("it is empty")
+	}
 	// Before the fields are held to this version's, which another version's
 	// need not have.
 	if err := sameVersion(value); err != nil {

@@ -33,8 +33,8 @@ func listed(t *testing.T, dir string) inbox.ItemList {
 	if err := json.Unmarshal([]byte(out), &l); err != nil || code != 0 {
 		t.Fatalf("exit %d, out %s, stderr %s", code, out, errOut)
 	}
-	if len(l.Unreadable) != 1 || l.Unreadable[0].Title != "Herdr" || !strings.Contains(errOut, "could not read Herdr") {
-		t.Errorf("unreadable %+v, stderr %s, want Herdr", l.Unreadable, errOut)
+	if len(l.Unreadable) != 0 || errOut != "" {
+		t.Errorf("unreadable %+v, stderr %s, want none where Herdr is not installed", l.Unreadable, errOut)
 	}
 	return l
 }

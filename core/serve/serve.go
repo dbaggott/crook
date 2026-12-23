@@ -367,7 +367,7 @@ func (s *Server) recompute(ctx context.Context) bool {
 	// While something stays unreadable, the list is made again every
 	// retryDelay; it is logged once.
 	for _, u := range l.Unread {
-		if !slices.ContainsFunc(s.listing.Unread, func(was integration.Unread) bool { return was.Address == u.Address }) {
+		if !slices.ContainsFunc(s.listing.Unread, func(was integration.Unread) bool { return was.Integration == u.Integration && was.Address == u.Address }) {
 			s.log.Info("could not read an agent", "error", u)
 		}
 	}
@@ -423,9 +423,11 @@ func keepUnread(last []inbox.Item, l inbox.Listing) []inbox.Item {
 		out = append(out, it)
 	}
 	for _, u := range l.Unread {
-		for _, was := range lastOf {
-			if was.Agent.Address == u.Address {
+		for name, was := range lastOf {
+			// A card made while its integration could not be read names no place.
+			if was.Agent.Integration == u.Integration && (was.Agent.Address == u.Address || was.Agent.Address == "") {
 				out = append(out, was)
+				delete(lastOf, name)
 			}
 		}
 	}

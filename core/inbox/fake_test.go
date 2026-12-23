@@ -32,6 +32,7 @@ type fakeHC struct {
 	t     testing.TB
 	terms map[string]*term
 	store *store.Store
+	dir   string
 	// running are the agents in no terminal.
 	running map[int]bool
 	// down is why every call fails, if they do.
@@ -54,6 +55,8 @@ type fakeHC struct {
 	// listed are addresses `ls` lists that `get` does not know: terminals
 	// that ended between the two calls.
 	listed []string
+	// afterGet, when set, runs once a terminal was read.
+	afterGet func(address string)
 	// fail holds addresses whose every call fails.
 	fail map[string]bool
 	// unreadable holds addresses whose screen read fails with kind.
@@ -81,8 +84,9 @@ type fakeHC struct {
 
 func newFakeHC(t testing.TB, terms ...term) *fakeHC {
 	t.Helper()
+	dir := t.TempDir()
 	f := &fakeHC{
-		t: t, terms: map[string]*term{}, store: store.Open(t.TempDir()), running: map[int]bool{},
+		t: t, terms: map[string]*term{}, dir: dir, store: store.Open(dir), running: map[int]bool{},
 		screens: map[string]string{}, fail: map[string]bool{}, unreadable: map[string]string{},
 	}
 	for i := range terms {
@@ -196,7 +200,11 @@ func (f *fakeHC) Run(_ context.Context, args ...string) ([]byte, error) {
 				t.Foreground = nil
 			}
 		}
-		return json.Marshal(t.Terminal)
+		out, err := json.Marshal(t.Terminal)
+		if f.afterGet != nil {
+			f.afterGet(t.Address)
+		}
+		return out, err
 	case "read":
 		if kind, ok := f.unreadable[t.Address]; ok {
 			return nil, &herdr.Error{Command: args[0], Kind: kind, Message: "fake read failure"}
@@ -306,6 +314,11 @@ func (m madeUp) Agents(ctx context.Context) ([]integration.Agent, []integration.
 		agents[i] = m.seen(agents[i])
 	}
 	return agents, unread, err
+}
+
+func (m madeUp) At(ctx context.Context, a integration.Agent) (integration.Agent, bool, error) {
+	a, ok, err := m.Integration.At(ctx, a)
+	return m.seen(a), ok, err
 }
 
 func (m madeUp) Find(ctx context.Context, pid int) (integration.Agent, bool, error) {

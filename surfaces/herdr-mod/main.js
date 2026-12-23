@@ -200,6 +200,9 @@ export default class Inbox extends View {
     this.requested = shared(REFRESH_KEY) ?? 0;
     // Each machine's last good answer, kept while a fetch of it fails.
     this.answered = new Map();
+    // The machines that gave a whole answer since. The cards that were waiting
+    // when the inbox started may first show in that one.
+    this.wholeOnce = new Set();
     this.cards = [];
     // The machines whose answers `cards` hold whole, as the last fetch left them.
     this.cardsFrom = new Set();
@@ -305,7 +308,8 @@ export default class Inbox extends View {
           try {
             if (r.code !== 0) throw new Error(r.stderr.trim() || `exited ${r.code}`);
             const list = parseItemList(r.stdout);
-            const answer = { ...list, machine, items: inHerdr(list.items), first: !this.answered.has(machine) };
+            const answer = { ...list, machine, items: inHerdr(list.items), first: !this.answered.has(machine) || (!list.unread && !this.wholeOnce.has(machine)) };
+            if (!list.unread) this.wholeOnce.add(machine);
             this.answered.set(machine, answer.items);
             return answer;
           } catch (e) {
@@ -313,7 +317,7 @@ export default class Inbox extends View {
           }
         }));
         if (version) this.crookHere = await version;
-        for (const m of this.answered.keys()) if (!machines.includes(m)) this.answered.delete(m);
+        for (const m of this.answered.keys()) if (!machines.includes(m)) { this.answered.delete(m); this.wholeOnce.delete(m); }
         // In the order they arrived, which a pane opened later starts from.
         this.cards = placeCards(this.cards.map((card) => ({ key: card.agentKey, shown: card, least: 0 })), toCards(answers), null).map((s) => s.shown);
         const unread = new Set(answers.filter((a) => a.unread).map((a) => a.machine));

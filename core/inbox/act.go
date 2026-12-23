@@ -163,7 +163,7 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 func (in *Inbox) dismiss(ctx context.Context, a agent, item Item) error {
 	err := in.Store.Update(a.name, func(r *store.Record, exists bool) error {
 		if !exists {
-			begin(r, a)
+			*r = a.first()
 		}
 		r.Dismissed = item.Dismissed()
 		return nil

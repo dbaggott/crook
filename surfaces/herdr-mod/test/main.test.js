@@ -23,8 +23,8 @@ const HOST = `
   export const div = () => element(false), h_flex = div, v_flex = () => element(true);
   export const theme = () => ({});
   export const image = div, svg = div, InputState = null, Input = null, ScrollHandle = null, TextView = { markdown: () => element(false) };
-  export const appHome = null, exec = (...args) => globalThis.host.exec(...args), readTextFile = null, run = null, panes = null, machines = null,
-    terminals = null, setBadge = null, checking = () => true, home = null, window = () => globalThis.host.window, props = () => ({ part: "panel" }), layout = null,
+  export const appHome = null, exec = (...args) => globalThis.host.exec(...args), readTextFile = null, run = null, panes = null, machines = () => [],
+    terminals = () => globalThis.host.terminals, setBadge = () => {}, checking = () => !globalThis.host.live, home = () => "/x", window = () => globalThis.host.window, props = () => ({ part: "panel" }), layout = null,
     shared = (key) => globalThis.host.shared.get(key), setShared = (key, value) => globalThis.host.shared.set(key, value), settings = () => ({ zoom: globalThis.host.zoom ?? 1 });
 `;
 const hostUrl = `data:text/javascript,${encodeURIComponent(HOST)}`;
@@ -46,6 +46,25 @@ test("an ask's options that nothing can answer are text, with no control", () =>
   assert.deepEqual(texts(el), ["2", "Which colour should the settings page header have?", "Red", "Warm", "Green"]);
   const clicks = (e) => (typeof e === "string" ? 0 : (e.on.on_click ? 1 : 0) + e.drawn.reduce((n, c) => n + clicks(c), 0));
   assert.equal(clicks(el), 0);
+});
+
+test("the cards already waiting at the first whole list post no banner, and a later one does", async () => {
+  const list = (names, unreadable) => JSON.stringify({ protocolVersion: 7, items: names.map((name) => ({
+    ...card.item, id: `${name}:w1:turn`, request: `${name}:w1`, agent: { ...card.item.agent, integration: "herdr", name } })), ...(unreadable ? { unreadable } : {}) });
+  let printed;
+  globalThis.host = { live: false, shared: new Map(), terminals: [{ address: "t1", status: { app: "x" } }], window: { active: false } };
+  const spawned = [], seeds = [];
+  const cx = { notify() {}, spawn: (run) => spawned.push(run(cx)) };
+  const view = Object.assign(new Inbox(), { bannerSeen: new Set() });
+  view.startRunning(cx);
+  Object.assign(view, { versionHere: async () => null, banners: (_cx, cards, seeding) => seeds.push([cards.length, seeding.size]) });
+  globalThis.host.live = true;
+  globalThis.host.exec = async () => ({ code: 0, stdout: printed, stderr: "" });
+  for (printed of [list(["1-1"], [{ integration: "herdr", title: "Herdr", error: "no hc" }]), list(["1-1", "2-1"]), list(["1-1", "2-1", "3-1"])]) {
+    view.refresh(cx);
+    await Promise.all(spawned);
+  }
+  assert.deepEqual(seeds, [[1, 1], [2, 1], [3, 0]]);
 });
 
 const inbox = () => Object.assign(new Inbox(), { marks: new Map(), choices: new Map() });

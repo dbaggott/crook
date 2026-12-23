@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -61,13 +62,28 @@ func (a agent) harness() string {
 	return a.record.Harness
 }
 
-// turns is how many turns the agent's integration has counted, or for an agent
-// in none, how many reports crook has.
+// turns is how many turns the agent's integration has counted, or had when it
+// could last be read, or for an agent in none, how many reports crook has.
 func (a agent) turns() uint64 {
-	if a.in != nil {
+	switch {
+	case a.in != nil:
 		return a.seen.Turn
+	case a.record.Integration != "":
+		return a.record.Turns
 	}
 	return a.record.Reports
+}
+
+// saw puts in r, a's record, what the cards made while a's integration can't be
+// read take from when it could, and reports whether that changes r. The turn
+// names only the card of a report that crook refused.
+func (a agent) saw(r *store.Record) bool {
+	was, turns := *r, uint64(0)
+	if state, _, _ := readReport(*r); state == reportRefused {
+		turns = a.seen.Turn
+	}
+	r.Integration, r.Turns = a.in.Name(), turns
+	return was.Integration != r.Integration || was.Turns != r.Turns
 }
 
 // wire is the agent as its card has it.
@@ -87,7 +103,7 @@ func (a agent) wire() Agent {
 // empty once no surface needs it: from the agent's first report on, only its
 // record says so.
 func (a agent) former() string {
-	if a.in != nil && a.record.Report == "" && a.seen.Former != nil {
+	if a.in != nil && !a.record.Reported() && a.seen.Former != nil {
 		return a.seen.Former.Prefix
 	}
 	return a.record.Former
@@ -127,25 +143,37 @@ func (in *Inbox) nameOf(pid int, session string, records map[store.Agent]store.R
 	return a, err == nil, err
 }
 
-// inherit has a, which its integration sees, start from what an earlier crook
-// kept of it there, when it has no record, and removes that. What can't be
-// written stays where it is, and each read starts from it again.
+// inherit gives what an earlier crook kept at a's place to the agent it is of,
+// where that has no record, and removes it from there. That agent is a, or one
+// that is behind a for now. What can't be written stays where it is, and each
+// read starts from it again.
 func (in *Inbox) inherit(ctx context.Context, a *agent) {
-	f := a.seen.Former
-	if f == nil || !f.Kept {
+	if a.seen.Former == nil || a.seen.Former.Kept == nil {
 		return
 	}
-	if !a.recorded {
-		var begun store.Record
-		if begin(&begun, *a); begun.Report != "" || begun.Dismissed != "" {
-			err := in.Store.Update(a.name, func(r *store.Record, exists bool) error {
+	k := a.seen.Former.Kept
+	of := a
+	if k.Pid != a.name.Pid {
+		of = nil
+		// One that has ended has nothing to keep.
+		if p, ok := in.Processes.Of(k.Pid); ok {
+			of = &agent{name: store.Agent{Process: p}}
+			var err error
+			if of.record, of.recorded, err = in.Store.Get(of.name); err != nil {
+				return
+			}
+		}
+	}
+	if of != nil && !of.recorded {
+		if begun := begin(of.name, a.in.Name(), k); begun.Report != "" || begun.Dismissed != "" {
+			err := in.Store.Update(of.name, func(r *store.Record, exists bool) error {
 				if !exists {
 					*r = begun
 				}
 				begun = *r
 				return nil
 			})
-			a.record, a.recorded = begun, true
+			of.record, of.recorded = begun, true
 			if err != nil {
 				return
 			}
@@ -155,27 +183,64 @@ func (in *Inbox) inherit(ctx context.Context, a *agent) {
 	_ = a.in.Forget(ctx, a.seen)
 }
 
-// begin is the first record of a, with what an earlier crook kept of it.
-func begin(r *store.Record, a agent) {
-	if a.in == nil {
-		return
-	}
-	r.Integration = a.in.Name()
-	f := a.seen.Former
-	if f == nil {
-		return
+// begin is the first record of the agent with name, seen in the integration in,
+// from what an earlier crook kept of it there, which may be nil.
+func begin(name store.Agent, in string, k *integration.Kept) store.Record {
+	r := store.Record{Integration: in}
+	if k == nil || k.Pid != name.Pid {
+		return r
 	}
 	renamed := func(id string) string {
-		if rest, ok := strings.CutPrefix(id, f.Prefix+":"); ok {
-			return a.name.String() + ":" + rest
+		if rest, ok := strings.CutPrefix(id, k.Prefix+":"); ok {
+			return name.String() + ":" + rest
 		}
 		return ""
 	}
-	r.Dismissed, r.Refused = renamed(f.Dismissed), renamed(f.Refused)
-	if f.Report != "" {
-		_ = take(r, f.Report)
-		r.Former = f.Prefix
+	r.Dismissed, r.Refused = renamed(k.Dismissed), renamed(k.Refused)
+	if k.Report != "" {
+		_ = take(&r, k.Report)
+		r.Former = k.Prefix
 	}
+	return r
+}
+
+// first is the record that a, which has none, starts from.
+func (a agent) first() store.Record {
+	if a.in == nil {
+		return store.Record{}
+	}
+	var k *integration.Kept
+	if a.seen.Former != nil {
+		k = a.seen.Former.Kept
+	}
+	return begin(a.name, a.in.Name(), k)
+}
+
+// together reads a's record again, and its status with it whenever the record
+// changed since, so that the two are of one moment: a report is made just
+// before or after the status that goes with it.
+func (in *Inbox) together(ctx context.Context, a *agent) {
+	for range togetherTries {
+		record, recorded, err := in.Store.Get(a.name)
+		if err != nil || recorded == a.recorded && reflect.DeepEqual(record, a.record) {
+			return
+		}
+		a.record, a.recorded = record, recorded
+		if seen, there, err := a.in.At(ctx, a.seen); err == nil && there && seen.Pid == a.seen.Pid {
+			a.seen = seen
+		}
+	}
+}
+
+// togetherTries bounds together. An agent that reports faster than this is read
+// again for the change.
+const togetherTries = 3
+
+// uninstalled reports whether err, which kept g from being read, is that g is
+// not on this machine, and no agent was seen in it either: seen says whether
+// one was. A g that had agents is only not found.
+func uninstalled(err error, seen bool) bool {
+	return errors.Is(err, integration.ErrNotInstalled) && !seen
 }
 
 // find reads the agent with name: its record, and the integration it is in. It
@@ -194,12 +259,13 @@ func (in *Inbox) find(ctx context.Context, name store.Agent) (agent, error) {
 	var failed error
 	for _, g := range in.Integrations {
 		seen, ok, err := g.Find(ctx, name.Pid)
-		if err != nil {
+		if err != nil && !uninstalled(err, g.Name() == a.record.Integration) {
 			failed = errors.Join(failed, err)
 			a.unreadable = a.unreadable || g.Name() == a.record.Integration
 		}
 		if ok {
 			a.in, a.seen, a.unreadable = g, seen, false
+			in.together(ctx, &a)
 			in.inherit(ctx, &a)
 			return a, nil
 		}
@@ -282,7 +348,7 @@ func (in *Inbox) Take(ctx context.Context, r Reporter, write func(last store.Rec
 	var refused error
 	err := in.Store.Update(r.name, func(rec *store.Record, exists bool) error {
 		if !exists {
-			begin(rec, r.agent)
+			*rec = r.first()
 		}
 		report, err := write(*rec)
 		if err != nil {
@@ -290,7 +356,7 @@ func (in *Inbox) Take(ctx context.Context, r Reporter, write func(last store.Rec
 		}
 		refused = take(rec, report)
 		if r.in != nil {
-			rec.Integration = r.in.Name()
+			r.saw(rec)
 			// For the card while the integration can't be read.
 			rec.Title, rec.Harness = cmp.Or(r.seen.Title, rec.Title), cmp.Or(r.seen.Harness, rec.Harness)
 		}

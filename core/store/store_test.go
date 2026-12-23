@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"sync"
 	"testing"
@@ -96,8 +97,8 @@ func TestBrokenRecord(t *testing.T) {
 	if err := os.WriteFile(s.file(agent), []byte(`{"rep`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.All(); err == nil {
-		t.Error("a record that can't be read is not named")
+	if all, err := s.All(); err != nil || len(all) != 1 || !reflect.DeepEqual(all[agent], Record{}) {
+		t.Errorf("all = %+v, %v, want an empty record, which goes with its agent", all, err)
 	}
 	if err := s.Update(agent, func(r *Record, exists bool) error { r.Title = "t"; return nil }); err != nil {
 		t.Fatal(err)

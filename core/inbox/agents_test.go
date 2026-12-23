@@ -6,6 +6,8 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -13,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dbaggott/crook/core/herdr"
 	"github.com/dbaggott/crook/core/process"
 	"github.com/dbaggott/crook/core/store"
 )
@@ -225,6 +228,97 @@ func TestSuspendedAgentHasNoCard(t *testing.T) {
 	}
 }
 
+// A turn that starts or ends while its agent is read makes no card of the old
+// report with the new status, or the other way round.
+func TestReportDuringARead(t *testing.T) {
+	turn := func(state, report string) func(f *fakeHC) {
+		return func(f *fakeHC) { f.terms["t1"].Status.State = state; f.report("t1", report) }
+	}
+	for _, c := range []struct {
+		name, state, report string
+		change              func(f *fakeHC)
+		// early has the change come before the status is read, and otherwise after.
+		early bool
+	}{
+		{"ends before its status is read", StateWorking, writerReport(t, 7, false), turn(StateDone, reportJSON(t, Report{Version: ReportVersion, Writer: "w", Turn: 7, Ended: true, Asks: []ReportAsk{}})), true},
+		{"starts after its status is read", StateDone, reportJSON(t, Report{Version: ReportVersion, Writer: "w", Turn: 7, Ended: true, Asks: []ReportAsk{}}), turn(StateWorking, writerReport(t, 8, false)), false},
+	} {
+		// t0 is read before t1.
+		f := newFakeHC(t, inTerm("t0", StateWorking, 1, ""), inTerm("t1", c.state, 7, c.report))
+		at := map[bool]string{true: "t0", false: "t1"}[c.early]
+		f.afterGet = func(address string) {
+			if address == at {
+				f.afterGet = nil
+				c.change(f)
+			}
+		}
+		if its := items(t, f); len(its) != 0 {
+			t.Errorf("%s: ids = %q, want none", c.name, ids(its))
+		}
+	}
+}
+
+// Where Herdr is not installed it has no agents, unless one was seen in it.
+func TestHerdrNotInstalled(t *testing.T) {
+	missing := &herdr.Error{Command: "ls", Message: "not found", Err: exec.ErrNotFound}
+	f := newFakeHC(t)
+	f.aloneAt(300, store.Record{Report: doneReport(t, 1), Turn: store.Stopped})
+	f.down = missing
+	if l, err := f.inbox().Items(t.Context()); err != nil || !l.Whole() || len(l.Items) != 1 {
+		t.Errorf("list = %+v, %v, want a whole one with a card", l, err)
+	}
+	f.down = nil
+	f.terms["t1"] = new(inTerm("t1", StateDone, 7, ""))
+	f.terms["t1"].Labels = map[string]string{}
+	f.report("t1", writerReport(t, 7, true))
+	f.down = missing
+	if l, err := f.inbox().Items(t.Context()); err != nil || len(l.Unreadable) != 1 || len(l.Items) != 2 {
+		t.Errorf("list = %+v, %v, want Herdr named and both cards", l, err)
+	}
+}
+
+// The card of a refused report is the same card while Herdr can't be read, so
+// its dismissal holds.
+func TestRefusedReportWhileUnreadable(t *testing.T) {
+	f := newFakeHC(t, inTerm("t1", StateDone, 9, `{"version":1}`), inTerm("t2", StateDone, 4, ""))
+	f.report("t2", "")
+	in := f.inbox()
+	before := listed(t, in)
+	if len(before) != 2 || !strings.Contains(before[1].Asks[0].Text, "Its report is not valid") {
+		t.Fatalf("items = %+v, want two, that of the empty report saying so", before)
+	}
+	if res := in.Act(t.Context(), Press{ItemID: before[0].ID, ActionID: ActDismiss}); res.Result != ResultOK {
+		t.Fatalf("dismiss = %+v", res)
+	}
+	f.down = errors.New("no hc")
+	if l, err := in.Items(t.Context()); err != nil || !slices.Equal(ids(l.Items), []string{before[1].ID}) {
+		t.Errorf("ids = %q, %v, want %s", ids(l.Items), err, before[1].ID)
+	}
+}
+
+// An agent whose record holds none reports as one with none does.
+func TestBrokenRecordIsWrittenAnew(t *testing.T) {
+	f := newFakeHC(t, inTerm("t1", StateDone, 7, ""))
+	name := f.aloneAt(agentPid, store.Record{Title: "x"})
+	if err := os.WriteFile(filepath.Join(f.dir, name.String()+".json"), []byte(`{"rep`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	in := f.inbox()
+	if l, err := in.Items(t.Context()); err != nil || !l.Whole() {
+		t.Errorf("list = %+v, %v, want a whole one", l, err)
+	}
+	r, err := in.Reporter(t.Context(), agentPid, "")
+	if err != nil || !r.Integrated() {
+		t.Fatalf("reporter = %+v, %v", r, err)
+	}
+	if err := in.Take(t.Context(), r, func(store.Record) (string, error) { return writerReport(t, 7, true), nil }); err != nil {
+		t.Fatal(err)
+	}
+	if its := listed(t, in); len(its) != 1 || its[0].Source != SourceReport {
+		t.Errorf("items = %+v, want what it asks", its)
+	}
+}
+
 // label is a report as crook 6 kept it, in the label of the agent with pid.
 func label(t *testing.T, report string, pid int) string {
 	t.Helper()
@@ -353,6 +447,26 @@ func TestPressAdoptsLabels(t *testing.T) {
 	}
 	if its := items(t, f); len(its) != 0 || f.record("t1").Former != "t1:100" {
 		t.Errorf("ids = %q, record %+v, want none, and its old name", ids(its), f.record("t1"))
+	}
+}
+
+// What crook 6 kept of an agent that is suspended at the upgrade is there when
+// it is back, and what it kept of one that has ended goes.
+func TestUpgradeOfASuspendedAgent(t *testing.T) {
+	for _, runs := range []bool{true, false} {
+		f := newFakeHC(t, inTerm("t1", StateDone, 9, ""))
+		f.terms["t1"].Labels["crook"] = label(t, writerReport(t, 7, true), agentPid)
+		status := f.terms["t1"].Status
+		f.running[agentPid] = runs
+		f.terms["t1"].Foreground.Pid, f.terms["t1"].Status = shellPid, nil
+		if its := items(t, f); len(its) != 0 || len(f.terms["t1"].Labels) != 0 {
+			t.Errorf("runs %v: ids = %q, labels %v, want neither", runs, ids(its), f.terms["t1"].Labels)
+		}
+		f.terms["t1"].Foreground.Pid, f.terms["t1"].Status = agentPid, status
+		its := items(t, f)
+		if fromReport := len(its) == 1 && its[0].Source == SourceReport && its[0].Former != nil && its[0].Former.ID == "t1:100:w7:turn"; fromReport != runs {
+			t.Errorf("runs %v: items = %+v", runs, its)
+		}
 	}
 }
 

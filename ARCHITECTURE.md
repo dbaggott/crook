@@ -119,7 +119,7 @@ at once.
 | Seam | What crosses it | When it fails |
 | --- | --- | --- |
 | Agent → core | A report at each turn start and end, and with its `prompt` before a question prompt, by `crook report` or `crook hook` (`protocol/contract.md`) | No report, or one crook cannot read, which it refuses with why: the fallback card, or a prompt's card made from the screen |
-| Core → integration, which is Herdr | `hc` reads of terminals and screens; keys and text written, a terminal closed, `crook.changed` set | The cards that the records make stay, without the buttons that need Herdr, and the list says what could not be read and why; `act` fails and sends nothing more. A `crook.changed` that could not be set fails nothing |
+| Core → integration, which is Herdr | `hc` reads of terminals and screens; keys and text written, a terminal closed, `crook.changed` set | The cards that the records make stay, without the buttons that need Herdr, and the list says what could not be read and why; `act` fails and sends nothing more. Where Herdr is not installed and no running agent was seen in it, it only has no agents. A `crook.changed` that could not be set fails nothing |
 | Core → GitHub | `gh` reads of a pull request's facts, its merge state, and the merge settings and rules of its repo and base branch; the merge | A fact says what could not be read; Merge's result says why nothing merged |
 | Server → app | The item list and a press's result, over Tailscale | The app keeps the last list, less the cards an event says are gone, its buttons off, marks its cards as from a machine it can't reach, and on the Machines tab says where the read most likely broke, and why; on coming to the front, it covers the inbox while the machines in play are unsettled |
 | Server → server | Each presence report a server makes, signed with its key, to each of its peers, over Tailscale (`protocol/peer-presence-request.schema.json`) | A peer that is unreachable, or answers with a server error, is tried again with growing pauses until it takes the report or a newer one replaces it. One that refuses it, not knowing the sender or its signature, or runs a crook without the request, is not tried again until the next report, and is logged once. Either way the receiver keeps the last report it took, and the phone ends that report's quiet as it would its own: a failure ends in the card sounding within the 30-minute lease |
@@ -182,9 +182,10 @@ Any other workflow that writes the contract gets the same cards.
 - **The store** (`core/store/`) is a folder with a record for each agent. An
   agent is a process, named by its pid and when it started, and only in a
   process that runs several sessions at once is it one session of it. Whichever
-  command changes a record does so itself, so no agent waits on a server. A new
-  session in the same process replaces the old one's state, and the reports go
-  on counting. A restart of the server or of Herdr's changes nothing in it.
+  command changes a record does so itself, so no agent waits on a server. A file
+  that holds no record is an empty one, which the agent's next report fills. A
+  new session in the same process replaces the old one's state, and the reports
+  go on counting. A restart of the server or of Herdr's changes nothing in it.
 - **An integration** (`core/integration/`) is something agents run in, of which
   crook knows one, Herdr. Its definition says which agents it sees, each with
   its process, status (`working`, `blocked`, `done`, `idle`, `error`), message,
@@ -322,7 +323,9 @@ an agent in none, or whose integration can't be read, the record says it, by
 what crook was told of the turn and not by what the report declares: `working`
 once a report starts a turn, `idle` once one ends it or is refused, `error` once
 it failed, and `blocked` while a prompt waits. The turn is then the number of
-its reports. An agent that an integration was seen to have, and which that no
+its reports, or, for an agent whose integration can't be read, the one it last
+counted. A record and a status are read as of one moment, since a turn's end
+changes both. An agent that an integration was seen to have, and which that no
 longer has though it can be read, has no card: it is suspended, or behind
 another program.
 
@@ -421,9 +424,9 @@ every side, is kept by its name, never by where it runs.
 - The agent is `<pid>-<start>`, the process and when it started, which no other
   process of the machine ever has, so a new agent starts with a new card (D14).
   A session of a process that runs several is `<pid>-<start>-<session>`.
-- The turn is the report's turn when that is valid, and otherwise the status's:
-  its integration's count, or the number of its reports. The report's turn
-  carries a `w` prefix, so the two never match.
+- The turn is the report's turn when that is valid, and otherwise the status's
+  ("The card decision"). The report's turn carries a `w` prefix, so the two
+  never match.
 - A turn's card has the key `turn`. A writer gives every turn end a number of
   its own, so the turn names the card, and the next turn end makes a new one. It
   also carries its *request*, `<agent>:w<request>`, the turn that first raised
@@ -466,12 +469,13 @@ one (D7).
 **Names from crook 6.** crook 6 named an agent by its Herdr terminal's address,
 and kept its report, its dismissal and the refused press in labels there. An
 agent in Herdr with no record starts from those, in Herdr's definition, and
-crook then removes them. As long as the request that was carried over lasts, or
-until the agent's next turn when there was none, its card also gives the id,
-request and agent it had then, as `former`. A surface that holds a notification,
-a snooze or a known request under those moves it to the new name, and alerts for
-nothing it had. An event that names agents alone says nothing of one the app
-still holds under an address.
+crook then removes them. One that is suspended just then starts from them too.
+As long as the request that was carried over lasts, or until the agent's next
+turn when there was none, its card also gives the id, request and agent it had
+then, as `former`. A surface that holds a notification, a snooze or a known
+request under those moves it to the new name, and alerts for nothing it had. An
+event that names agents alone says nothing of one the app still holds under an
+address.
 
 **Alerts.** A card of a turn's asks alerts unless the operator knows its
 request waits on them. Each surface keeps, for each agent, the request they

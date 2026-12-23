@@ -107,6 +107,9 @@ type Record struct {
 	// Integration names the integration the agent was last seen in, empty for
 	// an agent seen in none.
 	Integration string `json:"integration,omitempty"`
+	// Turns is how many turns that integration had counted then, kept only
+	// while crook refuses the report, which then numbers no turn.
+	Turns uint64 `json:"turns,omitempty"`
 	// Dismissed names the one card the operator dismissed.
 	Dismissed string `json:"dismissed,omitempty"`
 	// Refused is the id of the turn's card that a press was last refused on
@@ -116,6 +119,9 @@ type Record struct {
 	// record, while a surface may still know the card it has by such an id.
 	Former string `json:"former,omitempty"`
 }
+
+// Reported is whether the agent has made any report, also an empty one.
+func (r Record) Reported() bool { return r.Report != "" || r.Reports > 0 }
 
 // Store is the records in a folder that only this user can read.
 type Store struct {
@@ -135,18 +141,20 @@ func (s *Store) file(a Agent) string { return filepath.Join(s.dir, a.String()+su
 // make makes the store's folders.
 func (s *Store) make() error { return os.MkdirAll(s.aside, 0o700) }
 
-// Get returns a's record, and whether it has one.
+// Get returns a's record, and whether it has one. A file that holds no record is
+// an empty one, which the agent's next report fills: nothing else could put it
+// right.
 func (s *Store) Get(a Agent) (Record, bool, error) {
 	var r Record
 	data, err := os.ReadFile(s.file(a))
 	if errors.Is(err, fs.ErrNotExist) {
 		return r, false, nil
 	}
-	if err == nil {
-		err = json.Unmarshal(data, &r)
-	}
 	if err != nil {
-		return Record{}, false, fmt.Errorf("the record of agent %s: %w", a, err)
+		return r, false, fmt.Errorf("the record of agent %s: %w", a, err)
+	}
+	if json.Unmarshal(data, &r) != nil {
+		return Record{}, true, nil
 	}
 	return r, true, nil
 }
@@ -183,11 +191,13 @@ func (s *Store) All() (map[Agent]Record, error) {
 
 // Update has change alter a's record, which is empty when it has none, and
 // writes it whole, unless change fails or leaves it as it was. No other Update
-// or Remove of the agent runs meanwhile, in any process. A record that can't be
-// read counts as none, since nothing else would ever put it right.
+// or Remove of the agent runs meanwhile, in any process.
 func (s *Store) Update(a Agent, change func(r *Record, exists bool) error) error {
 	return s.locked(a, func() error {
-		r, exists, _ := s.Get(a)
+		r, exists, err := s.Get(a)
+		if err != nil {
+			return err
+		}
 		before, err := json.Marshal(r)
 		if err != nil {
 			return err

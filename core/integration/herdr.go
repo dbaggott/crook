@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os/exec"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/dbaggott/crook/core/herdr"
@@ -32,12 +34,21 @@ func (*Herdr) Title() string { return "Herdr" }
 func (*Herdr) Hosts(getenv func(string) string) bool { return getenv("HC_TERMINAL_ID") != "" }
 
 func (h *Herdr) InUse(ctx context.Context) (bool, error) {
-	addresses, err := h.client.List(ctx)
+	addresses, err := h.list(ctx)
 	return len(addresses) > 0, err
 }
 
-func (h *Herdr) Agents(ctx context.Context) ([]Agent, []Unread, error) {
+// list returns the addresses of the terminals.
+func (h *Herdr) list(ctx context.Context) ([]string, error) {
 	addresses, err := h.client.List(ctx)
+	if errors.Is(err, exec.ErrNotFound) {
+		err = fmt.Errorf("%w: %w", ErrNotInstalled, err)
+	}
+	return addresses, err
+}
+
+func (h *Herdr) Agents(ctx context.Context) ([]Agent, []Unread, error) {
+	addresses, err := h.list(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -49,7 +60,7 @@ func (h *Herdr) Agents(ctx context.Context) ([]Agent, []Unread, error) {
 		case herdr.IsNotFound(err):
 			// It ended since the list was read.
 		case err != nil:
-			unread = append(unread, Unread{address, err})
+			unread = append(unread, Unread{h.Name(), address, err})
 		default:
 			agents = append(agents, seenIn(address, t))
 		}
@@ -65,7 +76,7 @@ func (h *Herdr) Find(ctx context.Context, pid int) (Agent, bool, error) {
 	if pid <= 0 {
 		return Agent{}, false, nil
 	}
-	addresses, err := h.client.List(ctx)
+	addresses, err := h.list(ctx)
 	if err != nil {
 		return Agent{}, false, err
 	}
@@ -190,38 +201,48 @@ const (
 	reportVersion = 8
 )
 
-// formerly is what an earlier crook kept of the agent in t, in its labels. An
-// agent with none has a Prefix all the same, since its cards had ids too.
+// formerly is what an earlier crook called the agent in t, and kept in t's
+// labels.
 func formerly(address string, t herdr.Terminal) *Former {
-	f := &Former{Prefix: address + ":" + strconv.Itoa(t.Pid()), Dismissed: t.Labels[formerDismissed], Refused: t.Labels[formerRefused]}
-	label, labelled := t.Labels[formerReport]
-	f.Kept = labelled || f.Dismissed != "" || f.Refused != ""
-	if labelled {
-		f.Report = reportOf(label, t.Pid())
+	prefix := func(pid int) string { return address + ":" + strconv.Itoa(pid) }
+	f := &Former{Prefix: prefix(t.Pid())}
+	label, dismissed, refused := t.Labels[formerReport], t.Labels[formerDismissed], t.Labels[formerRefused]
+	if label == "" && dismissed == "" && refused == "" {
+		return f
 	}
+	k := &Kept{Pid: t.Pid(), Dismissed: dismissed, Refused: refused}
+	report, pid := reportOf(label)
+	if pid == 0 {
+		// The id of a card names the pid too.
+		id, _ := strings.CutPrefix(dismissed, address+":")
+		id, _, _ = strings.Cut(id, ":")
+		pid, _ = strconv.Atoi(id)
+	}
+	if pid > 0 {
+		k.Pid = pid
+	}
+	k.Report, k.Prefix = report, prefix(k.Pid)
+	f.Kept = k
 	return f
 }
 
-// reportOf is the report that label, written for the agent with pid, makes. The
+// reportOf is the report that label makes, and the pid it was written for. The
 // contract's next version differs only in that a report's command names the
-// agent. A label of another pid is another agent's, and makes none. One that is
-// of another version, or can't be read, stays as it is, for the core to refuse.
-func reportOf(label string, pid int) string {
+// agent. A label of another version, or one that can't be read, stays as it is,
+// for the core to refuse, and names no pid.
+func reportOf(label string) (report string, pid int) {
 	var fields map[string]json.RawMessage
 	var head struct{ Version, Pid int }
 	if json.Unmarshal([]byte(label), &fields) != nil || json.Unmarshal([]byte(label), &head) != nil || head.Version != formerVersion {
-		return label
-	}
-	if head.Pid != pid {
-		return ""
+		return label, 0
 	}
 	delete(fields, "pid")
 	fields["version"] = json.RawMessage(strconv.Itoa(reportVersion))
-	report, err := json.Marshal(fields)
+	made, err := json.Marshal(fields)
 	if err != nil {
-		return label
+		return label, 0
 	}
-	return string(report)
+	return string(made), head.Pid
 }
 
 func (h *Herdr) Forget(ctx context.Context, a Agent) error {

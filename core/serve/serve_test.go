@@ -1025,6 +1025,7 @@ func TestWhatCouldNotBeReadKeepsTheLastCard(t *testing.T) {
 		{"a terminal unread", []inbox.Item{blocked, question}, []inbox.Item{question}, "t1", []string{blocked.ID, question.ID}, false},
 		{"a terminal unread with no card", nil, []inbox.Item{question}, "t1", []string{question.ID}, false},
 		{"a terminal unread that has its record's card", []inbox.Item{question}, []inbox.Item{item("", question.ID, inbox.KindQuestion, false)}, "t2", []string{question.ID}, false},
+		{"a terminal unread whose card its record alone made", []inbox.Item{item("", question.ID, inbox.KindQuestion, false)}, nil, "t2", []string{question.ID}, false},
 		{"a blocked screen unread", []inbox.Item{blocked}, []inbox.Item{item("t1", "7-5:3:blocked-unread", inbox.KindBlocked, true)}, "", []string{blocked.ID}, false},
 		{"a blocked screen unread with no blocked card", []inbox.Item{question}, []inbox.Item{item("t2", "8-5:3:blocked-unread", inbox.KindBlocked, true)}, "", []string{"8-5:3:blocked-unread"}, false},
 	} {

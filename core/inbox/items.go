@@ -110,6 +110,10 @@ func (in *Inbox) Items(ctx context.Context) (Listing, error) {
 			// Out of time, it may have skipped some.
 			err = ctx.Err()
 		}
+		had := slices.ContainsFunc(slices.Collect(maps.Values(records)), func(r store.Record) bool { return r.Integration == g.Name() })
+		if uninstalled(err, had) {
+			continue
+		}
 		if err != nil {
 			failed[g.Name()] = true
 			l.Unreadable = append(l.Unreadable, Unreadable{Integration: g.Name(), Title: g.Title(), Error: err.Error()})
@@ -124,13 +128,14 @@ func (in *Inbox) Items(ctx context.Context) (Listing, error) {
 			a := agent{name: name, in: g, seen: seen}
 			a.record, a.recorded = records[name]
 			delete(records, name)
+			in.together(ctx, &a)
 			in.inherit(ctx, &a)
-			if a.recorded && a.record.Integration != g.Name() {
+			if now := a.record; a.recorded && a.saw(&now) {
 				// It counts only once g can't be read, and the next read tries
 				// again.
 				_ = in.Store.Update(name, func(r *store.Record, exists bool) error {
 					if exists {
-						r.Integration = g.Name()
+						a.saw(r)
 					}
 					return nil
 				})
@@ -188,7 +193,7 @@ func (s reportState) wire() string {
 // readReport returns the state of the agent's report, with the report when it
 // is valid, and the validation error when it is not.
 func readReport(r store.Record) (reportState, Report, error) {
-	if r.Report == "" {
+	if !r.Reported() {
 		return reportMissing, Report{}, nil
 	}
 	rep, err := ParseReport(r.Report)
