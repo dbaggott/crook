@@ -223,7 +223,9 @@ hooks out where a workflow of your agents writes the contract itself.
 
 To turn crook off for one agent, start it with `CROOK_OFF` set to anything, as
 in `CROOK_OFF=1 claude`: it is not asked for a closing line and has no card, in
-Herdr too. To have crook only for the agents in Herdr, set `"agents":
+Herdr too. Codex by default runs all its sessions in one shared daemon, which
+has the environment it was started with, so there use `CROOK_OFF=1 codex
+--no-daemon`. To have crook only for the agents in Herdr, set `"agents":
 "integrations"` in `~/.config/crook/config.json`. `"closingLine": "herdr"`, an
 older setting, does the same. OpenCode's shared server asks all of its sessions
 for a closing line or none, by its own environment: whether it was started with
