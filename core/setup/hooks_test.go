@@ -87,6 +87,7 @@ const claudeHooks = `{"hooks": {
   "PermissionRequest": [{"hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 86460}]}],
   "Notification": [{"matcher": "permission_prompt", "hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 10}]}],
   "PostToolBatch": [{"hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 10}]}],
+  "Interrupt": [{"hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 10}]}],
   "SubagentStop": [{"hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 10}]}],
   "SessionEnd": [{"hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 3}]}]
 }}`

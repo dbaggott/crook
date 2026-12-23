@@ -64,3 +64,22 @@ func TestAScriptsAgentIsNotAsked(t *testing.T) {
 		f.wantNoCard(t)
 	}
 }
+
+// Herdr can say that the agent stopped before it goes on.
+func TestAnAskedAgentInHerdrHasNoCardMeanwhile(t *testing.T) {
+	d := drivers(t)[0]
+	f := newHC(t, at(7, false))
+	f.run(t, d.name, d.end(t, "Shall I?"))
+	if !f.record(t).Asked {
+		t.Fatal("it is not kept that the agent was asked")
+	}
+	f.run(t, d.name, `{"hook_event_name":"Interrupt","session_id":"s1"}`)
+	if f.record(t).Asked {
+		t.Error("an interrupted agent still counts as asked")
+	}
+	f.run(t, d.name, d.end(t, "Shall I?"))
+	f.run(t, d.name, goneOn(t, d.end(t, "**Done:** it runs.")))
+	if f.record(t).Asked {
+		t.Error("an agent that said it still counts as asked")
+	}
+}

@@ -315,6 +315,17 @@ func TestAStoppedSubagentsPromptLeaves(t *testing.T) {
 	}
 }
 
+// No hook listens at a long one, for Claude Code to stop.
+func TestARefusedPromptThatNothingListensForLeaves(t *testing.T) {
+	f := newPlain(t)
+	f.run(t, "claude", drivers(t)[0].start)
+	f.run(t, "claude", permissionFor(strings.Repeat("y", permissionLength+1), ""))
+	f.run(t, "claude", waits)
+	f.wantCard(t, inbox.KindBlocked, "yyy")
+	f.run(t, "claude", `{"hook_event_name":"Interrupt","session_id":"s1"}`)
+	f.wantNoCard(t)
+}
+
 func TestAnAnswerThatWasTakenGoesWithItsTurn(t *testing.T) {
 	start, _, end := claude(t)
 	f := newPlain(t)

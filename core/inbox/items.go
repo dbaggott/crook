@@ -564,7 +564,7 @@ func (in *Inbox) item(a agent, turn string, c card) Item {
 	if a.in == nil && !slices.ContainsFunc(own, func(o Action) bool { return o.Input == InputAnswers || o.Input == InputChoices }) {
 		for i := range c.asks {
 			if ask := &c.asks[i]; ask.waits() {
-				ask.Text += "\n\n" + inTerminal
+				ask.Text += "\n\n" + InTerminal
 			}
 		}
 	}
@@ -600,8 +600,8 @@ func (in *Inbox) item(a agent, turn string, c card) Item {
 	return it
 }
 
-// inTerminal ends an ask that no surface can answer.
-const inTerminal = "Answer it in the agent's terminal."
+// InTerminal ends an ask that no surface can answer.
+const InTerminal = "Answer it in the agent's terminal."
 
 // waits reports whether the ask wants an answer that no button of its own
 // gives. A merge may get its button once its pull request is read.

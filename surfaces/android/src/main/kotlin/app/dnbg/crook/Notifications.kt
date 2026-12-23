@@ -71,7 +71,9 @@ fun notificationButtons(card: Item, snooze: Long): List<Button> {
         val (typed, plain) = ask.actions.filter { it.id.startsWith("option-") }.partition { it.input == "text" }
         val options = plain.map { Button(it.label, it, ask.key) } +
             (send?.takeIf { !ask.multiSelect }?.let { a -> ask.options.map { Button(it.label, a, ask.key, option = it.label) } } ?: emptyList())
-        if (options.size <= MAX_BUTTONS) {
+        // Nobody can allow what they can't read whole, and a longer text is cut.
+        val whole = ask.kind != "blocked" || ask.text.trim().length <= MAX_TEXT
+        if (whole && options.size <= MAX_BUTTONS) {
             answers += merges + options
             if (answers.size < MAX_BUTTONS) answers += typed.map { Button(it.label, it, ask.key, typed = true) }
         }

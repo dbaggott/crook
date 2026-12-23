@@ -187,7 +187,8 @@ Any other workflow that writes the contract gets the same cards.
   of the turn's end. An agent that ends its turn without declaring what it needs
   is asked for that once, where its harness lets a hook have the turn go on and
   the session has an operator. If it still doesn't say, the record keeps its
-  last words for the fallback card. `crook setup` installs the hooks, once the operator has
+  last words for the fallback card. Meanwhile an agent in an integration counts as
+  `working`, whatever that says. `crook setup` installs the hooks, once the operator has
   said yes.
 - **The store** (`core/store/`) is a folder with a record for each agent. An
   agent is a process, named by its pid and when it started, and only in a
@@ -637,7 +638,7 @@ crook serve
   withdrawn. A hook listens for a day at most, and stops when the agent moves on
   or its harness ends. None listens for a subagent's prompt, which Claude Code
   would not show meanwhile, nor for a permission too long for the card to show
-  whole. The turn a reply starts counts as the operator's.
+  whole. A notification that cuts one leaves out its answers. The turn a reply starts counts as the operator's.
 - **`act`** recomputes the pressed card first (`core/inbox/act.go`), and prints
   `"result":"stale"` without acting when the card, the ask, an answer's ask or
   the action is gone. A

@@ -38,6 +38,11 @@ func (a agent) left() bool { return a.in == nil && a.record.Integration != "" &&
 // for an agent in none, what crook was told of its turn.
 func (a agent) status() (state, message string) {
 	if a.in != nil {
+		if a.record.Asked && stopped(a.seen.State) {
+			// The integration can take the end that the agent was asked at for the
+			// turn's.
+			return StateWorking, ""
+		}
 		return a.seen.State, a.seen.Message
 	}
 	if len(a.record.Shown()) > 0 {
@@ -352,9 +357,9 @@ type Told struct {
 	Said, Final string
 	// ByAgent is whether the agent's own work started the turn.
 	ByAgent bool
-	// Undeclared is whether Final said nothing of what the agent needs, and
-	// Listened whether a hook listens for a reply to the turn that ended.
-	Undeclared, Listened bool
+	// Undeclared is whether Final said nothing of what the agent needs, Asked
+	// whether the agent goes on with its turn to say it, and Listened whether a hook listens for a reply to the turn that ended.
+	Undeclared, Asked, Listened bool
 	// Over holds for the prompts that wait no longer. Nil is none.
 	Over func(store.Waiting) bool
 }
@@ -391,6 +396,7 @@ func (in *Inbox) Take(ctx context.Context, r Reporter, write func(last store.Rec
 		if told.Over != nil {
 			rec.Settle(told.Over)
 		}
+		rec.Asked = told.Asked
 		switch {
 		case !told.Undeclared:
 			rec.Final = ""

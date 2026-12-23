@@ -212,7 +212,7 @@ func TestOnlyWhatNoButtonAnswersPointsToTheTerminal(t *testing.T) {
 	for kind, want := range map[string]bool{KindMerge: false, KindCheck: true} {
 		f := newFakeHC(t)
 		f.aloneAt(300, store.Record{Report: mergeReport(t, writer, kind, mergePR, ""), Turn: store.Stopped, Reports: 3})
-		if text := listed(t, mergeInbox(f, &fakeMerger{}))[0].Asks[0].Text; strings.Contains(text, inTerminal) != want {
+		if text := listed(t, mergeInbox(f, &fakeMerger{}))[0].Asks[0].Text; strings.Contains(text, InTerminal) != want {
 			t.Errorf("%s says %q", kind, text)
 		}
 	}
