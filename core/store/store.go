@@ -32,7 +32,7 @@ type Agent struct {
 // agentName matches an agent's name: its pid, its process's start and its
 // session, if it has one. It holds no `:` and no `/`, so that a card's id can
 // go on after it and a file can have it as its name.
-var agentName = regexp.MustCompile(`^([0-9]+)-([0-9]+)(?:-([A-Za-z0-9._-]{1,64}))?$`)
+var agentName = regexp.MustCompile(`^[0-9]+-[0-9]+(-[A-Za-z0-9._-]{1,64})?$`)
 
 func (a Agent) String() string {
 	if a.Session == "" {
@@ -53,15 +53,15 @@ func Name(p process.Process, session string) (Agent, error) {
 
 // ParseAgent reads a name as String writes it.
 func ParseAgent(name string) (Agent, error) {
-	m := agentName.FindStringSubmatch(name)
-	if m == nil {
+	if !agentName.MatchString(name) {
 		return Agent{}, fmt.Errorf("%q is not an agent's <pid>-<start> or <pid>-<start>-<session>", name)
 	}
-	pid, err := strconv.Atoi(m[1])
+	parts := append(strings.SplitN(name, "-", 3), "")
+	pid, err := strconv.Atoi(parts[0])
 	if err != nil {
 		return Agent{}, fmt.Errorf("%q: %w", name, err)
 	}
-	return Agent{Process: process.Process{Pid: pid, Start: m[2]}, Session: m[3]}, nil
+	return Agent{Process: process.Process{Pid: pid, Start: parts[1]}, Session: parts[2]}, nil
 }
 
 // Turn is whether an agent's turn runs, as crook was told, whatever its report

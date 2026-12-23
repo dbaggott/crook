@@ -201,7 +201,7 @@ func ls(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.W
 		return 1
 	}
 	for _, u := range l.Unread {
-		fmt.Fprintf(stderr, "crook ls: could not read a terminal: %v\n", u)
+		fmt.Fprintf(stderr, "crook ls: could not read an agent: %v\n", u)
 	}
 	for _, u := range l.Unreadable {
 		fmt.Fprintf(stderr, "crook ls: could not read %s: %s\n", u.Title, u.Error)

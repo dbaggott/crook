@@ -116,11 +116,11 @@ type press struct {
 	settled bool
 }
 
-// New returns the server for in, which answers only the requests access allows, as crook version on the machine id names, which
-// keeps its peers in peers. It refuses an access with a part missing. Run runs
-// pusher and relay too, and has each report that read gives of whether
-// someone is at the machine published to the phones and shared with the
-// peers, unless read is nil.
+// New returns the server for in, which answers only the requests access allows,
+// as crook version on the machine id names, which keeps its peers in peers. It
+// refuses an access with a part missing. Run runs pusher and relay too, and has
+// each report that read gives of whether someone is at the machine published to
+// the phones and shared with the peers, unless read is nil.
 func New(in *inbox.Inbox, access config.Server, id *identity.Identity, peers *peer.Store, pusher *push.Pusher, read presence.Reader, relay *peer.Relay, version string, now func() time.Time, log *slog.Logger) (*Server, error) {
 	if access.Login == "" || access.Host == "" {
 		return nil, errors.New("no operator's Tailscale login and machine name are recorded; run crook setup --phone")
@@ -368,7 +368,7 @@ func (s *Server) recompute(ctx context.Context) bool {
 	// retryDelay; it is logged once.
 	for _, u := range l.Unread {
 		if !slices.ContainsFunc(s.listing.Unread, func(was integration.Unread) bool { return was.Address == u.Address }) {
-			s.log.Info("could not read a terminal", "error", u)
+			s.log.Info("could not read an agent", "error", u)
 		}
 	}
 	for _, u := range l.Unreadable {
