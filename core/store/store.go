@@ -128,8 +128,6 @@ type Record struct {
 	// Final is what the agent ended its turn on, when that did not say whether
 	// it needs the operator.
 	Final string `json:"final,omitempty"`
-	// Asked is whether the agent goes on with its turn to say that.
-	Asked bool `json:"asked,omitempty"`
 	// Waiting are the prompts that wait on the operator, and Listening the hooks
 	// that take an answer to one or to the turn that ended.
 	Waiting   []Waiting  `json:"waiting,omitempty"`

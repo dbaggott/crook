@@ -228,22 +228,20 @@ func (in *Inbox) PromptsWait(r Reporter) error {
 	})
 }
 
-// PromptsOver keeps that the prompts of r that over holds for wait no longer,
-// and with interrupted set, that its turn was cut off.
-func (in *Inbox) PromptsOver(r Reporter, over func(store.Waiting) bool, interrupted bool) error {
+// PromptsOver keeps that the prompts of r that over holds for wait no longer.
+func (in *Inbox) PromptsOver(r Reporter, over func(store.Waiting) bool) error {
 	return in.Store.Update(r.name, func(rec *store.Record, _ bool) error {
 		rec.Settle(over)
-		rec.Asked = rec.Asked && !interrupted
 		return nil
 	})
 }
 
-// Waits reports whether a prompt may wait in the process with pid, or its agent
-// was asked what it needs, by its record alone.
+// Waits reports whether a prompt may wait in the process with pid, by its
+// record alone.
 func (in *Inbox) Waits(pid int) bool {
 	records, _ := in.Store.All()
 	for a, r := range records {
-		if a.Pid == pid && (len(r.Waiting) > 0 || r.Asked) {
+		if a.Pid == pid && len(r.Waiting) > 0 {
 			return true
 		}
 	}

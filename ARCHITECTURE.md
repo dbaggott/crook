@@ -187,8 +187,7 @@ Any other workflow that writes the contract gets the same cards.
   of the turn's end. An agent that ends its turn without declaring what it needs
   is asked for that once, where its harness lets a hook have the turn go on and
   the session has an operator. If it still doesn't say, the record keeps its
-  last words for the fallback card. Meanwhile an agent in an integration counts as
-  `working`, whatever that says. `crook setup` installs the hooks, once the operator has
+  last words for the fallback card. `crook setup` installs the hooks, once the operator has
   said yes.
 - **The store** (`core/store/`) is a folder with a record for each agent. An
   agent is a process, named by its pid and when it started, and only in a

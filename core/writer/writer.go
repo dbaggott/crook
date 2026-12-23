@@ -261,7 +261,7 @@ func (s session) report(ctx context.Context, r inbox.Reporter) error {
 	case promptsWait:
 		return s.env.Inbox.PromptsWait(r)
 	case promptsOver:
-		return s.env.Inbox.PromptsOver(r, s.over, e.interrupted)
+		return s.env.Inbox.PromptsOver(r, s.over)
 	}
 	asked := false
 	err := s.env.Inbox.Take(ctx, r, func(last store.Record) (inbox.Told, error) {
@@ -273,7 +273,7 @@ func (s session) report(ctx context.Context, r inbox.Reporter) error {
 		told := inbox.Told{Turn: e.turn(), Message: e.failure, Said: e.message, Final: e.final, ByAgent: e.byAgent, Undeclared: e.moment == turnStopped, Over: s.over}
 		if asked = told.Undeclared && s.harness.ask != nil && !e.unaskable; asked {
 			// The turn goes on.
-			told.Keep, told.Turn, told.Asked = true, "", true
+			told.Keep, told.Turn = true, ""
 			return told, nil
 		}
 		told.Listened = s.listened(r, last)

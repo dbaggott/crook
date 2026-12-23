@@ -130,8 +130,6 @@ type event struct {
 	// stopped the ids of those that a turn's start tells have stopped.
 	subagent string
 	stopped  []string
-	// interrupted is whether the operator cut the turn off.
-	interrupted bool
 	// unaskable is whether there is no use in asking the agent what it needs at
 	// this turn's end, as when a hook had the turn go on already, and awaitsReply
 	// whether the harness runs a hook beside this one that awaits the operator's
@@ -386,10 +384,8 @@ func claudeEvent(in claudeInput) (event, error) {
 		return e, err
 	case "Notification":
 		return event{moment: promptsWait}, nil
-	case "PostToolBatch", "SubagentStop":
+	case "PostToolBatch", "SubagentStop", "Interrupt":
 		return event{moment: promptsOver, subagent: in.AgentID}, nil
-	case "Interrupt":
-		return event{moment: promptsOver, interrupted: true}, nil
 	}
 	return event{}, nil
 }
