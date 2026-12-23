@@ -400,7 +400,7 @@ One function builds every card's buttons, from its source, its asks' kinds and
 subjects, whether a merge ask names a head and a method, and what can be carried
 out for the agent: a button is there only when something can. So an agent in no
 integration, or whose integration can't be read, has Dismiss, Open and Merge,
-and none of the others below. One button waits on GitHub: Merge on an ask that
+and none of the others below, but for a decision's Reply. One button waits on GitHub: Merge on an ask that
 leaves either open is added with what was read of its pull request ("The
 merge"). A card has its own buttons, and each ask the buttons of that ask alone:
 
@@ -410,6 +410,8 @@ merge"). A card has its own buttons, and each ask the buttons of that ask alone:
   PR has Merge, once the commit to merge and the method are known;
 - the blocked card: Jump, and on its ask its picker's options. It has no
   Dismiss, since hiding it would leave the agent stuck unseen;
+- a decision's card: Reply, which types to no agent and so is always there, Jump
+  and Dismiss;
 - a prompt's card: Answer, which fills in the whole prompt, and Jump;
 - the fallback card: Reply, which sends the agent its next prompt, Jump and
   Dismiss, and Exit agent and Close terminal when there is no report. A started

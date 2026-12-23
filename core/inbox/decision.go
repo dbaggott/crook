@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dbaggott/crook/core/integration"
 	"github.com/dbaggott/crook/core/process"
 	"github.com/dbaggott/crook/core/store"
 )
@@ -117,28 +116,24 @@ func (in *Inbox) asker(ctx context.Context, d store.Decision) agent {
 func (in *Inbox) decisionItem(d store.Decision, a agent) Item {
 	ask := Ask{Key: decisionKey, Kind: KindQuestion, Text: decisionText(d), Options: asOptions(d.Options)}
 	title := d.About
-	if strings.HasPrefix(d.About, "https://") || strings.HasPrefix(d.About, "http://") {
+	if subjectURL.MatchString(d.About) {
 		ask.Subject = &Subject{URL: d.About}
 		title = d.Asker.Title
 	}
 	ask.Actions = append([]Action{}, in.claim(&ask)...)
 	state, _ := a.status()
 	name := decisionName(d.ID).String()
-	it := Item{
-		ID: ItemID(name, CountedTurn(0), decisionKey),
+	c := card{source: SourceReport, key: decisionKey, asks: []Ask{ask}, decision: true}
+	return Item{
+		ID: ItemID(name, CountedTurn(0), c.key),
 		Agent: Agent{
 			Name: name, Integration: d.Asker.Integration, Where: a.seen.Where, Folder: d.Asker.Folder,
 			Title: title, Harness: d.Asker.Harness, Status: cmp.Or(state, StateIdle), Pid: d.Asker.Pid,
 		},
-		Asks:    []Ask{ask},
-		Actions: []Action{{ID: ActReply, Label: "Reply", Kind: ActionEffect, Input: InputAnswers}},
-		Source:  SourceReport,
+		Asks:    c.asks,
+		Actions: cardActions(a, c),
+		Source:  c.source,
 	}
-	if a.can(integration.GoTo) {
-		it.Actions = append(it.Actions, Action{ID: ActJump, Label: "Jump", Kind: ActionNavigate, Target: &Target{Terminal: a.seen.Address}})
-	}
-	it.Actions = append(it.Actions, Action{ID: ActDismiss, Label: "Dismiss", Kind: ActionEffect})
-	return it
 }
 
 // decisionText is what d asks, with what its agent recommends and does until
@@ -157,15 +152,14 @@ func decisionText(d store.Decision) string {
 // needs neither the agent that asked nor any integration.
 func (in *Inbox) pressDecision(ctx context.Context, id string, p Press) ActResult {
 	now := time.Now()
-	open, err := in.Store.OpenDecisions(now)
-	i := slices.IndexFunc(open, func(d store.Decision) bool { return d.ID == id })
-	if i < 0 {
-		if err != nil {
-			return Failed(err)
-		}
+	d, err := in.Store.Decision(id, now)
+	switch {
+	case errors.Is(err, store.ErrNoDecision) || err == nil && d.State != store.Unsettled:
 		return stale()
+	case err != nil:
+		return Failed(err)
 	}
-	item := in.decisionItem(open[i], agent{})
+	item := in.decisionItem(d, agent{})
 	if item.ID != p.ItemID || item.button(p.Ask, p.ActionID) == nil ||
 		slices.ContainsFunc(p.Answers, func(a Answer) bool { return item.ask(a.Ask) == nil }) {
 		return stale()

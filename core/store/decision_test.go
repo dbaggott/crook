@@ -22,7 +22,7 @@ func mustAsk(t *testing.T, s *Store, d Decision) string {
 func TestDecisionsAskedAtOnceHaveIDsOfTheirOwn(t *testing.T) {
 	s := Open(t.TempDir())
 	a, b := mustAsk(t, s, Decision{Question: "a"}), mustAsk(t, s, Decision{Question: "b"})
-	open, err := s.OpenDecisions(askedAt)
+	open, _, err := s.OpenDecisions(askedAt)
 	if err != nil || a == b || len(open) != 2 || open[0].ID != a || open[1].Question != "b" {
 		t.Errorf("open = %+v, %v; want %s and %s", open, err, a, b)
 	}
@@ -90,7 +90,7 @@ func TestOnlyDecisionsSettledLongAgoAreDropped(t *testing.T) {
 		kept  bool
 	}{{settledKept, true}, {settledKept + time.Second, false}} {
 		now := askedAt.Add(c.after)
-		if all, err := s.OpenDecisions(now); err != nil || len(all) != 1 || all[0].ID != open {
+		if all, _, err := s.OpenDecisions(now); err != nil || len(all) != 1 || all[0].ID != open {
 			t.Errorf("open = %+v, %v", all, err)
 		}
 		if _, err := s.Decision(settled, now); (err == nil) != c.kept {
@@ -112,10 +112,25 @@ func TestADamagedDecisionHidesNoOther(t *testing.T) {
 	if err := os.WriteFile(s.decisionFile(bad), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if open, err := s.OpenDecisions(askedAt); err != nil || len(open) != 1 || open[0].ID != good {
+	if open, _, err := s.OpenDecisions(askedAt); err != nil || len(open) != 1 || open[0].ID != good {
 		t.Errorf("open = %+v, %v", open, err)
 	}
 	if _, err := s.Decision(bad, askedAt); err == nil {
 		t.Error("read a damaged one")
+	}
+}
+
+func TestADecisionThatCantBeReadIsNamed(t *testing.T) {
+	s := Open(t.TempDir())
+	id := mustAsk(t, s, Decision{Question: "a"})
+	if err := os.Remove(s.decisionFile(id)); err != nil {
+		t.Fatal(err)
+	}
+	// A folder can't be read as a file.
+	if err := os.Mkdir(s.decisionFile(id), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if open, unread, err := s.OpenDecisions(askedAt); err != nil || len(open) != 0 || unread[id] == nil {
+		t.Errorf("open = %v, unread = %v, %v", open, unread, err)
 	}
 }

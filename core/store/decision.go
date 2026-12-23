@@ -79,6 +79,9 @@ var ErrSettled = errors.New("the decision is settled already")
 // errNotJSON is why a file that can be read holds nothing crook wrote.
 var errNotJSON = errors.New("its file is damaged")
 
+// ErrNoDecision is why an id gives no decision.
+var ErrNoDecision = errors.New("there is none, or it was settled long ago")
+
 // settledKept is how long a settled decision stays for an agent to read.
 const settledKept = 30 * 24 * time.Hour
 
@@ -166,7 +169,7 @@ func (s *Store) Decision(id string, now time.Time) (Decision, error) {
 	}
 	if err := readJSON(s.decisionFile(id), &d); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			err = errors.New("there is none, or it was settled long ago")
+			err = ErrNoDecision
 		}
 		return d, fmt.Errorf("decision %s: %w", id, err)
 	}
@@ -185,20 +188,19 @@ func (s *Store) Decision(id string, now time.Time) (Decision, error) {
 	return d, nil
 }
 
-// OpenDecisions returns the decisions that are open, oldest first, and why any
-// other can't be read, but for one whose file holds none: that stays so, and
-// only who waits on it is told. It settles those whose time is up, and drops those
-// settled long ago.
-func (s *Store) OpenDecisions(now time.Time) ([]Decision, error) {
+// OpenDecisions returns the decisions that are open, oldest first, and by id,
+// why any other can't be read, but for one whose file holds none: that stays
+// so, and only who waits on it is told. It settles those whose time is up, and
+// drops those settled long ago.
+func (s *Store) OpenDecisions(now time.Time) (open []Decision, unread map[string]error, err error) {
 	entries, err := os.ReadDir(s.dir)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			err = nil
-		}
-		return nil, err
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, nil
 	}
-	var open []Decision
-	var failed error
+	if err != nil {
+		return nil, nil, err
+	}
+	unread = map[string]error{}
 	for _, e := range entries {
 		id, ok := strings.CutPrefix(e.Name(), decisionPrefix)
 		id, isFile := strings.CutSuffix(id, suffix)
@@ -207,16 +209,16 @@ func (s *Store) OpenDecisions(now time.Time) ([]Decision, error) {
 		}
 		d, err := s.Decision(id, now)
 		switch {
-		case errors.Is(err, errNotJSON):
+		case errors.Is(err, errNotJSON), errors.Is(err, ErrNoDecision):
 		case err != nil:
-			failed = errors.Join(failed, err)
+			unread[id] = err
 		case d.State == Unsettled:
 			open = append(open, d)
 		case now.Sub(time.UnixMilli(d.SettledAtMs)) > settledKept:
 			// The settlement last: without it the decision would be open again.
-			if err := os.Remove(s.decisionFile(id)); err == nil {
-				err = os.Remove(s.settledFile(id))
-				failed = errors.Join(failed, err)
+			// What can't be removed is no open decision either way.
+			if os.Remove(s.decisionFile(id)) == nil {
+				_ = os.Remove(s.settledFile(id))
 			}
 		}
 	}
@@ -226,7 +228,7 @@ func (s *Store) OpenDecisions(now time.Time) ([]Decision, error) {
 		}
 		return strings.Compare(a.ID, b.ID)
 	})
-	return open, failed
+	return open, unread, nil
 }
 
 func readJSON(path string, v any) error {

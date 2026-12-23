@@ -69,8 +69,8 @@ func New(s *store.Store, integrations []integration.Integration) *Inbox {
 type Listing struct {
 	// Items are the cards, leaving out dismissed ones, with no facts.
 	Items []Item
-	// Unread are the places, and the records, that could not be read, whose
-	// agents are left out.
+	// Unread are the places, the records and the decisions, by their cards'
+	// name, that could not be read, which are left out.
 	Unread []integration.Unread
 	// Unreadable are the integrations that could not be read at all. Items has
 	// the cards that the records of their agents alone make.
@@ -99,9 +99,12 @@ func (in *Inbox) Items(ctx context.Context) (Listing, error) {
 	maps.DeleteFunc(records, func(name store.Agent, _ store.Record) bool { return ended(name) })
 	// What can't be removed is left out all the same.
 	_ = in.Store.Prune(ended)
-	asked, err := in.Store.OpenDecisions(time.Now())
+	asked, unread, err := in.Store.OpenDecisions(time.Now())
 	if err != nil {
-		l.Unread = append(l.Unread, integration.Unread{Address: "crook's store", Err: err})
+		return l, err
+	}
+	for id, err := range unread {
+		l.Unread = append(l.Unread, integration.Unread{Address: decisionName(id).String(), Err: err})
 	}
 	live := map[string]agent{}
 	add := func(a agent) {
@@ -231,6 +234,8 @@ type card struct {
 	// finished marks the card of an agent with nothing left to do, which
 	// offers Exit agent and Close terminal while the agent is stopped.
 	finished bool
+	// decision marks the card of a decision, whose Reply types to no agent.
+	decision bool
 	// request is the turn that first raised the asks of a card made from a
 	// turn's asks, and digest a digest of them; a status card has neither.
 	request uint64
@@ -635,14 +640,19 @@ func cardActions(a agent, c card) []Action {
 	jump := func() {
 		add(integration.GoTo, Action{ID: ActJump, Label: "Jump", Kind: ActionNavigate, Target: &Target{Terminal: a.seen.Address}})
 	}
+	reply := Action{ID: ActReply, Label: "Reply", Kind: ActionEffect, Input: InputAnswers}
 	dismiss := Action{ID: ActDismiss, Label: "Dismiss", Kind: ActionEffect}
 	switch {
+	case c.decision:
+		actions = append(actions, reply)
+		jump()
+		actions = append(actions, dismiss)
 	case c.prompt != nil:
 		add(fillsPrompt, Action{ID: ActAnswer, Label: "Answer", Kind: ActionEffect, Input: InputChoices})
 		jump()
 		return actions
 	case c.source == SourceReport || c.asks[0].Kind == KindStopped:
-		add(integration.SendText, Action{ID: ActReply, Label: "Reply", Kind: ActionEffect, Input: InputAnswers})
+		add(integration.SendText, reply)
 		jump()
 		actions = append(actions, dismiss)
 	case c.asks[0].Kind == KindBlocked:
