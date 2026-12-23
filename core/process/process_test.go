@@ -3,6 +3,7 @@ package process
 import (
 	"os"
 	"os/exec"
+	"slices"
 	"syscall"
 	"testing"
 	"time"
@@ -64,5 +65,25 @@ func TestLeaderEnded(t *testing.T) {
 	cmd.Wait()
 	if p, ok := s.Of(led.Pid); !ok || p.Start != Unknown || !s.Runs(p) || !s.Runs(led) {
 		t.Errorf("once its leader ended the group is %v, %v, and runs as it was named: %v", p, ok, s.Runs(led))
+	}
+}
+
+func TestArgs(t *testing.T) {
+	cmd := exec.Command("sh", "-c", "sleep 60; :", "x", "", "a b")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	want := cmd.Args
+	// Until it runs, it is still a copy of this process.
+	for deadline := time.Now().Add(5 * time.Second); !slices.Equal(Args(cmd.Process.Pid), want); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%q, want %q", Args(cmd.Process.Pid), want)
+		}
+	}
+	for _, pid := range []int{0, -1, 1 << 30} {
+		if got := Args(pid); got != nil {
+			t.Errorf("%d: %q", pid, got)
+		}
 	}
 }

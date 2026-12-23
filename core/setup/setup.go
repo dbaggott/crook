@@ -1,5 +1,5 @@
 // Package setup installs crook on this machine: it checks that the core is on
-// the login shell's PATH, writes out the mod this build carries, links it into
+// the login shell's PATH and that its parts read one state folder, writes out the mod this build carries, links it into
 // Herdr's mods folder, docks it and sets up banners, sets up the server for a
 // phone, or restarts the one set up before, and installs crook's hooks in the
 // agent harnesses here. Every step is safe to repeat, so it is run again after
@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Options are the choices `crook setup` takes.
@@ -52,6 +53,8 @@ type Env struct {
 	// LoginPath is the login shell's PATH, which Herdr runs programs with
 	// when it is started from the Dock or Finder.
 	LoginPath string
+	// Shell is the login shell.
+	Shell string
 	// Mod is the mod this build carries.
 	Mod    fs.FS
 	Runner Runner
@@ -103,23 +106,29 @@ func TerminalAsk(in io.Reader, out io.Writer) func(string) (yes, answered bool) 
 	}
 }
 
-// LoginPath asks the login shell for its PATH. It reads the PATH between
-// markers, so that what the shell's startup files print is not taken for
-// part of it.
+// LoginPath asks the login shell for its PATH.
 func LoginPath(ctx context.Context, r Runner, shell string) (string, error) {
-	res, err := r.Run(ctx, shell, "-lc", `printf '\n<path>%s</path>\n' "$PATH"`)
+	return loginVariable(ctx, r, "PATH", shell)
+}
+
+// loginVariable is the variable name of a login shell, which command starts.
+// It reads the value between markers, so that what the shell's startup files
+// print is not taken for part of it.
+func loginVariable(ctx context.Context, r Runner, name string, command ...string) (string, error) {
+	args := append(command[1:len(command):len(command)], "-lc", `printf '\n<value>%s</value>\n' "$`+name+`"`)
+	res, err := r.Run(ctx, command[0], args...)
 	if err != nil {
 		return "", err
 	}
 	for line := range strings.Lines(res.Stdout) {
 		line = strings.TrimRight(line, "\n")
-		if p, ok := strings.CutPrefix(line, "<path>"); ok {
-			if p, ok := strings.CutSuffix(p, "</path>"); ok {
-				return p, nil
+		if v, ok := strings.CutPrefix(line, "<value>"); ok {
+			if v, ok := strings.CutSuffix(v, "</value>"); ok {
+				return v, nil
 			}
 		}
 	}
-	return "", fmt.Errorf("%s printed no PATH (exit %d)", shell, res.Code)
+	return "", fmt.Errorf("%s printed no %s (exit %d)", command[len(command)-1], name, res.Code)
 }
 
 // Run sets this machine up, prints its Status, and returns the exit code: 0
@@ -187,15 +196,43 @@ func (s *run) appHome() string {
 
 func (s *run) setUp(ctx context.Context) {
 	s.checkCore()
+	if _, err := s.herdrCore(ctx); err != nil {
+		s.todo("%v", err)
+	}
 	s.setUpHerdr(ctx)
 	s.setUpServer(ctx)
+	for _, other := range s.otherStateFolders(ctx) {
+		s.todo("%s", other)
+	}
 	s.setUpHooks()
+}
+
+// herdrTimeout is how long Herdr may take to list its terminals.
+const herdrTimeout = 3 * time.Second
+
+// herdrCore reports whether Herdr's hc is on the login shell's PATH, and fails
+// when it is and can't read Herdr.
+func (s *run) herdrCore(ctx context.Context) (here bool, err error) {
+	hc, here := s.look("hc")
+	if !here {
+		return false, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, herdrTimeout)
+	defer cancel()
+	err = failure(s.Runner.Run(ctx, hc, "ls", "--json"))
+	if ctx.Err() != nil {
+		err = fmt.Errorf("no answer in %v", herdrTimeout)
+	}
+	if err != nil {
+		return true, fmt.Errorf("Herdr can't be read: hc ls: %w", err)
+	}
+	return true, nil
 }
 
 // setUpHerdr installs the mod, docks it and sets up its banners, where
 // Herdr's app is installed.
 func (s *run) setUpHerdr(ctx context.Context) {
-	app := s.getenv("CROOK_HERDR_APP", s.herdrAppDefault())
+	app := s.herdrApp()
 	// The mod runs herdr-app to show an agent from a banner's click.
 	herdrApp, onPath := s.look("herdr-app")
 	if !s.herdrInstalled(app, onPath) {
@@ -216,6 +253,14 @@ func (s *run) setUpHerdr(ctx context.Context) {
 	bannersFor(s.OS).setUp(ctx, s, app)
 }
 
+// herdrHere is herdrInstalled, asking nobody.
+func (s *run) herdrHere() bool {
+	_, onPath := s.look("herdr-app")
+	quiet := *s
+	quiet.Ask = nil
+	return quiet.herdrInstalled(s.herdrApp(), onPath)
+}
+
 // herdrInstalled reports whether Herdr's app is installed, given app, the
 // folder it is installed in by default, and whether herdr-app is on the login
 // shell's PATH. On macOS that is its bundle. On Linux, where it may be
@@ -234,6 +279,9 @@ func (s *run) herdrInstalled(app string, onPath bool) bool {
 	yes, _ := s.Ask(fmt.Sprintf("Herdr's app is not in %s, and herdr-app is not on your login shell's PATH. Is Herdr's app installed on this computer?", app))
 	return yes
 }
+
+// herdrApp is the folder Herdr's app is looked for in.
+func (s *run) herdrApp() string { return s.getenv("CROOK_HERDR_APP", s.herdrAppDefault()) }
 
 // herdrAppDefault is the folder Herdr's app is installed in: its bundle on
 // macOS, and on Linux the folder its installer puts it in, which is there
@@ -279,7 +327,7 @@ func (s *run) checkCore() {
 }
 
 // coreLacks is what the core needs on the login shell's PATH and does not
-// have there: Herdr, started from the Dock, runs crook, hc and gh from there.
+// have there: Herdr, started from the Dock, runs crook and gh from there.
 // What setup writes names that crook, not the running one, which under brew
 // can be a versioned path an upgrade removes.
 func (s *run) coreLacks() []string {
@@ -288,9 +336,6 @@ func (s *run) coreLacks() []string {
 		lacks = append(lacks, "crook is not on your login shell's PATH; put the folder it is in on that PATH and run crook setup again")
 	} else if !sameFile(crook, s.Executable) {
 		lacks = append(lacks, fmt.Sprintf("this crook (%s) is not the one on your login shell's PATH (%s); run %s setup, or put this one's folder first on that PATH", s.Executable, crook, crook))
-	}
-	if _, ok := s.look("hc"); !ok {
-		lacks = append(lacks, "Herdr's hc is not on your login shell's PATH")
 	}
 	if _, ok := s.look("gh"); !ok {
 		lacks = append(lacks, "gh is not on your login shell's PATH; cards about pull requests need it")

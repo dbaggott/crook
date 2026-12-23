@@ -11,15 +11,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
-	"github.com/dbaggott/crook/core/config"
 	"github.com/dbaggott/crook/core/inbox"
+	"github.com/dbaggott/crook/core/process"
 	"github.com/dbaggott/crook/core/store"
 )
 
@@ -43,19 +42,24 @@ type Env struct {
 	// Detached reports whether the process that leads a group is in no
 	// terminal's foreground.
 	Detached func(group int) bool
+	// Getenv reads the hook's environment, and Args the arguments of a process,
+	// nil when they can't be told.
+	Getenv func(string) string
+	Args   func(pid int) []string
 	// Settle is how long the first report of an agent waits for the integration
 	// it runs in to know it.
 	Settle time.Duration
-	// Instruct is whether a session's start gives the instruction.
-	Instruct bool
-	Now      func() time.Time
+	// Hosted is whether the hook runs in an integration by its environment,
+	// which a process has too that only descends from one there.
+	Hosted bool
+	// Limited is whether crook serves only the agents in an integration.
+	Limited bool
+	Now     func() time.Time
 }
 
-// Instruct is Env's Instruct on a real run, closingLine being the config's and
-// hosted whether the hook runs in an integration.
-func Instruct(hosted bool, closingLine string) bool {
-	return closingLine != config.InIntegrations || hosted
-}
+// OffVariable is the environment variable that, set to anything, turns crook
+// off for the agent it is set for.
+const OffVariable = "CROOK_OFF"
 
 // Settle is Env's Settle on a real run: none outside an integration.
 func Settle(hosted bool) time.Duration {
@@ -77,31 +81,20 @@ func ProcessGroup(pid int) int {
 	return group
 }
 
-// Detached is Env's Detached on a real run: the foreground group that ps
-// gives for the group leader's terminal is another group, or none where it
-// has no terminal. It is false when it can't be told.
+// Detached is Env's Detached on a real run: another group is in the foreground
+// of the group leader's terminal, or it has none. It is false when no such
+// leader runs.
 func Detached(group int) bool {
-	if group <= 0 {
-		return false
-	}
-	out, err := exec.Command("ps", "-o", "tpgid=", "-p", strconv.Itoa(group)).Output()
-	if err != nil {
-		return false
-	}
-	foreground, err := strconv.Atoi(strings.TrimSpace(string(out)))
-	return err == nil && foreground != group
+	foreground, ok := process.Foreground(group)
+	return ok && foreground != group
 }
 
 // sharedNotice tells the operator that a session whose hooks run outside any
 // terminal gets no cards, and how to start one that does. It claims no more
 // than Detached tells, which is also true of a session that no terminal ran.
 const sharedNotice = "crook can't tell which terminal this session is in, because its hooks run " +
-	"outside any terminal, so the inbox will show no cards for it. " +
+	"outside any terminal, so the inbox will not show what it asks. " +
 	"For its cards, start it in a terminal with `%s`."
-
-// answersWithin is how long the notice waits on the integrations, which holds
-// back the instruction it is printed with.
-var answersWithin = 2 * time.Second
 
 // Main runs one hook of the harness args names, by its name and its pid. It has no exit code to
 // return, and no panic leaves it: to a harness, a hook's failure can mean that
@@ -125,78 +118,132 @@ func hook(ctx context.Context, env Env, args []string) error {
 	if i < 0 {
 		return fmt.Errorf("unknown harness %q", args[0])
 	}
-	h := Harnesses[i]
+	pid, err := strconv.Atoi(args[1])
+	if err != nil {
+		return fmt.Errorf("the harness's pid: %w", err)
+	}
 	input, err := io.ReadAll(env.In)
 	if err != nil {
 		return err
 	}
-	e, err := h.read(input)
-	if err != nil {
-		return err
-	}
-	var out sessionOutput
-	if e.instruct && env.Instruct {
-		out.instruction = instruction
-	}
-	group := 0
-	if e.moment != noMoment {
-		pid, err := strconv.Atoi(args[1])
-		if err != nil {
-			return errors.Join(say(env, h, out), err)
+	h := Harnesses[i]
+	e, unread := h.read(input)
+	s := session{env: env, harness: h, event: e, pid: pid, group: env.Group(pid)}
+	s.shared = h.sharedFix != "" && env.Detached(s.group)
+	if env.Getenv(OffVariable) != "" {
+		if s.shared {
+			return nil
 		}
-		group = env.Group(pid)
+		return s.turnOff(ctx)
 	}
-	if e.moment == sessionStarted && h.sharedFix != "" && env.Detached(group) {
-		// Such a process is in no terminal, so no agent is waited for.
-		if e.startup && inUse(ctx, env.Inbox) {
+	if e.moment == noMoment && !e.instruct {
+		return unread
+	}
+	s.attended = h.unattended == nil || !h.unattended(s)
+	out := sessionOutput{}
+	if e.instruct && s.instructed(ctx) {
+		out.instruction = instruction
+		if s.shared && e.startup {
 			out.notice = fmt.Sprintf(sharedNotice, h.sharedFix)
 		}
-		return say(env, h, out)
 	}
-	if err := say(env, h, out); err != nil || e.moment == noMoment {
+	if out != (sessionOutput{}) {
+		if err := h.output(env.Out, out); err != nil {
+			return err
+		}
+	}
+	// A shared process says nothing of which agent is meant.
+	if e.moment == noMoment || s.shared {
+		return unread
+	}
+	r, err := s.reporter(ctx)
+	if r.Name() == "" || !s.counts(r) {
+		return errors.Join(unread, err)
+	}
+	return errors.Join(unread, s.report(ctx, r))
+}
+
+// session is the session a hook runs for.
+type session struct {
+	env     Env
+	harness Harness
+	event   event
+	// pid is the harness's process, and group the process that leads its group.
+	pid, group int
+	// attended is whether the session has an operator, as far as its harness
+	// says, and shared whether its hooks run in a process shared between
+	// sessions.
+	attended, shared bool
+}
+
+// counts reports whether crook serves the session, whose agent is r: in an
+// integration it does, and elsewhere where the session has an operator, unless
+// they want crook only in an integration.
+func (s session) counts(r inbox.Reporter) bool {
+	return r.Integrated() || s.attended && !s.env.Limited
+}
+
+// instructed reports whether the session's agent is told how to end a turn. A
+// session with an operator does not wait on an integration for it: its
+// environment is enough, also of a process that serves many.
+func (s session) instructed(ctx context.Context) bool {
+	if s.attended && (!s.env.Limited || s.env.Hosted) {
+		return true
+	}
+	if s.shared {
+		return false
+	}
+	r, _ := s.reporter(ctx)
+	return s.counts(r)
+}
+
+// turnOff keeps that crook is off for the session's agent where an integration
+// has it, since that alone would give it a card. Elsewhere nothing is kept.
+func (s session) turnOff(ctx context.Context) error {
+	s.event.settle = s.event.settle || s.event.instruct
+	r, err := s.reporter(ctx)
+	if !r.Integrated() {
 		return err
 	}
-	return report(ctx, env, h, group, e)
-}
-
-// say prints out, if there is anything to hand on.
-func say(env Env, h Harness, out sessionOutput) error {
-	if out == (sessionOutput{}) {
-		return nil
-	}
-	return h.output(env.Out, out)
-}
-
-// inUse reports whether an integration answers that it has a place here:
-// without one, the notice's session would have had no card anyway.
-func inUse(ctx context.Context, in *inbox.Inbox) bool {
-	ctx, cancel := context.WithTimeout(ctx, answersWithin)
-	defer cancel()
-	return in.InUse(ctx)
+	return s.env.Inbox.TurnOff(ctx, r)
 }
 
 // settlePoll is how often a session's start looks for its agent.
 const settlePoll = 50 * time.Millisecond
 
-// report makes e's report for the agent whose process leads group, or none for
-// one in no integration.
-func report(ctx context.Context, env Env, h Harness, group int, e event) error {
-	r, err := env.Inbox.Reporter(ctx, group, "")
-	if e.moment == sessionStarted || e.settle {
+// reporter is the session's agent, once an integration it may be in knows it.
+func (s session) reporter(ctx context.Context) (inbox.Reporter, error) {
+	r, err := s.env.Inbox.Reporter(ctx, s.group, "")
+	if s.event.moment == sessionStarted || s.event.settle {
 		// Herdr learns which process a terminal runs a moment after it
 		// starts (0.2 s, observed), and a harness's first hook can be sooner.
-		for deadline := time.Now().Add(env.Settle); !r.Integrated() && time.Now().Before(deadline); {
+		for deadline := time.Now().Add(s.env.Settle); !r.Integrated() && time.Now().Before(deadline); {
 			time.Sleep(settlePoll)
-			r, err = env.Inbox.Reporter(ctx, group, "")
+			r, err = s.env.Inbox.Reporter(ctx, s.group, "")
 		}
 	}
-	if !r.Integrated() {
-		return err
-	}
-	return env.Inbox.Take(ctx, r, func(last store.Record) (string, error) {
-		now := next(current(last.Report), e, env.Now(), spoken{dismissed: last.Dismissed, refused: last.Refused})
-		now.Harness, now.Session = h.App, e.session
-		return encode(now)
+	return r, err
+}
+
+// report tells crook what the session's event says of its agent, r.
+func (s session) report(ctx context.Context, r inbox.Reporter) error {
+	e := s.event
+	return s.env.Inbox.Take(ctx, r, func(last store.Record) (inbox.Told, error) {
+		// The end of a session can be told long after the agent has moved on to
+		// another.
+		if e.moment == sessionEnded && (e.session == nil || e.session.ID != last.Session.ID) {
+			return inbox.Told{Keep: true}, nil
+		}
+		told := inbox.Told{Turn: e.turn(), Message: e.failure}
+		if told.Turn != "" && e.staysOn(last, r.Integrated()) {
+			told.Keep = true
+			return told, nil
+		}
+		now := next(current(last.Report), e, s.env.Now(), spoken{dismissed: last.Dismissed, refused: last.Refused})
+		now.Harness, now.Session, now.Title = s.harness.App, e.session, e.titleAfter(last)
+		var err error
+		told.Report, err = encode(now)
+		return told, err
 	})
 }
 
@@ -223,7 +270,7 @@ func next(last inbox.Report, e event, now time.Time, said spoken) inbox.Report {
 		Turn: last.Turn + 1, Asks: []inbox.ReportAsk{},
 	}
 	switch e.moment {
-	case sessionStarted:
+	case sessionStarted, sessionEnded:
 		r.Ended = true
 	case turnStarted:
 		if e.byAgent && reported {

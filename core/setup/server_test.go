@@ -75,6 +75,12 @@ func (f *fixture) changes() []string {
 	return slices.DeleteFunc(f.callsTo("tailscale"), func(c string) bool { return strings.HasSuffix(c, "--json") })
 }
 
+// launchctlChanges is the launchctl calls other than the read of the
+// environment launchd gives apps.
+func (f *fixture) launchctlChanges() []string {
+	return slices.DeleteFunc(f.callsTo("launchctl"), func(c string) bool { return c == "getenv XDG_STATE_HOME" })
+}
+
 // systemctlChanges is the systemctl calls other than the read of the user
 // manager's environment.
 func (f *fixture) systemctlChanges() []string {
@@ -101,7 +107,7 @@ func TestWithoutServeNoServerIsSetUp(t *testing.T) {
 				t.Errorf("%s was written", path)
 			}
 		}
-		if c := slices.Concat(f.callsTo("launchctl"), f.systemctlChanges(), f.callsTo("loginctl"), f.changes()); len(c) != 0 {
+		if c := slices.Concat(f.launchctlChanges(), f.systemctlChanges(), f.callsTo("loginctl"), f.changes()); len(c) != 0 {
 			t.Errorf("calls %q", c)
 		}
 	})
@@ -152,8 +158,8 @@ func TestThePlistRunsTheServerFromLogin(t *testing.T) {
 			t.Errorf("plist lacks %q:\n%s", want, plist)
 		}
 	}
-	if !slices.Contains(f.callsTo("launchctl"), "bootstrap "+domain+" "+f.plist()) {
-		t.Errorf("launchctl %q", f.callsTo("launchctl"))
+	if !slices.Contains(f.launchctlChanges(), "bootstrap "+domain+" "+f.plist()) {
+		t.Errorf("launchctl %q", f.launchctlChanges())
 	}
 }
 
@@ -224,7 +230,7 @@ func TestALaterRunRestartsAnInstalledServerWithSIGTERM(t *testing.T) {
 		}
 		// bootout is launchd's SIGTERM, then SIGKILL after ExitTimeOut;
 		// kickstart -k would kill.
-		got := f.callsTo("launchctl")
+		got := f.launchctlChanges()
 		if len(got) < 2 || got[0] != "bootout "+domain+"/app.dnbg.crook-server" || got[len(got)-1] != "bootstrap "+domain+" "+f.plist() {
 			t.Errorf("serve %v: launchctl %q", serve, got)
 		}
@@ -375,7 +381,7 @@ func TestServeElsewhereIsNotSetUpYet(t *testing.T) {
 		t.Fatalf("exit %d", code)
 	}
 	f.wantStderr(t, "TODO: the server can't be set up on freebsd yet")
-	if c := append(f.callsTo("launchctl"), f.callsTo("tailscale")...); len(c) != 0 {
+	if c := append(f.launchctlChanges(), f.callsTo("tailscale")...); len(c) != 0 {
 		t.Errorf("calls %q", c)
 	}
 }

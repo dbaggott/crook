@@ -20,7 +20,8 @@ func Status(ctx context.Context, env Env) int {
 	env.Ask = nil
 	r := &report{run: run{Env: env}}
 	r.core()
-	r.herdrMod()
+	r.stateFolders(ctx)
+	r.herdrParts(ctx)
 	r.hooks()
 	r.server(ctx)
 	if r.wrong {
@@ -53,10 +54,28 @@ func (r *report) core() {
 	}
 }
 
-func (r *report) herdrMod() {
-	const name = "Herdr"
+func (r *report) stateFolders(ctx context.Context) {
+	for _, other := range r.otherStateFolders(ctx) {
+		r.problem("", "%s", other)
+	}
+}
+
+func (r *report) herdrParts(ctx context.Context) {
+	name := "Herdr"
 	_, onPath := r.look("herdr-app")
-	if !r.herdrInstalled(r.getenv("CROOK_HERDR_APP", r.herdrAppDefault()), onPath) {
+	app := r.herdrHere()
+	switch hc, err := r.herdrCore(ctx); {
+	case !hc && !app:
+		r.line(name, "not here; crook works without it")
+		return
+	case !hc:
+		r.line(name, "its hc is not on your login shell's PATH, so crook shows none of its agents")
+		name = ""
+	case err != nil:
+		r.problem(name, "%v", err)
+		name = ""
+	}
+	if !app {
 		r.line(name, "Herdr's app is not installed here, so there is no mod to add to it")
 		return
 	}

@@ -63,6 +63,30 @@ func TestStatusOfAMachineWithNothingSetUp(t *testing.T) {
 	}
 }
 
+// Herdr is one integration, and crook works without it.
+func TestAMachineWithoutHerdrIsNoFault(t *testing.T) {
+	eachOS(t, func(t *testing.T, f *fixture) {
+		f.vars["CROOK_HERDR_APP"] = filepath.Join(t.TempDir(), "none")
+		os.Remove(filepath.Join(f.bin, "hc"))
+		os.Remove(filepath.Join(f.bin, "herdr-app"))
+		if code := f.run(); code != 0 || f.err.Len() != 0 {
+			t.Errorf("setup: exit %d", code)
+		}
+		f.wantStdout(t, "Herdr   not here; crook works without it\n")
+		if code := f.status(); code != 0 {
+			t.Errorf("status: exit %d", code)
+		}
+	})
+	// Its app without its hc, which is not a fault either.
+	f := newFixture(t)
+	os.Remove(filepath.Join(f.bin, "hc"))
+	if code := f.run(); code != 0 {
+		t.Errorf("exit %d", code)
+	}
+	f.wantStdout(t, "Herdr   its hc is not on your login shell's PATH")
+	f.wantStdout(t, "crook's mod is installed")
+}
+
 func TestStatusNamesWhatIsWrong(t *testing.T) {
 	for _, c := range []struct {
 		name  string
@@ -71,6 +95,7 @@ func TestStatusNamesWhatIsWrong(t *testing.T) {
 	}{
 		{"no gh", func(f *fixture, _ map[string]string) { os.Remove(filepath.Join(f.bin, "gh")) }, "gh is not on your login shell's PATH"},
 		{"an upgrade without setup", func(f *fixture, _ map[string]string) { f.env.Version = "1.3.0" }, "Herdr   crook's mod is from crook 1.2.0; run crook setup"},
+		{"hc fails", func(f *fixture, _ map[string]string) { f.hcCode = 1 }, "Herdr   Herdr can't be read: hc ls: exit 1: hc: no core"},
 		{"no mod", func(f *fixture, _ map[string]string) { os.Remove(filepath.Join(f.appHome, "mods", "crook")) }, "Herdr   crook's mod is not installed"},
 		{"hooks gone", func(f *fixture, files map[string]string) { os.Remove(files["codex"]) }, "Hooks   missing or out of date in Codex; run crook setup"},
 		{"plugin changed", func(f *fixture, _ map[string]string) {

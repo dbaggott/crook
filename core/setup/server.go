@@ -1,11 +1,13 @@
 package setup
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -44,6 +46,9 @@ type serviceManager interface {
 	// remove stops the server, letting a running press finish, and removes the
 	// service.
 	remove(ctx context.Context, s *run) error
+	// variable is what the service's definition sets the variable name to for
+	// the server, empty when it does not.
+	variable(ctx context.Context, s *run, name string) (string, error)
 	// starts says when the service manager starts the server.
 	starts(ctx context.Context, s *run) string
 	// log is where the server logs.
@@ -532,6 +537,39 @@ func (l launchd) writePlist(s *run, crook string) error {
 </plist>
 `
 	return os.WriteFile(l.plist(s), []byte(plist), 0o644)
+}
+
+// variable reads the plist, in which a dict's key comes just before its value.
+func (l launchd) variable(_ context.Context, s *run, name string) (string, error) {
+	data, err := os.ReadFile(l.plist(s))
+	if err != nil {
+		return "", err
+	}
+	d, key := xml.NewDecoder(bytes.NewReader(data)), ""
+	for {
+		token, err := d.Token()
+		if errors.Is(err, io.EOF) {
+			return "", nil
+		}
+		if err != nil {
+			return "", fmt.Errorf("%s: %w", l.plist(s), err)
+		}
+		e, ok := token.(xml.StartElement)
+		if !ok || e.Name.Local != "key" && e.Name.Local != "string" {
+			continue
+		}
+		var text string
+		if err := d.DecodeElement(&text, &e); err != nil {
+			return "", fmt.Errorf("%s: %w", l.plist(s), err)
+		}
+		if e.Name.Local == "string" && key == name {
+			return text, nil
+		}
+		key = ""
+		if e.Name.Local == "key" {
+			key = text
+		}
+	}
 }
 
 // poll checks done once a second until it holds, and gives up after

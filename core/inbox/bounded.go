@@ -35,14 +35,6 @@ func within(ctx context.Context, limit time.Duration, f func(context.Context) er
 	return err
 }
 
-func (b bounded) InUse(ctx context.Context) (used bool, err error) {
-	err = within(ctx, readTimeout, func(ctx context.Context) error {
-		used, err = b.Integration.InUse(ctx)
-		return err
-	})
-	return used, err
-}
-
 func (b bounded) Agents(ctx context.Context) (agents []integration.Agent, unread []integration.Unread, err error) {
 	err = within(ctx, readTimeout, func(ctx context.Context) error {
 		agents, unread, err = b.Integration.Agents(ctx)

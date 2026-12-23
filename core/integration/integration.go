@@ -16,8 +16,8 @@ func Integrations() []Integration {
 	return []Integration{NewHerdr(herdr.ExecRunner{})}
 }
 
-// ErrNotInstalled is why Agents and Find fail where the integration's program is
-// not on the machine.
+// ErrNotInstalled is why Agents, Find and Watch fail where the integration's
+// program is not on the machine.
 var ErrNotInstalled = errors.New("not installed")
 
 // Integration is a program that agents run in, each at a place of its own that
@@ -30,8 +30,6 @@ type Integration interface {
 	// Hosts reports whether getenv is that of a program started in one of its
 	// places.
 	Hosts(getenv func(string) string) bool
-	// InUse reports whether it has any place on this machine.
-	InUse(ctx context.Context) (bool, error)
 	// Agents returns what runs in each of its places on this machine, and the
 	// places that could not be read.
 	Agents(ctx context.Context) ([]Agent, []Unread, error)

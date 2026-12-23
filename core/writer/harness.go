@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
+	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/dbaggott/crook/core/inbox"
 	"github.com/dbaggott/crook/core/store"
@@ -27,6 +30,9 @@ type Harness struct {
 	// output prints what a session-start hook hands on, in the form the
 	// harness takes it.
 	output func(w io.Writer, o sessionOutput) error
+	// unattended reports whether the harness says that no operator is waiting on
+	// s, as in a script. It is nil in a harness that never says.
+	unattended func(s session) bool
 	// sharedFix, in a harness that can run every session's hooks in one
 	// process shared between them and in no terminal, is how to start a
 	// session that runs its own; it is empty in any other.
@@ -43,7 +49,14 @@ type Hook struct {
 	Event string
 	// Tool, on a hook that runs before a tool, is the tool's name.
 	Tool string
+	// Timeout is how many seconds the harness lets the hook run, or 0 for
+	// what is right for most.
+	Timeout int
 }
+
+// sessionEndTimeout is the Timeout of a session's end: the most Codex allows,
+// and more than the 1.5 seconds that Claude Code gives it unasked.
+const sessionEndTimeout = 3
 
 // Harnesses are the harnesses crook reports for.
 var Harnesses = []Harness{claudeCode, codex, antigravity, openCode}
@@ -61,6 +74,13 @@ const (
 	sessionStarted
 	// promptShown is a prompt of questions about to be shown.
 	promptShown
+	// turnStopped is a turn that ended with nothing declared that crook can
+	// read, which does not say that nothing is owed, and turnFailed one that an
+	// error ended. The report stays that of the started turn.
+	turnStopped
+	turnFailed
+	// sessionEnded is the end of a session, whose asks nobody can answer.
+	sessionEnded
 )
 
 // event is a harness's hook event, as every harness's is read.
@@ -68,12 +88,20 @@ type event struct {
 	moment moment
 	// asks are those of a turn that ended.
 	asks []inbox.ReportAsk
+	// failure is what the error says that ended a turn.
+	failure string
 	// prompt is the one about to be shown.
 	prompt *inbox.Prompt
+	// message is what the operator started a turn with, and title what the
+	// harness calls the session. Either may be empty.
+	message, title string
 	// session is the session it is of, when the hook names one.
 	session *store.Session
 	// settle is whether an integration may not know the agent yet.
 	settle bool
+	// skips is whether the harness may have told nothing of the turn's start, so
+	// that the last report can be an earlier turn's.
+	skips bool
 	// byAgent marks a turn that the agent's own background work started, such
 	// as a task's notification, and not the operator.
 	byAgent bool
@@ -84,11 +112,67 @@ type event struct {
 	startup bool
 }
 
+// turn is what e says of the turn where its report does not.
+func (e event) turn() store.Turn {
+	switch e.moment {
+	case turnStopped:
+		return store.Stopped
+	case turnFailed:
+		return store.Failed
+	}
+	return ""
+}
+
+// staysOn reports whether last, the agent's report, stays at e, the end of a
+// turn that declared nothing: it is that of the turn's start. One that may be
+// of an earlier turn or another session does not stay, since neither its asks
+// nor its card is this turn's. Having none stays only in an integration, whose own status makes
+// the card.
+func (e event) staysOn(last store.Record, integrated bool) bool {
+	if !last.Reported() {
+		return integrated
+	}
+	return e.of(last) && (!e.skips || last.Turn == store.Running)
+}
+
+// of reports whether e may be of the session last is of.
+func (e event) of(last store.Record) bool {
+	return e.session == nil || last.Session.ID == "" || e.session.ID == last.Session.ID
+}
+
+// titleLength is how many characters of a message make a title.
+const titleLength = 80
+
+// titleAfter is the title that e's report gives the agent, whose record is last:
+// the harness's own, or for a session with none yet, the first line of the
+// operator's message. It is empty when the agent keeps what it has.
+func (e event) titleAfter(last store.Record) string {
+	if e.title != "" || last.Title != "" && e.of(last) {
+		return oneLine(e.title)
+	}
+	return oneLine(e.message)
+}
+
+// oneLine is the first line of text that has any, shortened, without control
+// characters.
+func oneLine(text string) string {
+	for line := range strings.Lines(text) {
+		line = strings.Join(strings.FieldsFunc(line, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
+		if runes := []rune(line); len(runes) > titleLength {
+			return strings.TrimSpace(string(runes[:titleLength-1])) + "…"
+		}
+		if line != "" {
+			return line
+		}
+	}
+	return ""
+}
+
 // endedOn is the end of a turn whose final message is message.
 func endedOn(message string) event {
 	asks, ok := closingAsks(message)
 	if !ok {
-		return event{}
+		return event{moment: turnStopped}
 	}
 	return event{moment: turnEnded, asks: asks}
 }
@@ -123,6 +207,8 @@ type claudeInput struct {
 	// Prompt is what started a turn: the operator's message, or what the
 	// harness sends in their place.
 	Prompt string `json:"prompt"`
+	// Title is a session's own, when the operator gave it one.
+	Title string `json:"session_title"`
 	// Message is the turn's final message, or at StopFailure the error as
 	// shown, whose kind Error is.
 	Message   string          `json:"last_assistant_message"`
@@ -157,9 +243,12 @@ var claudeCode = Harness{
 	Name: "claude", App: "claude-code",
 	Hooks: []Hook{
 		{Event: "SessionStart"}, {Event: "UserPromptSubmit"}, {Event: "Stop"}, {Event: "StopFailure"},
-		{Event: "PreToolUse", Tool: askTool},
+		{Event: "PreToolUse", Tool: askTool}, {Event: "SessionEnd", Timeout: sessionEndTimeout},
 	},
 	output: plainText,
+	// It is cli in an interactive session, sdk-cli under claude -p, and sdk-ts
+	// or sdk-py under the Agent SDK (observed with Claude Code 2.1.356).
+	unattended: func(s session) bool { return strings.HasPrefix(s.env.Getenv("CLAUDE_CODE_ENTRYPOINT"), "sdk-") },
 	read: func(input []byte) (event, error) {
 		var in claudeInput
 		if err := json.Unmarshal(input, &in); err != nil || in.AgentID != "" {
@@ -172,15 +261,23 @@ var claudeCode = Harness{
 func claudeEvent(in claudeInput) (event, error) {
 	switch in.Event {
 	case "SessionStart":
-		return sessionFrom(in.Source), nil
+		e := sessionFrom(in.Source)
+		e.title = in.Title
+		return e, nil
 	case "UserPromptSubmit":
-		return event{moment: turnStarted, byAgent: strings.HasPrefix(in.Prompt, taskNotification)}, nil
+		if strings.HasPrefix(in.Prompt, taskNotification) {
+			return event{moment: turnStarted, byAgent: true, title: in.Title}, nil
+		}
+		return event{moment: turnStarted, message: in.Prompt, title: in.Title}, nil
 	case "Stop":
 		return endedOn(in.Message), nil
+	case "SessionEnd":
+		return event{moment: sessionEnded}, nil
 	case "StopFailure":
 		if in.Error == "rate_limit" {
 			return event{moment: turnEnded, asks: []inbox.ReportAsk{limitedAsk(in.Message)}}, nil
 		}
+		return event{moment: turnFailed, failure: strings.TrimSpace(in.Message)}, nil
 	case "PreToolUse":
 		if in.Tool == askTool {
 			return claudePrompt(in)
@@ -228,7 +325,9 @@ func claudePrompt(in claudeInput) (event, error) {
 
 var codex = Harness{
 	Name: "codex", App: "codex",
-	Hooks: []Hook{{Event: "SessionStart"}, {Event: "UserPromptSubmit"}, {Event: "Stop"}},
+	Hooks: []Hook{
+		{Event: "SessionStart"}, {Event: "UserPromptSubmit"}, {Event: "Stop"}, {Event: "SessionEnd", Timeout: sessionEndTimeout},
+	},
 	// Codex shows a hook's systemMessage to the operator and keeps it from the
 	// agent, which gets the additionalContext (observed with Codex 0.179.0).
 	output: func(w io.Writer, o sessionOutput) error {
@@ -245,6 +344,7 @@ var codex = Harness{
 		}
 		return inbox.WriteJSON(w, out)
 	},
+	unattended: codexUnattended,
 	// By default Codex runs every session's hooks in its daemon.
 	sharedFix: "codex --no-daemon",
 	read: func(input []byte) (event, error) {
@@ -256,25 +356,78 @@ var codex = Harness{
 	},
 }
 
+// codexTakesValue are the options of codex that take the argument after them,
+// and codexImages those that take every one up to the next option (codex --help
+// and observed, Codex 0.179.0).
+var (
+	codexTakesValue = []string{
+		"-c", "--config", "--enable", "--disable", "--remote", "--remote-auth-token-env", "--env", "-m", "--model",
+		"--local-provider", "-p", "--profile", "-s", "--sandbox", "-C", "--cd", "--add-dir", "-a", "--ask-for-approval",
+	}
+	codexImages = []string{"-i", "--image"}
+)
+
+// codexUnattended goes by the subcommand its process was started with, and not
+// by the transcript, which says how the session was first started and not how it
+// was resumed. The daemon's arguments say nothing of a session.
+func codexUnattended(s session) bool {
+	switch codexSubcommand(s.env.Args(s.pid)) {
+	case "exec", "e", "review":
+		return true
+	}
+	return false
+}
+
+// codexSubcommand is the first of args, codex's own, that is neither an option
+// nor an option's value: its subcommand or its prompt, or "" when it has neither.
+// After an option not known here to take a value, that value is taken for it.
+func codexSubcommand(args []string) string {
+	for i := 1; i < len(args); i++ {
+		switch arg := args[i]; {
+		case arg == "--":
+			// Only a prompt can follow.
+			return ""
+		case slices.Contains(codexTakesValue, arg):
+			i++
+		case slices.Contains(codexImages, arg):
+			for i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+				i++
+			}
+		case !strings.HasPrefix(arg, "-"):
+			return arg
+		}
+	}
+	return ""
+}
+
 func codexEvent(in claudeInput) event {
 	switch in.Event {
 	case "SessionStart":
 		return sessionFrom(in.Source)
 	case "UserPromptSubmit":
-		return event{moment: turnStarted}
+		return event{moment: turnStarted, message: in.Prompt}
 	case "Stop":
-		// A turn that ends on Codex's question tool has no final message:
-		// it declared nothing, which does not say that nothing is owed.
-		if in.Message != "" {
-			return endedOn(in.Message)
+		// A turn that ends on Codex's question tool has no final message.
+		if in.Message == "" {
+			return event{moment: turnStopped}
 		}
+		return endedOn(in.Message)
+	case "SessionEnd":
+		return event{moment: sessionEnded}
 	}
 	return event{}
 }
 
+// agyPrint matches the flags with which Antigravity CLI answers one prompt and
+// ends. Neither its hooks' input nor their environment says so.
+var agyPrint = regexp.MustCompile(`^--?(p|print|prompt)(=.*)?$`)
+
 var antigravity = Harness{
 	Name: "agy", App: "antigravity",
 	Hooks: []Hook{{Event: "SessionStart"}, {Event: "PreInvocation"}, {Event: "Stop"}},
+	unattended: func(s session) bool {
+		return slices.ContainsFunc(s.env.Args(s.pid), func(arg string) bool { return agyPrint.MatchString(arg) })
+	},
 	output: func(w io.Writer, o sessionOutput) error {
 		type message struct {
 			Text string `json:"systemMessage"`
@@ -295,25 +448,28 @@ var antigravity = Harness{
 			// Invocation counts the turn's model calls.
 			Invocation *int   `json:"invocationNum"`
 			Transcript string `json:"transcriptPath"`
+			Folder     string `json:"cwd"`
+			Prompt     string `json:"lastUserInput"`
 		}
 		if err := json.Unmarshal(input, &in); err != nil || in.Root != "" && in.Root != in.Conversation {
 			return event{}, err
 		}
+		session := sessionOf(in.Conversation, in.Folder, in.Transcript)
 		switch in.Event {
 		case "SessionStart":
 			return event{instruct: true}, nil
 		case "PreInvocation":
 			if in.Invocation != nil && *in.Invocation == 0 {
-				return event{moment: turnStarted, session: sessionOf(in.Conversation, "", in.Transcript)}, nil
+				return event{moment: turnStarted, session: session, message: in.Prompt}, nil
 			}
 		case "Stop":
 			message, err := lastResponse(in.Transcript)
-			if err != nil || message == "" {
-				return event{}, err
+			e := event{moment: turnStopped}
+			if message != "" {
+				e = endedOn(message)
 			}
-			e := endedOn(message)
-			e.session = sessionOf(in.Conversation, "", in.Transcript)
-			return e, nil
+			e.session = session
+			return e, err
 		}
 		return event{}, nil
 	},
@@ -347,10 +503,19 @@ func lastResponse(path string) (string, error) {
 // openCodeInput is what crook's own plugin for OpenCode sends
 // (core/setup/opencode), which reports only the root session a window shows.
 type openCodeInput struct {
-	// Moment is turn-start, turn-end or session-start, or empty.
+	// Moment is turn-start, turn-end, turn-failed or session-start, or empty.
 	Moment string `json:"moment"`
-	// Message is the final message of a turn that ended.
+	// Message is the final message of a turn that ended, empty for one that
+	// ended with none, or what the error says that failed it.
 	Message string `json:"message"`
+	// Prompt is what the operator started the turn with.
+	Prompt string `json:"prompt"`
+	// Session is the one the window shows, with OpenCode's title of it.
+	Session *struct {
+		ID     string `json:"id"`
+		Folder string `json:"folder"`
+		Title  string `json:"title"`
+	} `json:"session"`
 	// Instruct asks for the instruction, which the plugin's part in OpenCode's
 	// server gives each root session.
 	Instruct bool `json:"instruct"`
@@ -369,19 +534,21 @@ var openCode = Harness{
 		case "turn-start":
 			e.moment = turnStarted
 		case "turn-end":
-			if in.Message == "" {
-				break
+			e.moment = turnStopped
+			if in.Message != "" {
+				e = endedOn(in.Message)
 			}
-			e = endedOn(in.Message)
-			if e.moment == noMoment {
-				// The last report may be another session's, so it can't be left as it is.
-				e.moment = turnStarted
-			}
+		case "turn-failed":
+			e.moment, e.failure = turnFailed, in.Message
 		case "session-start":
 			e.moment = sessionStarted
 		}
+		if in.Session != nil {
+			e.session, e.title = sessionOf(in.Session.ID, in.Session.Folder, ""), in.Session.Title
+		}
 		// A window can open on a session with turns.
-		e.settle, e.instruct = true, in.Instruct
+		e.settle, e.skips = true, true
+		e.message, e.instruct = in.Prompt, in.Instruct
 		return e, nil
 	},
 }

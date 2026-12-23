@@ -79,7 +79,8 @@ const claudeHooks = `{"hooks": {
   "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 10}]}],
   "Stop": [{"hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 10}]}],
   "StopFailure": [{"hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 10}]}],
-  "PreToolUse": [{"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 10}]}]
+  "PreToolUse": [{"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 10}]}],
+  "SessionEnd": [{"hooks": [{"type": "command", "command": "crook hook claude \"$PPID\" || true", "timeout": 3}]}]
 }}`
 
 func TestYesInstallsEachHarnessesHooksAndIsNotAskedAgain(t *testing.T) {
@@ -95,7 +96,8 @@ func TestYesInstallsEachHarnessesHooksAndIsNotAskedAgain(t *testing.T) {
 	wantJSON(t, f.read(files["codex"]), `{"hooks": {
 	  "SessionStart": [{"hooks": [{"type": "command", "command": "crook hook codex \"$PPID\" || true", "timeout": 10}]}],
 	  "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "crook hook codex \"$PPID\" || true", "timeout": 10}]}],
-	  "Stop": [{"hooks": [{"type": "command", "command": "crook hook codex \"$PPID\" || true", "timeout": 10}]}]
+	  "Stop": [{"hooks": [{"type": "command", "command": "crook hook codex \"$PPID\" || true", "timeout": 10}]}],
+	  "SessionEnd": [{"hooks": [{"type": "command", "command": "crook hook codex \"$PPID\" || true", "timeout": 3}]}]
 	}}`)
 	wantJSON(t, f.read(files["agy"]), `{"crook": {
 	  "SessionStart": [{"type": "command", "command": "crook hook agy \"$PPID\" || true", "timeout": 10}],
@@ -330,13 +332,13 @@ func TestAnOlderEntryIsUpdatedInItsPlace(t *testing.T) {
 	    {"hooks": [{"type": "command", "command": "mine"}]},
 	    {"hooks": [{"type": "command", "command": "crook hook codex", "timeout": 5}]}
 	  ],
-	  "SessionEnd": [{"hooks": [{"type": "command", "command": "crook hook codex"}]}]
+	  "PreCompact": [{"hooks": [{"type": "command", "command": "crook hook codex"}]}]
 	}}`)
 	f.runWith(true)
 	const own = `{"hooks": [{"type": "command", "command": "crook hook codex \"$PPID\" || true", "timeout": 10}]}`
 	wantJSON(t, f.read(files["codex"]), `{"hooks": {
 	  "Stop": [`+own+`, {"hooks": [{"type": "command", "command": "mine"}]}],
-	  "SessionStart": [`+own+`], "UserPromptSubmit": [`+own+`]
+	  "SessionStart": [`+own+`], "UserPromptSubmit": [`+own+`], "SessionEnd": [`+strings.Replace(own, "10", "3", 1)+`]
 	}}`)
 }
 

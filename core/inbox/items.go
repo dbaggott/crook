@@ -107,8 +107,7 @@ func (in *Inbox) Items(ctx context.Context) (Listing, error) {
 	failed := map[string]bool{}
 	for _, g := range in.Integrations {
 		agents, unread, err := g.Agents(ctx)
-		had := slices.ContainsFunc(slices.Collect(maps.Values(records)), func(r store.Record) bool { return r.Integration == g.Name() })
-		if uninstalled(err, had) {
+		if uninstalled(err, had(records, g)) {
 			continue
 		}
 		if err != nil {
@@ -234,7 +233,7 @@ type card struct {
 // report, as an item with its buttons and claimed subjects, also when it is
 // dismissed, without facts. `ls` and `act` both decide through it.
 func (in *Inbox) AgentItem(ctx context.Context, a agent) (Item, bool) {
-	if a.left() || a.in != nil && a.seen.Harness == "" {
+	if a.record.Off || a.left() || a.in != nil && a.seen.Harness == "" {
 		return Item{}, false
 	}
 	state, r, reportErr := readReport(a.record)

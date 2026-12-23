@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -150,7 +151,11 @@ func (f *fakeHC) Run(ctx context.Context, args ...string) ([]byte, error) {
 func (f *fakeHC) Stream(ctx context.Context, line func([]byte), _ ...string) error {
 	f.mu.Lock()
 	f.streams++
+	missing := errors.Is(f.fail, exec.ErrNotFound)
 	f.mu.Unlock()
+	if missing {
+		return exec.ErrNotFound
+	}
 	for {
 		select {
 		case l := <-f.lines:
@@ -244,7 +249,7 @@ func start(t *testing.T, s *Server) {
 	wg.Go(func() { s.keepList(ctx) })
 	wg.Go(func() { s.keepFacts(ctx) })
 	for _, g := range s.inbox.Integrations {
-		wg.Go(func() { s.follow(ctx, g.Title(), g.Watch) })
+		wg.Go(func() { s.followIntegration(ctx, g) })
 	}
 	wg.Go(func() { s.watchEnds(ctx) })
 	t.Cleanup(func() { cancel(); wg.Wait() })
@@ -400,6 +405,40 @@ func TestRestartsAnEndedStream(t *testing.T) {
 		synctest.Wait()
 		if hc.streams != 2 || hc.count() != before+1 {
 			t.Errorf("%d streams, %d recomputes on the second, want 2 and 1", hc.streams, hc.count()-before)
+		}
+	})
+}
+
+// A machine without Herdr has nothing to follow there, until an agent reports
+// from it.
+func TestAHerdrThatIsNotHereIsFollowedOnceAnAgentIsInIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		hc := newHC()
+		hc.fail = exec.ErrNotFound
+		s := newServer(t, hc)
+		// The fake's own agents were seen in Herdr.
+		if err := s.inbox.Store.Prune(func(store.Agent) bool { return true }); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go s.followIntegration(ctx, s.inbox.Integrations[0])
+		streams := func() int {
+			time.Sleep(10 * retryDelay)
+			synctest.Wait()
+			hc.mu.Lock()
+			defer hc.mu.Unlock()
+			return hc.streams
+		}
+		if n := streams(); n != 1 {
+			t.Errorf("tried %d times, want once", n)
+		}
+		hc.set(func() { hc.fail = nil })
+		if err := s.inbox.Store.Update(nameOf(7), func(r *store.Record, _ bool) error { r.Integration = "herdr"; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if n := streams(); n != 2 {
+			t.Errorf("%d streams once an agent was in it, want 2", n)
 		}
 	})
 }

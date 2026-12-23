@@ -24,8 +24,10 @@ export function stateOf(id, messages, { undone, whole = false } = {}) {
   const seen = cut < 0 ? messages : messages.slice(0, cut)
   const last = seen.findLastIndex(spoken)
   if (last < 0) return whole ? { id, input: { moment: "session-start" } } : undefined
+  const prompt = seen.findLast((m) => m.type === "user")?.text
+  const asked = prompt ? { prompt } : {}
   const idle = seen.slice(last).find((m) => m.type === "idle")
-  if (!idle) return { id, input: { moment: "turn-start" } }
+  if (!idle) return { id, input: { moment: "turn-start", ...asked } }
 
   const turn = seen.slice(seen.findLastIndex((m, i) => i < last && m.type === "idle") + 1, last + 1)
   const message = turn
@@ -33,18 +35,25 @@ export function stateOf(id, messages, { undone, whole = false } = {}) {
     ?.content.filter((part) => part.type === "text")
     .map((part) => part.text)
     .join("\n")
-  // A turn that ended any other way declared nothing, which does not say that
-  // nothing is owed: its report stays that of a started turn.
-  if (idle.outcome !== "succeeded" || !message) return { id, end: idle.id, input: { moment: "turn-start" } }
-  return { id, end: idle.id, input: { moment: "turn-end", message } }
+  const end = { id, end: idle.id }
+  if (idle.outcome === "failed") return { ...end, input: { moment: "turn-failed", message: idle.error?.message ?? "", ...asked } }
+  // A turn that ended any other way declared nothing.
+  return { ...end, input: { moment: "turn-end", message: (idle.outcome === "succeeded" && message) || "", ...asked } }
 }
 
-// isReported is whether the report that state last left says next already: the
-// same state, or the end of its turn when that declared nothing.
+// isReported is whether next is the state last, which was reported.
 function isReported(last, next) {
-  return (
-    last?.id === next.id && last.input.moment === next.input.moment && (last.end === next.end || last.end === undefined)
-  )
+  return last?.id === next.id && last.input.moment === next.input.moment && last.end === next.end
+}
+
+// withSession is state with what to tell `crook hook` of its session, info being
+// what OpenCode says of that, if anything. The home screen has none, and a
+// title that OpenCode made only of the time is none.
+export function withSession(state, info) {
+  if (state.id === null) return state
+  const title = info?.title ?? ""
+  const session = { id: state.id, folder: info?.location?.directory ?? "", title: /^New session( - \d|$)/.test(title) ? "" : title }
+  return { ...state, input: { ...state.input, session } }
 }
 
 // reporter reports each new state it is given through hook, which resolves

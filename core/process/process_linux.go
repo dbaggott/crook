@@ -11,6 +11,7 @@ import (
 const (
 	state     = 0
 	pgrp      = 2
+	tpgid     = 5
 	starttime = 19
 )
 
@@ -56,4 +57,21 @@ func groupRuns(group int) bool {
 		}
 	}
 	return false
+}
+
+func foreground(pid int) (int, bool) {
+	fields, ok := stat(pid)
+	if !ok {
+		return 0, false
+	}
+	group, err := strconv.Atoi(string(fields[tpgid]))
+	return group, err == nil
+}
+
+func arguments(pid int) []string {
+	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+	if err != nil || len(data) == 0 {
+		return nil
+	}
+	return split(data)
 }

@@ -49,8 +49,12 @@ type fakeHC struct {
 	// how many times it has run.
 	late, lists int
 	settle      time.Duration
-	// untold is Env's Instruct, the other way.
-	untold bool
+	// limited, env and args are Env's Limited, and what its Getenv and Args give.
+	limited bool
+	// unhosted is Env's Hosted, the other way.
+	unhosted bool
+	env      map[string]string
+	args     []string
 	// detached is Env's Detached for the harness's group.
 	detached bool
 	// fail is the hc command that fails.
@@ -69,7 +73,12 @@ func newHC(t *testing.T, last string) *fakeHC {
 	t.Helper()
 	f := &fakeHC{store: store.Open(t.TempDir()), foreground: `{"pid":4242}`, addresses: []string{"t2", "t3", "m/t3"}}
 	if last != "" {
-		f.set(t, func(r *store.Record) { r.Report, r.Integration = last, "herdr" })
+		f.set(t, func(r *store.Record) {
+			r.Report, r.Integration, r.Turn = last, "herdr", store.Stopped
+			if made, err := inbox.ParseReport(last); err == nil && !made.Ended {
+				r.Turn = store.Running
+			}
+		})
 	}
 	return f
 }
@@ -145,7 +154,7 @@ func (f *fakeHC) runIn(t *testing.T, group int, harness, input string) string {
 	in.Processes = f
 	Main(context.Background(), Env{
 		In: strings.NewReader(input), Out: &out, Err: io.Discard,
-		Inbox: in, Group: func(int) int { return group }, Detached: func(int) bool { return f.detached }, Settle: f.settle, Instruct: !f.untold, Now: func() time.Time { return time.UnixMilli(written) },
+		Inbox: in, Group: func(int) int { return group }, Detached: func(int) bool { return f.detached }, Settle: f.settle, Hosted: !f.unhosted, Limited: f.limited, Getenv: func(k string) string { return f.env[k] }, Args: func(int) []string { return f.args }, Now: func() time.Time { return time.UnixMilli(written) },
 	}, []string{harness, "1"})
 	return out.String()
 }
@@ -178,6 +187,14 @@ func (f *fakeHC) wantNothing(t *testing.T) {
 	}
 }
 
+// wantTurn holds that no report was made, and what became of the turn kept.
+func (f *fakeHC) wantTurn(t *testing.T, turn store.Turn, message string) {
+	t.Helper()
+	if r := f.record(t); r.Reports != f.had || r.Turn != turn || r.Message != message {
+		t.Errorf("kept %+v, want no new report and the turn %s, %q", r, turn, message)
+	}
+}
+
 func reportSchema(t *testing.T) *jsonschema.Schema {
 	t.Helper()
 	s, err := jsonschema.NewCompiler().Compile("../../protocol/report.schema.json")
@@ -205,11 +222,11 @@ func parsed(t *testing.T, path string) inbox.Report {
 	return l
 }
 
-// wantReport compares two reports but for the harness and the session, which
-// TestAReportNamesItsHarnessAndSession holds.
+// wantReport compares two reports but for the harness, the session and the
+// title, which TestAReportNamesItsHarnessAndSession and TestTheTitle hold.
 func wantReport(t *testing.T, got, want inbox.Report) {
 	t.Helper()
-	got.Harness, got.Session = "", nil
+	got.Harness, got.Session, got.Title = "", nil, ""
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("wrote\n%+v\nwant\n%+v", got, want)
 	}
@@ -255,7 +272,7 @@ type driver struct {
 	end     func(t *testing.T, message string) string
 	// dispatched is input as a subagent's hook has it, or nil where none runs.
 	dispatched func(t *testing.T, input string) string
-	// silentEnd is whether a turn's end with no final message writes nothing.
+	// silentEnd is whether a turn's end with no final message makes no report.
 	silentEnd bool
 	// told is what a session start prints, unless it has no sources.
 	told    string
@@ -403,7 +420,7 @@ func TestATurnsEndWithNoFinalMessage(t *testing.T) {
 			}
 			f.run(t, d.name, input)
 			if d.silentEnd {
-				f.wantNothing(t)
+				f.wantTurn(t, store.Stopped, "")
 				continue
 			}
 			if l := f.written(t); l.Turn != 5 || !l.Ended || len(l.Asks) != 0 {
@@ -413,7 +430,7 @@ func TestATurnsEndWithNoFinalMessage(t *testing.T) {
 	})
 	f := newHC(t, "")
 	f.run(t, "codex", `{"hook_event_name":"Stop","last_assistant_message":null}`)
-	f.wantNothing(t)
+	f.wantTurn(t, store.Stopped, "")
 }
 
 func TestASessionsStart(t *testing.T) {
@@ -451,31 +468,6 @@ func TestTheInstructionIsGivenWhereNoReportIsMade(t *testing.T) {
 			t.Error("printed nothing")
 		}
 	})
-}
-
-func TestAnUntoldSessionStillReports(t *testing.T) {
-	eachHarness(t, func(t *testing.T, d driver) {
-		f := newHC(t, "")
-		f.untold = true
-		if out := f.run(t, d.name, d.session("startup")); out != "" {
-			t.Errorf("printed %q", out)
-		}
-		if d.sources {
-			f.written(t)
-		}
-	})
-}
-
-func TestWhichSessionsAreInstructed(t *testing.T) {
-	for _, c := range []struct {
-		hosted      bool
-		closingLine string
-		want        bool
-	}{{false, "", true}, {true, "", true}, {false, "herdr", false}, {true, "herdr", true}, {false, "other", true}} {
-		if got := Instruct(c.hosted, c.closingLine); got != c.want {
-			t.Errorf("%+v: %t", c, got)
-		}
-	}
 }
 
 // The instruction's own examples are closing lines the parser reads as it
@@ -526,7 +518,8 @@ func TestAPanicDoesNotLeaveTheHook(t *testing.T) {
 	Main(context.Background(), Env{In: strings.NewReader(`{"hook_event_name":"UserPromptSubmit"}`), Out: io.Discard, Err: io.Discard}, []string{"claude", "1"})
 }
 
-func TestAFailingHerdrWritesNothing(t *testing.T) {
+// The record is joined to Herdr's agent by its process once Herdr answers.
+func TestAFailingHerdrCostsNoReport(t *testing.T) {
 	eachHarness(t, func(t *testing.T, d driver) {
 		for _, fail := range []string{"ls", "get"} {
 			for _, input := range []string{d.start, d.end(t, "**Your move:** merge.")} {
@@ -535,13 +528,13 @@ func TestAFailingHerdrWritesNothing(t *testing.T) {
 				if out := f.run(t, d.name, input); out != "" {
 					t.Errorf("printed %q", out)
 				}
-				f.wantNothing(t)
+				f.written(t)
 			}
 		}
 	})
 }
 
-func TestOnlyAnAgentInATerminalReports(t *testing.T) {
+func TestAnAgentReportsInHerdrAndOutsideIt(t *testing.T) {
 	eachHarness(t, func(t *testing.T, d driver) {
 		inputs := []string{d.start, d.end(t, "**Your move:** merge.")}
 		if d.sources {
@@ -558,13 +551,16 @@ func TestOnlyAnAgentInATerminalReports(t *testing.T) {
 				f := newHC(t, "")
 				f.foreground = foreground
 				f.run(t, d.name, input)
-				f.wantNothing(t)
+				f.written(t)
+				if r := f.record(t); r.Integration != "" || len(f.labelled) != 0 {
+					t.Errorf("with foreground %s: in %q, labelled %q", foreground, r.Integration, f.labelled)
+				}
 			}
 			// Outside Herdr.
 			f = newHC(t, "")
 			f.addresses = nil
 			f.run(t, d.name, input)
-			f.wantNothing(t)
+			f.written(t)
 			// A group that is no pid matches no terminal, even one that
 			// reports it.
 			for _, group := range []int{0, -7} {
@@ -590,11 +586,11 @@ func TestASessionsStartWaitsForHerdrToKnowItsTerminal(t *testing.T) {
 	f = newHC(t, "")
 	f.late, f.settle = 1<<30, 60*time.Millisecond
 	f.run(t, "claude", d.session("startup"))
-	f.wantNothing(t)
+	f.written(t)
 	f = newHC(t, "")
 	f.late, f.settle = 1<<30, time.Hour
 	f.run(t, "claude", d.start)
-	f.wantNothing(t)
+	f.written(t)
 	if f.lists != 1 {
 		t.Errorf("a turn's start looked %d times", f.lists)
 	}
@@ -654,12 +650,15 @@ func TestAReportNamesItsHarnessAndSession(t *testing.T) {
 	}{
 		"claude":   {"claude-code", &store.Session{ID: "s1", Folder: "/src/api", Transcript: "/t/s1.jsonl"}},
 		"codex":    {"codex", &store.Session{ID: "s1", Folder: "/src/api", Transcript: "/t/s1.jsonl"}},
-		"agy":      {"antigravity", &store.Session{ID: "c1", Transcript: "/t/s1.jsonl"}},
-		"opencode": {"opencode", nil},
+		"agy":      {"antigravity", &store.Session{ID: "c1", Folder: "/src/api", Transcript: "/t/s1.jsonl"}},
+		"opencode": {"opencode", &store.Session{ID: "s1", Folder: "/src/api"}},
 	}
 	eachHarness(t, func(t *testing.T, d driver) {
 		f := newHC(t, "")
-		f.run(t, d.name, with(t, d.start, map[string]any{"session_id": "s1", "cwd": "/src/api", "transcript_path": "/t/s1.jsonl", "transcriptPath": "/t/s1.jsonl"}))
+		f.run(t, d.name, with(t, d.start, map[string]any{
+			"session_id": "s1", "cwd": "/src/api", "transcript_path": "/t/s1.jsonl", "transcriptPath": "/t/s1.jsonl",
+			"session": map[string]string{"id": "s1", "folder": "/src/api"},
+		}))
 		if r := f.written(t); r.Harness != want[d.name].harness || !reflect.DeepEqual(r.Session, want[d.name].session) {
 			t.Errorf("reported %q and %+v, want %+v", r.Harness, r.Session, want[d.name])
 		}
@@ -734,7 +733,7 @@ func TestTheUsageLimitEndsTheTurnWithALimitedAsk(t *testing.T) {
 	}
 	f = newHC(t, "")
 	f.run(t, "claude", failure("server_error", "API Error: 500"))
-	f.wantNothing(t)
+	f.wantTurn(t, store.Failed, "API Error: 500")
 }
 
 func TestOnlyATurnsFirstModelCallStartsItOnAntigravity(t *testing.T) {
@@ -745,7 +744,7 @@ func TestOnlyATurnsFirstModelCallStartsItOnAntigravity(t *testing.T) {
 	}
 }
 
-func TestAnAntigravityTurnThatEndsOnNoFinalResponseWritesNothing(t *testing.T) {
+func TestAnAntigravityTurnThatEndsOnNoFinalResponseLeavesTheReport(t *testing.T) {
 	for _, last := range []string{
 		`{"step_index":4,"source":"SYSTEM","type":"CHECKPOINT","content":"# Resuming from a compaction"}`,
 		with(t, agyResponse(t, "Let me run the tests."), map[string]any{"tool_calls": []any{map[string]any{"name": "run_command"}}}),
@@ -754,11 +753,11 @@ func TestAnAntigravityTurnThatEndsOnNoFinalResponseWritesNothing(t *testing.T) {
 	} {
 		f := newHC(t, at(4, false))
 		f.run(t, "agy", agyStop(t, last))
-		f.wantNothing(t)
+		f.wantTurn(t, store.Stopped, "")
 	}
 	f := newHC(t, "")
 	f.run(t, "agy", `{"hookEventName":"Stop","conversationId":"c","transcriptPath":"/nonexistent"}`)
-	f.wantNothing(t)
+	f.wantTurn(t, store.Stopped, "")
 }
 
 // ask runs the hook before an AskUserQuestion call, change having edited its

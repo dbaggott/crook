@@ -2,6 +2,7 @@ package setup
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -110,6 +111,9 @@ func (s *run) setUpHooks() {
 	for _, h := range here {
 		s.changeHooks(h, true)
 	}
+	if len(here) > 0 && !c.Limited() {
+		s.say(`agents in ordinary terminals have cards too; for those in Herdr alone, set "agents": "%s" in %s`, config.InIntegrations, path)
+	}
 }
 
 // harnessHere reports whether h is installed: its command is on the login
@@ -178,7 +182,7 @@ func hooksIn(h hookHost) (there, current bool, err error) {
 	return there, !stale, err
 }
 
-// hookTimeout is how many seconds a harness lets one hook run.
+// hookTimeout is how many seconds a harness lets a hook run that has no Timeout.
 const hookTimeout = 10
 
 // command is what h's hooks run. It names no folder, so it survives an
@@ -210,7 +214,7 @@ type handlerGroup struct {
 
 // entry is what crook installs at hook.
 func (h hookHost) entry(hook writer.Hook) any {
-	run := handler{Type: "command", Command: h.command(), Timeout: hookTimeout}
+	run := handler{Type: "command", Command: h.command(), Timeout: cmp.Or(hook.Timeout, hookTimeout)}
 	if h.flat {
 		return run
 	}

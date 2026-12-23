@@ -151,9 +151,9 @@ func (s *Server) Run(ctx context.Context, l net.Listener) error {
 	defer cancel()
 	wg.Go(func() { s.keepList(work) })
 	wg.Go(func() { s.keepFacts(work) })
-	wg.Go(func() { s.follow(work, "crook's store", s.inbox.Store.Watch) })
+	wg.Go(func() { s.follow(work, "crook's store", s.inbox.Store.Watch, nil) })
 	for _, g := range s.inbox.Integrations {
-		wg.Go(func() { s.follow(work, g.Title(), g.Watch) })
+		wg.Go(func() { s.followIntegration(work, g) })
 	}
 	wg.Go(func() { s.watchEnds(work) })
 	wg.Go(func() { s.pusher.Run(work) })
@@ -290,13 +290,34 @@ func (s *Server) list(items []inbox.Item) {
 	wake(s.read)
 }
 
+// followIntegration follows g while it is on this machine. Where it is not, an
+// agent that reports from it says that it came, and it is not tried before.
+func (s *Server) followIntegration(ctx context.Context, g integration.Integration) {
+	absent := func(err error) bool { return s.inbox.Absent(g, err) }
+	for ctx.Err() == nil {
+		s.follow(ctx, g.Title(), g.Watch, absent)
+		for absent(integration.ErrNotInstalled) {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(retryDelay):
+			}
+		}
+	}
+}
+
 // follow asks for a recompute at every change that watch reports of what,
-// starting it again whenever it ends, until ctx ends.
-func (s *Server) follow(ctx context.Context, what string, watch func(context.Context, func()) error) {
+// starting it again whenever it ends, until ctx ends or watch ended with an
+// error that over, unless it is nil, says is final.
+func (s *Server) follow(ctx context.Context, what string, watch func(context.Context, func()) error, over func(error) bool) {
 	last := ""
 	for {
 		err := watch(ctx, s.changed)
 		if ctx.Err() != nil {
+			return
+		}
+		if over != nil && over(err) {
+			s.log.Info("not here, so not followed", "what", what)
 			return
 		}
 		if why := fmt.Sprint(err); why != last {

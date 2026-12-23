@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/dbaggott/crook/core/inbox"
+	"github.com/dbaggott/crook/core/store"
 )
 
 // Each example under protocol/examples/closing-line/ is a final message,
@@ -242,12 +243,12 @@ func TestMergeCommandForms(t *testing.T) {
 	}
 }
 
-// A lead with no action declares nothing, so the turn stays as it was.
-func TestALeadWithNoActionWritesNothing(t *testing.T) {
+// A lead with no action declares nothing, so the report stays the started turn's.
+func TestALeadWithNoActionLeavesTheReport(t *testing.T) {
 	for _, message := range []string{"**Your move:**", "**Your move:** \n\n"} {
 		f := newHC(t, at(5, false))
 		f.run(t, "claude", drivers(t)[0].end(t, message))
-		f.wantNothing(t)
+		f.wantTurn(t, store.Stopped, "")
 	}
 }
 

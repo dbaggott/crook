@@ -3,7 +3,10 @@
 // another.
 package process
 
-import "strconv"
+import (
+	"bytes"
+	"strconv"
+)
 
 // Process is one process.
 type Process struct {
@@ -51,4 +54,32 @@ func (System) Runs(p Process) bool {
 		return start == p.Start
 	}
 	return groupRuns(p.Pid)
+}
+
+// Foreground returns the process group in the foreground of the terminal that
+// the process with pid is in, which is no group's when it is in none, or false
+// when no such process runs.
+func Foreground(pid int) (group int, ok bool) {
+	if pid <= 0 {
+		return 0, false
+	}
+	return foreground(pid)
+}
+
+// Args returns the arguments that the process with pid was started with, its
+// name first, or nil when they can't be told.
+func Args(pid int) []string {
+	if pid <= 0 {
+		return nil
+	}
+	return arguments(pid)
+}
+
+// split returns the strings that data holds, each ended by a NUL.
+func split(data []byte) []string {
+	var out []string
+	for part := range bytes.SplitSeq(bytes.TrimSuffix(data, []byte{0}), []byte{0}) {
+		out = append(out, string(part))
+	}
+	return out
 }

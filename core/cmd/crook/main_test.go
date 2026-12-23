@@ -29,6 +29,7 @@ import (
 	"github.com/dbaggott/crook/core/push"
 	"github.com/dbaggott/crook/core/serve"
 	"github.com/dbaggott/crook/core/store"
+	"github.com/dbaggott/crook/core/writer"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
@@ -250,7 +251,9 @@ func TestHookExitsZeroWhateverItIsGiven(t *testing.T) {
 func TestTheConfigSaysWhichSessionsAreInstructed(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HC_TERMINAL_ID", "")
+	for _, name := range []string{"HC_TERMINAL_ID", "CLAUDE_CODE_ENTRYPOINT", writer.OffVariable} {
+		t.Setenv(name, "")
+	}
 	told := func() bool {
 		var out strings.Builder
 		in := strings.NewReader(`{"hook_event_name":"SessionStart","source":"resume"}`)
@@ -261,11 +264,21 @@ func TestTheConfigSaysWhichSessionsAreInstructed(t *testing.T) {
 		t.Error("with no config, printed nothing")
 	}
 	path := filepath.Join(dir, "crook", "config.json")
-	if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(`{"closingLine": "herdr"}`), 0o644)); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	for text, want := range map[string]bool{`{"closingLine": "herdr"}`: false, `{"agents": "integrations"}`: false, `{"agents": "all"}`: true} {
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if told() != want {
+			t.Errorf("%s: told a session outside Herdr: %t", text, !want)
+		}
+	}
+	os.Remove(path)
+	t.Setenv(writer.OffVariable, "1")
 	if told() {
-		t.Error("told a session outside Herdr")
+		t.Error("told a session that crook is off for")
 	}
 }
 
