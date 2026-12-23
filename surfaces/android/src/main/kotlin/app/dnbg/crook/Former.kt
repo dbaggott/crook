@@ -5,11 +5,15 @@ package app.dnbg.crook
  * agent's own, as a card with [Item.former] tells both. crook 6 named an agent
  * by its [address], and its cards and requests by that and its pid.
  */
-class Renaming private constructor(private val address: String, pid: Int, private val name: String) {
+class Renaming private constructor(private val address: String, pid: Int, private val name: String, private val was: String, private val now: String) {
     private val prefix = "$address:$pid:"
 
-    /** [id] of a card or a request, under the agent's name when it was the agent's. */
-    fun id(id: String): String = if (names(id)) "$name:${id.removePrefix(prefix)}" else id
+    /** [id] of a card or a request, under the agent's name when it was the agent's: the card's id [now] when it began with [was]. */
+    fun id(id: String): String = when {
+        id.startsWith(was) -> now
+        names(id) -> "$name:${id.removePrefix(prefix)}"
+        else -> id
+    }
 
     /** Whether [id] is of a card or a request of the agent as crook 6 named them. */
     fun names(id: String): Boolean = id.startsWith(prefix)
@@ -22,7 +26,7 @@ class Renaming private constructor(private val address: String, pid: Int, privat
 
     companion object {
         /** That of [card]'s agent, or null when crook 6 never listed the card. */
-        fun of(card: Item): Renaming? = card.former?.let { Renaming(it.agent, card.agent.pid, card.agent.key) }
+        fun of(card: Item): Renaming? = card.former?.let { Renaming(it.agent, card.agent.pid, card.agent.key, it.id, card.id) }
     }
 }
 

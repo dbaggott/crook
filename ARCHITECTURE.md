@@ -472,9 +472,11 @@ agent in Herdr with no record starts from those, in Herdr's definition, and
 crook then removes them. One that is suspended just then starts from them too.
 As long as the request that was carried over lasts, or until the agent's next
 turn when there was none, its card also gives the id, request and agent it had
-then, as `former`. A surface that holds a notification, a snooze or a known
-request under those moves it to the new name, and alerts for nothing it had. An
-event that names agents alone says nothing of one the app still holds under an
+then, as `former`. The id of a refused report's card ends there before its
+digest, which was of crook 6's own words, and a surface matches by what an id
+begins with. A surface that holds a notification, a snooze or a known request
+under those moves it to the new name, and alerts for nothing it had. An event
+that names agents alone says nothing of one the app still holds under an
 address.
 
 **Alerts.** A card of a turn's asks alerts unless the operator knows its

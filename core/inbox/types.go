@@ -79,7 +79,8 @@ type Item struct {
 	prompt []PromptQuestion
 }
 
-// Former is what crook 6 and earlier named a card: its id, its agent, which
+// Former is what crook 6 and earlier named a card: its id, or what that began
+// with where the rest is not known, its agent, which
 // was the address of its terminal, and its request, if it has one.
 type Former struct {
 	ID      string `json:"id"`

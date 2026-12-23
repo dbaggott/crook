@@ -136,9 +136,10 @@ export function placeCards(slots, cards, held) {
   return cards.length === 0 ? [] : placeSlots(slots, cards, held, (card) => card.agentKey);
 }
 
-// What crook 6 called a card, as `key`, `agentKey` and `request` now do, with
-// `prefix`, what its ids and requests began with, or null for a card that crook
-// 6 never listed.
+// What crook 6 called a card, as `key`, which its key then began with, and
+// `agentKey` do now, with
+// `prefix`, what its agent's ids and requests began with, or null for a card that
+// crook 6 never listed.
 function formerOf({ machine, item: { agent, former } }) {
   if (!former) return null;
   const at = (id) => qualify(machine, id);
@@ -151,7 +152,7 @@ export function moveFormer(cards, snoozes, aware) {
   for (const card of cards) {
     const was = formerOf(card);
     if (!was) continue;
-    const moved = (id) => (id?.startsWith(was.prefix) ? `${card.agentKey}:${id.slice(was.prefix.length)}` : id);
+    const moved = (id) => (id?.startsWith(was.key) ? card.key : id?.startsWith(was.prefix) ? `${card.agentKey}:${id.slice(was.prefix.length)}` : id);
     snoozes = snoozes.map((s) => (s.agentKey === was.agentKey ? { ...s, key: moved(s.key), agentKey: card.agentKey, request: moved(s.request) } : s));
     const { [was.agentKey]: request, ...rest } = aware;
     if (request !== undefined) aware = { [card.agentKey]: moved(request), ...rest };
@@ -544,7 +545,7 @@ export function bannerMachines(delivered) {
 // Which banners to post and which to remove. `delivered` is the inbox's
 // banners showing; `seen` is the card keys already accounted for; `cards` are
 // the cards shown now, each { key, agentKey, request, former? }, `former`
-// being the key that crook 6 gave it; `aware` is, by
+// being what the key that crook 6 gave it began with; `aware` is, by
 // agentKey, the request the operator knows waits on them; `pressing` is the
 // requests with a press running; `answered` is the machines whose answers
 // those cards come from and are whole, their cores having read every
@@ -566,7 +567,7 @@ export function bannerPlan({ delivered, seen, cards, aware, pressing, answered, 
   const has = new Set(known);
   const gone = (key) => answered.has(machineOf(key)) || !herdrHas(has, machineOf(key));
   const now = new Set([...cards.map((c) => c.key), ...[...seen].filter((key) => !gone(key))]);
-  const showing = new Set([...cards.flatMap((c) => [c.key, c.former ?? c.key])]);
+  const shows = (key) => cards.some((c) => key === c.key || (c.former && key.startsWith(c.former)));
   const post = [], knows = { ...aware };
   for (const { key, agentKey, request } of cards) {
     const alerts = request ? !pressing.has(request) && knows[agentKey] !== request : !seen.has(key);
@@ -574,7 +575,7 @@ export function bannerPlan({ delivered, seen, cards, aware, pressing, answered, 
     if (!active && !seed.has(key)) post.push(key);
     if (request) knows[agentKey] = request;
   }
-  const remove = [...delivered].filter((g) => !showing.has(bannerKey(g)) && gone(bannerKey(g)));
+  const remove = [...delivered].filter((g) => !shows(bannerKey(g)) && gone(bannerKey(g)));
   return { post, remove, seen: now, aware: knows };
 }
 

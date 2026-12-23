@@ -198,8 +198,12 @@ func begin(name store.Agent, in string, k *integration.Kept) store.Record {
 	}
 	r.Dismissed, r.Refused = renamed(k.Dismissed), renamed(k.Refused)
 	if k.Report != "" {
-		_ = take(&r, k.Report)
+		refused := take(&r, k.Report)
 		r.Former = k.Prefix
+		if agent, turn, key, err := ParseItemID(r.Dismissed); refused != nil && err == nil && strings.HasPrefix(key, fallbackPrefix) {
+			// The same card, whose text says "report" now for "label".
+			r.Dismissed = ItemID(agent.String(), turn, fallbackCard(reportRefused, refused).key)
+		}
 	}
 	return r
 }

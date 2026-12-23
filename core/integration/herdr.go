@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -229,12 +230,18 @@ func formerly(address string, t herdr.Terminal) *Former {
 // reportOf is the report that label makes, and the pid it was written for. The
 // contract's next version differs only in that a report's command names the
 // agent. A label of another version, or one that can't be read, stays as it is,
-// for the core to refuse, and names no pid.
+// for the core to refuse, and names no pid. So does one that crook 6 refused and
+// the next version would not: with no usable pid, or a field that was new.
 func reportOf(label string) (report string, pid int) {
 	var fields map[string]json.RawMessage
 	var head struct{ Version, Pid int }
-	if json.Unmarshal([]byte(label), &fields) != nil || json.Unmarshal([]byte(label), &head) != nil || head.Version != formerVersion {
+	if json.Unmarshal([]byte(label), &fields) != nil || json.Unmarshal([]byte(label), &head) != nil || head.Version != formerVersion || head.Pid <= 0 || head.Pid > math.MaxInt32 {
 		return label, 0
+	}
+	for _, added := range []string{"harness", "title", "session"} {
+		if _, ok := fields[added]; ok {
+			return label, 0
+		}
 	}
 	delete(fields, "pid")
 	fields["version"] = json.RawMessage(strconv.Itoa(reportVersion))

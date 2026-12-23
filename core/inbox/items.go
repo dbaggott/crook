@@ -286,6 +286,9 @@ func hasAsk(asks []ReportAsk, kind string) bool {
 	return slices.ContainsFunc(asks, func(a ReportAsk) bool { return a.Kind == kind })
 }
 
+// fallbackPrefix starts the key of every fallback card.
+const fallbackPrefix = KindStopped + "-"
+
 // askCardKey is the key of a card made from asks. The turn in the card's id
 // names it already, since a writer gives every turn end a number of its own.
 const askCardKey = "turn"
@@ -530,7 +533,13 @@ func (in *Inbox) item(a agent, turn string, c card) Item {
 	}
 	if was := a.former(); was != "" {
 		address, _, _ := cutLast(was, ":")
-		it.Former = &Former{ID: ItemID(was, turn, c.key), Agent: address}
+		key := c.key
+		if state, _, _ := readReport(a.record); state == reportRefused && strings.HasPrefix(key, fallbackPrefix) {
+			// What crook 6 said of a label it refused is not known, and an
+			// agent has one such card for a turn.
+			key = fallbackPrefix
+		}
+		it.Former = &Former{ID: ItemID(was, turn, key), Agent: address}
 		if c.digest != "" {
 			it.Former.Request = RequestID(was, c.request)
 		}

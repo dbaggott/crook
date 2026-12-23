@@ -1093,6 +1093,25 @@ class NotificationsTest {
     }
 
     @Test
+    fun `the card of a report that 6_3_0 refused keeps its snooze and its notification, whatever 6_3_0 said of it`() {
+        fun old(json: String) = json.replace("t1:7:w5:turn", "t1:7:31:stopped-0123abcd").replace(""","request":"t1:7:w5","digest":"5d1e7c42"""", "").replace(""","request":"t1:7:w5"""", "")
+        val refused = card7(5).copy(
+            id = "7-900:31:stopped-ee7d93c7", asks = listOf(Ask("stopped-ee7d93c7", "stopped", "Its report is not valid", actions = emptyList())),
+            source = "status", request = null, digest = null, former = Former("t1:7:31:stopped-", "t1"),
+        )
+        upgraded(old(snoozed6(50_000))) { inbox ->
+            receive(event(Event.CARD, refused), inbox, notifications, CoroutineScope(coroutineContext()))
+            assertEquals(emptySet<String>(), showing().keys)
+            assertEquals(refused.id, inbox.machines.value.single().snoozes.single().id)
+        }
+        val shown = old("""{"host":"$HOST","card":${card6(5)},"time":100,"posted":100,"quiet":false}""")
+        manager.notify("$HOST t1", 0, Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.notification).addExtras(android.os.Bundle().apply { putString("app.dnbg.crook.shown", shown) }).build())
+        notifications.listed(HOST, ItemList(PROTOCOL_VERSION, "dev", listOf(refused), observedAtMs = 200))
+        assertEquals(refused.id, shown("7-900").card.id)
+        assertFalse(sounds(showing().getValue("7-900")))
+    }
+
+    @Test
     fun `an event that names the agents alone leaves what is held under a name of 6_3_0`() = upgraded(snoozed6(50_000)) { inbox ->
         posted6(5)
         receive(event(Event.CURRENT, agents = listOf("9-1")), inbox, notifications, CoroutineScope(coroutineContext()))

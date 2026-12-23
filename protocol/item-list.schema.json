@@ -75,7 +75,7 @@
       "required": ["id", "agent"],
       "additionalProperties": false,
       "properties": {
-        "id": { "description": "The card's id then: <address>:<pid>:<turn>:<key>, the turn and the key being those of its id now.", "type": "string", "pattern": "^.+:[0-9]+:w?[0-9]+:[A-Za-z0-9._-]+$" },
+        "id": { "description": "What the card's id began with then: <address>:<pid>:<turn>:<key>, the turn and the key being those of its id now. It is the whole id, except on the card of a report that is refused, whose key had another digest: there it ends before that.", "type": "string", "pattern": "^.+:[0-9]+:w?[0-9]+:[A-Za-z0-9._-]+$" },
         "agent": { "description": "The address that named the agent then.", "type": "string", "minLength": 1 },
         "request": { "description": "The card's request then, when it has one.", "type": "string", "minLength": 1 }
       }

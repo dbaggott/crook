@@ -379,7 +379,9 @@ func TestUpgradeFromLabels(t *testing.T) {
 				t.Errorf("%s: card %s was %+v, want %+v", what, it.ID, f, want[i])
 				continue
 			}
-			if rest := strings.TrimPrefix(f.ID, request(f.Agent, "")); it.ID != nameAt(f.Agent)+":"+rest {
+			rest := strings.TrimPrefix(f.ID, request(f.Agent, ""))
+			// What crook 6 said of the label it refused is not known.
+			if same := it.ID == nameAt(f.Agent)+":"+rest; !same && f.Agent != "t6" || f.Agent == "t6" && (rest != "9:stopped-" || !strings.HasPrefix(it.ID, nameAt("t6")+":"+rest)) {
 				t.Errorf("%s: card %s was %s, want the same but for the agent", what, it.ID, f.ID)
 			}
 		}
@@ -447,6 +449,32 @@ func TestPressAdoptsLabels(t *testing.T) {
 	}
 	if its := items(t, f); len(its) != 0 || f.record("t1").Former != "t1:100" {
 		t.Errorf("ids = %q, record %+v, want none, and its old name", ids(its), f.record("t1"))
+	}
+}
+
+// A dismissed card of a label that crook 6 refused stays dismissed, whatever it
+// said of that, and only for the turn it was of.
+func TestUpgradeOfARefusedLabel(t *testing.T) {
+	valid := label(t, writerReport(t, 7, true), agentPid)
+	for name, raw := range map[string]string{
+		"not JSON":      `{"version":7,`,
+		"another field": strings.Replace(valid, `"ended"`, `"title":"x","ended"`, 1),
+		"no pid":        strings.Replace(valid, `"pid"`, `"pod"`, 1),
+		"a pid of 0":    label(t, writerReport(t, 7, true), 0),
+		"an old one":    `{"version":6,"writer":"w"}`,
+		"no writer":     strings.Replace(valid, `"writer":"`, `"writer":"","writer":"`, 1) + "x",
+	} {
+		for turn, want := range map[string]int{"9": 0, "8": 1} {
+			f := newFakeHC(t, inTerm("t1", StateDone, 9, ""))
+			f.terms["t1"].Labels = map[string]string{"crook": raw, "crook.hidden": "t1:100:" + turn + ":stopped-0123abcd"}
+			its := items(t, f)
+			if len(its) != want {
+				t.Errorf("%s, dismissed at turn %s: ids = %q, want %d", name, turn, ids(its), want)
+			}
+			if want == 1 && (its[0].Asks[0].Kind != KindStopped || its[0].Former.ID != "t1:100:9:stopped-") {
+				t.Errorf("%s: card %+v, former %+v", name, its[0], its[0].Former)
+			}
+		}
 	}
 }
 

@@ -1075,6 +1075,18 @@ for (const machine of [null, "vps"]) {
     assert.deepEqual(liveSnoozes(snoozes, [card], 50), []);
   });
 
+  test(`a refused label's card keeps its snooze and its banner, whatever crook 6 said of it, ${machine ?? "here"}`, () => {
+    const [refused] = toCards([{ machine, items: [{ ...card.item, id: "48810-1766246000000000:9:stopped-ee7d93c7", request: undefined, former: { id: "t12:48810:9:stopped-", agent: "t12" } }] }]);
+    const { snoozes } = moveFormer([refused], [{ ...snooze, key: at("t12:48810:9:stopped-0123abcd"), request: null }], {});
+    assert.deepEqual(awake([refused], liveSnoozes(snoozes, [refused], 50)), []);
+    const group = bannerGroup(at("t12:48810:9:stopped-0123abcd"));
+    const upgraded = { ...quiet, delivered: new Set([group]), answered: new Set([machine]), known: [machine] };
+    const first = bannerPlan({ ...upgraded, cards: [refused], seed: new Set([refused.key]) });
+    assert.deepEqual([first.post, first.remove], [[], []]);
+    const earlier = moveFormer([refused], [{ ...snooze, key: at("t12:48810:8:stopped-0123abcd"), request: null }], {});
+    assert.deepEqual(liveSnoozes(earlier.snoozes, [refused], 50), []);
+  });
+
   test(`the banner crook 6 posted for a card stays the card's, and goes with it, ${machine ?? "here"}`, () => {
     const group = bannerGroup(at("t12:48810:w6:turn"));
     const upgraded = { ...quiet, delivered: new Set([group]), answered: new Set([machine]), known: [machine] };
