@@ -46,6 +46,7 @@ func TestWhatCameIsOnlyWhatWasSeen(t *testing.T) {
 	press := func(minutes int64, button string, answers ...store.LoggedAnswer) store.Event {
 		return later(store.EventPressed, minutes, func(e *store.Event) { e.Button, e.Answers = button, answers })
 	}
+	sent := func(e store.Event, text string) store.Event { e.Sent = text; return e }
 	settled := func(as store.Settlement) store.Event {
 		return later(store.EventSettled, 5, func(e *store.Event) { e.Settlement = &as })
 	}
@@ -58,8 +59,12 @@ func TestWhatCameIsOnlyWhatWasSeen(t *testing.T) {
 		"nothing":            {store.FromTurn, nil, []string{"no answer seen"}},
 		"a message":          {store.FromTurn, []store.Event{said}, []string{"after 2m, the next message to the agent: B"}},
 		"a message not told": {store.FromTurn, []store.Event{later(store.EventSaid, 2, nil)}, []string{"after 2m, the agent was sent a message, which crook wasn't told"}},
-		"a Reply, logged after its message": {store.FromTurn, []store.Event{said, press(1, "Reply", store.LoggedAnswer{Text: "B"})},
+		"a Reply, logged after its message": {store.FromTurn, []store.Event{said, sent(press(1, "Reply", store.LoggedAnswer{Text: "B"}), "B\n")},
 			[]string{"after 1m, pressed Reply on its card: B"}},
+		"a message after a Merge that told the agent nothing": {store.FromTurn, []store.Event{press(1, "Merge"), said},
+			[]string{"after 1m, pressed Merge on its card", "after 2m, the next message to the agent: B"}},
+		"another message than the press sent": {store.FromTurn, []store.Event{sent(press(1, "Merge"), "I merged it."), said},
+			[]string{"after 1m, pressed Merge on its card", "after 2m, the next message to the agent: B"}},
 		"a message after a dismissal": {store.FromTurn, []store.Event{press(1, "Dismiss"), said},
 			[]string{"after 1m, pressed Dismiss on its card", "after 2m, the next message to the agent: B"}},
 		"left":                          {store.FromTurn, []store.Event{left}, []string{"no answer seen, and the agent no longer asks"}},

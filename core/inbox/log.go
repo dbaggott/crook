@@ -150,8 +150,8 @@ func (in *Inbox) LogAnswers(r Reporter, id string, answers []store.LoggedAnswer)
 }
 
 // logPress logs a press on item, the card of a, that did what it does: button
-// at the time at, which gave answers and, for Merge, the Result and Merged of
-// came. A card that asks for no
+// at the time at, which gave answers and, of came, the
+// Result, Merged and Sent. A card that asks for no
 // decision has none to log.
 func (in *Inbox) logPress(a agent, item Item, at time.Time, button string, answers []store.LoggedAnswer, came store.Event) {
 	e := came

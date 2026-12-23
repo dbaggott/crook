@@ -1,7 +1,9 @@
 package inbox
 
 import (
+	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -32,6 +34,55 @@ func TestAPressIsLoggedWithItsAnswer(t *testing.T) {
 	}
 	if res := in.Act(t.Context(), Press{ItemID: it.ID, ActionID: "reply-no-more"}); res.Result != ResultStale || len(loggedBy(t, in)) != 1 {
 		t.Errorf("a refused press: %+v, %+v", res, loggedBy(t, in))
+	}
+}
+
+// A press is found again only under the name its decision was asked by.
+func TestAPressIsOfTheDecisionThatWaited(t *testing.T) {
+	waited := func(t *testing.T, f *fakeHC) string {
+		t.Helper()
+		ds := waiting(nameAt("t1"), f.record("t1"))
+		if len(ds) != 1 {
+			t.Fatalf("waiting = %+v", ds)
+		}
+		return ds[0].Decision
+	}
+	pressed := func(t *testing.T, in *Inbox, p Press, want string) store.Event {
+		t.Helper()
+		if res := in.Act(t.Context(), p); res.Result != ResultOK {
+			t.Fatalf("%+v", res)
+		}
+		events := loggedBy(t, in)
+		if len(events) != 1 || events[0].Decision != want {
+			t.Fatalf("events = %+v, want one of %s", events, want)
+		}
+		return events[0]
+	}
+	t.Run("a prompt", func(t *testing.T) {
+		f := promptOn(t, []PromptQuestion{{Text: "Which fruit do you prefer?", Header: "Fruit", Options: named("Apple", "Banana", "Cherry")}},
+			readScreen(t, "screen-claude-code-ask.txt"))
+		in := f.inbox()
+		it := listed(t, in)[0]
+		pressed(t, in, Press{ItemID: it.ID, Ask: it.Asks[0].Key, ActionID: it.Asks[0].Actions[0].ID}, waited(t, f))
+	})
+	t.Run("a turn that stopped", func(t *testing.T) {
+		f := newFakeHC(t, inTerm("t1", StateDone, 7, reportJSON(t, Report{Version: ReportVersion, Writer: writer, Turn: 7, Asks: []ReportAsk{}})))
+		err := f.store.Update(f.nameOf("t1"), func(r *store.Record, _ bool) error { r.Turn = store.Stopped; return nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		in := f.inbox()
+		pressed(t, in, Press{ItemID: listed(t, in)[0].ID, ActionID: ActDismiss}, waited(t, f))
+	})
+	for state, merged := range map[MergeState]string{MergeDone: mergePR, MergeAuto: ""} {
+		t.Run(fmt.Sprintf("a merge that came to %d", state), func(t *testing.T) {
+			f := newFakeHC(t, inTerm("t1", StateDone, 7, mergeReport(t, writer, KindMerge, mergePR, head1)))
+			in := mergeInbox(f, &fakeMerger{res: MergeResult{State: state, Base: "main"}})
+			e := pressed(t, in, Press{ItemID: id("t1", "w7", askCardKey), Ask: "m", ActionID: ActMerge}, waited(t, f))
+			if e.Merged != merged || !strings.Contains(e.Result, mergePR) || !strings.Contains(e.Sent, mergePR) {
+				t.Errorf("event = %+v", e)
+			}
+		})
 	}
 }
 

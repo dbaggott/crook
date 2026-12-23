@@ -76,6 +76,9 @@ type Event struct {
 	Button string `json:"button,omitempty"`
 	Result string `json:"result,omitempty"`
 	Merged string `json:"merged,omitempty"`
+	// Sent is the text the press had for the agent, which its harness then
+	// reports as Said once it came through.
+	Sent string `json:"sent,omitempty"`
 	// Answers are those given, and Said the operator's message, empty when the
 	// writer did not tell it.
 	Answers []LoggedAnswer `json:"answers,omitempty"`

@@ -41,9 +41,9 @@ crook's hooks write the contract
 the line a turn ends on
 ([`protocol/closing-line.md`](protocol/closing-line.md)), which they tell the
 agent of when its session starts. They report for the agent whose process group
-ran the hook, in Herdr or in any other terminal. They do nothing for a
-subagent, nor, outside Herdr, for a session that its harness says has no
-operator: `claude -p`, one of the Claude Agent SDK, `codex exec`, `codex review`
+ran the hook, in Herdr or in any other terminal. For a subagent they
+only keep the permissions it asks for (`crook decisions`), and outside Herdr
+they do nothing for a session that its harness says has no operator: `claude -p`, one of the Claude Agent SDK, `codex exec`, `codex review`
 and `agy -p`. Other scripted runs count as sessions with one, `codex exec
 --remote` into Codex's shared daemon among them. Outside Herdr, a prompt that
 waits in the middle of a turn makes no card yet
@@ -360,7 +360,8 @@ Claude Code doesn't say how you answered a permission. Another harness's prompts
 are there only when you answered them from a card. Each machine has its own:
 `ssh <machine> crook decisions` shows another's. They are kept for good, in
 `~/.local/state/crook/decisions.jsonl`, which only you can read, and which you
-can delete.
+can delete. A permission's command, or the start of what a tool was given, is
+kept as it was, with any password or token in it.
 
 The other commands are for surfaces and scripts:
 

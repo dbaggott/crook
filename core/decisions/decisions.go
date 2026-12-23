@@ -92,14 +92,18 @@ type Came struct {
 // dismissal and a message can both follow a question.
 func (d Decision) Came() []Came {
 	var out []Came
-	// Reply and Merge send the agent a message, which its harness reports too.
-	sent := slices.ContainsFunc(d.Events, func(e store.Event) bool { return e.Button == "Reply" || e.Button == "Merge" })
+	// What a press sent the agent, its harness reports as said too.
+	sent := func(said string) bool {
+		return said != "" && slices.ContainsFunc(d.Events, func(e store.Event) bool {
+			return slices.Equal(strings.Fields(e.Sent), strings.Fields(said))
+		})
+	}
 	left := false
 	for _, e := range d.Events {
 		switch {
 		case e.Kind == store.EventLeft:
 			left = true
-		case e.Kind != store.EventSaid || !sent:
+		case e.Kind != store.EventSaid || !sent(e.Said):
 			out = append(out, Came{e.TimeMs, outcome(e)})
 		}
 	}

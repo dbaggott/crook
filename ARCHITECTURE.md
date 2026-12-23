@@ -494,7 +494,8 @@ it. The log is of one machine, as its records are.
   is in the log only by a press on its card.
 - **The reader guesses nothing** (`core/decisions/`). A message is "the next
   message to the agent" and no answer, since it may be about something else, and
-  everything that came of a decision is shown, with none called the outcome. Why
+  everything that came of a decision is shown, with none called the outcome. Only
+  a message that a press is known to have sent is not shown beside the press. Why
   the decision needed the operator is "not stated", beside the agent's own
   words. Who merged a pull request that no press merged is asked of GitHub when
   the operator looks.
@@ -952,7 +953,7 @@ retired one leaves a gap.
   dismissed card, its request and digest or else its id; a snooze lives on its
   surface. Dismissing a decision settles it.** The record goes with its agent, so nothing piles up (D8,
   [304-D22](https://github.com/dbaggott/dnbg-plugins/issues/304#issuecomment-7754786423)).
-  Only the log of decisions outlives its agents, since looking back is its use.
+  The log of decisions outlives its agents, since looking back is its use.
 - **P10. Merge runs no agent-written text, and merges one commit by one
   method: the core composes the merge itself, taking from the ask only the PR
   URL and, when it names them, the head and the method, the first two checked

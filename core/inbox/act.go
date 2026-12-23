@@ -131,6 +131,7 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 	}
 	// What the card offers, something can carry out.
 	var logged []store.LoggedAnswer
+	var came store.Event
 	switch action.ID {
 	case ActAnswer:
 		var answers []askAnswer
@@ -142,7 +143,7 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 		var text string
 		if text, err = replyText(item.Asks, p.Answers); err == nil {
 			given, _ := askAnswers(item.Asks, p.Answers)
-			logged = loggedAnswers(item.Asks, given)
+			logged, came.Sent = loggedAnswers(item.Asks, given), text
 			sends, _ := a.carrier(integration.SendText)
 			err = sends.Send(ctx, a.seen, text)
 		}
@@ -164,7 +165,7 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 	if err != nil {
 		return Failed(err)
 	}
-	in.logPress(a, item, pressed, action.Label, logged, store.Event{})
+	in.logPress(a, item, pressed, action.Label, logged, came)
 	return ActResult{ProtocolVersion: ProtocolVersion, Result: ResultOK}
 }
 
@@ -201,13 +202,17 @@ func (in *Inbox) merge(ctx context.Context, a agent, item Item, ask Ask, pin Mer
 	if res.State == MergeDone {
 		came.Merged = ask.Subject.URL
 	}
+	text, err := replyText(item.Asks, []Answer{{Ask: ask.Key, Text: agent}})
+	untellable := !a.unreadable && !a.can(integration.SendText)
+	if !untellable {
+		came.Sent = text
+	}
 	in.logPress(a, item, pressed, "Merge", nil, came)
 	done := ActResult{ProtocolVersion: ProtocolVersion, Result: ResultOK, Message: operator + "."}
-	if !a.unreadable && !a.can(integration.SendText) {
+	if untellable {
 		done.Message = operator + ", and " + errUntellable.Error() + "."
 		return done
 	}
-	text, err := replyText(item.Asks, []Answer{{Ask: ask.Key, Text: agent}})
 	if err == nil && tellLater {
 		done.Untold = text
 		return done
