@@ -103,7 +103,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
@@ -117,6 +116,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -125,7 +125,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -173,7 +175,6 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -264,9 +265,12 @@ fun InboxScreen(
         snapshotFlow { readSince(latest, frontSince) }.first { it }
         places.close()
     }
+    // What a press said waits until its card has left the list.
+    val inList = slots.mapNotNull { (it as? Slot.Showing)?.card?.key }.toSet()
+    val said = machines.flatMap { machine -> machine.said.filter { Key(machine.host, it.on) !in inList }.map { machine.host to it } }
+    var covered by remember { mutableIntStateOf(0) }
     BackHandler(enabled = chosen != Tab.INBOX) { chosen = Tab.INBOX }
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (machines.isNotEmpty()) {
                 // Shorter than Material's bar, to leave the inbox more room.
@@ -317,11 +321,16 @@ fun InboxScreen(
                 Tab.INBOX -> Column {
                     MachinesLine(machines) { chosen = Tab.MACHINES }
                     Pulled({ places.close(once = readAfter(acting.refresh())) }) {
-                        QueueList(machines, slots, asleep, acting, notifying, settings.settings, seen, places) { card, swipe -> swipes.run(card, swipe, settings.settings.snooze, acting) }
+                        QueueList(machines, slots, asleep, acting, notifying, settings.settings, seen, places, { covered }) { card, swipe -> swipes.run(card, swipe, settings.settings.snooze, acting) }
                     }
                 }
                 Tab.MACHINES -> Pulled({ on.refresh() }) { MachineList(machines, onAdd, onReplace, onRemove, on.retry, onVpn, now, settings.settings.awayAfter) }
                 Tab.SETTINGS -> SettingsList(machines, settings, notifying)
+            }
+            // Together, so that neither covers the other, and here rather than in the Scaffold's place for it, so that the keyboard covers neither.
+            Column(Modifier.align(Alignment.BottomCenter).onSizeChanged { covered = it.height }) {
+                if (tab == Tab.INBOX) SaidOver(said) { (host, what) -> on.dismissSaid(host, what) }
+                SnackbarHost(snackbar)
             }
         }
     }
@@ -820,26 +829,30 @@ private fun QueueList(
     settings: Settings,
     seen: MutableState<List<String>>,
     places: Places,
+    /** How much of the list's bottom is covered by what is laid over it, in pixels. */
+    covered: () -> Int,
     onSwipe: (Card, Swipe) -> Unit,
 ) {
     val list = rememberLazyListState()
     val unsent = machines.flatMap { machine -> machine.left.map { machine.host to it } }
     val cards = slots.mapNotNull { (it as? Slot.Showing)?.card }
-    val listed = cards.map { it.key }.toSet()
-    val said = machines.flatMap { machine -> machine.said.filter { Key(machine.host, it.on) !in listed }.map { machine.host to it } }
     var asleepOpen by rememberSaveable { mutableStateOf(false) }
-    val empty = cards.isEmpty() && unsent.isEmpty() && said.isEmpty()
+    val empty = cards.isEmpty() && unsent.isEmpty()
     // Every item's key, in the list's order.
-    val keys = listOf(NOTIFYING).filter { !notifying } + unsent.map(::unsentKey) + said.map(::saidKey) + listOf(NOTHING).filter { empty } +
-        slots.mapNotNull(::slotKey) + listOf(SNOOZED).filter { asleep.isNotEmpty() } + asleep.filter { asleepOpen }.map(::snoozedKey)
+    val keys = listOf(NOTIFYING).filter { !notifying } + listOf(NOTHING).filter { empty } +
+        slots.mapNotNull(::slotKey) + unsent.map(::unsentKey) + listOf(SNOOZED).filter { asleep.isNotEmpty() } + asleep.filter { asleepOpen }.map(::snoozedKey)
     val moves = rememberMoves(list, keys.toSet())
     StayAtTop(list, keys.firstOrNull())
-    for (of in said) key(saidKey(of)) { OnceSeen(list, saidKey(of)) { on.dismissSaid(of.first, of.second) } }
     val back = cards.filter(::cameBack).map(::itemKey)
-    val unseen = rememberUnseen(list, unsent.map(::unsentKey) + back, seen)
-    val atTop by remember(list) { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 } }
-    // What was not sent is at the top, so it is in view there; a card that came back can be anywhere.
-    val noticing = unseen.any { it in back } || unseen.isNotEmpty() && !atTop
+    val unseen = rememberUnseen(list, back + unsent.map(::unsentKey), seen, covered)
+    // A line is laid out, and so seen where it is in view, only in the frame after it is listed: until then it is not announced.
+    var laidOut by remember { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(unseen) {
+        withFrameNanos {}
+        laidOut = unseen
+    }
+    val announced = unseen.filter { it in laidOut }
+    val noticing = announced.isNotEmpty()
     LaunchedEffect(noticing) { if (noticing) moves.moved(listOf(UNSENT_NOTICE)) }
     // Only the operator's own drag closes the spaces: the list also scrolls itself, above the keyboard and to what the notice names.
     LaunchedEffect(list) { list.interactionSource.interactions.collect { if (it is DragInteraction.Start) places.close() } }
@@ -860,16 +873,6 @@ private fun QueueList(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
-                }
-            }
-            items(unsent, key = ::unsentKey) { of ->
-                val (host, what) = of
-                UnsentLine(host, what, rememberButtonMoves(moves, unsentKey(of), setOf("dismiss"))) { on.dismiss(host, what) }
-            }
-            items(said, key = ::saidKey) { of ->
-                val (host, what) = of
-                LeftLine(what.agent, host, if (what.unkept) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer, rememberButtonMoves(moves, saidKey(of), setOf("dismiss")), { on.dismissSaid(host, what) }) {
-                    Text(what.text, style = MaterialTheme.typography.bodySmall)
                 }
             }
             if (empty) {
@@ -896,6 +899,11 @@ private fun QueueList(
                     }
                 }
             }
+            // Beneath the cards, so that no card moves when one comes.
+            items(unsent, key = ::unsentKey) { of ->
+                val (host, what) = of
+                UnsentLine(host, what, rememberButtonMoves(moves, unsentKey(of), setOf("dismiss"))) { on.dismiss(host, what) }
+            }
             if (asleep.isNotEmpty()) {
                 item(key = SNOOZED) {
                     Row(Modifier.fillMaxWidth().clickable { asleepOpen = !asleepOpen }.padding(start = 8.dp, top = 8.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -914,8 +922,8 @@ private fun QueueList(
         }
         // Laid over the list, so no card moves when it comes or goes.
         if (noticing) {
-            UnsentNotice(unseen.size, rememberButtonMoves(moves, UNSENT_NOTICE, setOf("show")), Modifier.align(Alignment.TopCenter).padding(top = 8.dp)) {
-                val first = keys.indexOf(unseen.first())
+            UnsentNotice(announced.size, rememberButtonMoves(moves, UNSENT_NOTICE, setOf("show")), Modifier.align(Alignment.TopCenter).padding(top = 8.dp)) {
+                val first = keys.indexOf(announced.first())
                 if (first >= 0) scope.launch { list.animateScrollToItem(first) }
             }
         }
@@ -1123,36 +1131,72 @@ private fun saidKey(of: Pair<String, Said>) = "said ${of.first} ${of.second.numb
 /** How long what a press said stays in view before it goes by itself. */
 private val SAID_SHOWN = 10.seconds
 
-/** Calls [then] once the item [key] of [list] has been in view for [SAID_SHOWN], with the app in front. */
+/**
+ * The first of [said], what presses said, laid over the inbox so that no card
+ * moves when it comes or goes. [onDone] is called once it was dismissed or has
+ * been there for [SAID_SHOWN] with the app in front, and the next one follows.
+ * One that goes stays, fading, while presses settle, so that a press meant for
+ * its Dismiss lands on no button beneath it.
+ */
 @Composable
-private fun OnceSeen(list: LazyListState, key: String, then: () -> Unit) {
-    val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val done = rememberUpdatedState(then)
-    LaunchedEffect(list, key) {
-        snapshotFlow { state.isAtLeast(Lifecycle.State.RESUMED) && key in list.inView() }.collectLatest { inView ->
-            if (inView) {
+private fun SaidOver(said: List<Pair<String, Said>>, onDone: (Pair<String, Said>) -> Unit) {
+    val next = said.firstOrNull()
+    var drawn by remember { mutableStateOf(next) }
+    LaunchedEffect(next) {
+        if (drawn != null) delay(SETTLE_MILLIS)
+        drawn = next
+    }
+    val of = drawn ?: return
+    val (host, what) = of
+    val scope = rememberCoroutineScope()
+    val moves = remember { Moves(scope) }
+    key(saidKey(of)) {
+        val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+        val inFront = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
+        val done by rememberUpdatedState(onDone)
+        LaunchedEffect(inFront) {
+            if (inFront) {
                 delay(SAID_SHOWN)
-                done.value()
+                done(of)
+            }
+        }
+        val alpha by animateFloatAsState(if (of == next) 1f else 0f, tween(SETTLE_MILLIS.toInt()))
+        val place = remember { arrayOfNulls<Offset>(1) }
+        Box(
+            Modifier.padding(8.dp).alpha(alpha).onGloballyPositioned {
+                val at = it.positionInRoot()
+                if (at != place[0]) moves.moved(listOf(saidKey(of)))
+                place[0] = at
+            },
+        ) {
+            LeftLine(what.agent, host, if (what.unkept) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer, rememberButtonMoves(moves, saidKey(of), setOf("dismiss")), { onDone(of) }) {
+                Text(what.text, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
 }
 
-/** The keys of the items whose top is in view. Offsets count from below the top padding, so one whose top is under it is not yet. */
-private fun LazyListState.inView(): List<Any> =
-    layoutInfo.visibleItemsInfo.filter { it.offset >= 0 && it.offset < layoutInfo.viewportEndOffset }.map { it.key }
+/**
+ * The keys of the items in view above the bottom [covered] pixels: whole, or,
+ * as for one taller than the view, with their top in its upper half. Offsets
+ * count from below the top padding, so one whose top is under it is not yet.
+ */
+private fun LazyListState.inView(covered: Int): List<Any> {
+    val end = layoutInfo.viewportEndOffset - covered
+    return layoutInfo.visibleItemsInfo.filter { it.offset >= 0 && (it.offset + it.size <= end || it.offset < end / 2) }.map { it.key }
+}
 
 /** The key under which the notice of unsent lines moves. It is not an item of the list. */
 private const val UNSENT_NOTICE = "unsent notice"
 
-/** Those of [lines], keys of items of [list], whose top has not been in its view, as [seen] keeps them. */
+/** Those of [lines], keys of items of [list], that have not been in its view, less its bottom [covered] pixels, as [seen] keeps them. */
 @Composable
-private fun rememberUnseen(list: LazyListState, lines: List<String>, seen: MutableState<List<String>>): List<String> {
+private fun rememberUnseen(list: LazyListState, lines: List<String>, seen: MutableState<List<String>>, covered: () -> Int): List<String> {
     var seen by seen
     val current = rememberUpdatedState(lines)
     LaunchedEffect(list) {
         snapshotFlow {
-            list.inView().filterIsInstance<String>().filter { it in current.value } to current.value
+            list.inView(covered()).filterIsInstance<String>().filter { it in current.value } to current.value
         }.collect { (visible, now) -> seen = (seen.filter { it in now } + visible).distinct() }
     }
     return lines.filter { it !in seen }

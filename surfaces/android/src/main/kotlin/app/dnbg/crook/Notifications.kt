@@ -26,9 +26,6 @@ private const val MAX_BUTTONS = 3
 /** Android keeps no more of a notification's text, in characters. */
 const val MAX_TEXT = 1024
 
-/** How long a button ignores presses after it appeared, so that one can't land on a button that took another's place. */
-private const val SETTLE_MILLIS = 500L
-
 // Each notification carries itself, so that it can be drawn again with a
 // change, and each of its buttons carries it for the press.
 private const val EXTRA_SHOWN = "app.dnbg.crook.shown"

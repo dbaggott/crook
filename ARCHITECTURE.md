@@ -329,7 +329,9 @@ Any other workflow that writes the contract gets the same cards.
   keeps the slot's height. A card the operator acts on in the app takes its slot
   with it at the touch, and one that comes back after that arrives at the end,
   announced over the list until it has been in view. A swiped card's slot stays,
-  taking no room, while its Undo is on offer. The slots close when the operator
+  taking no room, while its Undo is on offer. What was not
+  sent goes beneath the cards, and what a press said is laid over the list, so
+  that neither moves a card. The slots close when the operator
   drags the list, when the reads that a pull or coming to the front asked for
   have ended, when the Inbox tab is chosen, or when no card is left. The Herdr
   mod reaches the laptop, a Mac or a Linux computer, inside the `crook` binary,
@@ -820,13 +822,14 @@ crook serve
   stuck, so it stays in Snoozed until its agent moves on or the operator wakes
   it.
 - **What a press that went through said shows once its card has left**, as a
-  line at the top of the app's list and in the Herdr mod's strip: of the actions, Merge says something. It goes by
+  line laid over the bottom of the app's list and in the Herdr mod's strip: of the actions, Merge says something. It goes by
   itself once it has been in view for 10 seconds, or when the operator
   dismisses it, since it holds nothing to lose.
 - **What the operator filled in and did not get through stays until a press of
   it goes through or they dismiss it**, with the reason when a press of it was
   stale or failed: on its card while the card is listed, and, once the card has
-  left, as a line in the same place showing the text to copy. A list not
+  left, as a line showing the text to copy, in the mod's strip or beneath the
+  app's cards, where the app announces it until it has been in view. A list not
   yet read leaves every card in place.
 - **A press on `serve` runs to its end**, whether or not its client is still
   there, unless it hangs for minutes. Told to stop, the server takes no new press and finishes the running

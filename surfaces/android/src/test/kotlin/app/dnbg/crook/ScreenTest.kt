@@ -701,33 +701,67 @@ class ScreenTest {
         assertEquals(listOf(Answer("90aecfa2", "No"), Answer("old-flag", "Drop it, bec")), fills.last())
     }
 
+    /** What was not sent, of an agent whose card has left. */
+    private val unsent = Unsent(1, "plugins", null, "reply", "Reply", text = "Drop the flag, please", reason = "nothing was done")
+
+    /** What a press on a card that has left said. */
+    private val said = Said(1, "gone:1:1:turn", "plugins", "Merged into main.")
+
+    /** Where each card of [showMany] is, by its Dismiss: unclipped, of those composed. */
+    private fun places() = (1..8).associateWith { n ->
+        screen.onAllNodesWithContentDescription("Dismiss $n").fetchSemanticsNodes().singleOrNull()?.positionInRoot?.y
+    }
+
+    /** Checks that [change] moves no card of [showMany], among those composed both before and after it. */
+    private fun movesNoCard(change: () -> Unit) {
+        val before = places()
+        change()
+        screen.waitForIdle()
+        val after = places()
+        val both = (1..8).filter { before[it] != null && after[it] != null }
+        assertTrue(both.isNotEmpty())
+        assertEquals(both.map { before[it] }, both.map { after[it] })
+    }
+
     @Test
-    fun `what was not sent shows at the top with its answers until dismissed`() {
+    fun `what was not sent shows beneath the cards with its answers until dismissed`() {
         show("item-list.json", "turn") {
             it.copy(unsent = listOf(Unsent(1, "plugins", null, "reply", "Reply", answers = listOf(Given("old-flag", "Keep the old flag?", "Drop the flag, please")), reason = "nothing was done")))
         }
         fun top(text: String) = screen.onNodeWithText(text).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
         assertTrue(top("plugins · enoki") < top("Reply: nothing was done"))
-        assertTrue(top("Drop the flag, please") < screen.onNodeWithContentDescription("Jump").fetchSemanticsNode().boundsInRoot.top)
-        screen.onAllNodesWithContentDescription("Dismiss")[0].performClick()
+        assertTrue(top("plugins · enoki") > screen.onNodeWithContentDescription("Jump").fetchSemanticsNode().boundsInRoot.bottom)
+        screen.onNodeWithText("Needs another look", substring = true).assertDoesNotExist()
+        screen.onAllNodesWithContentDescription("Dismiss")[1].performClick()
         screen.onNodeWithText("Drop the flag, please").assertDoesNotExist()
         assertTrue(presses.isEmpty())
     }
 
     @Test
-    fun `what a press said shows at the top once its card has left, until it was in view for 10 seconds or is dismissed`() {
+    fun `what was not sent and is in view at once is never announced`() {
+        showTwo()
+        screen.mainClock.autoAdvance = false
+        machines = machines.map { it.copy(unsent = listOf(unsent)) }
+        repeat(10) {
+            screen.mainClock.advanceTimeByFrame()
+            screen.onNodeWithText("Needs another look", substring = true).assertDoesNotExist()
+        }
+        screen.onNodeWithText("Drop the flag, please").assertIsDisplayed()
+    }
+
+    @Test
+    fun `what a press said shows once its card has left, until it was in view for 10 seconds or is dismissed`() {
         val item = show("item-list.json", "turn")
-        val said = Said(1, item.id, "plugins", "Merged into main.")
+        val said = said.copy(on = item.id)
         machines = machines.map { it.copy(said = listOf(said)) }
         screen.onNodeWithText("Merged into main.").assertDoesNotExist()
         list(another(item, 2))
-        fun top(text: String) = screen.onNodeWithText(text).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
-        assertTrue(top("plugins · enoki") < top("Merged into main."))
-        assertTrue(top("Merged into main.") < screen.onNodeWithContentDescription("Dismiss 2").fetchSemanticsNode().boundsInRoot.top)
+        screen.onNodeWithText("plugins · enoki").assertIsDisplayed()
         screen.mainClock.advanceTimeBy(9_000)
         screen.onNodeWithText("Merged into main.").assertIsDisplayed()
         // Out of view on another tab, its time starts again.
         icon("Machines")
+        screen.onNodeWithText("Merged into main.").assertDoesNotExist()
         screen.mainClock.advanceTimeBy(20_000)
         icon("Inbox")
         screen.mainClock.advanceTimeBy(9_000)
@@ -735,76 +769,126 @@ class ScreenTest {
         screen.mainClock.advanceTimeBy(2_000)
         screen.onNodeWithText("Merged into main.").assertDoesNotExist()
 
-        machines = machines.map { it.copy(said = listOf(said.copy(number = 2))) }
+        // One at a time, the next once the first is dismissed.
+        machines = machines.map { it.copy(said = listOf(said.copy(number = 2), said.copy(number = 3, text = "Queued."))) }
         screen.waitForIdle()
         settle()
+        screen.onNodeWithText("Queued.").assertDoesNotExist()
         screen.onNodeWithContentDescription("Dismiss").performClick()
+        settle()
         screen.onNodeWithText("Merged into main.").assertDoesNotExist()
+        screen.onNodeWithText("Queued.").assertIsDisplayed()
     }
 
     @Test
     @Config(qualifiers = "w411dp-h800dp")
-    fun `a list at its top stays there when something is added above, and the buttons that moves ignore a press at first`() {
-        val items = showMany()
-        fun dismissAgain(number: Int): List<Boolean> = List(2) {
-            val before = presses.size
-            screen.onNodeWithContentDescription("Dismiss $number").performClick()
-            val taken = presses.size > before
-            settle()
-            taken
+    fun `what a press said moves no card when it comes or goes, wherever the list is`() {
+        showMany()
+        fun comesAndGoes(number: Int) {
+            movesNoCard { machines = machines.map { it.copy(said = listOf(said.copy(number = number))) } }
+            screen.onNodeWithText("Merged into main.").assertIsDisplayed()
+            movesNoCard { screen.mainClock.advanceTimeBy(11_000) }
+            screen.onNodeWithText("Merged into main.").assertDoesNotExist()
         }
-        fun added(text: String) {
-            screen.onNodeWithText(text, substring = true).assertIsDisplayed()
-            assertEquals(text, listOf(false, true), dismissAgain(1))
-        }
-        machines = machines.map { it.copy(unsent = listOf(Unsent(1, "plugins", null, "reply", "Reply", answers = listOf(Given("k", "Q", "Drop the flag, please"))))) }
-        added("Drop the flag, please")
-        screen.onNodeWithText("Not sent", substring = true).assertDoesNotExist()
-        machines = machines.map { it.copy(unsent = emptyList()) }
+        comesAndGoes(1)
+        screen.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+        settle()
+        comesAndGoes(2)
+        repeat(8) { screen.onNode(hasScrollAction()).performTouchInput { swipeUp() } }
+        settle()
+        comesAndGoes(3)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h800dp")
+    fun `a press on what a press said reaches no card beneath it, not even as it goes`() {
+        showMany()
+        machines = machines.map { it.copy(said = listOf(said)) }
+        screen.waitForIdle()
+        val dismiss = screen.onNodeWithContentDescription("Dismiss").fetchSemanticsNode().boundsInRoot.center
+        // Scrolls the third card down until its Dismiss is beneath the line's.
+        screen.onNode(hasScrollAction()).performScrollToIndex(2)
+        val card = screen.onNodeWithContentDescription("Dismiss 3").fetchSemanticsNode().boundsInRoot.center
+        screen.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, card.y - dismiss.y) }
+        settle()
+        val at = screen.onNodeWithContentDescription("Dismiss 3").fetchSemanticsNode().boundsInRoot
+        assertTrue("$at is beneath $dismiss", dismiss in at)
+        fun press() = screen.onRoot().performTouchInput { click(dismiss) }
+        screen.mainClock.autoAdvance = false
+        press()
+        screen.mainClock.advanceTimeBy(200)
+        assertTrue("dismissed", machines.single().said.isEmpty())
+        press()
+        screen.mainClock.advanceTimeBy(200)
+        assertTrue(presses.isEmpty())
+        screen.mainClock.autoAdvance = true
+        settle()
+        screen.onNodeWithText("Merged into main.").assertDoesNotExist()
+        press()
+        assertEquals(listOf("many-3:1:1:turn"), presses.map { it[0] })
+    }
+
+    @Test
+    fun `what a press said and the offer to undo a swipe cover neither the other`() {
+        showTwo()
+        machines = machines.map { it.copy(said = listOf(said)) }
+        val y = screen.onNodeWithContentDescription("Dismiss 2").fetchSemanticsNode().boundsInRoot.center.y
+        screen.onRoot().performTouchInput { swipe(Offset(left + 40f, y), Offset(right - 40f, y)) }
+        screen.waitForIdle()
+        val line = screen.onNodeWithText("Merged into main.").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val undo = screen.onNodeWithText("Undo").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(line.bottom <= undo.top)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h800dp")
+    fun `a list at its top announces what was not sent without moving a card or turning a press away`() {
+        showMany()
+        movesNoCard { machines = machines.map { it.copy(unsent = listOf(unsent)) } }
+        screen.onNodeWithText("Needs another look: 1").assertIsDisplayed()
+        screen.onNodeWithContentDescription("Dismiss 1").performClick()
+        assertEquals(1, presses.size)
+        movesNoCard { machines = machines.map { it.copy(unsent = emptyList()) } }
+        screen.onNodeWithText("Needs another look: 1").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h800dp")
+    fun `what was not sent is still announced while what a press said covers it`() {
+        showMany()
+        repeat(8) { screen.onNode(hasScrollAction()).performTouchInput { swipeUp() } }
+        settle()
+        machines = machines.map { it.copy(said = listOf(said)) }
+        screen.waitForIdle()
+        machines = machines.map { it.copy(unsent = listOf(unsent)) }
         screen.waitForIdle()
         settle()
-        list(items.first().copy(id = "new:1:1:turn", agent = items.first().agent.copy(name = "new", title = "a new agent")), *items.toTypedArray())
-        // A new agent's card goes at the bottom, so the list keeps its top in view.
+        repeat(2) { screen.onNode(hasScrollAction()).performTouchInput { swipeUp() } }
+        screen.onNodeWithText("Needs another look: 1").assertIsDisplayed()
+        screen.mainClock.advanceTimeBy(11_000)
+        screen.onNodeWithText("Drop the flag, please").assertIsDisplayed()
+        screen.onNodeWithText("Needs another look: 1").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h800dp")
+    fun `a list at its top stays there when the first card comes above what was not sent`() {
+        val item = show("item-list.json", "turn")
+        machines = machines.map { it.copy(list = it.list!!.copy(items = emptyList()), unsent = List(6) { n -> unsent.copy(number = n) }) }
+        screen.waitForIdle()
+        settle()
+        list(another(item, 1))
         screen.onNodeWithContentDescription("Dismiss 1").assertIsDisplayed()
     }
 
     @Test
     @Config(qualifiers = "w411dp-h800dp")
-    fun `a list that is scrolled stays where it is when something is added above`() {
+    fun `a scrolled list announces what was not sent beneath it without moving a card, and the notice brings it into view`() {
         showMany()
         screen.onNode(hasScrollAction()).performTouchInput { swipeUp() }
         settle()
-        // Unclipped places, of the buttons composed both times: the list may compose another beyond its edge.
-        fun places() = (1..8).associateWith { n ->
-            screen.onAllNodesWithContentDescription("Dismiss $n").fetchSemanticsNodes().singleOrNull()?.positionInRoot?.y
-        }
-        val before = places()
-        machines = machines.map { it.copy(unsent = listOf(Unsent(1, "plugins", null, "reply", "Reply", text = "Drop the flag, please", reason = "nothing was done"))) }
-        screen.waitForIdle()
-        val after = places()
-        val both = (1..8).filter { before[it] != null && after[it] != null }
-        assertTrue(both.isNotEmpty())
-        assertEquals(both.map { before[it] }, both.map { after[it] })
-    }
-
-    @Test
-    @Config(qualifiers = "w411dp-h800dp")
-    fun `a scrolled list announces what was not sent above it without moving a card, and the notice brings it into view`() {
-        showMany()
-        screen.onNode(hasScrollAction()).performTouchInput { swipeUp() }
-        settle()
-        // Unclipped places, of the buttons composed both times: the list may compose another beyond its edge.
-        fun places() = (1..8).associateWith { n ->
-            screen.onAllNodesWithContentDescription("Dismiss $n").fetchSemanticsNodes().singleOrNull()?.positionInRoot?.y
-        }
         fun lineShown() = screen.onAllNodesWithText("Drop the flag, please").fetchSemanticsNodes().isNotEmpty()
-        val before = places()
-        machines = machines.map { it.copy(unsent = listOf(Unsent(1, "plugins", null, "reply", "Reply", text = "Drop the flag, please", reason = "nothing was done"))) }
-        screen.waitForIdle()
-        val after = places()
-        val both = (1..8).filter { before[it] != null && after[it] != null }
-        assertTrue(both.isNotEmpty())
-        assertEquals(both.map { before[it] }, both.map { after[it] })
+        movesNoCard { machines = machines.map { it.copy(unsent = listOf(unsent)) } }
         assertTrue("line out of view", !lineShown())
         click("Needs another look: 1")
         screen.waitForIdle()
