@@ -6,7 +6,7 @@ decision, and nothing else. This document is its design: where it is going, how
 the parts fit together, who owns each choice, how cards are decided, named, hidden and pressed, and the principles a change
 follows. Where the code does not yet follow a principle, Departures says so,
 with the issue that removes it. How to install and use the inbox is in
-`README.md`. A `D<n>` cited as a reason is a decision of the inbox-contract
+`README.md` and [`docs/`](docs/usage.md). A `D<n>` cited as a reason is a decision of the inbox-contract
 project, https://github.com/dbaggott/dnbg-plugins/issues/266.
 
 ## Direction

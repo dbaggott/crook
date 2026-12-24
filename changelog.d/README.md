@@ -15,7 +15,7 @@ changelog.d/<level>/<short-slug>.md
 The level is the semver bump the change needs:
 
 - `major`: it breaks a mixed setup, one where the parts the user runs are of
-  different versions, as README.md's [Versions](../README.md#versions) says.
+  different versions, as [Versions](../docs/development.md#versions) says.
 - `minor`: a new feature.
 - `patch`: a fix.
 
