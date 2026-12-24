@@ -2,6 +2,12 @@
 
 <!-- releases below -->
 
+## 7.8.1 — 2026-12-24
+
+- Android app: the cards no longer jump when a notice comes or goes. What a merge
+  said now shows over the bottom of the list for 10 seconds. What was not sent
+  goes beneath the cards, and "Needs another look" at the top leads to it.
+
 ## 7.8.0 — 2026-12-24
 
 - Android app: the inbox no longer looks empty while a machine has yet to
