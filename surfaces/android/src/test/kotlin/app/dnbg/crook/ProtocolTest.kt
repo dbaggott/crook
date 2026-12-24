@@ -51,6 +51,11 @@ class ProtocolTest {
             "act-request.several-answers.json", several, null, several.action("answer"),
             Input(answers = listOf(Answer(several.asks[0].key, "Capers", listOf("Cheese", "Basil")), Answer(several.asks[1].key, options = listOf("Stacked")))),
         )
+        val merges = Examples.list("item-list.several-merges.json").items.single()
+        check(
+            "act-request.several-merges.json", merges, null, merges.action("reply"),
+            Input(answers = filledIn(merges, mapOf("email" to listOf("Mine")), emptyMap())),
+        )
         val picker = Examples.list("item-list.picker.json").items.single()
         val ask = picker.asks.single()
         check("act-request.option.json", picker, ask, ask.actions.last(), Input(text = "A pear"))

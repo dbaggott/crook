@@ -305,3 +305,30 @@ test("a reaction set and taken back that never reached its core is shown as neit
   runs[4].resolve(reactOk);
   await settle();
 });
+
+test("typing in a merge's box takes its tick off, ticking it again empties the box, and Enter merges nothing", () => {
+  const [merges] = toCards([{ machine: null, items: parseItemList(readFileSync(new URL("../../../protocol/examples/item-list.several-merges.json", import.meta.url), "utf8")).items }]);
+  const boxes = new Map(merges.item.asks.map((a) => {
+    const box = { text: "", value: () => box.text, set_value: (text) => { box.text = text; }, focus() {} };
+    return [`${merges.key}/${a.key}`, box];
+  }));
+  const [first] = merges.item.asks;
+  const view = Object.assign(inbox(), { boxes, unticked: new Set(), listed: [merges], unsent: [], pending: null });
+  const sent = [];
+  view.act = (_cx, _card, press) => sent.push(press);
+  const cx = { notify() {} };
+  const key = [...boxes.keys()].find((k) => k.endsWith(first.key));
+  assert.equal(view.ticked(merges, first), true);
+  assert.deepEqual(view.drafts(), [], "a tick the operator did not set is no draft");
+  view.toggleTick(cx, merges, first);
+  assert.equal(view.ticked(merges, first), false);
+  boxes.get(key).text = "Not yet";
+  view.toggleTick(cx, merges, first);
+  assert.equal(view.ticked(merges, first), true);
+  assert.equal(boxes.get(key).text, "");
+  view.choose(cx, merges, merges.item.asks[2], "Mine");
+  view.enter(cx, merges.key, "email");
+  assert.deepEqual(sent, []);
+  view.send(cx, merges);
+  assert.equal(sent[0].answers.length, 3);
+});

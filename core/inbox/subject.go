@@ -267,7 +267,9 @@ func WithReadings(items []Item, readings map[SubjectRef]Reading) []Item {
 			if a.pin.Method == "" {
 				s.Facts = append(s.Facts, Fact{Name: FactMethod, Value: r.merge.Pin.Method + ", chosen when read: the agent named none"})
 			}
-			a.Actions = append(slices.Clone(a.Actions), a.mergeAction(r.merge.Pin))
+			merge := a.mergeAction(r.merge.Pin)
+			merge.Tick = it.ticksMerges()
+			a.Actions = append(slices.Clone(a.Actions), merge)
 		}
 	}
 	return out

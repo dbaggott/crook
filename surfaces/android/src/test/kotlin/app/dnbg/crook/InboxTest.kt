@@ -847,4 +847,25 @@ class InboxTest {
         again.cancelAndJoin()
         running.cancelAndJoin()
     }
+
+    @Test
+    fun `an unticked merge stays so with the draft, and is no line of its own once its card leaves`() {
+        val list = Examples.list("item-list.several-merges.json")
+        val item = list.items.single()
+        val (infra, shop) = item.asks
+        val send = item.action("reply")
+        val machine = Machine("enoki", list, 1, Link.Reachable)
+        val ticks = filledIn(item, emptyMap(), emptyMap())
+        assertEquals("ticks alone are nothing to keep", emptyList<Unsent>(), machine.fill(item, send, ticks).unsent)
+        val one = machine.fill(item, send, ticks.filter { it.ask == shop.key })
+        assertEquals(listOf(infra.key), one.drafts(item.id).single().unticked)
+        assertEquals(emptyList<Unsent>(), one.copy(unsent = one.unsent.map { it.copy(on = null) }).left)
+        val press = Press(1, item, null, send, Input(answers = ticks.filter { it.ask == shop.key }))
+        val failed = one.start(press).end(press, Outcome.Failed("dirty")).drafts(item.id).single()
+        assertEquals(listOf(infra.key), failed.unticked)
+        assertEquals("Merge", failed.answers.single().ticked)
+        val dismiss = Press(2, item, null, item.action("dismiss"), Input())
+        val back = one.start(dismiss).end(dismiss, Outcome.Failed("no answer"))
+        assertEquals("another press that failed", listOf(infra.key), back.drafts(item.id).single { it.action == send.id }.unticked)
+    }
 }

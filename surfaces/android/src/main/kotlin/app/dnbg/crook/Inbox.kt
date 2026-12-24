@@ -63,7 +63,14 @@ data class Press(
 
 /** An answer to one ask, with the ask's text, so that it can be read once the card has left. */
 @Serializable
-data class Given(val ask: String, val question: String, val text: String? = null, val options: List<String> = emptyList()) {
+data class Given(
+    val ask: String,
+    val question: String,
+    val text: String? = null,
+    val options: List<String> = emptyList(),
+    /** The label of the ask's action that was ticked. */
+    val ticked: String? = null,
+) {
     val answer: Answer get() = Answer(ask, text, options)
 }
 
@@ -89,9 +96,14 @@ data class Unsent(
     val on: String? = null,
     /** Whether its press got no answer, so that what it holds may already have reached the agent. */
     val mayHaveArrived: Boolean = false,
+    /** The keys of the asks whose tick they took off or answered otherwise, for a button that carries out what is ticked. */
+    val unticked: List<String> = emptyList(),
 ) {
     /** Whether it holds anything the operator filled in. */
     val filled: Boolean get() = text != null || answers.isNotEmpty()
+
+    /** Whether it holds anything the operator did on the card, which the card shows for as long as it is listed. */
+    val holdsInput: Boolean get() = filled || unticked.isNotEmpty()
 }
 
 /** The [ids] of the reactions set to a card, [of] its [reactKey]. The card can leave and return with the same asks. */
@@ -298,10 +310,10 @@ data class Machine(
     }
 
     /** What was not sent on cards that have left the list. Each stays until the operator dismisses it. */
-    val left: List<Unsent> get() = unsent.filter { it.on == null }
+    val left: List<Unsent> get() = unsent.filter { it.on == null && (it.filled || it.reason != null) }
 
     /** What the operator filled in on the card [id] and has not sent. */
-    fun drafts(id: String): List<Unsent> = unsent.filter { it.on == id && it.filled }
+    fun drafts(id: String): List<Unsent> = unsent.filter { it.on == id && it.holdsInput }
 
     fun pressable(item: Item): Boolean =
         link == Link.Reachable &&
@@ -348,7 +360,7 @@ data class Machine(
         return copy(
             list = list,
             presses = presses.filter { (id, p) -> !p.settled || id in shown },
-            unsent = unsent.map { if (it.on in shown) it else it.copy(on = null) },
+            unsent = unsent.map { if (it.on in shown) it else it.copy(on = null) }.filter { it.on != null || it.filled || it.reason != null },
         )
     }
 
@@ -386,7 +398,7 @@ data class Machine(
     /** The machine with [press] running. Its input is no longer unsent, and what came of an earlier press on its card is past. */
     fun start(press: Press): Machine = copy(
         presses = presses + (press.item.id to press),
-        unsent = unsent.filterNot { it.on == press.item.id && (it.isFor(press.ask, press.action) || !it.filled) },
+        unsent = unsent.filterNot { it.on == press.item.id && (it.isFor(press.ask, press.action) || !it.holdsInput) },
         said = said.filterNot { it.on == press.item.id && !it.unkept },
     )
 
@@ -394,7 +406,7 @@ data class Machine(
         val ended = copy(presses = presses.mapValues { (_, p) -> if (p.number == press.number) p.copy(outcome = outcome) else p })
         val reason = undoneText(outcome) ?: return ended.saying(press.item, outcome)
         val text = press.input.text.takeIf { press.action.input == "text" }
-        return ended.keep(press.item, press.ask, press.action, text, given(press.item, press.input.answers), reason)
+        return ended.keep(press.item, press.ask, press.action, text, given(press.item, press.input.answers), reason, unticked(press.item, press.action, press.input.answers))
     }
 
     /** The machine with what a press on [item] said when it went through, if it said anything. */
@@ -407,9 +419,14 @@ data class Machine(
     fun type(item: Item, ask: Ask?, action: Action, text: String): Machine =
         if (text.isBlank()) forget(item, ask, action) else keep(item, ask, action, text, emptyList(), reason = null)
 
-    /** The machine with [answers] as what the operator has filled in so far on [item], for [action] to send. */
-    fun fill(item: Item, action: Action, answers: List<Answer>): Machine =
-        if (answers.isEmpty()) forget(item, null, action) else keep(item, null, action, null, given(item, answers), reason = null)
+    /** The machine with [answers] as what the operator has filled in so far on [item], for [action] to send. What is ticked is not theirs to lose, but what they unticked stays so. */
+    fun fill(item: Item, action: Action, answers: List<Answer>): Machine {
+        val filled = answers.filter { it.action == null }
+        val unticked = unticked(item, action, answers)
+        return if (filled.isEmpty() && unticked.isEmpty()) forget(item, null, action) else keep(item, null, action, null, given(item, filled), reason = null, unticked)
+    }
+
+    private fun unticked(item: Item, action: Action, answers: List<Answer>) = if (action == sendOf(item)) untickedIn(item, answers) else emptyList()
 
     /** The machine with [item], as of [time], snoozed until [until], which the operator acted on. One whose time is never up holds only the same asks. */
     fun snooze(item: Item, until: Long, time: Long = 0): Machine = copy(
@@ -466,19 +483,21 @@ data class Machine(
         copy(unsent = unsent.filterNot { it.on == item.id && it.isFor(ask, action) && it.reason == null })
 
     /** The machine with what the operator filled in on [item] kept: on the card while it is listed, and otherwise among what is [left], as when an event took the card away while its press ran. */
-    private fun keep(item: Item, ask: Ask?, action: Action, text: String?, answers: List<Given>, reason: String?): Machine {
+    private fun keep(item: Item, ask: Ask?, action: Action, text: String?, answers: List<Given>, reason: String?, unticked: List<String> = emptyList()): Machine {
         val earlier = unsent.find { it.on == item.id && it.isFor(ask, action) }
         val number = earlier?.number ?: ((unsent.maxOfOrNull { it.number } ?: 0) + 1)
         val on = item.id.takeIf { id -> items.any { it.id == id } }
         // Text that may have reached the agent keeps its warning while the operator edits it.
-        val kept = Unsent(number, agentTitle(item.agent), ask?.key, action.id, action.label, text, answers, reason, on, earlier?.mayHaveArrived == true)
+        val kept = Unsent(number, agentTitle(item.agent), ask?.key, action.id, action.label, text, answers, reason, on, earlier?.mayHaveArrived == true, unticked)
         return copy(unsent = unsent.filterNot { it.number == number } + kept)
     }
 
     private fun Unsent.isFor(of: Ask?, button: Action) = ask == of?.key && action == button.id
 
     private fun given(item: Item, answers: List<Answer>) = answers.mapNotNull { a ->
-        item.asks.find { it.key == a.ask }?.let { Given(a.ask, it.text, a.text, a.options) }
+        item.asks.find { it.key == a.ask }?.let { ask ->
+            Given(a.ask, ask.text, a.text, a.options, ask.actions.find { it.id == a.action }?.label)
+        }
     }
 }
 

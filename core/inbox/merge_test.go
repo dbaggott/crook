@@ -2,13 +2,19 @@ package inbox
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"github.com/dbaggott/crook/core/store"
 )
 
 // prProvider claims https://github.com/ URLs whose path holds /pull/ as
@@ -498,4 +504,268 @@ func (echoMerger) Compose(_ context.Context, _ string, pin MergePin) (MergeComma
 
 func (echoMerger) Merge(context.Context, string, MergePin) (MergeResult, error) {
 	return MergeResult{}, nil
+}
+
+const (
+	mergePR2 = "https://github.com/o/r/pull/2"
+	mergePR3 = "https://github.com/o/r/pull/3"
+)
+
+// eachMerger answers the merge of each pull request with its own result, or
+// error when it has none, after took. The one of hangs ends only with ctx.
+type eachMerger struct {
+	fakeMerger
+	each  map[string]MergeResult
+	took  time.Duration
+	hangs string
+}
+
+func (m *eachMerger) Merge(ctx context.Context, url string, pin MergePin) (MergeResult, error) {
+	time.Sleep(m.took)
+	m.merged = append(m.merged, url)
+	if url == m.hangs {
+		<-ctx.Done()
+		return MergeResult{}, ctx.Err()
+	}
+	res, ok := m.each[url]
+	if !ok {
+		return MergeResult{}, errors.New("boom")
+	}
+	return res, nil
+}
+
+// severalMerges is t1's card with a question and the merges of three pull
+// requests, the last of which names no commit.
+func severalMerges(t *testing.T) *fakeHC {
+	return newFakeHC(t, inTerm("t1", StateDone, 7, reportJSON(t, Report{Version: ReportVersion, Writer: writer, Turn: 7, Ended: true, Asks: []ReportAsk{
+		{Kind: KindQuestion, Text: "Which colour?", ID: "q"},
+		{Kind: KindMerge, Text: "First", Subject: mergePR, Head: head1, Method: MethodSquash, ID: "a"},
+		{Kind: KindMerge, Text: "Second", Subject: mergePR2, Head: head1, Method: MethodSquash, ID: "b"},
+		{Kind: KindMerge, Text: "Third", Subject: mergePR3, Method: MethodSquash, ID: "c"},
+	}})))
+}
+
+func tick(ask string) Answer {
+	if ask == "c" {
+		return Answer{Ask: ask, Action: mergePrefix + head1}
+	}
+	return Answer{Ask: ask, Action: ActMerge}
+}
+
+// Every Merge of a card with several is ticked, also one added once its pull
+// request is read, and its Reply can tell the agent later. A card with one, or
+// with no Reply to make them, has buttons.
+func TestSeveralMergesAreTicked(t *testing.T) {
+	m := &fakeMerger{compose: MergeCommand{Form: "plain", Command: "gh pr merge", Pin: pin1}}
+	ticks := func(it Item) (n int) {
+		for _, a := range it.Asks {
+			for _, o := range a.Actions {
+				if o.Tick {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	it := withFacts(t, mergeInbox(severalMerges(t), m))[0]
+	if ticks(it) != 3 || !it.button("", ActReply).TellLater {
+		t.Errorf("item = %+v, want three ticks and a Reply that can tell later", it)
+	}
+	one := withFacts(t, mergeInbox(newFakeHC(t, inTerm("t1", StateDone, 7, mergeReport(t, writer, KindMerge, mergePR, head1))), m))[0]
+	if ticks(one) != 0 || one.button("", ActReply).TellLater {
+		t.Errorf("item = %+v, want no tick", one)
+	}
+	it.Actions = nil
+	if it.ticksMerges() {
+		t.Error("ticks with no Reply")
+	}
+}
+
+// A merge beside anything else that wants an answer is ticked, so that making it
+// does not send the agent on without the rest. One beside a done ask, which
+// wants none, has its button.
+func TestOneMergeBesideAnotherAsk(t *testing.T) {
+	merge := ReportAsk{Kind: KindMerge, Text: "Merge it", Subject: mergePR, Head: head1, Method: MethodSquash, ID: "m"}
+	for _, c := range []struct {
+		other ReportAsk
+		tick  bool
+	}{
+		{ReportAsk{Kind: KindQuestion, Text: "File them?", Options: []string{"Yes", "No"}, ID: "q"}, true},
+		{ReportAsk{Kind: KindCheck, Text: "Look at it", ID: "q"}, true},
+		{ReportAsk{Kind: KindDone, Text: "All done", ID: "q"}, false},
+	} {
+		f := newFakeHC(t, inTerm("t1", StateDone, 7, reportJSON(t, Report{Version: ReportVersion, Writer: writer, Turn: 7, Ended: true, Asks: []ReportAsk{merge, c.other}})))
+		if got := items(t, f); len(got) != 1 {
+			t.Fatalf("items = %+v", got)
+		}
+		m := &eachMerger{each: map[string]MergeResult{mergePR: {State: MergeDone, Base: "main"}}}
+		in := mergeInbox(f, m)
+		if got := withFacts(t, in)[0].button("m", ActMerge).Tick; got != c.tick {
+			t.Errorf("beside a %s ask: tick = %v, want %v", c.other.Kind, got, c.tick)
+		}
+		if c.other.Kind != KindQuestion {
+			continue
+		}
+		press := Press{ItemID: id("t1", "w7", askCardKey), ActionID: ActReply, Answers: []Answer{{Ask: "m", Action: ActMerge}, {Ask: "q", Options: []string{"Yes"}}}}
+		m.each[mergePR] = MergeResult{Why: "dirty"}
+		if res := in.Act(t.Context(), press); res.Result != ResultError || res.Message != "Not merged, and nothing else was merged or sent: "+mergePR+": dirty" {
+			t.Errorf("result = %+v, want an error that says the answer was not sent", res)
+		}
+		m.each[mergePR] = MergeResult{State: MergeDone, Base: "main"}
+		f.calls = nil
+		res := in.Act(t.Context(), press)
+		writes := f.writes()
+		if res.Result != ResultOK || res.Message != "Merged into main." || len(writes) != 1 {
+			t.Fatalf("result = %+v, wrote %q, want merged and one message", res, writes)
+		}
+		if told := writes[0][len(writes[0])-1]; !strings.Contains(told, "I merged "+mergePR+".") || !strings.HasSuffix(told, "The operator's answer:\nYes") {
+			t.Errorf("told %q, want the merge and the answer", told)
+		}
+	}
+}
+
+// Reply makes the ticked merges in the card's order, stops after the first that
+// does not go through, and tells the agent once what came of every merge on the card.
+func TestReplyMergesWhatIsTicked(t *testing.T) {
+	done, auto, none := MergeResult{State: MergeDone, Base: "main"}, MergeResult{State: MergeAuto}, MergeResult{Why: "dirty"}
+	merged := func(url string) string { return "I merged " + url + "." }
+	left := func(url string) string {
+		return "I did not merge " + url + " from this card. crook did not check whether it is merged."
+	}
+	untried := "I did not try to merge " + mergePR3 + ", since " + mergePR2 + " did not go through."
+	cases := []struct {
+		name    string
+		answers []Answer
+		each    map[string]MergeResult
+		merged  []string
+		result  string
+		message string
+		told    []string
+	}{
+		{"all, given in another order", []Answer{tick("c"), tick("a"), tick("b")}, map[string]MergeResult{mergePR: done, mergePR2: done, mergePR3: done},
+			[]string{mergePR, mergePR2, mergePR3}, ResultOK, mergePR + ": Merged into main.\n" + mergePR2 + ": Merged into main.\n" + mergePR3 + ": Merged into main.",
+			[]string{merged(mergePR), merged(mergePR2), merged(mergePR3)}},
+		{"some, with an answer", []Answer{{Ask: "q", Text: "Red"}, tick("b")}, map[string]MergeResult{mergePR2: done},
+			[]string{mergePR2}, ResultOK, "Merged into main.", []string{"Red", left(mergePR), merged(mergePR2), left(mergePR3)}},
+		{"none, with an answer", []Answer{{Ask: "q", Text: "Red"}, {Ask: "a", Text: "Not yet"}}, nil,
+			nil, ResultOK, "", []string{"Red", "Not yet", left(mergePR2), left(mergePR3)}},
+		{"already merged goes on", []Answer{tick("a"), tick("b")}, map[string]MergeResult{mergePR: {State: MergeAlready}, mergePR2: done},
+			[]string{mergePR, mergePR2}, ResultOK, mergePR + ": Already merged.\n" + mergePR2 + ": Merged into main.",
+			[]string{mergePR + " is already merged.", merged(mergePR2), left(mergePR3)}},
+		{"a later one fails", []Answer{tick("a"), tick("b"), tick("c")}, map[string]MergeResult{mergePR: done, mergePR2: none},
+			[]string{mergePR, mergePR2}, ResultOK, mergePR + ": Merged into main.\n" + mergePR2 + ": Not merged: dirty.\n" + mergePR3 + ": Not tried, since " + mergePR2 + " did not go through.",
+			[]string{merged(mergePR), "I tried to merge " + mergePR2 + ", but it was not merged.", untried}},
+		{"a later one unknown", []Answer{tick("a"), tick("b"), tick("c")}, map[string]MergeResult{mergePR: done},
+			[]string{mergePR, mergePR2}, ResultOK, mergePR + ": Merged into main.\n" + mergePR2 + ": Could not confirm the merge: boom.\n" + mergePR3 + ": Not tried, since " + mergePR2 + " did not go through.",
+			[]string{merged(mergePR), "I asked GitHub to merge " + mergePR2 + ", but crook could not confirm whether it merged.", untried}},
+		{"those GitHub merges later go on", []Answer{tick("a"), tick("b"), tick("c")}, map[string]MergeResult{mergePR: auto, mergePR2: {State: MergeAccepted, Base: "main"}, mergePR3: done},
+			[]string{mergePR, mergePR2, mergePR3}, ResultOK,
+			mergePR + ": Auto-merge is on: GitHub merges the PR once its required checks pass.\n" + mergePR2 + ": GitHub accepted the merge into main, but crook has not seen it merged yet.\n" + mergePR3 + ": Merged into main.",
+			[]string{"I turned on auto-merge for " + mergePR + ". It is not merged yet: GitHub merges it once its required checks pass.",
+				"I asked GitHub to merge " + mergePR2 + ". GitHub accepted, but it may not be merged yet, as when it waits in a merge queue.", merged(mergePR3)}},
+		{"the first fails", []Answer{{Ask: "q", Text: "Red"}, tick("a"), tick("b")}, map[string]MergeResult{mergePR: none},
+			[]string{mergePR}, ResultError, "Not merged, and nothing else was merged or sent: " + mergePR + ": dirty", nil},
+		{"the first unknown", []Answer{tick("a"), tick("b")}, nil,
+			[]string{mergePR}, ResultError, "could not confirm the merge, and nothing else was merged or sent: " + mergePR + ": boom", nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := severalMerges(t)
+			f.calls = nil
+			m := &eachMerger{each: c.each}
+			res := mergeInbox(f, m).Act(t.Context(), Press{ItemID: id("t1", "w7", askCardKey), ActionID: ActReply, Answers: c.answers})
+			if res.Result != c.result || res.Message != c.message || !slices.Equal(m.merged, c.merged) {
+				t.Errorf("result = %+v, merged %q, want %s %q and %q", res, m.merged, c.result, c.message, c.merged)
+			}
+			var told []string
+			writes := f.writes()
+			if len(writes) > 1 {
+				t.Fatalf("wrote %q, want one message at most", writes)
+			}
+			if len(writes) == 1 {
+				for _, part := range strings.Split(writes[0][len(writes[0])-1], "The operator's answer:\n")[1:] {
+					answer, _, _ := strings.Cut(part, "\n\nYou asked")
+					told = append(told, answer)
+				}
+			}
+			if !slices.Equal(told, c.told) {
+				t.Errorf("told %q, want %q", told, c.told)
+			}
+		})
+	}
+}
+
+// A tick that the card does not have makes no merge at all.
+func TestTicksStaleRunNothing(t *testing.T) {
+	if !(Press{ActionID: ActReply, Answers: []Answer{tick("a")}}).Merges() {
+		t.Error("a press that makes a ticked merge does not say it merges")
+	}
+	for name, answers := range map[string][]Answer{
+		"no such ask":            {tick("a"), {Ask: "gone", Action: ActMerge}},
+		"no merge ask":           {tick("a"), {Ask: "q", Action: ActMerge}},
+		"another action":         {tick("a"), {Ask: "b", Action: ActDismiss}},
+		"a commit the ask names": {tick("a"), {Ask: "b", Action: mergePrefix + head1}},
+		"no commit":              {tick("a"), {Ask: "c", Action: ActMerge}},
+		"twice":                  {tick("a"), tick("a")},
+		"answered apart":         {tick("a"), {Ask: "a", Text: "Not yet"}},
+		"with a text":            {{Ask: "a", Action: ActMerge, Text: "Not yet"}},
+	} {
+		m := &eachMerger{}
+		if res := mergeInbox(severalMerges(t), m).Act(t.Context(), Press{ItemID: id("t1", "w7", askCardKey), ActionID: ActReply, Answers: answers}); res.Result != ResultStale || len(m.merged) != 0 {
+			t.Errorf("%s: result = %+v, merged %q, want stale and none", name, res, m.merged)
+		}
+	}
+	m := &eachMerger{}
+	one := newFakeHC(t, inTerm("t1", StateDone, 7, mergeReport(t, writer, KindMerge, mergePR, head1)))
+	if res := mergeInbox(one, m).Act(t.Context(), Press{ItemID: id("t1", "w7", askCardKey), ActionID: ActReply, Answers: []Answer{{Ask: "m", Action: ActMerge}}}); res.Result != ResultStale || len(m.merged) != 0 {
+		t.Errorf("one merge: result = %+v, merged %q, want stale and none", res, m.merged)
+	}
+}
+
+// Merges that take long leave the press the time to tell the agent.
+func TestTicksEndInTime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := severalMerges(t)
+		m := &eachMerger{took: mergesFor - time.Second, each: map[string]MergeResult{mergePR: {State: MergeDone, Base: "main"}, mergePR2: {State: MergeDone, Base: "main"}, mergePR3: {State: MergeDone, Base: "main"}}}
+		res := mergeInbox(f, m).Act(t.Context(), Press{ItemID: id("t1", "w7", askCardKey), ActionID: ActReply, Answers: []Answer{tick("a"), tick("b"), tick("c")}, TellLater: true})
+		if res.Result != ResultOK || !slices.Equal(m.merged, []string{mergePR, mergePR2}) || !strings.HasSuffix(res.Untold, "I did not try to merge "+mergePR3+", since the merges before it took too long.") {
+			t.Errorf("result = %+v, merged %q", res, m.merged)
+		}
+	})
+}
+
+// A merge that hangs is given up on in time to say that the one before it was made.
+func TestTickThatHangs(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		began := time.Now()
+		m := &eachMerger{hangs: mergePR2, each: map[string]MergeResult{mergePR: {State: MergeDone, Base: "main"}}}
+		res := mergeInbox(severalMerges(t), m).Act(t.Context(), Press{ItemID: id("t1", "w7", askCardKey), ActionID: ActReply, Answers: []Answer{tick("a"), tick("b")}, TellLater: true})
+		if took := time.Since(began); took != mergesEnd || res.Result != ResultOK || !strings.Contains(res.Untold, "I merged "+mergePR+".") || !strings.Contains(res.Untold, "could not confirm") {
+			t.Errorf("after %s, result = %+v", took, res)
+		}
+	})
+}
+
+// Each merge is a press of its own in the log, and the answers another.
+func TestTicksLogged(t *testing.T) {
+	f := severalMerges(t)
+	in := mergeInbox(f, &eachMerger{each: map[string]MergeResult{mergePR: {State: MergeDone, Base: "main"}, mergePR2: {State: MergeDone, Base: "main"}}})
+	in.Act(t.Context(), Press{ItemID: id("t1", "w7", askCardKey), ActionID: ActReply, Answers: []Answer{tick("a"), tick("b"), {Ask: "q", Text: "Red"}}})
+	data, err := os.ReadFile(in.Store.LogFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for line := range strings.Lines(string(data)) {
+		var e store.Event
+		if err := json.Unmarshal([]byte(line), &e); err != nil {
+			t.Fatal(err)
+		}
+		if e.Kind == store.EventPressed {
+			got = append(got, fmt.Sprintf("%s %q %d %v", e.Button, e.Merged, len(e.Answers), e.Sent != ""))
+		}
+	}
+	if want := []string{`Merge "` + mergePR + `" 0 false`, `Merge "` + mergePR2 + `" 0 false`, `Reply "" 1 true`}; !slices.Equal(got, want) {
+		t.Errorf("logged %q, want %q", got, want)
+	}
 }

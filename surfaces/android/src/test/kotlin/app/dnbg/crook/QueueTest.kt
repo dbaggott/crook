@@ -353,4 +353,22 @@ class QueueTest {
         assertEquals(list.items, machine.shown(0))
         assertEquals(Health.UP, machine.copy(list = list.copy(unreadable = emptyList())).health)
     }
+
+    @Test
+    fun `a card's merges are ticked until the operator takes a tick off or answers otherwise`() {
+        val card = Examples.list("item-list.several-merges.json").items.single()
+        val (infra, shop) = card.asks
+        val both = filledIn(card, emptyMap(), emptyMap())
+        assertEquals(listOf(infra, shop).map { Answer(it.key, action = tickOf(card, it)!!.id) }, both)
+        assertEquals("Merge 2", sendLabel(both))
+        assertEquals("Merge 2 and send", sendLabel(filledIn(card, mapOf("email" to listOf("Mine")), emptyMap())))
+        val one = filledIn(card, emptyMap(), emptyMap(), setOf(infra.key))
+        assertEquals(listOf(shop.key), one.map { it.ask })
+        assertEquals("Merge 1", sendLabel(one))
+        val held = filledIn(card, emptyMap(), mapOf(shop.key to "Not yet"), setOf(infra.key))
+        assertEquals(listOf(Answer(shop.key, "Not yet")), held)
+        assertEquals("Send", sendLabel(held))
+        assertFalse(canSend(card, filledIn(card, emptyMap(), emptyMap(), setOf(infra.key, shop.key))))
+        assertTrue("a notification has no Merge that would leave the others", notificationButtons(card, 3_600_000).none { isMerge(it.action) })
+    }
 }

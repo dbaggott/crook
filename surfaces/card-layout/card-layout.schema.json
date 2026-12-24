@@ -53,9 +53,9 @@
         "key": { "description": "The ask's key.", "type": "string" },
         "number": { "description": "The ask's number, when the card has several.", "type": "integer", "minimum": 1 },
         "parts": {
-          "description": "The ask's parts, top to bottom. `choices` are the options picked for the card's Send, one of them or, where the ask has multiSelect, several, and `box` is the answer box for it. `options` are the same where the card has no Send, as text: each label, with its description. `subject` is the subject's title, when it has one, over its reference.",
+          "description": "The ask's parts, top to bottom. `choices` are the options picked for the card's Send, one of them or, where the ask has multiSelect, several, and `box` is the answer box for it. `tick` is the ask's action with tick, for the card's Send. `options` are the same where the card has no Send, as text: each label, with its description. `subject` is the subject's title, when it has one, over its reference.",
           "type": "array",
-          "items": { "enum": ["subject", "text", "choices", "options", "command", "facts", "buttons", "box"] }
+          "items": { "enum": ["subject", "text", "choices", "options", "command", "facts", "tick", "buttons", "box"] }
         },
         "buttons": {
           "description": "The ask's buttons by action id, in orderActions order, when `parts` has `buttons`. The ask's Open is its subject's reference, not a button.",

@@ -581,6 +581,7 @@ func (in *Inbox) item(a agent, turn string, c card) Item {
 
 		listener: c.listener, promptID: c.promptID,
 	}
+	it.tickMerges()
 	if c.digest != "" {
 		it.Request, it.Digest = RequestID(name, c.request), c.digest
 	}
@@ -663,6 +664,41 @@ func (a *Ask) mergeAction(pin MergePin) Action {
 	}
 	return Action{ID: id, Label: "Merge", Kind: ActionEffect, TellLater: true}
 }
+
+// ticksMerges reports whether the operator ticks the item's merges and makes
+// them with its Reply: when it asks for a merge and for anything else, since
+// the agent goes on, and the card goes, as soon as it is told of one answer.
+func (it *Item) ticksMerges() bool {
+	merges, wanted := 0, 0
+	for i := range it.Asks {
+		ask := &it.Asks[i]
+		if ask.isMerge() {
+			merges++
+		}
+		if ask.Kind != KindDone && ask.Kind != KindLimited {
+			wanted++
+		}
+	}
+	return merges > 0 && wanted > 1 && it.button("", ActReply) != nil
+}
+
+// tickMerges marks the merges that the item's Reply makes, if it makes any.
+func (it *Item) tickMerges() {
+	if !it.ticksMerges() {
+		return
+	}
+	it.button("", ActReply).TellLater = true
+	for i := range it.Asks {
+		for j := range it.Asks[i].Actions {
+			if a := &it.Asks[i].Actions[j]; isMergeID(a.ID) {
+				a.Tick = true
+			}
+		}
+	}
+}
+
+// isMergeID reports whether an action id is a Merge's.
+func isMergeID(id string) bool { return id == ActMerge || strings.HasPrefix(id, mergePrefix) }
 
 // pressedMerge is how action id merges for ask a. It is false when a has no
 // such action: id must carry what a leaves open, and nothing else.

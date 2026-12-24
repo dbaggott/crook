@@ -134,17 +134,33 @@ fun sendOf(item: Item): Action? = item.actions.find { it.input == "answers" || i
 /** Whether Send needs an answer to every ask of the card, as a prompt does. */
 fun needsAll(item: Item): Boolean = sendOf(item)?.input == "choices"
 
+/** The action of [ask] that the card's Send carries out while it is ticked, or null. */
+fun tickOf(item: Item, ask: Ask): Action? = ask.actions.find { it.tick && sendOf(item) != null }
+
+/** The keys of the asks of [item] whose action Send could carry out and [answers] leave unticked. */
+fun untickedIn(item: Item, answers: List<Answer>): List<String> =
+    item.asks.filter { ask -> tickOf(item, ask) != null && answers.none { it.ask == ask.key && it.action != null } }.map { it.key }
+
+/** What Send says it does with [answers]: the merges ticked, and whether it sends anything else. */
+fun sendLabel(answers: List<Answer>): String {
+    val ticks = answers.count { it.action != null }
+    return if (ticks == 0) "Send" else "Merge $ticks${if (answers.size > ticks) " and send" else ""}"
+}
+
 /** Whether Send can send [answers] on [item]. */
 fun canSend(item: Item, answers: List<Answer>): Boolean =
     answers.size >= (if (needsAll(item)) item.asks.size else 1)
 
 /**
  * What is filled in on [item], an answer for each ask that has one, from the
- * labels of the options [chosen] and the [texts] typed, by ask key. An ask that
- * takes one answer has its choice before its text.
+ * labels of the options [chosen] and the [texts] typed, by ask key, and the
+ * keys of the asks whose tick the operator took off, [unticked]. An ask that
+ * takes one answer has its choice before its text, and either before its tick.
  */
-fun filledIn(item: Item, chosen: Map<String, List<String>>, texts: Map<String, String>): List<Answer> = item.asks.mapNotNull { ask ->
+fun filledIn(item: Item, chosen: Map<String, List<String>>, texts: Map<String, String>, unticked: Collection<String> = emptySet()): List<Answer> = item.asks.mapNotNull { ask ->
     val options = chosen[ask.key].orEmpty()
+    val tick = tickOf(item, ask)
+    if (tick != null && ask.key !in unticked && options.isEmpty() && texts[ask.key].isNullOrBlank()) return@mapNotNull Answer(ask.key, action = tick.id)
     val text = texts[ask.key]?.takeIf { it.isNotBlank() && (ask.multiSelect || options.isEmpty()) }
     if (options.isEmpty() && text == null) null else Answer(ask.key, text, options)
 }

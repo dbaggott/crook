@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  aboveKey, actArgs, actionWeight, actOutcome, agentMachines, agentTitle, answerText, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, chooseOption, debugInfo, categoryColor, categoryOf, needsHold, outside, dismissSaid, dismissUnsent, filledIn, inHerdr, inView, leftUnsent, listPlaces, messageText, needsAll, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, moveFormer, navigation, nextAsk,
+  sendLabel, tickOf, aboveKey, actArgs, actionWeight, actOutcome, agentMachines, agentTitle, answerText, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, chooseOption, debugInfo, categoryColor, categoryOf, needsHold, outside, dismissSaid, dismissUnsent, filledIn, inHerdr, inView, leftUnsent, listPlaces, messageText, needsAll, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, moveFormer, navigation, nextAsk,
   notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, placeSlots, pressEnded, pressStarted, pruneMarks, reactArgs, reactionsTo, setReaction, SAID_MS, saidAt, sayDone, ScrollArea, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, tellArgs, textMarkdown, toCards, toldOutcome, TURN_DELAY_MS, unaware, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
 } from "../inbox.js";
 
@@ -238,6 +238,34 @@ test("a question that takes several answers takes options and a text together, a
   assert.deepEqual(actArgs(c.item.id, { action: sendOf(c), answers: given }),
     ["act", c.item.id, "answer", "--choose", `${toppings.key}=Cheese`, "--choose", `${toppings.key}=Basil`, "--answer", `${toppings.key}=Capers`, "--choose", `${layout.key}=Stacked`]);
   assert.equal(answerText(given[0]), "Cheese\nBasil\nCapers");
+});
+
+test("a card's merges are ticked until the operator takes a tick off or answers otherwise", () => {
+  const c = card("item-list.several-merges.json");
+  const [infra, shop, email] = asksOf(c);
+  const example = JSON.parse(read("act-request.several-merges.json")).answers;
+  const given = filledIn(c, new Map([[email, ["Mine"]]]), new Map());
+  assert.deepEqual(given.map(({ tick, ...a }) => ({ ...a, ...(tick && { action: tick }) })), example);
+  assert.deepEqual(actArgs(c.item.id, { action: sendOf(c), answers: given }), ["act", c.item.id, "reply",
+    "--tick", `merge-infra=${example[0].action}`, "--tick", `c41d7e02=${example[1].action}`, "--choose", "email=Mine"]);
+  assert.equal(sendLabel(given), "Merge 2 and send");
+  assert.equal(sendLabel(filledIn(c, new Map(), new Map())), "Merge 2");
+  assert.equal(sendLabel(filledIn(c, new Map(), new Map(), new Set([infra]))), "Merge 1");
+  const held = filledIn(c, new Map(), new Map([[shop, "Not yet"]]), new Set([infra]));
+  assert.deepEqual(held, [{ ask: "c41d7e02", text: "Not yet" }]);
+  assert.equal(sendLabel(held), "Send");
+  assert.equal(canSend(c, filledIn(c, new Map(), new Map(), new Set([infra, shop]))), false);
+  assert.equal(answerText(given[0]), "Merge");
+  assert.equal(tickOf(card("item-list.merge.json"), card("item-list.merge.json").item.asks[0]), undefined);
+});
+
+test("a Send of ticks and answers that did nothing keeps its reason and its ticks once its card leaves", () => {
+  const c = card("item-list.several-merges.json");
+  const send = sendOf(c), answers = filledIn(c, new Map([[asksOf(c)[2], ["Mine"]]]), new Map());
+  const failed = pressEnded([], c, { action: send, answers }, { result: "stale", message: "it changed" }, [c]);
+  const left = leftUnsent(cardsLeft(failed, [], [{ card: c, press: { action: send, answers: answers.filter((a) => a.tick === undefined) } }]));
+  assert.deepEqual(left.map((e) => [e.reason, e.answers.map(answerText)]), [[failed[0].reason, ["Merge", "Merge", "Mine"]]]);
+  assert.ok(failed[0].reason);
 });
 
 test("Enter goes to the next ask without an answer, and sends when there is none", () => {

@@ -130,14 +130,16 @@ data class Action(
     val target: Target? = null,
     /** What the author of a prompt says of the option this button is. */
     val description: String? = null,
+    /** Whether the card's Send carries it out while the operator has it ticked, as it is at first. */
+    val tick: Boolean = false,
 )
 
 @Serializable
 data class Target(val terminal: String? = null, val url: String? = null)
 
-/** The answer to one ask: a text, or the labels of the [options] chosen, or both where the ask takes several answers. */
+/** The answer to one ask: a text, or the labels of the [options] chosen, or both where the ask takes several answers, or the id of the ask's ticked [action]. */
 @Serializable
-data class Answer(val ask: String, val text: String? = null, val options: List<String> = emptyList())
+data class Answer(val ask: String, val text: String? = null, val options: List<String> = emptyList(), val action: String? = null)
 
 @Serializable
 data class ActRequest(

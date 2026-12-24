@@ -25,8 +25,8 @@ type Press struct {
 	// Answers are those of an action whose input is InputAnswers or
 	// InputChoices.
 	Answers []Answer
-	// TellLater has a Merge that went through return at once, with what the
-	// agent has yet to be told as the result's Untold, for Tell.
+	// TellLater has a press that merged return at once, with what the agent
+	// has yet to be told as the result's Untold, for Tell.
 	TellLater bool
 }
 
@@ -49,7 +49,12 @@ func (p Press) StartsTurn() bool {
 
 // Merges reports whether the press merges a pull request.
 func (p Press) Merges() bool {
-	return p.ActionID == ActMerge || strings.HasPrefix(p.ActionID, mergePrefix)
+	return isMergeID(p.ActionID) || p.ticks()
+}
+
+// ticks reports whether the press carries out ticked actions.
+func (p Press) ticks() bool {
+	return slices.ContainsFunc(p.Answers, func(a Answer) bool { return a.Action != "" })
 }
 
 // drivesPicker reports whether the press works a picker on the agent's screen.
@@ -111,7 +116,7 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 		// Act reads no facts, so the recomputed ask lacks the Merge that
 		// WithReadings adds.
 		if pin, ok := ask.pressedMerge(p.ActionID); ok {
-			return in.merge(ctx, a, item, *ask, pin, p.TellLater, pressed)
+			return in.merge(ctx, a, item, "Merge", []askedMerge{{*ask, pin}}, nil, p.TellLater, pressed)
 		}
 	}
 	action := item.button(p.Ask, p.ActionID)
@@ -128,6 +133,13 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 		if item.ask(a.Ask) == nil {
 			return refuse(false)
 		}
+	}
+	if p.ticks() {
+		merges, answers, ok := item.ticked(p.Answers)
+		if !ok || action.ID != ActReply || in.Merger == nil {
+			return refuse(false)
+		}
+		return in.merge(ctx, a, item, action.Label, merges, answers, p.TellLater, pressed)
 	}
 	if a.in == nil && item.Asks[0].Kind == KindBlocked {
 		said, err := in.answerPrompt(ctx, a, item, *action, p)
@@ -148,7 +160,7 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 		}
 	case ActReply:
 		var text string
-		if text, err = replyText(item.Asks, p.Answers); err == nil {
+		if text, err = replyText(item.Asks, item.withUnmerged(p.Answers, nil)); err == nil {
 			given, _ := askAnswers(item.Asks, p.Answers)
 			logged, came.Sent = loggedAnswers(item.Asks, given), text
 			err = in.send(ctx, a, text)
@@ -190,29 +202,147 @@ func (in *Inbox) dismiss(ctx context.Context, a agent, item Item) error {
 	return err
 }
 
-// merge merges the PR of ask as pin says, one of the asks on item, the card of
-// agent a, which was pressed at the time pressed, and unless nothing merged, sends the agent what came of it as the
-// operator's answer to ask, or with tellLater leaves that to the caller. An
-// agent that nothing can tell is not told, which the result says.
-func (in *Inbox) merge(ctx context.Context, a agent, item Item, ask Ask, pin MergePin, tellLater bool, pressed time.Time) ActResult {
-	res, err := in.Merger.Merge(ctx, ask.Subject.URL, pin)
+// askedMerge is a merge to make: the ask for it, and what it is held to.
+type askedMerge struct {
+	ask Ask
+	pin MergePin
+}
+
+// ticked splits the answers of a Reply into the merges ticked, in the order of
+// the card, and the other answers. It is false when an answer ticks what its
+// ask does not have, or an ask is both ticked and answered.
+func (it *Item) ticked(answers []Answer) (merges []askedMerge, others []Answer, ok bool) {
+	if !it.ticksMerges() {
+		return nil, nil, false
+	}
+	pins := map[string]MergePin{}
+	for _, a := range answers {
+		if a.Action == "" {
+			others = append(others, a)
+			continue
+		}
+		pin, ok := it.ask(a.Ask).pressedMerge(a.Action)
+		if _, twice := pins[a.Ask]; !ok || twice || a.Text != "" || len(a.Options) > 0 {
+			return nil, nil, false
+		}
+		pins[a.Ask] = pin
+	}
+	if slices.ContainsFunc(others, func(a Answer) bool { _, both := pins[a.Ask]; return both }) {
+		return nil, nil, false
+	}
+	for _, ask := range it.Asks {
+		if pin, ok := pins[ask.Key]; ok {
+			merges = append(merges, askedMerge{ask, pin})
+		}
+	}
+	return merges, others, true
+}
+
+// withUnmerged is the answers the operator gave, with those that made says came
+// of merges, and on a card whose merges are ticked, that none was made for each merge
+// ask without either, so that the agent hears of all of them. It adds nothing
+// to no answers.
+func (it *Item) withUnmerged(answers, made []Answer) []Answer {
+	out := slices.Concat(answers, made)
+	out = slices.DeleteFunc(out, func(a Answer) bool { return strings.TrimSpace(a.Text) == "" && len(a.Options) == 0 })
+	if len(out) == 0 || !it.ticksMerges() {
+		return out
+	}
+	for i := range it.Asks {
+		ask := &it.Asks[i]
+		if ask.isMerge() && !slices.ContainsFunc(out, func(a Answer) bool { return a.Ask == ask.Key }) {
+			out = append(out, Answer{Ask: ask.Key, Text: "I did not merge " + ask.Subject.URL + " from this card. crook did not check whether it is merged."})
+		}
+	}
+	return out
+}
+
+const (
+	// mergesFor bounds how long after a press it still starts another merge.
+	mergesFor = 2 * time.Minute
+	// mergesEnd is how long after a press any merge but its first is given up
+	// on, so that what came of the others is told within the time that a
+	// surface gives a press.
+	mergesEnd = 3 * time.Minute
+)
+
+// merge makes merges, of asks on item, the card of agent a, whose button was
+// pressed at the time pressed, one after the other. The first that
+// GitHub does not take, or that can't be confirmed, is the last it tries.
+// Unless nothing went through, it sends the agent what came of each, with the
+// operator's other answers, as one reply, or with tellLater leaves that to the
+// caller. An agent that nothing can tell is not told, which the result says.
+func (in *Inbox) merge(ctx context.Context, a agent, item Item, button string, merges []askedMerge, answers []Answer, tellLater bool, pressed time.Time) ActResult {
+	given, err := askAnswers(item.Asks, answers)
 	if err != nil {
-		return Failed(fmt.Errorf("could not confirm the merge: %w", err))
+		return Failed(err)
 	}
-	if res.State == MergeNone {
-		return Failed(errors.New("Not merged: " + res.Why))
+	var said []string
+	var made []Answer
+	var events []store.Event
+	why := ""
+	for i, m := range merges {
+		url := m.ask.Subject.URL
+		if i > 0 && why == "" && time.Since(pressed) > mergesFor {
+			why = "the merges before it took too long"
+		}
+		if why != "" {
+			said = append(said, "Not tried, since "+why)
+			made = append(made, Answer{Ask: m.ask.Key, Text: "I did not try to merge " + url + ", since " + why + "."})
+			continue
+		}
+		mergeCtx, cancel := ctx, func() {}
+		if i > 0 {
+			mergeCtx, cancel = context.WithDeadline(ctx, pressed.Add(mergesEnd))
+		}
+		res, err := in.Merger.Merge(mergeCtx, url, m.pin)
+		cancel()
+		var operator, agent string
+		switch {
+		case err != nil && i == 0:
+			return Failed(fmt.Errorf("could not confirm the merge%s: %w", ofMore(len(merges)+len(answers), url), err))
+		case err != nil:
+			operator, agent = "Could not confirm the merge: "+err.Error(), "I asked GitHub to merge "+url+", but crook could not confirm whether it merged."
+		case res.State == MergeNone && i == 0:
+			return Failed(fmt.Errorf("Not merged%s: %s", ofMore(len(merges)+len(answers), url), res.Why))
+		case res.State == MergeNone:
+			operator, agent = "Not merged: "+res.Why, "I tried to merge "+url+", but it was not merged."
+		default:
+			operator, agent = res.sentences(url)
+		}
+		if err != nil || res.State == MergeNone {
+			why = url + " did not go through"
+		}
+		e := store.Event{Result: operator + ": " + url}
+		if err == nil && res.State == MergeDone {
+			e.Merged = url
+		}
+		said, made, events = append(said, operator), append(made, Answer{Ask: m.ask.Key, Text: agent}), append(events, e)
 	}
-	operator, agent := res.sentences(ask.Subject.URL)
-	came := store.Event{Result: operator + ": " + ask.Subject.URL}
-	if res.State == MergeDone {
-		came.Merged = ask.Subject.URL
+	operator := said[0]
+	if len(merges) > 1 {
+		for i, m := range merges {
+			said[i] = m.ask.Subject.URL + ": " + said[i]
+		}
+		operator = strings.Join(said, ".\n")
 	}
-	text, err := replyText(item.Asks, []Answer{{Ask: ask.Key, Text: agent}})
+	text, err := replyText(item.Asks, item.withUnmerged(answers, made))
 	untellable := !a.unreadable && !a.can(integration.SendText)
-	if !untellable {
-		came.Sent = text
+	sent := text
+	if untellable {
+		sent = ""
 	}
-	in.logPress(a, item, pressed, "Merge", nil, came)
+	// The press that sent the text is the last one logged.
+	logged := loggedAnswers(item.Asks, given)
+	for i, e := range events {
+		if i == len(events)-1 && len(logged) == 0 {
+			e.Sent = sent
+		}
+		in.logPress(a, item, pressed, "Merge", nil, e)
+	}
+	if len(logged) > 0 {
+		in.logPress(a, item, pressed, button, logged, store.Event{Sent: sent})
+	}
 	done := ActResult{ProtocolVersion: ProtocolVersion, Result: ResultOK, Message: operator + "."}
 	untold := done
 	untold.Message = operator + ", and " + errUntellable.Error() + "."
@@ -233,6 +363,15 @@ func (in *Inbox) merge(ctx context.Context, a agent, item Item, ask Ask, pin Mer
 		return Failed(fmt.Errorf("%s, but the agent could not be told: %w", operator, err))
 	}
 	return done
+}
+
+// ofMore says which merge of a press the one of prURL is, when the press held
+// more, asked of them in all, and that nothing else came of it.
+func ofMore(asked int, prURL string) string {
+	if asked == 1 {
+		return ""
+	}
+	return ", and nothing else was merged or sent: " + prURL
 }
 
 // errUntellable is that crook has no way to tell the agent anything.
