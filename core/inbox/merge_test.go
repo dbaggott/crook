@@ -581,6 +581,49 @@ func TestSeveralMergesAreTicked(t *testing.T) {
 	}
 }
 
+// A merge beside anything else that wants an answer is ticked, so that making it
+// does not send the agent on without the rest. One beside a done ask, which
+// wants none, has its button.
+func TestOneMergeBesideAnotherAsk(t *testing.T) {
+	merge := ReportAsk{Kind: KindMerge, Text: "Merge it", Subject: mergePR, Head: head1, Method: MethodSquash, ID: "m"}
+	for _, c := range []struct {
+		other ReportAsk
+		tick  bool
+	}{
+		{ReportAsk{Kind: KindQuestion, Text: "File them?", Options: []string{"Yes", "No"}, ID: "q"}, true},
+		{ReportAsk{Kind: KindCheck, Text: "Look at it", ID: "q"}, true},
+		{ReportAsk{Kind: KindDone, Text: "All done", ID: "q"}, false},
+	} {
+		f := newFakeHC(t, inTerm("t1", StateDone, 7, reportJSON(t, Report{Version: ReportVersion, Writer: writer, Turn: 7, Ended: true, Asks: []ReportAsk{merge, c.other}})))
+		if got := items(t, f); len(got) != 1 {
+			t.Fatalf("items = %+v", got)
+		}
+		m := &eachMerger{each: map[string]MergeResult{mergePR: {State: MergeDone, Base: "main"}}}
+		in := mergeInbox(f, m)
+		if got := withFacts(t, in)[0].button("m", ActMerge).Tick; got != c.tick {
+			t.Errorf("beside a %s ask: tick = %v, want %v", c.other.Kind, got, c.tick)
+		}
+		if c.other.Kind != KindQuestion {
+			continue
+		}
+		press := Press{ItemID: id("t1", "w7", askCardKey), ActionID: ActReply, Answers: []Answer{{Ask: "m", Action: ActMerge}, {Ask: "q", Options: []string{"Yes"}}}}
+		m.each[mergePR] = MergeResult{Why: "dirty"}
+		if res := in.Act(t.Context(), press); res.Result != ResultError || res.Message != "Not merged, and nothing else was merged or sent: "+mergePR+": dirty" {
+			t.Errorf("result = %+v, want an error that says the answer was not sent", res)
+		}
+		m.each[mergePR] = MergeResult{State: MergeDone, Base: "main"}
+		f.calls = nil
+		res := in.Act(t.Context(), press)
+		writes := f.writes()
+		if res.Result != ResultOK || res.Message != "Merged into main." || len(writes) != 1 {
+			t.Fatalf("result = %+v, wrote %q, want merged and one message", res, writes)
+		}
+		if told := writes[0][len(writes[0])-1]; !strings.Contains(told, "I merged "+mergePR+".") || !strings.HasSuffix(told, "The operator's answer:\nYes") {
+			t.Errorf("told %q, want the merge and the answer", told)
+		}
+	}
+}
+
 // Reply makes the ticked merges in the card's order, stops after the first that
 // is not merged, and tells the agent once what came of every merge on the card.
 func TestReplyMergesWhatIsTicked(t *testing.T) {

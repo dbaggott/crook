@@ -666,16 +666,20 @@ func (a *Ask) mergeAction(pin MergePin) Action {
 }
 
 // ticksMerges reports whether the operator ticks the item's merges and makes
-// them with its Reply: when it asks for several, since the agent goes on as
-// soon as it is told of one.
+// them with its Reply: when it asks for a merge and for anything else, since
+// the agent goes on, and the card goes, as soon as it is told of one answer.
 func (it *Item) ticksMerges() bool {
-	merges := 0
+	merges, wanted := 0, 0
 	for i := range it.Asks {
-		if it.Asks[i].isMerge() {
+		ask := &it.Asks[i]
+		if ask.isMerge() {
 			merges++
 		}
+		if ask.Kind != KindDone && ask.Kind != KindLimited {
+			wanted++
+		}
 	}
-	return merges > 1 && it.button("", ActReply) != nil
+	return merges > 0 && wanted > 1 && it.button("", ActReply) != nil
 }
 
 // tickMerges marks the merges that the item's Reply makes, if it makes any.

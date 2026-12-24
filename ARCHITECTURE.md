@@ -425,8 +425,9 @@ merge"). A card has its own buttons, and each ask the buttons of that ask alone:
   Dismiss, and Exit agent and Close terminal when it holds a `done` ask. Each ask has Open
   for a subject a provider claims, and a `merge` ask whose subject is a GitHub
   PR has Merge, once the commit to merge and the method are known. When a card
-  with a Reply has several such asks, each Merge is a *tick* that Reply carries
-  out, since the agent goes on, and its card goes, as soon as it is told of one;
+  with a Reply asks for anything besides that one merge, but for a `done` or
+  `limited` ask, each Merge is a *tick* that Reply carries out, since the agent
+  goes on, and its card goes, as soon as it is told of one answer;
 - the blocked card: Jump, and on its ask its picker's options. It has no
   Dismiss, since hiding it would leave the agent stuck unseen;
 - a decision's card: Reply, which types to no agent and so is always there, Jump

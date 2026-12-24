@@ -239,7 +239,7 @@ func (it *Item) ticked(answers []Answer) (merges []askedMerge, others []Answer, 
 }
 
 // withUnmerged is the answers the operator gave, with those that made says came
-// of merges, and on a card of several merges, that none was made for each merge
+// of merges, and on a card whose merges are ticked, that none was made for each merge
 // ask without either, so that the agent hears of all of them. It adds nothing
 // to no answers.
 func (it *Item) withUnmerged(answers, made []Answer) []Answer {
@@ -300,11 +300,11 @@ func (in *Inbox) merge(ctx context.Context, a agent, item Item, button string, m
 		var operator, agent string
 		switch {
 		case err != nil && i == 0:
-			return Failed(fmt.Errorf("could not confirm the merge%s: %w", ofSeveral(merges, url), err))
+			return Failed(fmt.Errorf("could not confirm the merge%s: %w", ofMore(len(merges)+len(answers), url), err))
 		case err != nil:
 			operator, agent = "Could not confirm the merge: "+err.Error(), "I asked GitHub to merge "+url+", but crook could not confirm whether it merged."
 		case res.State == MergeNone && i == 0:
-			return Failed(fmt.Errorf("Not merged%s: %s", ofSeveral(merges, url), res.Why))
+			return Failed(fmt.Errorf("Not merged%s: %s", ofMore(len(merges)+len(answers), url), res.Why))
 		case res.State == MergeNone:
 			operator, agent = "Not merged: "+res.Why, "I tried to merge "+url+", but it was not merged."
 		default:
@@ -365,10 +365,10 @@ func (in *Inbox) merge(ctx context.Context, a agent, item Item, button string, m
 	return done
 }
 
-// ofSeveral says which of merges the one of prURL is, when there are several,
-// and that nothing else came of the press.
-func ofSeveral(merges []askedMerge, prURL string) string {
-	if len(merges) == 1 {
+// ofMore says which merge of a press the one of prURL is, when the press held
+// more, asked of them in all, and that nothing else came of it.
+func ofMore(asked int, prURL string) string {
+	if asked == 1 {
 		return ""
 	}
 	return ", and nothing else was merged or sent: " + prURL
