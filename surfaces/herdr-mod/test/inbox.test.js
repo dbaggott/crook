@@ -259,6 +259,15 @@ test("a card's merges are ticked until the operator takes a tick off or answers 
   assert.equal(tickOf(card("item-list.merge.json"), card("item-list.merge.json").item.asks[0]), undefined);
 });
 
+test("a Send of ticks and answers that did nothing keeps its reason and its ticks once its card leaves", () => {
+  const c = card("item-list.several-merges.json");
+  const send = sendOf(c), answers = filledIn(c, new Map([[asksOf(c)[2], ["Mine"]]]), new Map());
+  const failed = pressEnded([], c, { action: send, answers }, { result: "stale", message: "it changed" }, [c]);
+  const left = leftUnsent(cardsLeft(failed, [], [{ card: c, press: { action: send, answers: answers.filter((a) => a.tick === undefined) } }]));
+  assert.deepEqual(left.map((e) => [e.reason, e.answers.map(answerText)]), [[failed[0].reason, ["Merge", "Merge", "Mine"]]]);
+  assert.ok(failed[0].reason);
+});
+
 test("Enter goes to the next ask without an answer, and sends when there is none", () => {
   const c = { item: { asks: [{ key: "a" }, { key: "b" }, { key: "c" }] } };
   const next = (given, from) => nextAsk(c, given.map((ask) => ({ ask, text: "x" })), from)?.key;

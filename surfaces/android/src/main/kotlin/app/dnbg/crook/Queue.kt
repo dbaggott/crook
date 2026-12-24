@@ -137,6 +137,10 @@ fun needsAll(item: Item): Boolean = sendOf(item)?.input == "choices"
 /** The action of [ask] that the card's Send carries out while it is ticked, or null. */
 fun tickOf(item: Item, ask: Ask): Action? = ask.actions.find { it.tick && sendOf(item) != null }
 
+/** The keys of the asks of [item] whose action Send could carry out and [answers] leave unticked. */
+fun untickedIn(item: Item, answers: List<Answer>): List<String> =
+    item.asks.filter { ask -> tickOf(item, ask) != null && answers.none { it.ask == ask.key && it.action != null } }.map { it.key }
+
 /** What Send says it does with [answers]: the merges ticked, and whether it sends anything else. */
 fun sendLabel(answers: List<Answer>): String {
     val ticks = answers.count { it.action != null }

@@ -1213,7 +1213,7 @@ export default class Inbox extends View {
           // The gap also holds what is under the card before it, and both borders.
           { ...buttonBlock(c.key, CARD_GAP + CARD_BOX, c.item.actions), least: Math.max(0, slot.least - CARD_BOX) },
           ...c.item.asks.map((a) => buttonBlock(askKey(c, a), BLOCK_GAP, a.actions)),
-          ...(layout.bottom.length > 0 ? [{ key: sendKey(c), gap: BLOCK_GAP, ticks: c.item.asks.filter((a) => tickOf(c, a)).length }] : []),
+          ...(layout.bottom.length > 0 ? [{ key: sendKey(c), gap: BLOCK_GAP, ticks: JSON.stringify(c.item.asks.map((a) => tickOf(c, a)?.id)) }] : []),
           ...(footerShown(this.footer(c, layout)) ? [{ key: footerKey(c), gap: BLOCK_GAP }] : []),
         ];
       }),

@@ -478,7 +478,8 @@ export function cardsLeft(unsent, cards, drafts) {
     if (press.answers ? lost.answers.length === 0 : listed(card.key, press.ask)) continue;
     const draft = unsentEntry(card, lost, null);
     const earlier = kept.find((e) => onButton(e, card, draft.ask, draft.action));
-    if (earlier && sameInput(earlier, draft)) continue;
+    // A draft has no ticks, which a press that failed keeps.
+    if (earlier && sameInput({ ...earlier, answers: earlier.answers.filter((a) => a.tick === undefined) }, draft)) continue;
     kept = keepUnsent(kept, listed(card.key, draft.ask) ? { ...draft, on: null } : draft);
   }
   return kept.map((e) => (e.on === null || listed(e.on, e.ask) ? e : { ...e, on: null }));

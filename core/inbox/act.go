@@ -248,16 +248,20 @@ func (it *Item) withUnmerged(answers, made []Answer) []Answer {
 	for i := range it.Asks {
 		ask := &it.Asks[i]
 		if ask.isMerge() && !slices.ContainsFunc(out, func(a Answer) bool { return a.Ask == ask.Key }) {
-			out = append(out, Answer{Ask: ask.Key, Text: "I did not merge " + ask.Subject.URL + " now."})
+			out = append(out, Answer{Ask: ask.Key, Text: "I did not merge " + ask.Subject.URL + " from this card. crook did not check whether it is merged."})
 		}
 	}
 	return out
 }
 
-// mergesFor bounds how long after a press it still starts another merge, so
-// that the last one and telling the agent end well within the time that a
-// surface gives a press.
-const mergesFor = 2 * time.Minute
+const (
+	// mergesFor bounds how long after a press it still starts another merge.
+	mergesFor = 2 * time.Minute
+	// mergesEnd is how long after a press any merge but its first is given up
+	// on, so that what came of the others is told within the time that a
+	// surface gives a press.
+	mergesEnd = 3 * time.Minute
+)
 
 // merge makes merges, of asks on item, the card of agent a, whose button was
 // pressed at the time pressed, one after the other. A later one may need the
@@ -284,7 +288,12 @@ func (in *Inbox) merge(ctx context.Context, a agent, item Item, button string, m
 			made = append(made, Answer{Ask: m.ask.Key, Text: "I did not try to merge " + url + ", since " + why + "."})
 			continue
 		}
-		res, err := in.Merger.Merge(ctx, url, m.pin)
+		mergeCtx, cancel := ctx, func() {}
+		if i > 0 {
+			mergeCtx, cancel = context.WithDeadline(ctx, pressed.Add(mergesEnd))
+		}
+		res, err := in.Merger.Merge(mergeCtx, url, m.pin)
+		cancel()
 		var operator, agent string
 		switch {
 		case err != nil && i == 0:

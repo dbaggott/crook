@@ -512,16 +512,21 @@ const (
 )
 
 // eachMerger answers the merge of each pull request with its own result, or
-// error when it has none, after took.
+// error when it has none, after took. The one of hangs ends only with ctx.
 type eachMerger struct {
 	fakeMerger
-	each map[string]MergeResult
-	took time.Duration
+	each  map[string]MergeResult
+	took  time.Duration
+	hangs string
 }
 
 func (m *eachMerger) Merge(ctx context.Context, url string, pin MergePin) (MergeResult, error) {
 	time.Sleep(m.took)
 	m.merged = append(m.merged, url)
+	if url == m.hangs {
+		<-ctx.Done()
+		return MergeResult{}, ctx.Err()
+	}
 	res, ok := m.each[url]
 	if !ok {
 		return MergeResult{}, errors.New("boom")
@@ -581,7 +586,9 @@ func TestSeveralMergesAreTicked(t *testing.T) {
 func TestReplyMergesWhatIsTicked(t *testing.T) {
 	done, auto, none := MergeResult{State: MergeDone, Base: "main"}, MergeResult{State: MergeAuto}, MergeResult{Why: "dirty"}
 	merged := func(url string) string { return "I merged " + url + "." }
-	left := func(url string) string { return "I did not merge " + url + " now." }
+	left := func(url string) string {
+		return "I did not merge " + url + " from this card. crook did not check whether it is merged."
+	}
 	untried := "I did not try to merge " + mergePR3 + ", since " + mergePR2 + " is not merged yet."
 	cases := []struct {
 		name    string
@@ -677,6 +684,18 @@ func TestTicksEndInTime(t *testing.T) {
 		res := mergeInbox(f, m).Act(t.Context(), Press{ItemID: id("t1", "w7", askCardKey), ActionID: ActReply, Answers: []Answer{tick("a"), tick("b"), tick("c")}, TellLater: true})
 		if res.Result != ResultOK || !slices.Equal(m.merged, []string{mergePR, mergePR2}) || !strings.HasSuffix(res.Untold, "I did not try to merge "+mergePR3+", since the merges before it took too long.") {
 			t.Errorf("result = %+v, merged %q", res, m.merged)
+		}
+	})
+}
+
+// A merge that hangs is given up on in time to say that the one before it was made.
+func TestTickThatHangs(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		began := time.Now()
+		m := &eachMerger{hangs: mergePR2, each: map[string]MergeResult{mergePR: {State: MergeDone, Base: "main"}}}
+		res := mergeInbox(severalMerges(t), m).Act(t.Context(), Press{ItemID: id("t1", "w7", askCardKey), ActionID: ActReply, Answers: []Answer{tick("a"), tick("b")}, TellLater: true})
+		if took := time.Since(began); took != mergesEnd || res.Result != ResultOK || !strings.Contains(res.Untold, "I merged "+mergePR+".") || !strings.Contains(res.Untold, "could not confirm") {
+			t.Errorf("after %s, result = %+v", took, res)
 		}
 	})
 }

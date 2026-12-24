@@ -676,7 +676,8 @@ crook serve
   ("The merge"). A ticked Merge is an ask's whole answer. A surface shows each
   as ticked until the operator takes the tick off or gives that ask another
   answer, labels its Send with how many it merges, and keeps no tick as
-  something they filled in, since most are not theirs. In the mod, Enter in an
+  something they filled in, since most are not theirs. The app keeps what they
+  unticked with what they filled in. In the mod, Enter in an
   answer box sends nothing while a merge is ticked. A surface older than ticks
   shows Merge as a button, which merges that one alone and tells the agent.
 - **No command runs agent-written text.** Text an agent wrote reaches a command
@@ -897,10 +898,11 @@ by which method: the ask's `head` and `method`. The core decides the rest.
 - **Several merges are made one after the other, in the card's order**, and the
   first that does not end merged is the last one tried, one waiting on its
   checks included: a later one may need those before it, and crook can't tell.
-  Nor does one start later than 2 minutes after the press, so that the press
-  ends in time. The agent hears of all of them in one message, with the
+  Nor does one start later than 2 minutes after the press, and one after the
+  first is given up on at 3, so that what came of them is told in time. The agent hears of all of them in one message, with the
   operator's other answers: merged, not merged, unknown, not tried and why, or
-  for a merge ask with no answer, that the operator did not merge it. The
+  for a merge ask with no answer, that the operator did not
+  merge it from the card. The
   operator reads a line for each. When the first does not go through, nothing is
   sent, the other answers included, and the card stays. A tick that is stale
   stops the press before any merge.
