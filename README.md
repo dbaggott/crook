@@ -47,7 +47,7 @@ they do nothing for a session that its harness says has no operator: `claude -p`
 and `agy -p`. Other scripted runs count as sessions with one, `codex exec
 --remote` into Codex's shared daemon among them. Outside Herdr, a prompt that
 waits in the middle of a turn makes a card only in Claude Code so far
-(https://github.com/dbaggott/crook/issues/149).
+(https://github.com/dbaggott/crook/issues/172).
 
 An agent can end its turn without that line. Claude Code and Codex then have it
 go on once, to say whether it needs you. When it still doesn't, or in OpenCode
