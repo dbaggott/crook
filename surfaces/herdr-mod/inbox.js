@@ -604,7 +604,7 @@ export function bannerMachines(delivered) {
 // those cards come from and are whole, their cores having read every
 // integration; `known` is the machines Herdr has; `seed` is the
 // cards of machines answering for the first time since the mod started, or
-// since they last had no agent; `active` is whether Herdr is the active app.
+// since Herdr last did not have them; `active` is whether Herdr is the active app.
 //
 // A card of a turn's asks gets a banner unless the operator knows its request
 // waits on them, or a press of the request runs, and then they know: from the
