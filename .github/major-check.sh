@@ -14,7 +14,7 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 # The numbers that two things the user runs must agree on, so that changing
-# one breaks a mixed setup and is a major release: README.md's "Versions",
+# one breaks a mixed setup and is a major release: docs/development.md's "Versions",
 # from D2 of https://github.com/dbaggott/crook/issues/28, decides what belongs
 # here. Each entry is a file and an extended regular expression that finds the
 # number in it, ending in the number: the check compares only that number, so

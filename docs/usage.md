@@ -1,0 +1,89 @@
+# Using crook
+
+How cards, async decisions, decision history, pull request merges, and the CLI work. For the underlying decision table, press model, and merge rules, see [`ARCHITECTURE.md`](../ARCHITECTURE.md).
+
+## Async decisions (`crook ask`)
+
+When an agent needs a decision from you without ending its turn, it runs:
+
+```bash
+crook ask <question> --about <work> [--option <answer>]... [--recommend <answer>] [--go-ahead] [--expires <duration>]
+crook wait <id> [--timeout <duration>]
+crook withdraw <id>
+```
+
+* `crook ask` prints a decision id at once and creates a card beside the agent's regular one. The card shows what the agent recommends and whether it is waiting or going ahead with that recommendation (`--go-ahead`).
+* **Reply** answers the decision; **Dismiss** withdraws it without an answer. Unless `--expires` was given, the card stays open even after the agent exits.
+* `crook wait` blocks until the decision is settled and prints JSON with `state` (`answered`, `withdrawn`, or `expired`), `answer`, and `settledBy`. With `--timeout`, it returns earlier, prints the `open` decision, and exits `3`. Any agent can wait on an id for 30 days after it settles.
+
+crook tells your harnesses' agents about `crook ask` at session start.
+
+## Looking back (`crook decisions`) and reactions
+
+To review what agents asked you on this machine and what came of it:
+
+```bash
+crook decisions [<words>...] [--last <n>] [--reacted] [--json]
+crook decisions <id>
+```
+
+* The first form lists the last 20 decisions (newest first), or those matching every word given: what was asked, for which work, what came of it, and how long it waited.
+* The second shows one decision in full, including options, recommendation, and what the agent said when asking.
+
+It records turn-end questions, checks, and merges, question prompts, `crook ask` decisions, and (in Claude Code) permissions. Where crook cannot tell something, it says so: it records the next message you typed, not whether it answered that decision, and Claude Code does not report how a permission was answered. Prompts from other harnesses appear only when answered from a card.
+
+History is local to each machine (`ssh <machine> crook decisions` checks another) and is stored in `~/.local/state/crook/decisions.jsonl`, readable only by you and safe to delete. A permission's command or tool input prefix is stored as-is, including any secrets in it.
+
+To flag a noisy or awkward card without telling the agent, press **React** (the face icon in the card corner in Herdr or the Android app) and pick any of `"Didn't need me"`, `"Needed more context"`, or `"Card format could be improved"`. The card stays open. `crook decisions --reacted` lists reacted decisions and counts each reaction.
+
+## How cards work
+
+### Replies and prompts
+
+* **Multiple asks:** Answering several asks on one card sends the agent a single message quoting the full text of each answered ask above your answer.
+* **Choices:** A question ending in `?` with a bulleted list beneath it renders those options on the card alongside a free-text box.
+* **Multi-question prompts (Claude Code):** A card for a prompt with several questions (or a single multi-select question) shows all questions, option descriptions, and custom text boxes; one **Send** fills in the whole prompt in the agent's terminal from whichever question is active. If someone moved the prompt at the terminal, Send stops, reports which questions it filled, and does not submit. Multi-select prompt filling needs Claude Code 2.1.355 or a version drawing prompts the same way; older versions show the prompt text for you to answer in the terminal.
+* **Single pickers:** Pressing a picker option a second time before the agent redraws its screen types that option's number into the agent's input.
+
+### Pull request facts and merges
+
+A card whose subject is a GitHub pull request shows its title, state, base branch, review decision, checks, mergeable state, diff size, and closed issues (read with your `gh` login). Clicking its reference opens it in your browser.
+
+A `merge` ask displays a `gh pr merge` command composed from GitHub's live state (or why it cannot merge), regardless of what command the agent wrote:
+
+* **Commit and method:** Pinned to the commit the agent named with `--match-head-commit` (or the PR's head when listed). Uses the method the agent named (e.g. `--rebase` or "rebase and merge"), or else your default on GitHub for that repository (last used there, or repo default, or first allowed of squash/merge/rebase). If the agent named a method disallowed by repo settings or branch rules, the card shows `method-not-allowed`.
+* **Pressing Merge:** Re-reads GitHub and merges that pinned commit under your `gh` login only if it is still the PR's head and mergeable now. Once accepted, crook tells the agent in its terminal so the card clears and the agent continues. A status line reports whether GitHub merged it or accepted it (e.g. auto-merge or merge queue, whose later landing crook does not follow). If the agent could not be told, the card returns; press **Merge** again (or **Reply** if in a merge queue) to notify the agent. Deleting merged branches is left to the repository's "Automatically delete head branches" setting.
+* **Multiple merges on one card:** When a card asks for a merge alongside another ask or another merge, each merge becomes a tick (checked by default until unchecked or answered otherwise). **Send** shows how many merges it will make, runs them in card order, and tells the agent once what happened to each along with your other answers. It stops at the first merge GitHub refuses (though not at one queued or waiting on checks — make ordered merges separately). If the first merge cannot proceed, nothing is sent and the card stays.
+
+### Ending and limit asks
+
+* **`done`:** Indicates the agent's task is complete and nothing it started is still running.
+* **`limited`:** Indicates the agent stopped at its account usage limit (showing the reset time when the harness provides it).
+* **Exit agent / Close terminal:** Shown on cards with a `done` ask or fallback cards for stopped agents without the contract (when stopped/idle). **Exit agent** stops the agent and leaves its terminal at your shell (unavailable if the agent is the terminal's own program). **Close terminal** requires holding the button briefly and ends the agent and removes its terminal.
+
+## CLI commands
+
+### Setup and diagnostics
+
+* `crook setup [--hooks|--no-hooks] [--phone|--no-phone] [--layout <name>] [--dev <dir>]` — Installs or updates the Herdr mod, agent hooks, and phone server, remembers `--hooks`/`--phone` choices, and prints `crook status`.
+* `crook status` — Reports crook's version, Herdr status, installed hooks, phone server status, and any `PATH` or state-folder mismatches. Makes no changes; exits `1` when something needs attention.
+* `crook self-upgrade` — Upgrades a Homebrew or curl-installed release binary and runs the new build's `crook setup`. Refuses `dev` builds, non-writable install paths, or copies not first on the login shell's `PATH`.
+* `crook version` — Prints the build version (`dev` for source/`go install` builds).
+
+### State directory
+
+crook keeps its state in `~/.local/state/crook` (or `$XDG_STATE_HOME/crook`). Hooks use the `XDG_STATE_HOME` of the terminal that launched the agent, `crook serve` uses the environment where `crook setup` ran, and Herdr's mod uses Herdr's environment. `crook setup` and `crook status` warn if those differ.
+
+### Surfaces and scripts
+
+```bash
+crook ls [--json]
+crook act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]... [--tick <key>=<action-id>]... [--tell-later]
+crook tell <item-id> <text>
+crook react <request>
+crook serve
+```
+
+* `ls` prints current cards (`--json` matches [`protocol/item-list.schema.json`](../protocol/item-list.schema.json)).
+* `act` invokes a card or ask button from `ls --json` and prints [`protocol/act-result.schema.json`](../protocol/act-result.schema.json) (`"result":"stale"` if the card, ask, or button changed). `--tell-later` returns after a merge without notifying the agent, returning `untold` for `crook tell`.
+* `serve` runs the Tailscale HTTPS backend directly (normally managed as a service by `crook setup --phone`).
