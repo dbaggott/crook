@@ -1054,4 +1054,5 @@ Where the code does not yet follow a principle, each with the issue that
 removes it:
 
 - **P2**: a prompt that waits in an agent in no integration makes a card only in
-  Claude Code. It has one in the other harnesses once https://github.com/dbaggott/crook/issues/149 is done.
+  Claude Code. https://github.com/dbaggott/crook/issues/172 gives it one in Codex,
+  and says what is left for the other harnesses.
