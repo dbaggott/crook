@@ -2,6 +2,13 @@
 
 <!-- releases below -->
 
+## 7.9.0 — 2026-12-24
+
+- Questions that an Antigravity CLI agent asks with its question tool are on one
+  card, each with its options, and one Answer fills them all in. Questions that
+  take several answers can now be answered from the card, which could show an
+  earlier question's text for them.
+
 ## 7.8.2 — 2026-12-24
 
 - Each Claude Code session in VS Code's extension now has a card of its own.
