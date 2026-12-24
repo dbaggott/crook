@@ -2,12 +2,47 @@
 
 The inbox shows the operator every place an agent needs them, as a queue of
 cards with buttons, one card for each agent at most and one for each open
-decision, and nothing else. This document is its design: how the parts fit
-together, who owns each choice, how cards are decided, named, hidden and pressed, and the principles a change
+decision, and nothing else. This document is its design: where it is going, how
+the parts fit together, who owns each choice, how cards are decided, named, hidden and pressed, and the principles a change
 follows. Where the code does not yet follow a principle, Departures says so,
 with the issue that removes it. How to install and use the inbox is in
 `README.md`. A `D<n>` cited as a reason is a decision of the inbox-contract
 project, https://github.com/dbaggott/dnbg-plugins/issues/266.
+
+## Direction
+
+crook is where decisions get settled, whoever asks and whoever answers. An agent
+needs the operator, crook notices, keeps a record, shows a card, and gets the
+answer back. Its job is that no question is lost, and that each is easy to
+answer.
+
+A decision has several ways in and out:
+
+| | How | Relies on |
+| --- | --- | --- |
+| **In** | An agent stops or shows a prompt, and a hook notices | The harness |
+| **In** | An agent runs `crook ask`, and keeps working | The agent choosing to |
+| **Out** | The operator types in the terminal, and a hook sees it | The harness |
+| **Out** | The operator answers on a card, and crook tells the agent | A way to reach that agent |
+
+What a change keeps true, beyond the [principles](#principles):
+
+- **Nothing crook needs relies on an agent following instructions.** They only
+  make a card better, and an agent that ignores them all is still noticed.
+- **Talking to an agent directly always works.** Whoever works in the terminal
+  can ignore crook, and its cards clear as they type.
+- **Who may answer is the operator's to say.** An answer given for them is never
+  presented as their own. Code has to enforce it before anyone else may answer,
+  and doesn't yet ([Decisions](#decisions)):
+  https://github.com/dbaggott/crook/issues/175.
+
+crook doesn't start or direct agents, and doesn't follow transcripts to notice
+decisions: hooks say when something happened, and Claude Code writes a reply to
+its transcript only after the hook for the turn's end.
+
+What is left to do is in the [open
+issues](https://github.com/dbaggott/crook/issues). The label `parked` marks what
+is not to be started now.
 
 ## The system
 
