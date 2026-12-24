@@ -30,8 +30,8 @@ type promptKeys struct {
 	// page that does, and is empty for a harness with no such page, where the
 	// last answer submits it.
 	back, up, down, leave, confirm, submit string
-	// clear are pressed in turn to take a line out of an open text box whose
-	// cursor is at its end.
+	// clear are pressed in turn to take one line or more out of an open text box
+	// whose cursor is at its end.
 	clear []string
 	// button is whether a question that takes several answers has a button
 	// beneath its options that goes on, where the cursor also goes once a text

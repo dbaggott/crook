@@ -90,6 +90,9 @@ type pickerLayout struct {
 	// does not tell, or that no live run has shown a typed answer to work, and
 	// then a typed option gets no button.
 	box func(label string, selected bool, below []string) (open, draft bool)
+	// boxTop is the line that an open text box starts with, beneath which no
+	// line is an option, or empty when the box is in the typed option itself.
+	boxTop string
 	// leaveBox is the key name that leaves an open text box for the options.
 	leaveBox string
 }
@@ -146,8 +149,16 @@ func (l pickerLayout) scan(screen string) (drawnPicker, bool) {
 		return drawnPicker{}, false
 	}
 
+	// Text typed in the box can look like an option.
+	end := footer
+	for i := footer - 1; l.boxTop != "" && i >= 0 && i >= footer-pickerScan; i-- {
+		if strings.TrimSpace(lines[i]) == l.boxTop {
+			end = i
+			break
+		}
+	}
 	first := -1
-	for i := footer - 1; i >= 0 && i >= footer-pickerScan; i-- {
+	for i := end - 1; i >= 0 && i >= footer-pickerScan; i-- {
 		if n, _, _, ok := l.option(lines[i]); ok && n == 1 {
 			first = i
 			break
@@ -159,7 +170,7 @@ func (l pickerLayout) scan(screen string) (drawnPicker, bool) {
 
 	var d drawnPicker
 	var lineOf []int
-	for i, line := range lines[first:footer] {
+	for i, line := range lines[first:end] {
 		n, text, selected, ok := l.option(line)
 		if !ok {
 			continue
@@ -444,8 +455,12 @@ var antigravityPicker = pickerLayout{
 	typed:      typedLabel("Write-in..."),
 	box:        antigravityBox,
 	plainTyped: true,
+	boxTop:     antigravityBoxTop,
 	leaveBox:   "esc",
 }
+
+// antigravityBoxTop is the line above Antigravity CLI's text box.
+const antigravityBoxTop = "Your answer:"
 
 // antigravityBox reads Antigravity CLI's text box, which it draws under the
 // options once "Write-in..." is selected, between "Your answer:" and a line
@@ -457,7 +472,7 @@ func antigravityBox(_ string, selected bool, below []string) (open, draft bool) 
 	for _, line := range below {
 		line = strings.TrimSpace(line)
 		switch {
-		case line == "Your answer:":
+		case line == antigravityBoxTop:
 			open = true
 		case !open || line == "":
 		default:

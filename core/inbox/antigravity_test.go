@@ -177,18 +177,16 @@ func (m *agyModel) draw() string {
 		}
 		line(i+1, mark+o.Label)
 	}
-	own, more, _ := strings.Cut(m.kept[m.at], "\n")
-	if own == "" {
-		own = "Write-in..."
+	if kept := m.kept[m.at]; kept == "" {
+		line(m.typed(), "Write-in...")
 	} else {
-		own = "✓ " + own
-	}
-	line(m.typed(), own)
-	if more != "" {
-		b.WriteString("  " + strings.ReplaceAll(more, "\n", "\n  ") + "\n")
+		line(m.typed(), "✓ "+strings.ReplaceAll(kept, "\n", " "))
 	}
 	if m.open {
-		b.WriteString("\n  Your answer:\n  " + strings.ReplaceAll(m.draft, "\n", "\n  ") + "\n\n  enter Submit · esc Back\n")
+		// The box draws the last four lines of what it holds.
+		box := strings.Split(m.draft, "\n")
+		box = append(box[max(0, len(box)-4):], "", "", "", "")[:4]
+		b.WriteString("\n  Your answer:\n  " + strings.Join(box, "\n  ") + "\n  enter Submit · esc Back\n")
 	} else {
 		b.WriteString("\n  ↑/↓ Navigate · esc Skip\n")
 	}
@@ -302,8 +300,10 @@ func TestAntigravityAnswer(t *testing.T) {
 			"an open box":                         {"3"},
 			"a draft":                             {"3", "type:teal"},
 			"a draft of three lines":              {"3", "type:teal\n\nor so"},
+			"a draft longer than its box":         {"3", "type:1\n2\n3\n4\n5\n6\n7"},
+			"a draft that is a list":              {"3", "type:More:\n1. teal\n2. blue\n"},
 			"a text sent before":                  {"3", "type:teal\nor so", "enter"},
-			"texts sent before, and ticks":        {"3", "type:teal", "enter", "1", "2", "4", "type:a\nb", "enter"},
+			"texts sent before, and ticks":        {"3", "type:teal", "enter", "1", "2", "4", "type:1. a\n2. b\n\n3. c", "enter"},
 			"back at a text sent before":          {"2", "4", "type:capers", "enter", "left"},
 			"back in the box of one, half edited": {"2", "4", "type:capers", "enter", "left", "4", "type: and"},
 		}, [][]Answer{
