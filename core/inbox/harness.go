@@ -24,11 +24,20 @@ type harness interface {
 // in a prompt.
 type promptKeys struct {
 	// back goes to the page before. up and down move the cursor between
-	// options. clear takes a line out of an open text box, and leave leaves
-	// it for the options, as it does the button of a question that takes
-	// several answers. confirm presses that button. submit submits the prompt
-	// from the page that does.
-	back, up, down, clear, leave, confirm, submit string
+	// options. leave leaves an open text box for the options, as it does the
+	// button of a question that takes several answers. confirm goes on from a
+	// question that takes several answers. submit submits the prompt from the
+	// page that does, and is empty for a harness with no such page, where the
+	// last answer submits it.
+	back, up, down, leave, confirm, submit string
+	// clear are pressed in turn to take one line or more out of an open text box
+	// whose cursor is at its end.
+	clear []string
+	// button is whether a question that takes several answers has a button
+	// beneath its options that goes on, where the cursor also goes once a text
+	// is sent. Without one, confirm goes on from any of its options, and a sent
+	// text goes on by itself.
+	button bool
 }
 
 // noHarness is the default definition: it draws no picker that is read, and
@@ -59,7 +68,7 @@ var harnesses = map[string]harness{
 	// SIGTERM ends Codex with the terminal still in raw mode (observed with
 	// Codex 0.179.0).
 	"codex":       pickerHarness{layout: &codexPicker, quit: "ctrl+c"},
-	"antigravity": pickerHarness{layout: &antigravityPicker},
+	"antigravity": antigravity{},
 	"opencode":    pickerHarness{layout: &openCodePicker},
 }
 

@@ -188,9 +188,9 @@ to end each turn on a closing line, which says what the turn asks of the
 operator ([`protocol/closing-line.md`](protocol/closing-line.md)), and to put a
 question that need not stop the work with `crook ask` ("Decisions"). The writer
 reports, at each turn's start and end, what it read of that; before Claude Code
-shows a question prompt, the report's `prompt`; and when Claude Code stops at
-the account's usage limit, an end of the turn with a `limited` ask. Which
-sessions get this is one function's to say, `counts` in `core/writer/`: all in
+or Antigravity CLI shows a question prompt, the report's `prompt`; and when
+Claude Code stops at the account's usage limit, an end of the turn with a
+`limited` ask. Which sessions get this is one function's to say, `counts` in `core/writer/`: all in
 an integration, and elsewhere those with an operator, unless the config limits
 crook to integrations. A session has one unless its harness's definition can
 tell that it has none, as in a script. With `CROOK_OFF` in its environment an
@@ -984,10 +984,11 @@ the definition by the app that the agent's status names.
   whether Send can fill in each question of a prompt; how it reads a page of a
   prompt; and the keys that fill one in. The default
   reads no picker and fills in no question. Claude Code's
-  (`core/inbox/claude_code.go`) fills in every question. It reads a prompt
-  with a question that takes several answers only as the versions draw it whose
-  keys a live run has shown to work, so an older one's card is made from the
-  screen.
+  (`core/inbox/claude_code.go`) and Antigravity CLI's
+  (`core/inbox/antigravity.go`) fill in every question. Claude Code's reads a
+  prompt with a question that takes several answers only as the versions draw it
+  whose keys a live run has shown to work, so an older one's card is made from
+  the screen.
 - **The core's shared code holds** the card decision, when a report's `prompt`
   counts, the card made from it, and the order of the steps that fill a prompt
   in.

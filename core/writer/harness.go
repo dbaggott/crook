@@ -579,9 +579,12 @@ func codexEvent(in claudeInput) event {
 // ends. Neither its hooks' input nor their environment says so.
 var agyPrint = regexp.MustCompile(`^--?(p|print|prompt)(=.*)?$`)
 
+// agyAskTool is the tool with which Antigravity's agent asks questions.
+const agyAskTool = "ask_question"
+
 var antigravity = Harness{
 	Name: "agy", App: "antigravity",
-	Hooks: []Hook{{Event: "SessionStart"}, {Event: "PreInvocation"}, {Event: "Stop"}},
+	Hooks: []Hook{{Event: "SessionStart"}, {Event: "PreInvocation"}, {Event: "PreToolUse", Matcher: agyAskTool}, {Event: "Stop"}},
 	unattended: func(s session) bool {
 		return slices.ContainsFunc(s.env.Args(s.pid), func(arg string) bool { return agyPrint.MatchString(arg) })
 	},
@@ -607,6 +610,11 @@ var antigravity = Harness{
 			Transcript string `json:"transcriptPath"`
 			Folder     string `json:"cwd"`
 			Prompt     string `json:"lastUserInput"`
+			Call       struct {
+				ID   string          `json:"id"`
+				Name string          `json:"name"`
+				Args json.RawMessage `json:"args"`
+			} `json:"toolCall"`
 		}
 		if err := json.Unmarshal(input, &in); err != nil || in.Root != "" && in.Root != in.Conversation {
 			return event{}, err
@@ -619,6 +627,14 @@ var antigravity = Harness{
 			if in.Invocation != nil && *in.Invocation == 0 {
 				return event{moment: turnStarted, session: session, message: in.Prompt}, nil
 			}
+		case "PreToolUse":
+			if in.Call.Name == agyAskTool {
+				prompt, err := agyPrompt(in.Call.ID, in.Call.Args)
+				if err != nil {
+					return event{}, err
+				}
+				return event{moment: promptShown, session: session, prompt: prompt}, nil
+			}
 		case "Stop":
 			message, err := lastResponse(in.Transcript)
 			e := event{moment: turnStopped}
@@ -630,6 +646,29 @@ var antigravity = Harness{
 		}
 		return event{}, nil
 	},
+}
+
+// agyPrompt is the prompt that the agyAskTool call with id and args shows.
+func agyPrompt(id string, args json.RawMessage) (*inbox.Prompt, error) {
+	var call struct {
+		Questions []struct {
+			Question    string   `json:"question"`
+			Options     []string `json:"options"`
+			MultiSelect bool     `json:"is_multi_select"`
+		} `json:"questions"`
+	}
+	if err := json.Unmarshal(args, &call); err != nil {
+		return nil, fmt.Errorf("%s's input: %w", agyAskTool, err)
+	}
+	p := &inbox.Prompt{ID: id}
+	for _, q := range call.Questions {
+		out := inbox.PromptQuestion{Text: q.Question, Options: []inbox.Option{}, MultiSelect: q.MultiSelect}
+		for _, label := range q.Options {
+			out.Options = append(out.Options, inbox.Option{Label: label})
+		}
+		p.Questions = append(p.Questions, out)
+	}
+	return p, nil
 }
 
 // lastResponse is the final response that Antigravity's transcript at path

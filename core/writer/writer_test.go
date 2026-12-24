@@ -875,16 +875,16 @@ func TestAPromptThatCannotBeWrittenIsPassedOver(t *testing.T) {
 	}
 }
 
-func TestOnlyClaudeCodesHooksWriteThePrompt(t *testing.T) {
+func TestWhichHarnessesHooksWriteThePrompt(t *testing.T) {
 	for _, h := range Harnesses {
 		tools := slices.ContainsFunc(h.Hooks, func(k Hook) bool { return k.Matcher != "" })
-		if tools != (h.Name == "claude") {
+		if tools != (h.Name == "claude" || h.Name == "agy") {
 			t.Errorf("%s has a tool's hook: %t", h.Name, tools)
 		}
 		f := newHC(t, "")
 		f.run(t, h.Name, read(t, "testdata/prompt-hook.json"))
 		if wrote := f.record(t).Reports > 0; wrote != (h.Name == "claude") {
-			t.Errorf("%s writes the prompt: %t", h.Name, wrote)
+			t.Errorf("%s writes the prompt of Claude Code's input: %t", h.Name, wrote)
 		}
 	}
 }
@@ -897,5 +897,39 @@ func TestTheInstructionsLineForAnOpenDecisionMakesNoCard(t *testing.T) {
 	}
 	if asks, ok := closingAsks(waiting); !ok || len(asks) != 0 {
 		t.Errorf("%q gives %+v, %v", waiting, asks, ok)
+	}
+}
+
+// agyAsk is Antigravity's input before a call of its question tool.
+func agyAsk(t *testing.T, call map[string]any) string {
+	return asJSON(t, map[string]any{
+		"hookEventName": "PreToolUse", "conversationId": "c1", "rootConversationId": "c1", "cwd": "/src/api",
+		"transcriptPath": "/t/c1.jsonl", "stepIdx": 5, "toolCall": call,
+	})
+}
+
+func TestAntigravitysQuestionsAreTheReportsPrompt(t *testing.T) {
+	// The arguments as Antigravity CLI 1.6.4 sent them.
+	args := json.RawMessage(`{"questions":[
+		{"is_multi_select":false,"options":["Red","Green","Blue"],"question":"Which colour do you prefer?"},
+		{"is_multi_select":true,"options":["Cheese","Olives"],"question":"Which toppings do you want?"}]}`)
+	ask := agyAsk(t, map[string]any{"id": "call_6766294379818330268", "name": "ask_question", "args": args})
+	f := newHC(t, at(5, false))
+	if out := f.run(t, "agy", ask); out != "" {
+		t.Errorf("printed %q", out)
+	}
+	wantReport(t, f.written(t), inbox.Report{Version: 8, Writer: "crook", Time: written, Turn: 5, Asks: []inbox.ReportAsk{},
+		Prompt: &inbox.Prompt{ID: "call_6766294379818330268", Questions: []inbox.PromptQuestion{
+			{Text: "Which colour do you prefer?", Options: []inbox.Option{{Label: "Red"}, {Label: "Green"}, {Label: "Blue"}}},
+			{Text: "Which toppings do you want?", Options: []inbox.Option{{Label: "Cheese"}, {Label: "Olives"}}, MultiSelect: true},
+		}}})
+
+	for name, input := range map[string]string{
+		"another tool": agyAsk(t, map[string]any{"id": "call_1", "name": "run_command", "args": map[string]any{"CommandLine": "ls"}}),
+		"a subagent's": with(t, ask, map[string]any{"rootConversationId": "c0"}),
+	} {
+		f := newHC(t, at(5, false))
+		f.run(t, "agy", input)
+		t.Run(name, f.wantNothing)
 	}
 }

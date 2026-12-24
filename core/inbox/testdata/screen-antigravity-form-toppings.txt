@@ -1,0 +1,19 @@
+> Use ask_question in one single call with these questions in this order: 1) Which colour? Red, Green (one answer) 2) Which toppings? Cheese, Olives, Basil (several answers allowed) 3) Which size?
+  Small, Large (one answer). Then tell me the raw answers.
+
+? Which colour?
+? Which toppings?
+? Which size?
+
+Question
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Question 2/3: Which toppings?
+
+> 1. [ ] Cheese
+  2. [ ] Olives
+  3. [ ] Basil
+  4. Write-in...
+
+  ↑/↓ Navigate · ← Back · → Next · space Toggle · enter Submit · esc Skip
+esc to cancel                                                                                                                                 auto · Gemini Helium · high · ⚑ 1 needs you · alt+[ agents

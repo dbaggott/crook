@@ -78,6 +78,9 @@ type pickerLayout struct {
 	// typed returns the number of the option that types an answer, or 0 when
 	// the picker with these labels and this footer has none.
 	typed func(labels []string, footer string) int
+	// plainTyped is whether the typed option has no check box where the others
+	// have one.
+	plainTyped bool
 	// leaves reports whether an option leaves the picker without answering
 	// it, which gets no button. Nil means none does.
 	leaves func(label string) bool
@@ -87,6 +90,9 @@ type pickerLayout struct {
 	// does not tell, or that no live run has shown a typed answer to work, and
 	// then a typed option gets no button.
 	box func(label string, selected bool, below []string) (open, draft bool)
+	// boxTop is the line that an open text box starts with, beneath which no
+	// line is an option, or empty when the box is in the typed option itself.
+	boxTop string
 	// leaveBox is the key name that leaves an open text box for the options.
 	leaveBox string
 }
@@ -112,7 +118,8 @@ type drawnPicker struct {
 	labels []string
 	drawn  [][]string
 	// ticks are whether each option's check box is ticked, or nil in a picker
-	// that takes one answer. The labels are without their boxes.
+	// that takes one answer. The labels are without their boxes. The typed
+	// option, always the last, has no tick where the harness draws it no box.
 	ticks []bool
 	// cursor is the number of the option the cursor is on, and typed that of
 	// the one that types an answer, or 0 for none.
@@ -142,8 +149,9 @@ func (l pickerLayout) scan(screen string) (drawnPicker, bool) {
 		return drawnPicker{}, false
 	}
 
+	end := l.boxAt(lines, footer)
 	first := -1
-	for i := footer - 1; i >= 0 && i >= footer-pickerScan; i-- {
+	for i := end - 1; i >= 0 && i >= footer-pickerScan; i-- {
 		if n, _, _, ok := l.option(lines[i]); ok && n == 1 {
 			first = i
 			break
@@ -155,7 +163,7 @@ func (l pickerLayout) scan(screen string) (drawnPicker, bool) {
 
 	var d drawnPicker
 	var lineOf []int
-	for i, line := range lines[first:footer] {
+	for i, line := range lines[first:end] {
 		n, text, selected, ok := l.option(line)
 		if !ok {
 			continue
@@ -173,7 +181,7 @@ func (l pickerLayout) scan(screen string) (drawnPicker, bool) {
 			d.cursor = n
 		}
 	}
-	if len(d.labels) < 2 || d.ticks != nil && len(d.ticks) != len(d.labels) {
+	if len(d.labels) < 2 {
 		return drawnPicker{}, false
 	}
 	for i, from := range lineOf {
@@ -186,7 +194,15 @@ func (l pickerLayout) scan(screen string) (drawnPicker, bool) {
 	if l.labels != nil {
 		d.labels = l.labels(d.labels)
 	}
-	if d.typed = l.typed(d.labels, hint); d.typed > 0 && l.box != nil {
+	d.typed = l.typed(d.labels, hint)
+	boxes := len(d.labels)
+	if l.plainTyped && d.typed == boxes {
+		boxes--
+	}
+	if d.ticks != nil && len(d.ticks) != boxes {
+		return drawnPicker{}, false
+	}
+	if d.typed > 0 && l.box != nil {
 		d.open, d.draft = l.box(d.labels[d.typed-1], d.cursor == d.typed, lines[lineOf[d.typed-1]+1:footer+1])
 	}
 
@@ -209,6 +225,30 @@ func (l pickerLayout) scan(screen string) (drawnPicker, bool) {
 		d.question = append([]string{line}, d.question...)
 	}
 	return d, true
+}
+
+// boxAt returns the index of the line that starts the open text box of the
+// picker above footer, or footer when none is open. Text typed in the box can
+// look like an option, and text above the options like the start of a box, so
+// it is the first such line beneath the option of this picker that the cursor
+// is on, which is the typed one while its box is open.
+func (l pickerLayout) boxAt(lines []string, footer int) int {
+	if l.boxTop == "" {
+		return footer
+	}
+	from := footer
+	for from > 0 && from > footer-pickerScan && !l.top(strings.TrimSpace(lines[from-1])) {
+		from--
+	}
+	beneath := false
+	for i, line := range lines[from:footer] {
+		if _, _, selected, ok := l.option(line); ok {
+			beneath = beneath || selected
+		} else if beneath && strings.TrimSpace(line) == l.boxTop {
+			return from + i
+		}
+	}
+	return footer
 }
 
 // findFooter returns the index of the first line of the hint at the end of
@@ -426,13 +466,18 @@ func codexLabels(texts []string) []string {
 // antigravityPicker is the picker Antigravity CLI draws under a rule, with
 // "esc to cancel" as the screen's last line.
 var antigravityPicker = pickerLayout{
-	footer:   func(last string) bool { return strings.HasPrefix(last, "esc to cancel") },
-	cursor:   ">",
-	top:      isRule,
-	typed:    typedLabel("Write-in..."),
-	box:      antigravityBox,
-	leaveBox: "esc",
+	footer:     func(last string) bool { return strings.HasPrefix(last, "esc to cancel") },
+	cursor:     ">",
+	top:        isRule,
+	typed:      typedLabel("Write-in..."),
+	box:        antigravityBox,
+	plainTyped: true,
+	boxTop:     antigravityBoxTop,
+	leaveBox:   "esc",
 }
+
+// antigravityBoxTop is the line above Antigravity CLI's text box.
+const antigravityBoxTop = "Your answer:"
 
 // antigravityBox reads Antigravity CLI's text box, which it draws under the
 // options once "Write-in..." is selected, between "Your answer:" and a line
@@ -444,7 +489,7 @@ func antigravityBox(_ string, selected bool, below []string) (open, draft bool) 
 	for _, line := range below {
 		line = strings.TrimSpace(line)
 		switch {
-		case line == "Your answer:":
+		case line == antigravityBoxTop:
 			open = true
 		case !open || line == "":
 		default:
