@@ -523,16 +523,19 @@ private const val PRESSED_READS = 5
  */
 private const val FAILURES_SHOWN = 2
 
-/** The longest pause between reads of a machine that failed, while the app is in front. */
-private val LAST_RETRY = 1.minutes
+/**
+ * The longest pause between reads of a machine that failed, while the app is in
+ * front. It is short, since nothing tells the app that the machine woke or that
+ * the VPN is back, and the operator is looking.
+ */
+private val LAST_RETRY = 5.seconds
 
 /**
  * The machines' cards and the operator's presses. It draws nothing and decides
  * nothing about cards: the servers do. It reads a machine's list only when
  * something asks it to: the app coming to the front, an event, a press, a pull
- * to refresh, a tap on the machine, a read that failed, and the phone's network
- * changing after one did. A machine is shown as failed only once
- * [FAILURES_SHOWN] reads in a row have failed.
+ * to refresh, a tap on the machine, and a read that failed. A machine is shown
+ * as failed only once [FAILURES_SHOWN] reads in a row have failed.
  */
 class Inbox(
     private val store: Store,
@@ -681,11 +684,6 @@ class Inbox(
 
     /** Reads [host]'s cards now, and has its server read GitHub again. */
     fun refresh(host: String) = wake(host, fresh = true)
-
-    /** Reads now each machine whose last read did not work, as when the phone has a network again, rather than at the end of its pause. */
-    fun retry() {
-        for (machine in state.value) if (machine.link != Link.Reachable) wake(machine.host, fresh = false)
-    }
 
     /** Refreshes, and returns the machines once every read it asked for has ended. */
     suspend fun refreshed(): List<Machine> {

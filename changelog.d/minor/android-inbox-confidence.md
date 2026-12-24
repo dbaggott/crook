@@ -3,5 +3,5 @@
   answered, is still connecting, or can't be reached. With no cards, the inbox
   shows the machines in their colors until every one has answered, and only then
   says there are no messages. This replaces the loading screen and its "Show
-  cards now". After the phone's network or VPN comes back, the app reads the
-  machines it couldn't reach at once.
+  cards now". While the app is open, it tries a machine it can't reach again
+  every 5 seconds, rather than up to a minute apart.

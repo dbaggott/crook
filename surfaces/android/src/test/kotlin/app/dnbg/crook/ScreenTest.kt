@@ -1014,6 +1014,24 @@ class ScreenTest {
     }
 
     @Test
+    fun `an empty inbox does not say nothing waits while an announced card is read`() {
+        val enoki = Machine("enoki.ts.net", ItemList(PROTOCOL_VERSION, "dev", items = emptyList()), link = Link.Reachable, heardCardAt = 200)
+        assertEquals("Checking your machines…", emptyText(listOf(enoki.copy(reading = true))))
+        // The time of an event about a card's facts can stay newer than the list.
+        assertTrue(emptyText(listOf(enoki)).endsWith("There are no messages for you"))
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h360dp")
+    fun `many machines in an empty inbox can be scrolled to on a short screen`() {
+        show("item-list.json", "turn") { it.copy(list = null, link = Link.Failed("timeout")) }
+        machines = machines + (1..8).map { Machine("m$it.ts.net", link = Link.Failed("timeout")) }
+        screen.waitForIdle()
+        screen.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+        screen.onNodeWithText("Some cards may be missing").assertIsDisplayed()
+    }
+
+    @Test
     fun `an empty inbox whose machines were empty before still waits for them`() {
         show("item-list.json", "turn") { it.copy(list = ItemList(PROTOCOL_VERSION, "dev", items = emptyList()), link = Link.Waiting) }
         screen.onNodeWithText("Checking your machines…").assertIsDisplayed()
@@ -1235,6 +1253,23 @@ class ScreenTest {
         machines = machines.map { it.copy(readAt = 1_000) }
         screen.waitForIdle()
         assertEquals(0, spaces())
+    }
+
+    @Test
+    fun `the spaces close once after coming back, and not again when a card is announced later`() {
+        val (_, _, third) = showOneLeft()
+        closeSpaces()
+        assertEquals(0, spaces())
+        machines = machines + Machine("cremini.ts.net", ItemList(PROTOCOL_VERSION, "dev", items = emptyList()), readAt = 0)
+        list(third)
+        assertEquals(1, spaces())
+        fun cremini(change: (Machine) -> Machine) {
+            machines = machines.map { if (it.host == "cremini.ts.net") change(it) else it }
+            screen.waitForIdle()
+        }
+        cremini { it.copy(heardCardAt = 200) }
+        cremini { it.copy(heardCardAt = null, readAt = frontSince, link = Link.Reachable) }
+        assertEquals(1, spaces())
     }
 
     @Test

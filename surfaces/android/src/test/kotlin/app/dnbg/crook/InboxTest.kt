@@ -3,7 +3,6 @@ package app.dnbg.crook
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -734,24 +733,6 @@ class InboxTest {
     }
 
     private fun Inbox.machine(host: String) = machines.value.first { it.host == host }
-
-    @Test
-    fun `a retry reads at once each machine whose last read failed, and no other`() = runBlocking {
-        val running = Job(coroutineContext[Job])
-        val scope = CoroutineScope(coroutineContext + running)
-        val list = Examples.list("item-list.json")
-        val inbox = scope.savedInbox("enoki" to list, "cremini" to list, firstRetry = 1.minutes)
-        server("cremini").list = null
-        scope.launch { inbox.follow() }
-        inbox.until { all -> all.first { it.host == "enoki" }.link == Link.Reachable }
-        withTimeout(5.seconds) { while (server("cremini").reads.isEmpty()) delay(10) }
-        server("cremini").list = list
-        val reads = server("enoki").reads.size
-        inbox.retry()
-        inbox.read()
-        assertEquals(reads, server("enoki").reads.size)
-        running.cancelAndJoin()
-    }
 
     @Test
     fun `a newer card event puts its machine in play until a read as new`() {

@@ -3,8 +3,6 @@ package app.dnbg.crook
 import android.app.Application
 import android.app.UiModeManager
 import android.content.Context
-import android.net.ConnectivityManager
-import android.net.Network
 import android.util.Log
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -26,9 +24,6 @@ import kotlin.coroutines.resumeWithException
 import kotlin.io.encoding.Base64
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.OkHttpClient
@@ -78,31 +73,7 @@ class InboxApp : Application(), CoroutineScope by MainScope() {
         // Presses that Android ended the app in the middle of.
         presses.waiting().forEach { PressWorker.start(this, it) }
         // The app's own lifecycle, which a screen that turns does not stop.
-        launch {
-            ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch { networks().collect { inbox.retry() } }
-                inbox.follow()
-            }
-        }
-    }
-
-    /** Emits each time the app's traffic moves to another network, as when its VPN connects after the phone slept. */
-    private fun networks(): Flow<Unit> = callbackFlow {
-        val connectivity = getSystemService(ConnectivityManager::class.java)
-        // Android names the current network at once, which is no change.
-        var current = connectivity.activeNetwork
-        val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) {
-                if (network != current) trySend(Unit)
-                current = network
-            }
-
-            override fun onLost(network: Network) {
-                current = null
-            }
-        }
-        connectivity.registerDefaultNetworkCallback(callback)
-        awaitClose { connectivity.unregisterNetworkCallback(callback) }
+        launch { ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { inbox.follow() } }
     }
 
     /** Has Android draw the app, its windows included, in [theme]. Android keeps it from then on. */

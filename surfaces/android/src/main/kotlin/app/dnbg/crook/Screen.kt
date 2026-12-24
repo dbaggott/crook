@@ -175,6 +175,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** What the cards do with the operator's presses and input. */
@@ -259,8 +260,10 @@ fun InboxScreen(
     // Cards seen in view since they came back, kept beside the slots so that another tab does not forget them.
     val seen = rememberSaveable { mutableStateOf(emptyList<String>()) }
     LaunchedEffect(tab) { if (tab == Tab.INBOX) places.close() }
-    val settled = readSince(machines, frontSince)
-    LaunchedEffect(frontSince, settled) { if (settled) places.close() }
+    LaunchedEffect(frontSince) {
+        snapshotFlow { readSince(latest, frontSince) }.first { it }
+        places.close()
+    }
     BackHandler(enabled = chosen != Tab.INBOX) { chosen = Tab.INBOX }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -346,11 +349,11 @@ private fun MachinesLine(machines: List<Machine>, onOpen: () -> Unit) {
         for (machine in machines.sortedBy { it.host }) {
             val name = machineName(machine.host)
             Row(
-                Modifier.clearAndSetSemantics { contentDescription = "$name ${machine.health.word}" },
+                Modifier.clearAndSetSemantics { contentDescription = "$name ${machine.listHealth.word}" },
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                HealthMark(machine.health)
+                HealthMark(machine.listHealth)
                 Muted(name)
             }
         }
@@ -395,6 +398,9 @@ val Machine.health: Health get() = when (val link = link) {
     Link.Waiting -> Health.CONNECTING
     is Link.Failed -> if (link.answered) Health.NOT_SERVING else Health.UNREACHABLE
 }
+
+/** How the inbox shows a machine: as its [health], but not up while the read that brings a card just announced is running. */
+private val Machine.listHealth: Health get() = if (health == Health.UP && reading && heardCardAt != null) Health.CONNECTING else health
 
 private val BARS_HEIGHT = 3.dp
 
@@ -868,8 +874,11 @@ private fun QueueList(
             }
             if (empty) {
                 item(key = NOTHING) {
-                    // Snoozed cards below it stay in sight.
-                    Box(Modifier.fillParentMaxWidth().fillParentMaxHeight(if (asleep.isEmpty()) 1f else 0.6f), contentAlignment = Alignment.Center) { NothingListed(machines) }
+                    Box(Modifier.fillParentMaxWidth(), contentAlignment = Alignment.Center) {
+                        // Snoozed cards below it stay in sight. It gives the least height, so that many machines on a short screen can be scrolled to.
+                        Spacer(Modifier.fillParentMaxHeight(if (asleep.isEmpty()) 1f else 0.6f))
+                        NothingListed(machines)
+                    }
                 }
             }
             for (slot in slots) {
@@ -1052,8 +1061,8 @@ private fun SnoozedRow(one: Snoozed, machine: Machine, moves: ButtonMoves, onWak
 
 /** What an inbox with no cards says of [machines]: that nothing waits only once every one has said so. */
 fun emptyText(machines: List<Machine>): String = when {
-    machines.all { it.health == Health.UP } -> "Baa-ram-ewe, baa-ram-ewe\nThere are no messages for you"
-    machines.any { it.health == Health.CONNECTING } -> "Checking your machines…"
+    machines.all { it.listHealth == Health.UP } -> "Baa-ram-ewe, baa-ram-ewe\nThere are no messages for you"
+    machines.any { it.listHealth == Health.CONNECTING } -> "Checking your machines…"
     else -> "Some cards may be missing"
 }
 
@@ -1061,7 +1070,7 @@ fun emptyText(machines: List<Machine>): String = when {
 @Composable
 private fun NothingListed(machines: List<Machine>) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        if (machines.all { it.health == Health.UP }) {
+        if (machines.all { it.listHealth == Health.UP }) {
             // The icon's foreground is drawn for a mask that shows its middle two thirds.
             Box(Modifier.size(112.dp).clip(CircleShape).background(Color.Black), contentAlignment = Alignment.Center) {
                 Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.requiredSize(168.dp))
@@ -1088,7 +1097,7 @@ private fun MachineGrid(machines: List<Machine>) {
         maxItemsInEachRow = 3,
     ) {
         for (machine in machines.sortedBy { it.host }) {
-            val health = machine.health
+            val health = machine.listHealth
             Column(Modifier.width(104.dp).semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(painterResource(R.drawable.machines), null, Modifier.size(48.dp), tint = health.color)
                 Text(machineName(machine.host), Modifier.padding(top = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)

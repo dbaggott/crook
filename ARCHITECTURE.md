@@ -138,10 +138,9 @@ something changed and when, but not what. Each machine sends with a Firebase key
 of its own. The app reads a server's list when it is opened, at each event about
 its cards while it is in front, after a press, when the operator pulls to
 refresh, and when they tap a machine on the Machines tab; a read that failed is
-tried again with growing pauses, up to a minute, while it is in front, and at
-once when the phone's traffic moves to another network, as when its VPN connects
-after it slept. The Machines tab shows each read on its machine and when a failed
-one is tried again, and the app shows a machine as failed only once two reads in a row have
+tried again with growing pauses, up to 5 seconds, while it is in front. The
+Machines tab shows each read on its machine and when a failed one is tried
+again, and the app shows a machine as failed only once two reads in a row have
 failed, so that a failure the next read puts right is not shown. How a read
 failed says where it most likely broke: a name that does not resolve or no
 answer in time, a refused connection (nothing published at the port),
