@@ -1,0 +1,36 @@
+> Use ask_question in one single call: 1)
+  After weighing the migration risk and the
+  staffing plan for January, which of the
+  release trains should carry the database
+  change? Options: The early January train,
+  even though the on-call rota is thin that
+  week and rollback needs the vendor; The
+  late January train (several answers
+  allowed) 2) which size? Small, Large (one
+  answer). Then stop.
+
+▸ Thought for 3s, 441 tokens
+  Request requires a single combined promp...
+
+? After weighing the migration risk and the
+staffing plan for January, which of the
+release trains should carry the database
+change?
+? Which size?
+
+Question
+──────────────────────────────────────────────
+
+Question 1/2: After weighing the migration
+risk and the staffing plan for January, which
+of the release trains should carry the
+database change?
+
+> 1. [ ] The early January train, even though
+the on-call rota is thin that week and
+rollback needs the vendor
+  2. [ ] The late January train
+  3. Write-in...
+
+  ↑/↓ Navigate · → Next · space Toggle · enter
+esc to cancel     ⚑ 1 needs you · alt+[ agents

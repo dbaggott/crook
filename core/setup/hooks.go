@@ -30,8 +30,8 @@ type hookHost struct {
 	plugin string
 	// file holds the hooks, in the object at its key key.
 	file, key string
-	// flat is whether an event lists its handlers themselves, rather than
-	// groups of them.
+	// flat is whether an event lists the handlers that have no matcher
+	// themselves, rather than groups of them.
 	flat bool
 	// note tells the operator what the harness needs once its hooks change.
 	note string
@@ -250,7 +250,7 @@ type entry struct {
 // entry is what crook installs at hook.
 func (h hookHost) entry(hook writer.Hook) any {
 	run := handler{Type: "command", Command: h.command(hook), Timeout: cmp.Or(hook.Timeout, hookTimeout), Wakes: hook.AwaitsReply}
-	if h.flat {
+	if h.flat && hook.Matcher == "" {
 		return run
 	}
 	return handlerGroup{Matcher: hook.Matcher, Hooks: []handler{run}}
@@ -337,7 +337,12 @@ func (h hookHost) editEvent(raw json.RawMessage, entries []entry) ([]json.RawMes
 		out, entries = append(out, old), slices.Delete(slices.Clone(entries), i, i+1)
 	}
 	for _, item := range list {
-		if h.flat {
+		group, err := parseObject(item)
+		if err != nil {
+			return nil, false, err
+		}
+		raw, grouped := group.get("hooks")
+		if h.flat && !grouped {
 			if own, err := h.ownsHandler(item); err != nil {
 				return nil, false, err
 			} else if own != "" {
@@ -347,13 +352,9 @@ func (h hookHost) editEvent(raw json.RawMessage, entries []entry) ([]json.RawMes
 			}
 			continue
 		}
-		group, err := parseObject(item)
-		if err != nil {
-			return nil, false, err
-		}
 		var handlers, others []json.RawMessage
 		var owned string
-		if raw, ok := group.get("hooks"); ok {
+		if grouped {
 			if err := json.Unmarshal(raw, &handlers); err != nil {
 				return nil, false, err
 			}

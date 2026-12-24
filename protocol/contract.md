@@ -188,9 +188,11 @@ screen shows one of its pages.
   prompt, different for every call, so that the same questions asked again are
   a new card. It is 1 to 64 letters, digits, `.`, `_` and `-`.
 - **`questions`** are the prompt's questions in order, each with its `text`,
-  its `header`, its options, and whether it takes several answers. An option has
-  its `label` and, when its author gave one, its `description`.
+  its `header`, empty where the harness draws none, its options, and whether it
+  takes several answers. An option has its `label` and, when its author gave
+  one, its `description`.
 
-crook's writer writes it from Claude Code's `PreToolUse` hook on
-`AskUserQuestion`. It writes none for a call whose options have previews:
-Claude Code refuses such a call in the terminal.
+crook's writer writes it from the `PreToolUse` hook on Claude Code's
+`AskUserQuestion` and Antigravity CLI's `ask_question`. It writes none for a
+call whose options have previews: Claude Code refuses such a call in the
+terminal.

@@ -78,6 +78,9 @@ type pickerLayout struct {
 	// typed returns the number of the option that types an answer, or 0 when
 	// the picker with these labels and this footer has none.
 	typed func(labels []string, footer string) int
+	// plainTyped is whether the typed option has no check box where the others
+	// have one.
+	plainTyped bool
 	// leaves reports whether an option leaves the picker without answering
 	// it, which gets no button. Nil means none does.
 	leaves func(label string) bool
@@ -112,7 +115,8 @@ type drawnPicker struct {
 	labels []string
 	drawn  [][]string
 	// ticks are whether each option's check box is ticked, or nil in a picker
-	// that takes one answer. The labels are without their boxes.
+	// that takes one answer. The labels are without their boxes. The typed
+	// option, always the last, has no tick where the harness draws it no box.
 	ticks []bool
 	// cursor is the number of the option the cursor is on, and typed that of
 	// the one that types an answer, or 0 for none.
@@ -173,7 +177,7 @@ func (l pickerLayout) scan(screen string) (drawnPicker, bool) {
 			d.cursor = n
 		}
 	}
-	if len(d.labels) < 2 || d.ticks != nil && len(d.ticks) != len(d.labels) {
+	if len(d.labels) < 2 {
 		return drawnPicker{}, false
 	}
 	for i, from := range lineOf {
@@ -186,7 +190,15 @@ func (l pickerLayout) scan(screen string) (drawnPicker, bool) {
 	if l.labels != nil {
 		d.labels = l.labels(d.labels)
 	}
-	if d.typed = l.typed(d.labels, hint); d.typed > 0 && l.box != nil {
+	d.typed = l.typed(d.labels, hint)
+	boxes := len(d.labels)
+	if l.plainTyped && d.typed == boxes {
+		boxes--
+	}
+	if d.ticks != nil && len(d.ticks) != boxes {
+		return drawnPicker{}, false
+	}
+	if d.typed > 0 && l.box != nil {
 		d.open, d.draft = l.box(d.labels[d.typed-1], d.cursor == d.typed, lines[lineOf[d.typed-1]+1:footer+1])
 	}
 
@@ -426,12 +438,13 @@ func codexLabels(texts []string) []string {
 // antigravityPicker is the picker Antigravity CLI draws under a rule, with
 // "esc to cancel" as the screen's last line.
 var antigravityPicker = pickerLayout{
-	footer:   func(last string) bool { return strings.HasPrefix(last, "esc to cancel") },
-	cursor:   ">",
-	top:      isRule,
-	typed:    typedLabel("Write-in..."),
-	box:      antigravityBox,
-	leaveBox: "esc",
+	footer:     func(last string) bool { return strings.HasPrefix(last, "esc to cancel") },
+	cursor:     ">",
+	top:        isRule,
+	typed:      typedLabel("Write-in..."),
+	box:        antigravityBox,
+	plainTyped: true,
+	leaveBox:   "esc",
 }
 
 // antigravityBox reads Antigravity CLI's text box, which it draws under the

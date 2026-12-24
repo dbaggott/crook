@@ -247,7 +247,9 @@ func (f *fakeHC) Run(ctx context.Context, args ...string) ([]byte, error) {
 			f.screens[t.Address] = next
 		}
 		if f.react != nil {
-			f.screens[t.Address] = f.react(args[0], args[4])
+			for _, input := range args[4:] {
+				f.screens[t.Address] = f.react(args[0], input)
+			}
 		}
 		return []byte(`{"started":null,"status":null,"turn":0}`), nil
 	case "kill":

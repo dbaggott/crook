@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 
@@ -111,6 +110,7 @@ func TestYesInstallsEachHarnessesHooksAndIsNotAskedAgain(t *testing.T) {
 	wantJSON(t, f.read(files["agy"]), `{"crook": {
 	  "SessionStart": [{"type": "command", "command": "crook hook agy \"$PPID\" || true", "timeout": 10}],
 	  "PreInvocation": [{"type": "command", "command": "crook hook agy \"$PPID\" || true", "timeout": 10}],
+	  "PreToolUse": [{"matcher": "ask_question", "hooks": [{"type": "command", "command": "crook hook agy \"$PPID\" || true", "timeout": 10}]}],
 	  "Stop": [{"type": "command", "command": "crook hook agy \"$PPID\" || true", "timeout": 10}]
 	}}`)
 	f.wantStdout(t, "/hooks")
@@ -462,9 +462,6 @@ func TestEveryHarnessHasAPlaceForItsHooks(t *testing.T) {
 	for _, h := range (&run{Env: f.env}).hookHosts() {
 		if h.title == "" || h.home == "" || (h.plugin == "") != (h.file != "" && h.key != "" && len(h.Hooks) > 0) {
 			t.Errorf("%s has %+v", h.Name, h)
-		}
-		if h.flat && slices.ContainsFunc(h.Hooks, func(k writer.Hook) bool { return k.Matcher != "" }) {
-			t.Errorf("%s lists a tool's hook, which its flat lists cannot hold", h.Name)
 		}
 	}
 }

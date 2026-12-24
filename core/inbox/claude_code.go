@@ -14,7 +14,7 @@ func (claudeCode) picker() *pickerLayout { return &claudeCodePicker }
 func (claudeCode) fills(PromptQuestion) bool { return true }
 
 func (claudeCode) keys() promptKeys {
-	return promptKeys{back: "left", up: "up", down: "down", clear: "ctrl+u", leave: claudeCodePicker.leaveBox, confirm: "enter", submit: "1"}
+	return promptKeys{back: "left", up: "up", down: "down", clear: []string{"ctrl+u"}, leave: claudeCodePicker.leaveBox, confirm: "enter", submit: "1", button: true}
 }
 
 // page reads a page as Claude Code draws it, where white space counts nowhere,
@@ -32,7 +32,7 @@ func (claudeCode) page(screen string, qs []PromptQuestion) (promptPage, bool) {
 	if d, ok := claudeCodePicker.scan(screen); !ok || several && !strings.HasPrefix(squash(strings.Join(d.question, "")), "Ask") {
 		return promptPage{}, false
 	} else if len(qs) > 1 && isSubmitPage(d, qs) {
-		return promptPage{len(qs), d}, true
+		return promptPage{at: len(qs), drawnPicker: d}, true
 	}
 	tabs := squashTabs("Ask")
 	if len(qs) == 1 {
@@ -60,7 +60,7 @@ func (claudeCode) page(screen string, qs []PromptQuestion) (promptPage, bool) {
 		above, ok := strings.CutSuffix(squash(strings.Join(d.question, "")), squash(q.Text))
 		above = squashTabs(above)
 		if ok && (above == tabs || "Ask"+above == tabs) {
-			return promptPage{i, d}, true
+			return promptPage{at: i, drawnPicker: d}, true
 		}
 	}
 	return promptPage{}, false

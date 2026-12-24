@@ -64,9 +64,12 @@ type promptPage struct {
 	// at is the index of the page's question, or the number of questions on
 	// the page that submits the prompt.
 	at int
+	// kept is whether the typed option keeps a text sent before, which its box
+	// holds as a draft once it is open.
+	kept bool
 	// A question that takes several answers has a button beneath its options,
 	// which goes on to the next page. The cursor is past the typed option when
-	// it is on that button.
+	// it is on that button. In a harness that draws none it is never past it.
 	drawnPicker
 }
 
@@ -203,7 +206,7 @@ func (f *promptFill) run(answers []askAnswer) (answered int, err error) {
 			return i, err
 		}
 	}
-	if len(f.qs) > 1 {
+	if !f.submits(len(f.qs)) {
 		if err := f.a.in.Keys(f.ctx, f.a.seen, f.keys.submit); err != nil {
 			return len(answers), err
 		}
@@ -235,24 +238,56 @@ func (f *promptFill) answer(a askAnswer) error {
 		if err := f.leaveBox(); err != nil {
 			return err
 		}
-		return f.press(strconv.Itoa(a.options[0]), next)
+		return f.goOn(strconv.Itoa(a.options[0]), next)
 	}
-	if !f.page.open {
-		// A number opens the box only while it is empty.
-		if err := f.do(strconv.Itoa(f.page.typed), "an empty text box", func(p promptPage) bool { return p.open && !p.draft }); err != nil {
-			return err
-		}
+	if err := f.openBox(); err != nil {
+		return err
 	}
-	if err := f.a.in.Answer(f.ctx, f.a.seen, a.text); err != nil {
+	return f.sendOn(a.text, next)
+}
+
+// submits reports whether going on to page next submits the prompt: there is
+// no page after the only question, nor after the last one of a harness with no
+// page that submits.
+func (f *promptFill) submits(next int) bool {
+	return next == len(f.qs) && (len(f.qs) == 1 || f.keys.submit == "")
+}
+
+// goOn presses key, which goes on to page next or submits the prompt.
+func (f *promptFill) goOn(key string, next int) error {
+	if f.submits(next) {
+		return f.a.in.Keys(f.ctx, f.a.seen, key)
+	}
+	return f.press(key, next)
+}
+
+// sendOn sends text in the open text box, which goes on as goOn does.
+func (f *promptFill) sendOn(text string, next int) error {
+	if err := f.a.in.Answer(f.ctx, f.a.seen, text); err != nil || f.submits(next) {
 		return err
 	}
 	return f.await(f.name(next), func(p promptPage) bool { return p.at == next })
 }
 
+// openBox opens the page's text box and empties it.
+func (f *promptFill) openBox() error {
+	if !f.page.open {
+		// A number is text in a box that is open.
+		if err := f.do([]string{strconv.Itoa(f.page.typed)}, "an open text box", func(p promptPage) bool { return p.open }); err != nil {
+			return err
+		}
+	}
+	if f.page.draft {
+		return f.emptyBox()
+	}
+	return nil
+}
+
 // answerSeveral answers the question on the page, which takes several answers
 // and whose text box holds no draft. A number ticks an option or takes its
-// tick away, so it presses those alone whose tick is not as a has it. A text
-// sent in the box ticks it and moves the cursor to the page's button.
+// tick away, so it presses those alone whose tick is not as a has it. In a
+// harness with a button, a text sent in the box ticks it and moves the cursor
+// there.
 func (f *promptFill) answerSeveral(a askAnswer) error {
 	if err := f.leaveBox(); err != nil {
 		return err
@@ -267,9 +302,29 @@ func (f *promptFill) answerSeveral(a askAnswer) error {
 		}
 		ticks := slices.Clone(f.page.ticks)
 		ticks[i] = want[i]
-		if err := f.do(strconv.Itoa(i+1), "the options ticked as chosen", func(p promptPage) bool { return slices.Equal(p.ticks, ticks) }); err != nil {
+		if err := f.do([]string{strconv.Itoa(i + 1)}, "the options ticked as chosen", func(p promptPage) bool { return slices.Equal(p.ticks, ticks) }); err != nil {
 			return err
 		}
+	}
+	next := f.page.at + 1
+	if !f.keys.button {
+		if a.text != "" || f.page.kept {
+			if err := f.openBox(); err != nil {
+				return err
+			}
+		} else if f.page.cursor == f.page.typed {
+			// There confirm would open the text box.
+			if err := f.moveTo(f.page.typed - 1); err != nil {
+				return err
+			}
+		}
+		if !slices.Equal(f.page.ticks, want) {
+			return errOtherTicks
+		}
+		if a.text != "" {
+			return f.sendOn(a.text, next)
+		}
+		return f.goOn(f.keys.confirm, next)
 	}
 	if a.text != "" {
 		if err := f.moveTo(f.page.typed); err != nil {
@@ -291,13 +346,12 @@ func (f *promptFill) answerSeveral(a askAnswer) error {
 		return err
 	}
 	if !slices.Equal(f.page.ticks, want) {
-		return errors.New("the options ticked in the agent's terminal are not the ones chosen")
+		return errOtherTicks
 	}
-	if len(f.qs) == 1 {
-		return f.a.in.Keys(f.ctx, f.a.seen, f.keys.confirm)
-	}
-	return f.press(f.keys.confirm, f.page.at+1)
+	return f.goOn(f.keys.confirm, next)
 }
+
+var errOtherTicks = errors.New("the options ticked in the agent's terminal are not the ones chosen")
 
 // moveTo moves the cursor to option n of the page, or past the typed one to
 // its button.
@@ -307,7 +361,7 @@ func (f *promptFill) moveTo(n int) error {
 		if f.page.cursor > n {
 			key, to = f.keys.up, f.page.cursor-1
 		}
-		if err := f.do(key, "the cursor on the next option", func(p promptPage) bool { return p.cursor == to }); err != nil {
+		if err := f.do([]string{key}, "the cursor on the next option", func(p promptPage) bool { return p.cursor == to }); err != nil {
 			return err
 		}
 	}
@@ -348,13 +402,13 @@ func (f *promptFill) leaveBox() error {
 			return err
 		}
 	}
-	return f.do(f.keys.leave, "a closed text box", func(p promptPage) bool { return !p.open })
+	return f.do([]string{f.keys.leave}, "a closed text box", func(p promptPage) bool { return !p.open })
 }
 
-// do presses key and waits for the same page in the state want asks for, which
+// do presses keys and waits for the same page in the state want asks for, which
 // what names.
-func (f *promptFill) do(key, what string, want func(promptPage) bool) error {
-	if err := f.a.in.Keys(f.ctx, f.a.seen, key); err != nil {
+func (f *promptFill) do(keys []string, what string, want func(promptPage) bool) error {
+	if err := f.a.in.Keys(f.ctx, f.a.seen, keys...); err != nil {
 		return err
 	}
 	at := f.page.at
