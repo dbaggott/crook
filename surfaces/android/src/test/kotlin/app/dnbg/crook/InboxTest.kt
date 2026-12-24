@@ -864,5 +864,8 @@ class InboxTest {
         val failed = one.start(press).end(press, Outcome.Failed("dirty")).drafts(item.id).single()
         assertEquals(listOf(infra.key), failed.unticked)
         assertEquals("Merge", failed.answers.single().ticked)
+        val dismiss = Press(2, item, null, item.action("dismiss"), Input())
+        val back = one.start(dismiss).end(dismiss, Outcome.Failed("no answer"))
+        assertEquals("another press that failed", listOf(infra.key), back.drafts(item.id).single { it.action == send.id }.unticked)
     }
 }

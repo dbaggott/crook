@@ -662,6 +662,7 @@ func TestTicksStaleRunNothing(t *testing.T) {
 		"a commit the ask names": {tick("a"), {Ask: "b", Action: mergePrefix + head1}},
 		"no commit":              {tick("a"), {Ask: "c", Action: ActMerge}},
 		"twice":                  {tick("a"), tick("a")},
+		"answered apart":         {tick("a"), {Ask: "a", Text: "Not yet"}},
 		"with a text":            {{Ask: "a", Action: ActMerge, Text: "Not yet"}},
 	} {
 		m := &eachMerger{}

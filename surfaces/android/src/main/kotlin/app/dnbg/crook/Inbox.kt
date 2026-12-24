@@ -101,6 +101,9 @@ data class Unsent(
 ) {
     /** Whether it holds anything the operator filled in. */
     val filled: Boolean get() = text != null || answers.isNotEmpty()
+
+    /** Whether it holds anything the operator did on the card, which the card shows for as long as it is listed. */
+    val holdsInput: Boolean get() = filled || unticked.isNotEmpty()
 }
 
 /** The [ids] of the reactions set to a card, [of] its [reactKey]. The card can leave and return with the same asks. */
@@ -310,7 +313,7 @@ data class Machine(
     val left: List<Unsent> get() = unsent.filter { it.on == null && (it.filled || it.reason != null) }
 
     /** What the operator filled in on the card [id] and has not sent. */
-    fun drafts(id: String): List<Unsent> = unsent.filter { it.on == id && (it.filled || it.unticked.isNotEmpty()) }
+    fun drafts(id: String): List<Unsent> = unsent.filter { it.on == id && it.holdsInput }
 
     fun pressable(item: Item): Boolean =
         link == Link.Reachable &&
@@ -395,7 +398,7 @@ data class Machine(
     /** The machine with [press] running. Its input is no longer unsent, and what came of an earlier press on its card is past. */
     fun start(press: Press): Machine = copy(
         presses = presses + (press.item.id to press),
-        unsent = unsent.filterNot { it.on == press.item.id && (it.isFor(press.ask, press.action) || !it.filled) },
+        unsent = unsent.filterNot { it.on == press.item.id && (it.isFor(press.ask, press.action) || !it.holdsInput) },
         said = said.filterNot { it.on == press.item.id && !it.unkept },
     )
 

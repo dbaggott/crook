@@ -210,7 +210,7 @@ type askedMerge struct {
 
 // ticked splits the answers of a Reply into the merges ticked, in the order of
 // the card, and the other answers. It is false when an answer ticks what its
-// ask does not have.
+// ask does not have, or an ask is both ticked and answered.
 func (it *Item) ticked(answers []Answer) (merges []askedMerge, others []Answer, ok bool) {
 	if !it.ticksMerges() {
 		return nil, nil, false
@@ -226,6 +226,9 @@ func (it *Item) ticked(answers []Answer) (merges []askedMerge, others []Answer, 
 			return nil, nil, false
 		}
 		pins[a.Ask] = pin
+	}
+	if slices.ContainsFunc(others, func(a Answer) bool { _, both := pins[a.Ask]; return both }) {
+		return nil, nil, false
 	}
 	for _, ask := range it.Asks {
 		if pin, ok := pins[ask.Key]; ok {
