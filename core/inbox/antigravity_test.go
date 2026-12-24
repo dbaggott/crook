@@ -242,6 +242,25 @@ func TestAgyModel(t *testing.T) {
 	}
 }
 
+// A line like the one above the text box is that only beneath the options.
+func TestAntigravityBoxIsBeneathTheOptions(t *testing.T) {
+	const said = "  Pick one:\n  1. teal\n  2. blue\n\n  Your answer:\n\n"
+	for _, name := range []string{"question", "permission", "question-typing"} {
+		screen := readScreen(t, "screen-antigravity-"+name+".txt")
+		want, _ := ReadPicker("antigravity", screen)
+		if got, ok := ReadPicker("antigravity", said+screen); !ok || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s below such a line: read %+v, want %+v", name, got, want)
+		}
+	}
+	asked := agyColour
+	asked.Text += "\nYour answer:"
+	for _, keys := range [][]string{nil, {"3", "type:1. teal\nYour answer:\n2. blue"}} {
+		if _, ok := (antigravity{}).page(newAgy([]PromptQuestion{asked, agySize}).after(keys...).draw(), []PromptQuestion{asked, agySize}); !ok {
+			t.Errorf("a question that ends in such a line is not read after %q", keys)
+		}
+	}
+}
+
 // The whole prompt has one card, the same on each page.
 func TestAntigravityPromptCard(t *testing.T) {
 	for _, c := range []struct {
@@ -301,6 +320,7 @@ func TestAntigravityAnswer(t *testing.T) {
 			"a draft":                             {"3", "type:teal"},
 			"a draft of three lines":              {"3", "type:teal\n\nor so"},
 			"a draft longer than its box":         {"3", "type:1\n2\n3\n4\n5\n6\n7"},
+			"a draft that ends in blank lines":    {"3", "type:teal\n\n\n\n"},
 			"a draft that is a list":              {"3", "type:More:\n1. teal\n2. blue\n"},
 			"a text sent before":                  {"3", "type:teal\nor so", "enter"},
 			"texts sent before, and ticks":        {"3", "type:teal", "enter", "1", "2", "4", "type:1. a\n2. b\n\n3. c", "enter"},

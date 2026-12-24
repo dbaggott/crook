@@ -269,7 +269,8 @@ func (f *promptFill) sendOn(text string, next int) error {
 	return f.await(f.name(next), func(p promptPage) bool { return p.at == next })
 }
 
-// openBox opens the page's text box and empties it.
+// openBox opens the page's text box and empties it, also when it looks empty:
+// a harness may draw only the last lines of a draft, and those can be blank.
 func (f *promptFill) openBox() error {
 	if !f.page.open {
 		// A number is text in a box that is open.
@@ -277,10 +278,10 @@ func (f *promptFill) openBox() error {
 			return err
 		}
 	}
-	if f.page.draft {
-		return f.emptyBox()
+	if err := f.do(f.keys.clear, "an open text box", func(p promptPage) bool { return p.open }); err != nil {
+		return err
 	}
-	return nil
+	return f.emptyBox()
 }
 
 // answerSeveral answers the question on the page, which takes several answers

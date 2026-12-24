@@ -149,14 +149,7 @@ func (l pickerLayout) scan(screen string) (drawnPicker, bool) {
 		return drawnPicker{}, false
 	}
 
-	// Text typed in the box can look like an option.
-	end := footer
-	for i := footer - 1; l.boxTop != "" && i >= 0 && i >= footer-pickerScan; i-- {
-		if strings.TrimSpace(lines[i]) == l.boxTop {
-			end = i
-			break
-		}
-	}
+	end := l.boxAt(lines, footer)
 	first := -1
 	for i := end - 1; i >= 0 && i >= footer-pickerScan; i-- {
 		if n, _, _, ok := l.option(lines[i]); ok && n == 1 {
@@ -232,6 +225,29 @@ func (l pickerLayout) scan(screen string) (drawnPicker, bool) {
 		d.question = append([]string{line}, d.question...)
 	}
 	return d, true
+}
+
+// boxAt returns the index of the line that starts the open text box of the
+// picker above footer, or footer when none is open. Text typed in the box can
+// look like an option, and text above the options like the start of a box, so
+// it is the first such line beneath an option of this picker.
+func (l pickerLayout) boxAt(lines []string, footer int) int {
+	if l.boxTop == "" {
+		return footer
+	}
+	from := footer
+	for from > 0 && from > footer-pickerScan && !l.top(strings.TrimSpace(lines[from-1])) {
+		from--
+	}
+	options := false
+	for i, line := range lines[from:footer] {
+		if _, _, _, ok := l.option(line); ok {
+			options = true
+		} else if options && strings.TrimSpace(line) == l.boxTop {
+			return from + i
+		}
+	}
+	return footer
 }
 
 // findFooter returns the index of the first line of the hint at the end of

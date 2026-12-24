@@ -18,10 +18,10 @@ func (antigravity) keys() promptKeys {
 	return promptKeys{back: "left", up: "up", down: "down", clear: antigravityClear, leave: antigravityPicker.leaveBox, confirm: "enter"}
 }
 
-// antigravityClear takes 20 lines out of Antigravity CLI's text box, more than
+// antigravityClear takes 50 lines out of Antigravity CLI's text box, more than
 // the four it draws, so that the box changes even where it held blank lines or
 // text scrolled out of view. The keys do nothing in an empty box.
-var antigravityClear = slices.Repeat([]string{"ctrl+u", "backspace"}, 20)
+var antigravityClear = slices.Repeat([]string{"ctrl+u", "backspace"}, 50)
 
 // antigravityKept is what Antigravity CLI draws before an answer it keeps: the
 // option chosen of a question that takes one answer, and a written answer,
