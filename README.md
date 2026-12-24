@@ -1,27 +1,27 @@
 > **crook** — an operator inbox for coding agents.
 
-One queue of cards across your machines — one for each agent that needs you and one for each open decision — with buttons that answer, choose prompt options, or merge pull requests from any terminal, [Herdr](https://herdr.dev), or your Android phone.
+One queue of cards across your machines whenever your coding agents need you — whether you run them in a plain terminal, an IDE, or [Herdr](https://herdr.dev) — answerable from Herdr, your Android phone, or the terminal itself.
 
 ## Why crook?
 
-* **No lost questions, nothing extra:** Each agent that needs you gets at most one card, and each open async decision (`crook ask`) gets one of its own. Agents that finish cleanly or are waiting on background work alert nobody.
-* **Works without agent cooperation:** Nothing crook needs relies on an agent following instructions. Hooks notice when an agent stops, fails, or blocks on a prompt; instructions and [the contract](protocol/contract.md) simply make cards richer with structured asks, choices, and merge actions.
-* **Your terminal stays primary:** Talking to an agent directly in its terminal always works — you can ignore crook anytime and its cards clear as you type.
-* **Any terminal, Herdr, or Android:** Works for Claude Code, Codex, OpenCode, and Antigravity CLI in ordinary terminals and VS Code's Claude Code extension. In [Herdr](https://herdr.dev), cards also jump to panes, exit agents, close terminals, and post desktop banners. The Android app combines every machine's cards into one queue over Tailscale.
-* **Safe actions, honest status:** Merge cards never run agent-written commands — crook composes `gh pr merge` from live GitHub state, pinned to one commit and allowed method. Surfaces always show which machines answered so missing cards are never hidden.
-* **Local-first across your machines:** No central server or cloud account. Each machine serves its own agents, keeps a local history of what agents asked (`crook decisions`), and peers directly with your other Macs so your phone stays quiet while you're at any of them.
+* **It just works out of the box:** Run `crook setup` once and use your agents as you already do. You don't need to train your agents, change your prompts, or adopt a new workflow.
+* **Works wherever you run agents:** Supports Claude Code, Codex, OpenCode, and Antigravity CLI across ordinary terminals, IDEs/editor extensions, and [Herdr](https://herdr.dev). Neither Herdr nor the Android app is required; each adds extra controls when you use it.
+* **No lost questions, nothing extra:** One card for each agent that needs you, and nothing when an agent finishes cleanly or is waiting on its own work.
+* **Your terminal stays primary:** Talking to an agent directly in its terminal always works — ignore crook anytime and its cards clear as you type.
+* **Safe actions, honest status:** Merge cards never execute agent-written commands, and surfaces always show which machines answered so missing cards are never hidden.
+* **Local-first across your machines:** No central server or cloud account. Each machine serves its own agents, keeps a local decision history, and peers directly with your other Macs so your phone stays quiet while you're at any of them.
 
 ## How it works
 
-1. **Agents notify crook (or hooks notice):** `crook setup` installs hooks or plugins for your coding harnesses (and any workflow can write [the contract](protocol/contract.md) via `crook report`). Agents can also raise non-blocking questions with `crook ask` and keep working.
-2. **One queue wherever you look:** Cards show in the Herdr mod on macOS or Linux, in the Android app over Tailscale, or via `crook ls`.
-3. **Answer from the card or the terminal:** Reply, pick prompt choices, fill in multi-question prompts, or merge pull requests straight from a card (`crook act`), or type in the terminal as usual.
+1. **Set up once:** Run `crook setup` on each machine. It connects to your coding agents automatically — no workflow changes or agent training needed.
+2. **See what needs you in one queue:** Whenever an agent needs input, blocks on a prompt, or finishes with next steps, a card appears in [Herdr](https://herdr.dev), on your Android phone over Tailscale, or in the CLI.
+3. **Answer from anywhere:** Reply, pick prompt choices, or merge pull requests from the card — or just keep typing in the agent's terminal as usual.
 
 ## Install
 
-crook has three parts: **the core** (`crook`, on every machine running agents), **the Herdr mod** (carried by the core, on machines running Herdr), and **the Android app** (with `crook serve` on each machine your phone reaches).
+Every part works on its own: install **the core** (`crook`) on any machine running agents, and optionally use **the Herdr mod** (carried inside the core) or **the Android app** (with `crook serve` on each machine your phone reaches).
 
-The core expects `gh` (signed in) on your login shell's `PATH` for pull request facts and merges, and Herdr's `hc` for agents in Herdr.
+The core uses `gh` (signed in) on your login shell's `PATH` for pull request facts and merges, and Herdr's `hc` if you run agents in Herdr.
 
 ### 1. Install the core and run setup
 
