@@ -40,16 +40,17 @@ export function knownMachines(machines, terminals) {
 const herdrHas = (known, machine) => machine === null || known.has(machine);
 
 // The machines to ask `crook ls`: this computer, which may hold a decision whose
-// agent has ended, those with an agent among Herdr's terminals, those whose last answer, in `answered` by machine, still has cards, and
+// agent has ended, those in `due`, whose cards outside Herdr changed since they
+// were asked, those with an agent among Herdr's terminals, those whose last answer, in `answered` by machine, still has cards, and
 // those in `bannered` that a banner showing belongs to, so that a card, and its
 // banner, leaves only when its own machine's answer no longer has it, or when
 // Herdr no longer has its machine. `known` names the machines Herdr has, null
 // for this computer.
-export function machinesToAsk(terminals, answered, known, bannered = []) {
+export function machinesToAsk(terminals, answered, known, bannered = [], due = []) {
   const machines = new Set([null, ...agentMachines(terminals)]);
   const has = new Set(known);
   for (const [machine, items] of answered) if (items.length && herdrHas(has, machine)) machines.add(machine);
-  for (const machine of bannered) if (herdrHas(has, machine)) machines.add(machine);
+  for (const machine of [...bannered, ...due]) if (herdrHas(has, machine)) machines.add(machine);
   return [...machines];
 }
 
@@ -77,9 +78,6 @@ export function parseItemList(stdout) {
   const unread = (list.unreadable ?? []).map((u) => `could not read ${u.title}: ${u.error}`).join("\n") || null;
   return { items: list.items, reactions: list.reactions ?? [], crookVersion: typeof list.crookVersion === "string" ? list.crookVersion : null, unread };
 }
-
-// The items of the agents in Herdr, which are those this inbox shows.
-export const inHerdr = (items) => items.filter((item) => item.agent.integration === "herdr");
 
 // What an agent is called: its title, or else the place it runs in.
 export function agentTitle({ title, address, folder, name }) {
@@ -606,7 +604,7 @@ export function bannerMachines(delivered) {
 // those cards come from and are whole, their cores having read every
 // integration; `known` is the machines Herdr has; `seed` is the
 // cards of machines answering for the first time since the mod started, or
-// since they last had no agent; `active` is whether Herdr is the active app.
+// since Herdr last did not have them; `active` is whether Herdr is the active app.
 //
 // A card of a turn's asks gets a banner unless the operator knows its request
 // waits on them, or a press of the request runs, and then they know: from the
@@ -667,7 +665,7 @@ export function bannerText(card) {
   const { agent, asks: [ask, ...more] } = card.item;
   return {
     title: agentTitle(agent),
-    subtitle: agent.where ?? "",
+    subtitle: agent.where || agent.folder || "",
     message: (ask.text.split("\n")[0] || ask.kind) + (more.length ? ` (+${more.length} more)` : ""),
   };
 }

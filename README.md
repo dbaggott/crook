@@ -351,8 +351,7 @@ decision is settled, and prints it as JSON, with its `state` (`answered`,
 `withdrawn` or `expired`), the `answer` and `settledBy`. With `--timeout` it ends
 sooner, prints the decision as `open` and exits 3. Any agent can wait on an id,
 not only the one that asked, for 30 days after it was settled. crook tells the
-agents of your harnesses about this at the start of a session. A decision asked
-outside Herdr shows on your phone only, as such an agent's cards do.
+agents of your harnesses about this at the start of a session.
 
 To look back at what your agents asked of you, and what came of it:
 
@@ -491,28 +490,31 @@ app. A snooze keeps the card away on this Mac until its time is up or the agent
 asks something else. Jump focuses the agent's pane, or, for an agent with none,
 such as a sub-agent, peeks at it, where Keep gives it a tab. It runs `crook ls
 --json` on every machine that has an agent, or still has cards in the list and
-is among Herdr's machines, shows the agents that are in Herdr, and each
-machine's core reports only its own agents, leaving out those of any machine
-added to its Herdr. It runs it again whenever an agent's status or turn or
-crook's record of it changes and once a minute besides, and puts the item count
-on the Dock icon, as 9+ past nine. Cards stay in place as others come and go
-while the pointer is over the pane, as [Parts](ARCHITECTURE.md#parts) says.
-Cards found at the same time, as at a start, are listed this computer's first,
-then by machine and agent. The mod's version is at the bottom right of its pane.
-When no card is waiting, the pane shows the Android app's empty screen, with the
-app's icon, `Baa-ram-ewe, baa-ram-ewe` over `There are no messages for you`, and
-how many of the machines it read did not answer.
+is among Herdr's machines, and each machine's core reports only its own agents,
+leaving out those of any machine added to its Herdr. It runs it again whenever
+an agent's status or turn or crook's record of it changes and once a minute
+besides. It shows the cards of agents outside Herdr too, without Jump, on this
+computer and on each of Herdr's machines, and learns of those from `crook
+outside`, which it keeps running there. It puts the item count on the Dock icon,
+as 9+ past nine. Cards stay in place as others come and go while the pointer is
+over the pane, as [Parts](ARCHITECTURE.md#parts) says. Cards found at the same
+time, as at a start, are listed this computer's first, then by machine and
+agent. The mod's version is at the bottom right of its pane. When no card is
+waiting, the pane shows the Android app's empty screen, with the app's icon,
+`Baa-ram-ewe, baa-ram-ewe` over `There are no messages for you`, and how many of
+the machines it read did not answer.
 
-When a card arrives while Herdr is not the active app, the mod posts a banner,
-a macOS banner on a Mac and a desktop notification on Linux: the agent, where
-it runs, and the card's first line. Clicking it shows the agent in Herdr, and
-the banner is closed when its card leaves the inbox. Cards that arrive while
-Herdr is in front get no banner, and neither do cards already there when the
-mod starts or when a machine's agents first come into view. When an agent asks
-the same things again after its own background work, such as a build it
-started finishing, its new card gets no banner unless you acted on the earlier
-one: answered it, dismissed it or snoozed it. A dismissal of a card stays over
-such repeats while the asks are the same, and a snooze until its time is up.
+When a card arrives while Herdr is not the active app, the mod posts a banner, a
+macOS banner on a Mac and a desktop notification on Linux: the agent, where it
+runs, and the card's first line. Clicking it shows the agent in Herdr, or on a
+Mac only brings Herdr to the front for an agent outside it, and the banner is
+closed when its card leaves the inbox. Cards that arrive while Herdr is in front
+get no banner, and neither do cards already there when the mod starts or when a
+machine's agents first come into view. When an agent asks the same things again
+after its own background work, such as a build it started finishing, its new
+card gets no banner unless you acted on the earlier one: answered it, dismissed
+it or snoozed it. A dismissal of a card stays over such repeats while the asks
+are the same, and a snooze until its time is up.
 
 [`crook setup`](#the-core-and-the-mod) links the mod into Herdr's mods folder,
 docks it and sets up banners; the rest of this section says what those steps

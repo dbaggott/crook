@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  sendLabel, tickOf, aboveKey, actArgs, actionWeight, actOutcome, agentMachines, agentTitle, answerText, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, chooseOption, debugInfo, categoryColor, categoryOf, needsHold, outside, dismissSaid, dismissUnsent, filledIn, inHerdr, inView, leftUnsent, listPlaces, messageText, needsAll, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, moveFormer, navigation, nextAsk,
+  sendLabel, tickOf, aboveKey, actArgs, actionWeight, actOutcome, agentMachines, agentTitle, answerText, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, chooseOption, debugInfo, categoryColor, categoryOf, needsHold, outside, dismissSaid, dismissUnsent, filledIn, inView, leftUnsent, listPlaces, messageText, needsAll, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, moveFormer, navigation, nextAsk,
   notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, placeSlots, pressEnded, pressStarted, pruneMarks, reactArgs, reactionsTo, setReaction, SAID_MS, saidAt, sayDone, ScrollArea, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, tellArgs, textMarkdown, toCards, toldOutcome, TURN_DELAY_MS, unaware, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
 } from "../inbox.js";
 
@@ -363,6 +363,10 @@ test("a machine with cards is asked while Herdr lists no agent there, until its 
   assert.deepEqual(machinesToAsk([], new Map([[null, [{ id: "t1:1:w2:turn" }]]]), [null]), [null]);
   assert.deepEqual(machinesToAsk(terminals, new Map([[null, []], ["vps", []]]), known), [null]);
   assert.deepEqual(machinesToAsk([], new Map(), known), [null]);
+});
+
+test("a machine whose cards outside Herdr changed is asked, with no agent in Herdr", () => {
+  assert.deepEqual(machinesToAsk([], new Map(), [null, "vps", "lab"], [], new Set(["vps", "gone"])), [null, "vps"]);
 });
 
 test("a machine Herdr no longer has is not asked for its cards", () => {
@@ -1052,11 +1056,6 @@ test("a card's info says when the report is refused or missing, and is null from
 test("a card's info names no Herdr where Herdr says nothing of the agent", () => {
   const item = { id: "7-1:3:stopped-1", agent: { status: "error", pid: 7, turn: 3, message: "Overloaded" }, asks: [], report: { state: "none" } };
   assert.deepEqual(debugInfo(item, {}, 0).lines, ["Process 7, turn 3, error", "Its status says: Overloaded", "The agent has reported nothing"]);
-});
-
-test("the inbox shows the agents in Herdr alone", () => {
-  assert.deepEqual(inHerdr(parseItemList(read("item-list.no-integration.json")).items), []);
-  assert.equal(inHerdr(parseItemList(read("item-list.upgraded.json")).items).length, 1);
 });
 
 test("an agent is called by its title, or else its place, its folder or its name", () => {

@@ -10,13 +10,18 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Popover, ScrollHandle, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, debugInfo, dismissSaid, dismissUnsent, filledIn, hasChoices, HOLD_MS, inHerdr, leftUnsent, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, reactArgs, reactFailure, reactionsTo, reactKey, saidAt, sayDone, ScrollArea, sendLabel, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, setReaction, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, tickOf, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, debugInfo, dismissSaid, dismissUnsent, filledIn, hasChoices, HOLD_MS, leftUnsent, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, reactArgs, reactFailure, reactionsTo, reactKey, saidAt, sayDone, ScrollArea, sendLabel, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, setReaction, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, tickOf, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
 // Herdr may stop rendering a window the operator is not looking at, which is
 // when a banner matters, so the agents' change is also checked on a timer.
 const AGENTS_CHECK_MS = 2000;
+// How long `crook outside` may run, which ends by itself after a minute, and
+// how long after a failure it is run again, as on a machine that is offline or
+// whose crook is missing or older than it.
+const OUTSIDE_TIMEOUT_MS = 90000;
+const OUTSIDE_RETRY_MS = 60000;
 // How long a copy button says it copied.
 const COPIED_MS = 2000;
 // How long a button let go too soon says to hold it.
@@ -255,6 +260,10 @@ export default class Inbox extends View {
     // The machines that gave a whole answer since. The cards that were waiting
     // when the inbox started may first show in that one.
     this.wholeOnce = new Set();
+    // What is known of each machine's cards outside Herdr: { mark, listed,
+    // running, retryAt }, mark being what `crook outside` last printed there,
+    // and listed what it was when the last good fetch of the machine began.
+    this.outside = new Map();
     this.cards = [];
     // The machines whose answers `cards` hold whole, as the last fetch left them.
     this.cardsFrom = new Set();
@@ -293,7 +302,7 @@ export default class Inbox extends View {
       cx.notify();
     });
     cx.timer.every(SLOW_REFRESH_MS, (cx) => this.refresh(cx));
-    cx.timer.every(AGENTS_CHECK_MS, (cx) => { this.check(cx); this.checkAway(cx); });
+    cx.timer.every(AGENTS_CHECK_MS, (cx) => { this.check(cx); this.follow(cx); this.checkAway(cx); });
   }
 
   // Fetches again when the agents changed, a drawing copy asked, or a settled
@@ -305,6 +314,31 @@ export default class Inbox extends View {
     this.seen = key;
     this.requested = requested;
     this.refresh(cx);
+  }
+
+  // Waits, on each machine Herdr has, for its cards outside Herdr to change,
+  // which nothing in Herdr tells, and fetches then. A machine that can't tell
+  // is no failure to show: the cards it is known to have are fetched all the same.
+  follow(cx) {
+    for (const machine of new Set([null, ...knownMachines(herdrMachines(), terminals())])) {
+      const at = this.outside.get(machine) ?? { mark: null, listed: null, running: false, retryAt: 0 };
+      if (at.running || Date.now() < at.retryAt) continue;
+      this.outside.set(machine, at);
+      at.running = true;
+      cx.spawn(async (cx) => {
+        try {
+          const r = await exec("crook", ["outside", ...(at.mark ? [at.mark] : [])], { on: machine, timeout: OUTSIDE_TIMEOUT_MS });
+          const mark = r.stdout.trim();
+          if (r.code !== 0 || !mark) throw new Error(r.stderr);
+          at.mark = mark;
+          if (mark !== at.listed) this.refresh(cx);
+        } catch {
+          Object.assign(at, { mark: null, retryAt: Date.now() + OUTSIDE_RETRY_MS });
+        } finally {
+          at.running = false;
+        }
+      });
+    }
   }
 
   // Moves the snoozes and what the operator knows of to the cards' names.
@@ -346,7 +380,10 @@ export default class Inbox extends View {
     this.fetching = true;
     const asked = shared(REFRESH_KEY) ?? 0;
     const began = this.fetchedAt = Date.now();
-    const machines = machinesToAsk(terminals(), this.answered, knownMachines(herdrMachines(), terminals()), bannerMachines(this.delivered ?? []));
+    const known = knownMachines(herdrMachines(), terminals());
+    const marks = new Map([...this.outside].map(([machine, at]) => [machine, at.mark]));
+    const due = [...marks.keys()].filter((m) => marks.get(m) !== null && marks.get(m) !== this.outside.get(m).listed);
+    const machines = machinesToAsk(terminals(), this.answered, known, bannerMachines(this.delivered ?? []), due);
     cx.spawn(async (cx) => {
       try {
         // An upgrade under a running mod shows at the next list of this computer.
@@ -361,16 +398,18 @@ export default class Inbox extends View {
           try {
             if (r.code !== 0) throw new Error(r.stderr.trim() || `exited ${r.code}`);
             const list = parseItemList(r.stdout);
-            const answer = { ...list, machine, items: inHerdr(list.items), first: !this.answered.has(machine) || (!list.unread && !this.wholeOnce.has(machine)) };
+            const answer = { ...list, machine, first: !this.answered.has(machine) || (!list.unread && !this.wholeOnce.has(machine)) };
             if (!list.unread) this.wholeOnce.add(machine);
             this.answered.set(machine, answer.items);
+            if (marks.get(machine)) this.outside.get(machine).listed = marks.get(machine);
             return answer;
           } catch (e) {
             return this.failed(machine, String(e?.message ?? e));
           }
         }));
         if (version) this.crookHere = await version;
-        for (const m of this.answered.keys()) if (!machines.includes(m)) { this.answered.delete(m); this.wholeOnce.delete(m); }
+        // One that Herdr has again later starts anew.
+        for (const kept of [this.answered, this.wholeOnce, this.outside]) for (const m of kept.keys()) if (m !== null && !known.includes(m)) kept.delete(m);
         // In the order they arrived, which a pane opened later starts from.
         this.cards = placeCards(this.cards.map((card) => ({ key: card.agentKey, shown: card, least: 0 })), toCards(answers), null).map((s) => s.shown);
         const unread = new Set(answers.filter((a) => a.unread).map((a) => a.machine));
