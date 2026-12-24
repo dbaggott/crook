@@ -260,11 +260,10 @@ export default class Inbox extends View {
     // The machines that gave a whole answer since. The cards that were waiting
     // when the inbox started may first show in that one.
     this.wholeOnce = new Set();
-    // What is known of each machine's cards outside Herdr: { mark, running,
-    // retryAt }, mark being what `crook outside` last printed there; and the
-    // machines where it changed since they were last asked for their cards.
+    // What is known of each machine's cards outside Herdr: { mark, listed,
+    // running, retryAt }, mark being what `crook outside` last printed there,
+    // and listed what it was when the last good fetch of the machine began.
     this.outside = new Map();
-    this.due = new Set();
     this.cards = [];
     // The machines whose answers `cards` hold whole, as the last fetch left them.
     this.cardsFrom = new Set();
@@ -322,7 +321,7 @@ export default class Inbox extends View {
   // is no failure to show: the cards it is known to have are fetched all the same.
   follow(cx) {
     for (const machine of new Set([null, ...knownMachines(herdrMachines(), terminals())])) {
-      const at = this.outside.get(machine) ?? { mark: null, running: false, retryAt: 0 };
+      const at = this.outside.get(machine) ?? { mark: null, listed: null, running: false, retryAt: 0 };
       if (at.running || Date.now() < at.retryAt) continue;
       this.outside.set(machine, at);
       at.running = true;
@@ -331,13 +330,10 @@ export default class Inbox extends View {
           const r = await exec("crook", ["outside", ...(at.mark ? [at.mark] : [])], { on: machine, timeout: OUTSIDE_TIMEOUT_MS });
           const mark = r.stdout.trim();
           if (r.code !== 0 || !mark) throw new Error(r.stderr);
-          if (mark === at.mark) return;
           at.mark = mark;
-          this.due.add(machine);
-          this.refresh(cx);
+          if (mark !== at.listed) this.refresh(cx);
         } catch {
           Object.assign(at, { mark: null, retryAt: Date.now() + OUTSIDE_RETRY_MS });
-          this.due.delete(machine);
         } finally {
           at.running = false;
         }
@@ -385,8 +381,8 @@ export default class Inbox extends View {
     const asked = shared(REFRESH_KEY) ?? 0;
     const began = this.fetchedAt = Date.now();
     const known = knownMachines(herdrMachines(), terminals());
-    const due = this.due;
-    this.due = new Set();
+    const marks = new Map([...this.outside].map(([machine, at]) => [machine, at.mark]));
+    const due = [...marks.keys()].filter((m) => marks.get(m) !== null && marks.get(m) !== this.outside.get(m).listed);
     const machines = machinesToAsk(terminals(), this.answered, known, bannerMachines(this.delivered ?? []), due);
     cx.spawn(async (cx) => {
       try {
@@ -405,16 +401,17 @@ export default class Inbox extends View {
             const answer = { ...list, machine, first: !this.answered.has(machine) || (!list.unread && !this.wholeOnce.has(machine)) };
             if (!list.unread) this.wholeOnce.add(machine);
             this.answered.set(machine, answer.items);
+            if (marks.get(machine)) this.outside.get(machine).listed = marks.get(machine);
             return answer;
           } catch (e) {
             return this.failed(machine, String(e?.message ?? e));
           }
         }));
         if (version) this.crookHere = await version;
-        for (const m of this.answered.keys()) if (m !== null && !known.includes(m)) { this.answered.delete(m); this.wholeOnce.delete(m); }
+        // One that Herdr has again later starts anew.
+        for (const kept of [this.answered, this.wholeOnce, this.outside]) for (const m of kept.keys()) if (m !== null && !known.includes(m)) kept.delete(m);
         // In the order they arrived, which a pane opened later starts from.
         this.cards = placeCards(this.cards.map((card) => ({ key: card.agentKey, shown: card, least: 0 })), toCards(answers), null).map((s) => s.shown);
-        for (const a of answers) if (a.error && due.has(a.machine) && this.outside.get(a.machine)?.mark) this.due.add(a.machine);
         const unread = new Set(answers.filter((a) => a.unread).map((a) => a.machine));
         this.cardsFrom = new Set([...this.answered.keys()].filter((m) => !unread.has(m)));
         const failed = answers.filter((a) => a.error || a.unread);

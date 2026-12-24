@@ -68,7 +68,7 @@ test("the cards already waiting at the first whole list post no banner, and a la
   assert.deepEqual(seeds, [[1, 1], [2, 1], [3, 0]]);
 });
 
-test("a card outside Herdr on a machine with no agent in it shows once it comes, with a banner, and what can't be followed is no failure", async () => {
+test("a card outside Herdr on a machine with no agent in it shows once it comes, with a banner, and again once Herdr has the machine again, and what can't be followed is no failure", async () => {
   const outside = parseItemList(readFileSync(new URL("../../../protocol/examples/item-list.no-integration.json", import.meta.url), "utf8")).items;
   const waits = [], asked = [], spawned = [], seeds = [];
   const cards = { "": [], vps: [] };
@@ -103,6 +103,18 @@ test("a card outside Herdr on a machine with no agent in it shows once it comes,
   assert.deepEqual(asked.slice(3), [null, "vps"]);
   assert.deepEqual(seeds.at(-1), [outside.length, []]);
   assert.deepEqual(view.failures, []);
+  const machines = globalThis.host.machines;
+  globalThis.host.machines = [{ name: null }];
+  view.refresh(cx);
+  await turn();
+  assert.equal(seeds.at(-1)[0], 0);
+  globalThis.host.machines = machines;
+  view.follow(cx);
+  assert.deepEqual(waits.at(-1).args, ["outside"]);
+  waits.at(-1).says("b");
+  await turn();
+  await turn();
+  assert.equal(seeds.at(-1)[0], outside.length);
 });
 
 const inbox = () => Object.assign(new Inbox(), { marks: new Map(), choices: new Map() });
