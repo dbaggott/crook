@@ -443,8 +443,8 @@ again and, under your own `gh` login, merges that commit only when it is still
 the latest and the merge works now; otherwise it merges nothing, and the result
 says why. Once the merge has gone through, crook tells the agent in its
 terminal, as a Reply does, so the agent goes on and the card goes, with any
-other asks on it. A line, at the top of the app's list and beneath the cards in
-the Herdr inbox, says for a few seconds what came of it: merged, or only
+other asks on it. A line, over the bottom of the app's list and beneath the cards
+in the Herdr inbox, says for a few seconds what came of it: merged, or only
 accepted by GitHub, as with auto-merge or a merge queue, whose later landing
 crook does not follow. An agent that runs in nothing crook can send to is not
 told, and the line says that. If the agent could not be told, the card comes
@@ -627,8 +627,8 @@ agent. The app never sends a press again by itself: when the answer is lost, it
 says so, and the card's buttons come back once the machine's list shows that the
 press did not settle it. A press that answered the agent takes its card away at
 once. When a card goes before your answers on it were sent, or after a press on
-it did nothing, a line at the top says so and keeps your answers to copy until
-you dismiss it.
+it did nothing, a line beneath the cards says so and keeps your answers to copy
+until you dismiss it.
 
 ### Notifications
 

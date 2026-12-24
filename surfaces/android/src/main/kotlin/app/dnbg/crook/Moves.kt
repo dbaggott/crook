@@ -22,8 +22,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** How long a button ignores presses after it moved. */
-private const val SETTLE_MILLIS = 500L
+/** How long a button ignores presses after it appeared or moved, so that one can't land on a button that took another's place. */
+const val SETTLE_MILLIS = 500L
 
 /**
  * Which items of a list, and which buttons in them, have just moved on screen
