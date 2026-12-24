@@ -2,6 +2,11 @@
 
 <!-- releases below -->
 
+## 7.8.2 — 2026-12-24
+
+- Each Claude Code session in VS Code's extension now has a card of its own.
+  Before, all of them shared one, which showed only the last to report.
+
 ## 7.8.1 — 2026-12-24
 
 - Android app: the cards no longer jump when a notice comes or goes. What a merge
