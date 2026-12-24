@@ -46,7 +46,7 @@ func (f *fakeHC) prompt(t *testing.T, input string) *prompting {
 	p := &prompting{done: make(chan struct{}), stop: stop, waiting: &waiting{}}
 	env := Env{
 		In: strings.NewReader(input), Out: &p.out, Err: io.Discard, Inbox: in,
-		Group: func(int) int { return group }, Detached: func(int) bool { return false },
+		Agent: func(int) int { return group }, Detached: func(int) bool { return false },
 		Getenv: func(k string) string { return own.env[k] }, Args: func(int) []string { return nil }, Now: time.Now,
 		Lives: func(int) func() bool { return func() bool { return !p.dead.Load() } },
 	}

@@ -82,6 +82,9 @@ func Within(pid int) []int {
 	return out
 }
 
+// InTerminal reports whether the process with pid runs in a terminal.
+func InTerminal(pid int) bool { return pid > 0 && inTerminal(pid) }
+
 // Foreground returns the process group in the foreground of the terminal that
 // the process with pid is in, which is no group's when it is in none, or false
 // when no such process runs.

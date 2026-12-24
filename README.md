@@ -40,9 +40,9 @@ crook's hooks write the contract
 ([`protocol/contract.md`](protocol/contract.md)) for the harnesses below, from
 the line a turn ends on
 ([`protocol/closing-line.md`](protocol/closing-line.md)), which they tell the
-agent of when its session starts. They report for the agent whose process group
-ran the hook, in Herdr or in any other terminal. For a subagent they
-only keep the permissions it asks for (`crook decisions`), and outside Herdr
+agent of when its session starts. They report for the agent whose session ran
+the hook, in Herdr, in any other terminal, or in Claude Code's extension for
+VS Code. For a subagent they only keep the permissions it asks for (`crook decisions`), and outside Herdr
 they do nothing for a session that its harness says has no operator: `claude -p`, one of the Claude Agent SDK, `codex exec`, `codex review`
 and `agy -p`. Other scripted runs count as sessions with one, `codex exec
 --remote` into Codex's shared daemon among them. Outside Herdr, a prompt that

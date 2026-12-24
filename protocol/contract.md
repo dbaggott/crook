@@ -17,11 +17,12 @@ agent ends the turn on
 
 ## Which agent
 
-`<pid>` names the agent: its process, which leads the process group that its
-hooks and tools run in, so that in a terminal it is the leader of the
-foreground process group. crook keeps the agent's last report until that
-process ends. Another process, even one that the system gives the same pid
-later, is another agent, with a turn count and requests of its own.
+`<pid>` names the agent. In a terminal it is the leader of the agent's process
+group, which is the foreground one while the agent is in front, and can be a
+script that started the agent. An agent in no terminal, such as one that an
+editor runs, is named by its own process. crook keeps the agent's last report
+until that process ends. Another process, even one that the system gives the
+same pid later, is another agent, with a turn count and requests of its own.
 
 A process that runs several sessions at once is one agent for each: its writer
 adds `--session <id>`, the harness's id of the session, 1 to 64 letters,

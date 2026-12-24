@@ -35,7 +35,7 @@ func (f *fakeHC) await(t *testing.T, harness, input string) *waiting {
 	w := &waiting{done: make(chan struct{}), stop: stop}
 	env := Env{
 		In: strings.NewReader(input), Out: io.Discard, Err: &w.stderr,
-		Inbox: in, Group: func(int) int { return group }, Detached: func(int) bool { return own.detached },
+		Inbox: in, Agent: func(int) int { return group }, Detached: func(int) bool { return own.detached },
 		Hosted: !own.unhosted, Limited: own.limited, Getenv: func(k string) string { return own.env[k] }, Args: func(int) []string { return own.args },
 		Lives: func(int) func() bool { return func() bool { return !w.dead.Load() } },
 	}

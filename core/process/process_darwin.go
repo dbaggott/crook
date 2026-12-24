@@ -38,6 +38,12 @@ func parent(pid int) (int, bool) {
 	return int(k.Eproc.Ppid), true
 }
 
+func inTerminal(pid int) bool {
+	k, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
+	// NODEV of <sys/param.h>, -1, is no terminal.
+	return err == nil && int(k.Proc.P_pid) == pid && k.Eproc.Tdev != -1
+}
+
 func foreground(pid int) (int, bool) {
 	k, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
 	if err != nil || int(k.Proc.P_pid) != pid || k.Proc.P_stat == zombie {
