@@ -843,6 +843,16 @@ class ScreenTest {
     }
 
     @Test
+    fun `an inbox with nothing in it shows that in the middle of the list`() {
+        show("item-list.json", "turn")
+        list()
+        val view = screen.onNode(hasScrollToIndexAction()).fetchSemanticsNode().boundsInRoot
+        val text = screen.onNodeWithText("no messages", substring = true).fetchSemanticsNode().boundsInRoot
+        // The text is beneath an icon of 112 and a space of 16, which it is centered with.
+        assertEquals(view.center.y, (text.top - 128 + text.bottom) / 2, 2f)
+    }
+
+    @Test
     fun `what a press said waits while the keyboard is up`() {
         showTwo()
         keyboard(800)

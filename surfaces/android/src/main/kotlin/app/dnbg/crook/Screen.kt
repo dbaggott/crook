@@ -865,8 +865,8 @@ private fun QueueList(
         LazyColumn(
             Modifier.fillMaxSize().nestedScroll(moves.scrolling),
             list,
-            // The bottom leaves room to scroll the last item clear of what a press said.
-            contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 120.dp),
+            // The bottom leaves room to scroll the last item clear of what a press said. An empty inbox has none to scroll, and keeps its middle.
+            contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = if (empty && asleep.isEmpty()) 8.dp else 120.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (!notifying) {
