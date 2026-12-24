@@ -246,7 +246,7 @@ test("a card's merges are ticked until the operator takes a tick off or answers 
   const example = JSON.parse(read("act-request.several-merges.json")).answers;
   const given = filledIn(c, new Map([[email, ["Mine"]]]), new Map());
   assert.deepEqual(given.map(({ tick, ...a }) => ({ ...a, ...(tick && { action: tick }) })), example);
-  assert.deepEqual(actArgs(c.item.id, { action: sendOf(c), answers: given }), ["act", c.item.id, "reply", "--tell-later",
+  assert.deepEqual(actArgs(c.item.id, { action: sendOf(c), answers: given }), ["act", c.item.id, "reply",
     "--tick", `merge-infra=${example[0].action}`, "--tick", `c41d7e02=${example[1].action}`, "--choose", "email=Mine"]);
   assert.equal(sendLabel(given), "Merge 2 and send");
   assert.equal(sendLabel(filledIn(c, new Map(), new Map())), "Merge 2");
