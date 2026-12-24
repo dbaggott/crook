@@ -822,8 +822,8 @@ crook serve
   stuck, so it stays in Snoozed until its agent moves on or the operator wakes
   it.
 - **What a press that went through said shows once its card has left**, as a
-  line laid over the bottom of the app's list and in the Herdr mod's strip: of the actions, Merge says something. It goes by
-  itself once it has been in view for 10 seconds, or when the operator
+  line laid over the bottom of the app's list and in the Herdr mod's strip: of
+  the actions, Merge says something. It goes by itself once it has been in view for 10 seconds, or when the operator
   dismisses it, since it holds nothing to lose.
 - **What the operator filled in and did not get through stays until a press of
   it goes through or they dismiss it**, with the reason when a press of it was
