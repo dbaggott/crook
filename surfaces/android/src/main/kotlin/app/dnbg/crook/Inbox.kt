@@ -4,7 +4,6 @@ import java.io.IOException
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -296,9 +295,6 @@ data class Machine(
     /** Whether it has cards the phone expects to see: listed, or announced by an event newer than its list. */
     val inPlay: Boolean get() = items.isNotEmpty() || heardCardAt != null
 
-    /** Whether it holds the app's [Front]: it is in play and has neither answered nor been shown failing since the app came to the front. */
-    val holdsFront: Boolean get() = inPlay && link == Link.Waiting
-
     /** The cards to show at [now]: those no snooze keeps away and no press takes off. */
     fun shown(now: Long): List<Item> = items.filter { item ->
         snoozes.none { it.until > now && it.covers(item) } && presses[item.id]?.takesCard != true
@@ -516,13 +512,6 @@ interface Pushes {
     fun removed(host: String)
 }
 
-/**
- * The app's latest coming to the front, at [since] in Unix milliseconds, or 0
- * before the first, and whether a machine still [Machine.holdsFront] since
- * then. Once that ends it stays ended until the app next comes to the front.
- */
-data class Front(val since: Long = 0, val connecting: Boolean = false)
-
 /** The pause after a press before its card's list is read again, while the list still names it as pressed. */
 private val PRESSED_PAUSE = 1.seconds
 private const val PRESSED_READS = 5
@@ -533,8 +522,12 @@ private const val PRESSED_READS = 5
  */
 private const val FAILURES_SHOWN = 2
 
-/** The longest pause between reads of a machine that failed, while the app is in front. */
-private val LAST_RETRY = 1.minutes
+/**
+ * The longest pause between reads of a machine that failed, while the app is in
+ * front. It is short, since nothing tells the app that the machine woke or that
+ * the VPN is back, and the operator is looking.
+ */
+private val LAST_RETRY = 5.seconds
 
 /**
  * The machines' cards and the operator's presses. It draws nothing and decides
@@ -574,7 +567,7 @@ class Inbox(
     private val saved = store.load()
     private val state = MutableStateFlow(saved.machines.map { Machine(it.host, it.list, it.readAt, unsent = it.unsent, snoozes = it.snoozes, presence = it.presence, heardCardAt = it.heardCardAt, identity = it.identity, relayed = it.relayed, aware = it.aware, said = it.said, reacted = it.reacted) })
     private val removed = MutableStateFlow(saved.removed)
-    private val front = MutableStateFlow(Front())
+    private val front = MutableStateFlow(0L)
 
     private var pressed = 0L
     private var reacted = 0L
@@ -584,8 +577,8 @@ class Inbox(
 
     val machines: StateFlow<List<Machine>> = state.asStateFlow()
 
-    /** The app's latest coming to the front, and whether it is still connecting to the machines in play. */
-    val fronts: StateFlow<Front> = front.asStateFlow()
+    /** When the app last came to the front, in Unix milliseconds, or 0 before the first time. */
+    val frontSince: StateFlow<Long> = front.asStateFlow()
 
     init {
         scope.launch {
@@ -631,11 +624,10 @@ class Inbox(
     /**
      * Keeps every machine's cards up to date while the app is in front, each on
      * its own, until cancelled. It registers the phone with each, and has each
-     * removed one drop it. Each call is a new [Front].
+     * removed one drop it. Each call is a new [frontSince].
      */
     suspend fun follow(): Unit = coroutineScope {
-        front.value = Front(now(), connecting = true)
-        settle()
+        front.value = now()
         launch { unregisterRemoved() }
         state.map { all -> all.map { it.host } }.distinctUntilChanged().collectLatest { hosts ->
             coroutineScope { hosts.forEach { launch { follow(it) } } }
@@ -692,10 +684,13 @@ class Inbox(
     /** Reads [host]'s cards now, and has its server read GitHub again. */
     fun refresh(host: String) = wake(host, fresh = true)
 
-    /** Refreshes, and returns the machines once every read it asked for has ended. */
+    /** Refreshes, and returns the machines once every read it asked for has ended, each on its own: machines that keep failing may never all rest at once. */
     suspend fun refreshed(): List<Machine> {
         refresh()
-        return machines.first { all -> all.none { it.reading } }
+        coroutineScope {
+            for (host in state.value.map { it.host }) launch { machines.first { all -> all.none { it.host == host && it.reading } } }
+        }
+        return machines.value
     }
 
     /**
@@ -903,15 +898,7 @@ class Inbox(
         update { all -> all.map { if (it.host == host) to(it) else it } }
     }
 
-    private fun update(to: (List<Machine>) -> List<Machine>) {
-        state.update(to)
-        settle()
-    }
-
-    /** Ends the front's connecting once no machine holds it. */
-    private fun settle() {
-        front.update { if (it.connecting && state.value.none { m -> m.holdsFront }) it.copy(connecting = false) else it }
-    }
+    private fun update(to: (List<Machine>) -> List<Machine>) = state.update(to)
 }
 
 /** The host in what the operator typed or pasted, such as `https://mac.tail1234.ts.net:8738/`, or null when it has none. */
