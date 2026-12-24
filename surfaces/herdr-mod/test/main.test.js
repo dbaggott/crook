@@ -255,7 +255,7 @@ const reactPanel = () => {
   const it = panel({});
   globalThis.host.exec = (_command, args) => new Promise((resolve) => runs.push({ args, resolve }));
   Object.assign(it.cx, { spawn: (run) => run(it.cx), stop_propagation() {} });
-  return { ...it, runs, kept: () => Object.values(globalThis.host.shared.get("crook.reacted") ?? {}).flat() };
+  return { ...it, runs, kept: () => Object.values(globalThis.host.shared.get("crook.reacted") ?? {}).flatMap((r) => r.ids) };
 };
 
 test("a card offers the reactions its machine's core takes, and none for an older one", () => {

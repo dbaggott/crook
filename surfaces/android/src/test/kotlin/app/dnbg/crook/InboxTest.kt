@@ -103,14 +103,16 @@ class InboxTest {
     }
 
     @Test
-    fun `a reaction reaches its machine also when the card was pressed at once after it, and goes with the card`() = following("enoki") { inbox ->
+    fun `a reaction reaches its machine also when the card was pressed at once after it, and shows again if its asks return`() = following("enoki") { inbox ->
         val card = inbox.read().card("turn").item
         val (_, context) = server("enoki").list!!.reactions
         inbox.react("enoki", card, context)
         assertEquals(setOf("context"), inbox.machines.value.single().reactions(card))
         inbox.press("enoki", card, null, card.actions.first { it.id == "reply" }, Input(answers = answers))
         server("enoki").list = server("enoki").list!!.let { it.copy(items = it.items - card) }
-        inbox.until { it.single().run { reacted.isEmpty() && reacting.isEmpty() } }
+        inbox.until { it.single().run { items.none { i -> i.id == card.id } && reacting.isEmpty() } }
+        assertEquals(setOf("context"), inbox.machines.value.single().reactions(card.copy(id = card.id + "-again")))
+        assertTrue(inbox.machines.value.single().reactions(card.copy(id = "other", request = null)).isEmpty())
         withTimeout(5.seconds) { while (server("enoki").presses.size < 2) delay(10) }
         val sent = server("enoki").presses.first { "reaction" in it }
         assertEquals(reactRequest(card, "context", on = true), wire.decodeFromString(ReactRequest.serializer(), sent))
@@ -129,7 +131,7 @@ class InboxTest {
         val lost = sent.reacted(on, Outcome.Lost("no route")).reacted(off, Outcome.Lost("no route"))
         assertEquals(setOf("format"), lost.reactions(item))
         assertTrue(lost.said.last().text.contains("may not have been taken back"))
-        assertEquals(mapOf(item.reactKey to setOf("format")), lost.reacted(other, Outcome.Done(null)).reacted)
+        assertEquals(mapOf(item.agent.key to Reacted(item.reactKey, setOf("format"))), lost.reacted(other, Outcome.Done(null)).reacted)
     }
 
     @Test

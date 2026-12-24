@@ -372,20 +372,21 @@ export function reactArgs({ item }, id, on) {
   return ["react", JSON.stringify({ item: item.id, request: item.request, reaction: id, on, card: { title, folder, harness, integration, asks } })];
 }
 
-// `reacted`, the ids of the reactions set, by reactKey, with one set or taken
-// back.
-export function setReaction(reacted, key, id, on) {
-  const { [key]: ids = [], ...rest } = reacted;
-  const next = [...ids.filter((i) => i !== id), ...(on ? [id] : [])];
-  return next.length > 0 ? { ...rest, [key]: next } : rest;
+// `reacted` with the reaction `id` to a card set or taken back. It has the last
+// card reacted to of each agent, by agentKey, as { of, ids }: its reactKey and
+// the ids set. A card that leaves keeps its own, as the same asks can return.
+export function setReaction(reacted, card, id, on) {
+  const { [card.agentKey]: _, ...rest } = reacted;
+  const of = reactKey(card), was = reactionsTo(reacted, card);
+  if (!on && !was.includes(id)) return reacted;
+  const ids = [...was.filter((i) => i !== id), ...(on ? [id] : [])];
+  return ids.length > 0 ? { ...rest, [card.agentKey]: { of, ids } } : rest;
 }
 
-// `reacted` without the cards that left the lists of `read`, the machineKeys of
-// the machines that were read whole. A card that is only missing keeps its own.
-export function pruneReacted(reacted, cards, read) {
-  const keys = new Set(cards.map(reactKey));
-  const machine = (key) => key.slice(0, Math.max(key.lastIndexOf("/"), 0));
-  return Object.fromEntries(Object.entries(reacted).filter(([key]) => keys.has(key) || !read.includes(machine(key))));
+// The ids of the reactions in `reacted` to a card.
+export function reactionsTo(reacted, card) {
+  const last = reacted[card.agentKey];
+  return last?.of === reactKey(card) ? last.ids : [];
 }
 
 // Why the core did not keep a reaction, by what `crook react` gave, or null when

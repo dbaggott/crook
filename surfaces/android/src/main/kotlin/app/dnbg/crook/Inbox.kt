@@ -94,6 +94,10 @@ data class Unsent(
     val filled: Boolean get() = text != null || answers.isNotEmpty()
 }
 
+/** The [ids] of the reactions set to a card, [of] its [reactKey]. The card can leave and return with the same asks. */
+@Serializable
+data class Reacted(val of: String, val ids: Set<String>)
+
 /** A [reaction] to [item] on its way to its machine: set, or else taken back. */
 data class Reacting(val number: Long, val item: Item, val reaction: Reaction, val on: Boolean) {
     /** [set] with it made. */
@@ -267,8 +271,8 @@ data class Machine(
     val relayed: List<Relayed> = emptyList(),
     /** The request of each agent's card that the operator knows waits on them, by agent: they were alerted for it, or saw it arrive, and have not acted on it since. */
     val aware: Map<String, String> = emptyMap(),
-    /** The ids of the reactions to the listed cards that the machine kept, by [reactKey]. */
-    val reacted: Map<String, Set<String>> = emptyMap(),
+    /** The reactions that the machine kept to the last card reacted to of each agent, by its key. */
+    val reacted: Map<String, Reacted> = emptyMap(),
     /** The reactions on their way to the machine, in the order they were made. */
     val reacting: List<Reacting> = emptyList(),
 ) {
@@ -345,13 +349,14 @@ data class Machine(
             list = list,
             presses = presses.filter { (id, p) -> !p.settled || id in shown },
             unsent = unsent.map { if (it.on in shown) it else it.copy(on = null) },
-            reacted = reacted - (reacted.keys - list.items.map { it.reactKey }.toSet()),
         )
     }
 
     /** The reactions to show on [item]: those kept, with those on their way. */
     fun reactions(item: Item): Set<String> =
-        reacting.filter { it.item.reactKey == item.reactKey }.fold(reacted[item.reactKey].orEmpty()) { set, r -> r.on(set) }
+        reacting.filter { it.item.reactKey == item.reactKey }.fold(kept(item)) { set, r -> r.on(set) }
+
+    private fun kept(item: Item): Set<String> = reacted[item.agent.key]?.takeIf { it.of == item.reactKey }?.ids.orEmpty()
 
     /** The machine with [reaction] on its way. */
     fun react(reaction: Reacting): Machine = copy(reacting = reacting + reaction, said = said.filterNot { it.on == reaction.item.id && it.unkept })
@@ -361,9 +366,13 @@ data class Machine(
         val item = reaction.item
         val ended = copy(reacting = reacting - reaction)
         if (outcome is Outcome.Done) {
-            val set = reaction.on(reacted[item.reactKey].orEmpty())
-            val listed = items.any { it.reactKey == item.reactKey }
-            return ended.copy(reacted = if (listed && set.isNotEmpty()) reacted + (item.reactKey to set) else reacted - item.reactKey)
+            val was = kept(item)
+            val set = reaction.on(was)
+            return when {
+                set == was -> ended
+                set.isEmpty() -> ended.copy(reacted = reacted - item.agent.key)
+                else -> ended.copy(reacted = reacted + (item.agent.key to Reacted(item.reactKey, set)))
+            }
         }
         val (was, reason) = when (outcome) {
             is Outcome.Lost -> "may not have been" to outcome.reason

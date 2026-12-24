@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   aboveKey, actArgs, actionWeight, actOutcome, agentMachines, agentTitle, answerText, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, chooseOption, debugInfo, categoryColor, categoryOf, needsHold, outside, dismissSaid, dismissUnsent, filledIn, inHerdr, inView, leftUnsent, listPlaces, messageText, needsAll, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, moveFormer, navigation, nextAsk,
-  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, placeSlots, pressEnded, pressStarted, pruneMarks, pruneReacted, reactArgs, reactKey, setReaction, SAID_MS, saidAt, sayDone, ScrollArea, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, tellArgs, textMarkdown, toCards, toldOutcome, TURN_DELAY_MS, unaware, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
+  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, placeSlots, pressEnded, pressStarted, pruneMarks, reactArgs, reactionsTo, setReaction, SAID_MS, saidAt, sayDone, ScrollArea, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, tellArgs, textMarkdown, toCards, toldOutcome, TURN_DELAY_MS, unaware, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
 } from "../inbox.js";
 
 const examples = fileURLToPath(new URL("../../../protocol/examples/", import.meta.url));
@@ -1201,14 +1201,26 @@ test("a card's request is qualified by its machine, as its key is", () => {
   assert.equal(cardOf("3:error-a").request, null);
 });
 
-test("reactions are set and taken back beside each other, and go with their card", () => {
-  let reacted = setReaction(setReaction({}, "a", "context", true), "a", "format", true);
-  assert.deepEqual(reacted, { a: ["context", "format"] });
-  reacted = setReaction(reacted, "a", "context", false);
-  assert.deepEqual(reacted, { a: ["format"] });
-  assert.deepEqual(setReaction(reacted, "a", "format", false), {});
-  assert.deepEqual(pruneReacted({ a: ["format"], b: ["format"], "vps/c": ["format"] }, [{ key: "a" }], [""]), { a: ["format"], "vps/c": ["format"] });
-  assert.deepEqual(pruneReacted({ a: ["format"], "vps/c": ["format"] }, [], ["vps"]), { a: ["format"] });
+test("reactions are set beside each other on an agent's last card reacted to, and taken back", () => {
+  const card = { key: "a1:3:turn", agentKey: "a1", request: "a1:w3" }, other = { key: "b1:1:turn", agentKey: "b1", request: null };
+  const both = setReaction(setReaction({}, card, "context", true), card, "format", true);
+  assert.deepEqual(reactionsTo(both, card), ["context", "format"]);
+  assert.deepEqual(reactionsTo(setReaction(both, other, "context", true), card), ["context", "format"]);
+  assert.deepEqual(setReaction(setReaction(both, card, "context", false), card, "format", false), {});
+  const next = { ...card, key: "a1:4:turn", request: "a1:w4" };
+  assert.deepEqual(reactionsTo(both, next), []);
+  assert.equal(setReaction(both, next, "context", false), both);
+  assert.deepEqual(reactionsTo(setReaction(both, next, "unneeded", true), card), []);
+});
+
+test("a card whose asks return, or whose screen could not be read for once, has its reactions still", () => {
+  const card = { key: "a1:3:turn", agentKey: "a1", request: "a1:w3" };
+  const set = setReaction({}, card, "context", true);
+  assert.deepEqual(reactionsTo(set, { ...card, key: "a1:5:turn" }), ["context"]);
+  const prompt = { key: "a1:3:blocked-ab", agentKey: "a1", request: null };
+  const kept = setReaction({}, prompt, "context", true);
+  assert.deepEqual(reactionsTo(kept, { ...prompt, key: "a1:3:unread" }), []);
+  assert.deepEqual(reactionsTo(kept, prompt), ["context"]);
 });
 
 test("a reaction says what its card was, under the id its own core gave it", () => {

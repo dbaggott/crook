@@ -10,7 +10,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Popover, ScrollHandle, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, debugInfo, dismissSaid, dismissUnsent, filledIn, hasChoices, HOLD_MS, inHerdr, leftUnsent, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, pruneReacted, reactArgs, reactFailure, reactKey, saidAt, sayDone, ScrollArea, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, setReaction, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, debugInfo, dismissSaid, dismissUnsent, filledIn, hasChoices, HOLD_MS, inHerdr, leftUnsent, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, reactArgs, reactFailure, reactionsTo, reactKey, saidAt, sayDone, ScrollArea, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, setReaction, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -132,11 +132,11 @@ function runPress(cx, card, press) {
 }
 
 // The reactions on their way to their cards' cores, in the order pressed, each
-// { key, id, on, run }, its key a card's reactKey.
+// { card, id, on, run }.
 let reacting = [];
 
 // The reactions to show: those kept, with those on their way.
-const reacted = () => reacting.reduce((all, r) => setReaction(all, r.key, r.id, r.on), keptReactions());
+const reacted = () => reacting.reduce((all, r) => setReaction(all, r.card, r.id, r.on), keptReactions());
 
 // Has a card's core keep a reaction, and resolves with its reactFailure. One
 // without an answer is sent again, which sets the same.
@@ -151,16 +151,15 @@ async function sendReaction(card, id, on, tries = 2) {
 }
 
 // Sets a reaction on a card, or takes it back, and resolves with its
-// reactFailure. A card's reactions go one after another, so that the last
+// reactFailure. An agent's reactions go one after another, so that the last
 // pressed is the last kept. As with a press, closing the panel does not stop it.
 function runReaction(cx, card, id, on) {
-  const key = reactKey(card);
-  const before = reacting.findLast((r) => r.key === key)?.run;
-  const reaction = { key, id, on };
+  const before = reacting.findLast((r) => r.card.agentKey === card.agentKey)?.run;
+  const reaction = { card, id, on };
   reaction.run = (async () => {
     await before;
     const failure = await sendReaction(card, id, on);
-    if (failure === null) setShared(REACTED_KEY, setReaction(keptReactions(), key, id, on));
+    if (failure === null) setShared(REACTED_KEY, setReaction(keptReactions(), card, id, on));
     reacting = reacting.filter((r) => r !== reaction);
     return failure;
   })();
@@ -313,12 +312,6 @@ export default class Inbox extends View {
     if (JSON.stringify(now.aware) !== JSON.stringify(was.aware)) setShared(AWARE_KEY, now.aware);
   }
 
-  // Drops the reactions to the cards that left the machines `read` whole.
-  keepReacted(read) {
-    const kept = pruneReacted(keptReactions(), this.cards, read);
-    if (JSON.stringify(kept) !== JSON.stringify(keptReactions())) setShared(REACTED_KEY, kept);
-  }
-
   // Takes out the snoozes that are over, and the settled cards that the list
   // now decides about.
   endAway() {
@@ -382,7 +375,6 @@ export default class Inbox extends View {
         const failed = answers.filter((a) => a.error || a.unread);
         this.failures = failed.map(({ machine, error, unread }) => ({ machine, error: error ?? unread }));
         this.takeFormer();
-        this.keepReacted(answers.filter((a) => !a.error && !a.unread).map((a) => machineKey(a.machine)));
         this.machines = { total: answers.length, unavailable: failed.length };
         this.asked = asked;
         for (const a of answers) {
@@ -811,7 +803,7 @@ export default class Inbox extends View {
   // as they are.
   react(cx, card, { id, label }) {
     const key = reactKey(card);
-    const on = !(reacted()[key] ?? []).includes(id);
+    const on = !reactionsTo(reacted(), card).includes(id);
     this.unkept.delete(key);
     const run = runReaction(cx, card, id, on);
     cx.notify();
@@ -827,7 +819,7 @@ export default class Inbox extends View {
   reactButton(card, choices) {
     const t = theme();
     const id = `${card.key}-react`;
-    const set = reacted()[reactKey(card)] ?? [];
+    const set = reactionsTo(reacted(), card);
     const row = (r) => {
       const on = set.includes(r.id);
       return h_flex().id(`${id}-${r.id}`).gap(8).px(8).py(5).items_center().rounded(6).text_size(12).text_color(t.foreground)

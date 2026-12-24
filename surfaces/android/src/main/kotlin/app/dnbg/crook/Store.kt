@@ -29,7 +29,7 @@ data class SavedMachine(
     val relayed: List<Relayed> = emptyList(),
     val aware: Map<String, String> = emptyMap(),
     val said: List<Said> = emptyList(),
-    val reacted: Map<String, Set<String>> = emptyMap(),
+    val reacted: Map<String, Reacted> = emptyMap(),
 )
 
 class Store(private val file: File) {
@@ -54,7 +54,7 @@ class Store(private val file: File) {
         val relayed: List<Relayed> = emptyList(),
         val aware: Map<String, String> = emptyMap(),
         val said: List<Said> = emptyList(),
-        val reacted: Map<String, Set<String>> = emptyMap(),
+        val reacted: Map<String, Reacted> = emptyMap(),
     )
 
     /** What was saved, without the cards an earlier version of the app wrote that this one can't read. */
