@@ -242,8 +242,8 @@ func TestAgyModel(t *testing.T) {
 	}
 }
 
-// A line like the one above the text box is that only beneath the options.
-func TestAntigravityBoxIsBeneathTheOptions(t *testing.T) {
+// A line like the one above the text box is that only beneath the cursor.
+func TestAntigravityBoxIsBeneathTheCursor(t *testing.T) {
 	const said = "  Pick one:\n  1. teal\n  2. blue\n\n  Your answer:\n\n"
 	for _, name := range []string{"question", "permission", "question-typing"} {
 		screen := readScreen(t, "screen-antigravity-"+name+".txt")
@@ -252,11 +252,16 @@ func TestAntigravityBoxIsBeneathTheOptions(t *testing.T) {
 			t.Errorf("%s below such a line: read %+v, want %+v", name, got, want)
 		}
 	}
-	asked := agyColour
-	asked.Text += "\nYour answer:"
-	for _, keys := range [][]string{nil, {"3", "type:1. teal\nYour answer:\n2. blue"}} {
-		if _, ok := (antigravity{}).page(newAgy([]PromptQuestion{asked, agySize}).after(keys...).draw(), []PromptQuestion{asked, agySize}); !ok {
-			t.Errorf("a question that ends in such a line is not read after %q", keys)
+	for _, text := range []string{"Which colour?\nYour answer:", "Of these:\n1. teal\n2. blue\nYour answer:"} {
+		asked := []PromptQuestion{{Text: text, Options: agyColour.Options}}
+		for _, keys := range [][]string{nil, {"down"}, {"3"}, {"3", "type:1. teal\nYour answer:\n2. blue"}} {
+			screen := newAgy(asked).after(keys...).draw()
+			if _, ok := (antigravity{}).page(screen, asked); !ok {
+				t.Errorf("a question %q is not read after %q", text, keys)
+			}
+			if p, ok := ReadPicker("antigravity", screen); !ok || p.Options[0].Label != "Red" {
+				t.Errorf("a question %q after %q: read %+v, want the options beneath it", text, keys, p)
+			}
 		}
 	}
 }

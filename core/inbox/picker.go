@@ -230,7 +230,8 @@ func (l pickerLayout) scan(screen string) (drawnPicker, bool) {
 // boxAt returns the index of the line that starts the open text box of the
 // picker above footer, or footer when none is open. Text typed in the box can
 // look like an option, and text above the options like the start of a box, so
-// it is the first such line beneath an option of this picker.
+// it is the first such line beneath the option of this picker that the cursor
+// is on, which is the typed one while its box is open.
 func (l pickerLayout) boxAt(lines []string, footer int) int {
 	if l.boxTop == "" {
 		return footer
@@ -239,11 +240,11 @@ func (l pickerLayout) boxAt(lines []string, footer int) int {
 	for from > 0 && from > footer-pickerScan && !l.top(strings.TrimSpace(lines[from-1])) {
 		from--
 	}
-	options := false
+	beneath := false
 	for i, line := range lines[from:footer] {
-		if _, _, _, ok := l.option(line); ok {
-			options = true
-		} else if options && strings.TrimSpace(line) == l.boxTop {
+		if _, _, selected, ok := l.option(line); ok {
+			beneath = beneath || selected
+		} else if beneath && strings.TrimSpace(line) == l.boxTop {
 			return from + i
 		}
 	}
