@@ -39,11 +39,12 @@ type Env struct {
 	Out, Err io.Writer
 	// Inbox takes the reports.
 	Inbox *inbox.Inbox
-	// Group is a process's group, or 0 when it has none.
-	Group func(pid int) int
-	// Detached reports whether the process that leads a group is in no
+	// Agent is the process that names the agent whose harness runs as pid, or 0
+	// when that has ended.
+	Agent func(pid int) int
+	// Detached reports whether the agent that a process names is in no
 	// terminal's foreground.
-	Detached func(group int) bool
+	Detached func(agent int) bool
 	// Getenv reads the hook's environment, and Args the arguments of a process,
 	// nil when they can't be told.
 	Getenv func(string) string
@@ -73,8 +74,11 @@ func Settle(hosted bool) time.Duration {
 	return time.Second
 }
 
-// ProcessGroup is Env's Group on a real run.
-func ProcessGroup(pid int) int {
+// AgentProcess is Env's Agent on a real run. In a terminal it is the leader of
+// the harness's process group, which can be a script that started the harness,
+// and is how an integration knows the agent. Elsewhere it is the harness
+// itself: an editor runs every session in the editor's own group.
+func AgentProcess(pid int) int {
 	if pid <= 0 {
 		return 0
 	}
@@ -82,15 +86,18 @@ func ProcessGroup(pid int) int {
 	if err != nil {
 		return 0
 	}
+	if !process.InTerminal(pid) {
+		return pid
+	}
 	return group
 }
 
 // Detached is Env's Detached on a real run: another group is in the foreground
-// of the group leader's terminal, or it has none. It is false when no such
-// leader runs.
-func Detached(group int) bool {
-	foreground, ok := process.Foreground(group)
-	return ok && foreground != group
+// of the agent's terminal, or it has none. It is false when no such process
+// runs.
+func Detached(agent int) bool {
+	foreground, ok := process.Foreground(agent)
+	return ok && foreground != agent
 }
 
 // sharedNotice tells the operator that a session whose hooks run outside any
@@ -135,8 +142,8 @@ func sessionOn(env Env, args []string) (s session, unread, err error) {
 	}
 	h := Harnesses[i]
 	e, unread := h.read(input)
-	s = session{env: env, harness: h, event: e, pid: pid, group: env.Group(pid)}
-	s.shared = h.sharedFix != "" && env.Detached(s.group)
+	s = session{env: env, harness: h, event: e, pid: pid, agent: env.Agent(pid)}
+	s.shared = h.sharedFix != "" && env.Detached(s.agent)
 	s.attended = h.unattended == nil || !h.unattended(s)
 	if !s.attended && e.moment == turnStopped {
 		// A script's agent has no one to say anything to.
@@ -161,7 +168,7 @@ func hook(ctx context.Context, env Env, args []string) error {
 		return unread
 	}
 	// This runs after every batch of tools, most of which asked for nothing.
-	if e.moment == promptsOver && !env.Inbox.Waits(s.group) {
+	if e.moment == promptsOver && !env.Inbox.Waits(s.agent) {
 		return unread
 	}
 	out := sessionOutput{}
@@ -192,8 +199,8 @@ type session struct {
 	env     Env
 	harness Harness
 	event   event
-	// pid is the harness's process, and group the process that leads its group.
-	pid, group int
+	// pid is the harness's process, and agent the process that names the agent.
+	pid, agent int
 	// attended is whether the session has an operator, as far as its harness
 	// says, and shared whether its hooks run in a process shared between
 	// sessions.
@@ -237,13 +244,13 @@ const settlePoll = 50 * time.Millisecond
 
 // reporter is the session's agent, once an integration it may be in knows it.
 func (s session) reporter(ctx context.Context) (inbox.Reporter, error) {
-	r, err := s.env.Inbox.Reporter(ctx, s.group, "")
+	r, err := s.env.Inbox.Reporter(ctx, s.agent, "")
 	if s.event.moment == sessionStarted || s.event.settle {
 		// Herdr learns which process a terminal runs a moment after it
 		// starts (0.2 s, observed), and a harness's first hook can be sooner.
 		for deadline := time.Now().Add(s.env.Settle); !r.Integrated() && time.Now().Before(deadline); {
 			time.Sleep(settlePoll)
-			r, err = s.env.Inbox.Reporter(ctx, s.group, "")
+			r, err = s.env.Inbox.Reporter(ctx, s.agent, "")
 		}
 	}
 	return r, err

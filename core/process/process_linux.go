@@ -12,6 +12,7 @@ const (
 	state     = 0
 	ppid      = 1
 	pgrp      = 2
+	tty       = 4
 	tpgid     = 5
 	starttime = 19
 )
@@ -68,6 +69,11 @@ func parent(pid int) (int, bool) {
 	}
 	up, err := strconv.Atoi(string(fields[ppid]))
 	return up, err == nil
+}
+
+func inTerminal(pid int) bool {
+	fields, ok := stat(pid)
+	return ok && string(fields[tty]) != "0"
 }
 
 func foreground(pid int) (int, bool) {

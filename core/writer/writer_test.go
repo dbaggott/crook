@@ -1,6 +1,7 @@
 package writer
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -11,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -27,7 +29,7 @@ import (
 
 const (
 	examples = "../../protocol/examples/closing-line"
-	// group is the process group of the harness in these tests.
+	// group is the process that names the agent in these tests.
 	group = 4242
 	// written is when, as the fixtures' reports say.
 	written = 1766246400000
@@ -55,7 +57,7 @@ type fakeHC struct {
 	unhosted bool
 	env      map[string]string
 	args     []string
-	// detached is Env's Detached for the harness's group.
+	// detached is Env's Detached for the agent.
 	detached bool
 	// fail is the hc command that fails.
 	fail string
@@ -154,7 +156,7 @@ func (f *fakeHC) runIn(t *testing.T, group int, harness, input string) string {
 	in.Processes = f
 	Main(context.Background(), Env{
 		In: strings.NewReader(input), Out: &out, Err: io.Discard,
-		Inbox: in, Group: func(int) int { return group }, Detached: func(int) bool { return f.detached }, Settle: f.settle, Hosted: !f.unhosted, Limited: f.limited, Getenv: func(k string) string { return f.env[k] }, Args: func(int) []string { return f.args }, Now: func() time.Time { return time.UnixMilli(written) },
+		Inbox: in, Agent: func(int) int { return group }, Detached: func(int) bool { return f.detached }, Settle: f.settle, Hosted: !f.unhosted, Limited: f.limited, Getenv: func(k string) string { return f.env[k] }, Args: func(int) []string { return f.args }, Now: func() time.Time { return time.UnixMilli(written) },
 		Lives: func(int) func() bool { return func() bool { return true } },
 	}, []string{harness, "1"})
 	return out.String()
@@ -657,21 +659,56 @@ func TestAReportNamesItsHarnessAndSession(t *testing.T) {
 	})
 }
 
-func TestProcessGroup(t *testing.T) {
-	cmd := exec.Command("sleep", "60")
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := cmd.Start(); err != nil {
+func TestAgentProcess(t *testing.T) {
+	// Each script starts two sessions as an editor or a wrapper does, in its own
+	// process group, and prints its pid and theirs.
+	const script = "sleep 60 & a=$!; sleep 60 & echo pids $$ $a $!; wait"
+	started := func(cmd *exec.Cmd) (leader, one, two int) {
+		t.Helper()
+		out, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if leader > 0 {
+				syscall.Kill(-leader, syscall.SIGKILL)
+			}
+			cmd.Process.Kill()
+			cmd.Wait()
+		})
+		// A terminal can echo something before the line.
+		line, _ := bufio.NewReader(out).ReadString('\n')
+		_, pids, _ := strings.Cut(line, "pids ")
+		if _, err := fmt.Sscan(pids, &leader, &one, &two); err != nil {
+			t.Fatalf("%q: %v", line, err)
+		}
+		return leader, one, two
+	}
+
+	alone := exec.Command("sh", "-c", script)
+	alone.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if _, one, two := started(alone); AgentProcess(one) != one || AgentProcess(two) != two {
+		t.Errorf("in no terminal, %d and %d are named by %d and %d, want each by itself", one, two, AgentProcess(one), AgentProcess(two))
+	}
+
+	args := []string{"-q", "/dev/null", "sh", "-c", script}
+	if runtime.GOOS == "linux" {
+		args = []string{"-q", "-c", script, "/dev/null"}
+	}
+	if leader, one, _ := started(exec.Command("script", args...)); AgentProcess(one) != leader || AgentProcess(leader) != leader {
+		t.Errorf("in a terminal, %d is named by %d, want the leader of its group, %d", one, AgentProcess(one), leader)
+	}
+
+	ended := exec.Command("true")
+	if err := ended.Run(); err != nil {
 		t.Fatal(err)
 	}
-	pid := cmd.Process.Pid
-	if got := ProcessGroup(pid); got != pid {
-		t.Errorf("group %d, want %d", got, pid)
-	}
-	cmd.Process.Kill()
-	cmd.Wait()
-	for _, pid := range []int{pid, 0, -1} {
-		if got := ProcessGroup(pid); got != 0 {
-			t.Errorf("%d's group is %d, want none", pid, got)
+	for _, pid := range []int{ended.Process.Pid, 0, -1} {
+		if got := AgentProcess(pid); got != 0 {
+			t.Errorf("%d is named by %d, want none", pid, got)
 		}
 	}
 }

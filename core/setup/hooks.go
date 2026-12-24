@@ -201,8 +201,8 @@ func subcommand(hook writer.Hook) string {
 
 // command is what hook of h runs. It names no folder, so it survives an
 // upgrade and a settings file shared between machines. $PPID is the harness,
-// whose shell this runs in and by whose process group crook knows the agent's
-// terminal. A crook from before the subcommand exits 2 on it, which a harness
+// whose shell this runs in and from which crook finds the process that names
+// the agent. A crook from before the subcommand exits 2 on it, which a harness
 // takes as a refusal of the prompt or of the turn's end, or as a reply, so only
 // the exit that means one becomes a 2.
 func (h hookHost) command(hook writer.Hook) string {

@@ -238,7 +238,7 @@ func hookEnv(in *inbox.Inbox, stdin io.Reader, stdout, stderr io.Writer) writer.
 	hosted := in.Hosted(os.Getenv)
 	return writer.Env{
 		In: stdin, Out: stdout, Err: stderr,
-		Inbox: in, Group: writer.ProcessGroup, Detached: writer.Detached,
+		Inbox: in, Agent: writer.AgentProcess, Detached: writer.Detached,
 		Getenv: os.Getenv, Args: process.Args,
 		Settle: writer.Settle(hosted), Hosted: hosted, Limited: c.Limited(), Now: time.Now,
 		Lives: process.Lives,

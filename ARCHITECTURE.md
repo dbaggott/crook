@@ -226,10 +226,10 @@ Any other workflow that writes the contract gets the same cards.
   the `crook` binary, as the server does, and is not the core: it uses the
   report's types and the code of `crook report`, and nothing in the card
   decision, the buttons or the effects imports it or treats its reports
-  differently (P4). It reports for the process that leads the process group
-  which ran the hook, in an integration or not, but not from a subagent's hook,
-  nor from a process shared between sessions, which names no agent. Whatever goes wrong, it
-  exits 0, since a harness can take a failed hook as a refusal of the prompt or
+  differently (P4). It reports for the process that names the agent
+  ([`protocol/contract.md`](protocol/contract.md), "Which agent"), in an
+  integration or not, but not from a subagent's hook, nor from a process shared
+  between sessions, which names no agent. Whatever goes wrong, it exits 0, since a harness can take a failed hook as a refusal of the prompt or
   of the turn's end. An agent that ends its turn without declaring what it needs
   is asked for that once, where its harness lets a hook have the turn go on and
   the session has an operator. If it still doesn't say, the record keeps its
