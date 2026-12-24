@@ -135,6 +135,25 @@ class InboxTest {
     }
 
     @Test
+    fun `a card that is away from the list for once has its reactions still when it is back`() {
+        val list = Examples.list("item-list.json")
+        val turn = list.items.first { it.request != null }
+        val prompt = turn.copy(id = "1-2:3:blocked-ab", request = null, agent = turn.agent.copy(name = "1-2"))
+        val before = Machine("enoki").read(list.copy(items = listOf(turn, prompt)), at = 1, ended = emptySet())
+        val machine = listOf(turn, prompt).fold(before) { m, item ->
+            val made = Reacting(1, item, Reaction("context", "c"), on = true)
+            m.react(made).reacted(made, Outcome.Done(null))
+        }
+        val unread = prompt.copy(id = "1-2:3:unread", unread = true)
+        val away = machine.read(list.copy(items = listOf(unread)), at = 2, ended = emptySet())
+        assertTrue(away.reactions(unread).isEmpty())
+        val repeated = turn.copy(id = turn.id + "-again")
+        val back = away.read(list.copy(items = listOf(repeated, prompt)), at = 3, ended = emptySet())
+        for (item in back.items) assertEquals(item.id, setOf("context"), back.reactions(item))
+        assertTrue(back.reactions(turn.copy(request = turn.request + "0")).isEmpty())
+    }
+
+    @Test
     fun `a reaction the machine does not take is off again`() = following("enoki") { inbox ->
         val card = inbox.read().card("turn").item
         server("enoki").press = MockResponse.Builder().code(500).body("""{"protocolVersion":7,"result":"error","message":"the disk is full"}""").build()
