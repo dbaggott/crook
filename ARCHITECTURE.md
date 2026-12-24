@@ -140,9 +140,8 @@ its cards while it is in front, after a press, when the operator pulls to
 refresh, and when they tap a machine on the Machines tab; a read that failed is
 tried again with growing pauses, up to a minute, while it is in front, and at
 once when the phone's traffic moves to another network, as when its VPN connects
-after it slept. The
-Machines tab shows each read on its machine and when a failed one is tried
-again, and the app shows a machine as failed only once two reads in a row have
+after it slept. The Machines tab shows each read on its machine and when a failed
+one is tried again, and the app shows a machine as failed only once two reads in a row have
 failed, so that a failure the next read puts right is not shown. How a read
 failed says where it most likely broke: a name that does not resolve or no
 answer in time, a refused connection (nothing published at the port),
@@ -160,8 +159,9 @@ The Inbox tab never hides that cards may be missing. A line above the cards
 always names every machine with how it is doing, as a shape: answered, still
 connecting, up but not giving all its cards, or not reached. The saved cards
 show from the start, and an inbox with none says that nothing waits only once
-every machine has answered with all it has; until then it says which it is
-checking, and which it can't reach or read.
+every machine has answered with all it has; until then it shows each machine in
+the color of how it is doing, and says that it is checking them or that cards may
+be missing.
 
 | Seam | What crosses it | When it fails |
 | --- | --- | --- |
@@ -169,7 +169,7 @@ checking, and which it can't reach or read.
 | Agent → core | A report at each turn start and end, and with its `prompt` before a question prompt, by `crook report` or `crook hook` (`protocol/contract.md`) | No report, or one crook cannot read, which it refuses with why: the fallback card, or a prompt's card made from the screen |
 | Core → integration, which is Herdr | `hc` reads of terminals and screens; keys and text written, a terminal closed, `crook.changed` set | The cards that the records make stay, without the buttons that need Herdr, and the list says what could not be read and why; `act` fails and sends nothing more. Where Herdr is not installed and no running agent was seen in it, it only has no agents. A `crook.changed` that could not be set fails nothing |
 | Core → GitHub | `gh` reads of a pull request's facts, its merge state, and the merge settings and rules of its repo and base branch; the merge | A fact says what could not be read; Merge's result says why nothing merged |
-| Server → app | The item list and a press's result, over Tailscale | The app keeps the last list, less the cards an event says are gone, its buttons off, marks its cards as from a machine it can't reach, and on the Machines tab says where the read most likely broke, and why; the line above the inbox marks the machine, and an empty inbox names it |
+| Server → app | The item list and a press's result, over Tailscale | The app keeps the last list, less the cards an event says are gone, its buttons off, marks its cards as from a machine it can't reach, and on the Machines tab says where the read most likely broke, and why; the line above the inbox marks the machine, and so does an empty inbox |
 | Server → server | Each presence report a server makes, signed with its key, to each of its peers, over Tailscale (`protocol/peer-presence-request.schema.json`) | A peer that is unreachable, or answers with a server error, is tried again with growing pauses until it takes the report or a newer one replaces it. One that refuses it, not knowing the sender or its signature, or runs a crook without the request, is not tried again until the next report, and is logged once. Either way the receiver keeps the last report it took, and the phone ends that report's quiet as it would its own: a failure ends in the card sounding within the 30-minute lease |
 | Server → Google → app | Sealed events, each card event carrying the server's latest report of whether someone is at it, and the latest it holds from each peer, and the phone's registration with each server | No key on the machine: no events, though it still shares its presence with its peers. An idle phone holds back `presence` events, which go at normal priority, but not card events, which go at high, so a card's sound is decided from the reports it carries. A card that does not fit with every peer's report goes without the oldest, rather than not at all. Google keeps an event until the phone can take it, and if it discards some, the app says that cards may have been missed, and keeps the cards a lost event would have taken away until the next read |
 | Mod → core | `ls`, `act`, `tell` and `outside` run on each machine | The mod says which machine failed, or could not read Herdr, beneath its cards. Without `outside`, the cards of agents outside Herdr come and go within a minute on this computer and on a machine that has an agent in Herdr or a card in the list, and don't show from any other |

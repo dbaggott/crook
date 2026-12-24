@@ -132,16 +132,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -162,12 +156,12 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -336,33 +330,6 @@ const val SYNCING = "syncing"
 /** The test tag of an empty slot, the space a card left. */
 const val SPACE = "space"
 
-/** The crook glyph's one stroke, as `surfaces/herdr-mod/crook.svg` draws it before its turn. */
-private const val CROOK = "M16 22V8a5 5 0 1 0-10 0q0 2 1.8 2.6"
-
-/** The crook, traced on and then off, over and over. */
-@Composable
-private fun Crook(modifier: Modifier) {
-    val path = remember { PathParser().parsePathString(CROOK).toPath() }
-    val measure = remember(path) { PathMeasure().apply { setPath(path, false) } }
-    val traced by rememberInfiniteTransition("crook").animateFloat(0f, 2f, infiniteRepeatable(tween(1600, easing = LinearEasing)), "trace")
-    val color = MaterialTheme.colorScheme.primary
-    Canvas(modifier.clearAndSetSemantics {}) {
-        val length = measure.length
-        val stroke = Path()
-        if (traced < 1) measure.getSegment(0f, traced * length, stroke) else measure.getSegment((traced - 1) * length, length, stroke)
-        // The SVG's view box is 12 by 24 from x 6.6, and the stroke turns 22° about (12, 12).
-        val scale = minOf(size.width / 12f, size.height / 24f)
-        withTransform({
-            translate((size.width - 12 * scale) / 2, (size.height - 24 * scale) / 2)
-            scale(scale, scale, Offset.Zero)
-            translate(-6.6f, 0f)
-            rotate(22f, Offset(12f, 12f))
-        }) {
-            drawPath(stroke, color, style = Stroke(2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        }
-    }
-}
-
 /**
  * Each machine by name with the [HealthMark] of how it is doing, above the
  * inbox, so that whose cards may be missing shows beside the cards. It is there
@@ -397,8 +364,12 @@ private fun HealthMark(health: Health) {
     when (health) {
         Health.UP -> Icon(painterResource(R.drawable.copied), null, size, tint = health.color)
         Health.CONNECTING -> CircularProgressIndicator(size, color = health.color, strokeWidth = 2.dp)
-        Health.PARTLY, Health.NOT_SERVING -> Box(size, contentAlignment = Alignment.Center) {
-            Text("!", color = health.color, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+        // Drawn, since a letter this small is cut off when the phone's text is large.
+        Health.PARTLY, Health.NOT_SERVING -> Canvas(size) {
+            val stroke = 2.5.dp.toPx()
+            val middle = this.size.width / 2
+            drawLine(health.color, Offset(middle, stroke / 2), Offset(middle, this.size.height * 0.6f), stroke, StrokeCap.Round)
+            drawCircle(health.color, stroke / 2, Offset(middle, this.size.height - stroke / 2))
         }
         Health.UNREACHABLE -> Canvas(size) {
             val stroke = 2.dp.toPx()
@@ -1079,34 +1050,24 @@ private fun SnoozedRow(one: Snoozed, machine: Machine, moves: ButtonMoves, onWak
     }
 }
 
-/** What an inbox with no cards says of [machines]: that nothing waits only once every one has said so, and otherwise whose cards may be missing. */
-fun emptyText(machines: List<Machine>): String {
-    val names = machines.sortedBy { it.host }.groupBy({ it.health }, { machineName(it.host) }).mapValues { (_, all) -> all.listed() }
-    if (names.keys == setOf(Health.UP)) return "Baa-ram-ewe, baa-ram-ewe\nThere are no messages for you"
-    return listOfNotNull(
-        names[Health.UP]?.let { "Nothing on $it." },
-        names[Health.PARTLY]?.let { "Not everything on $it could be read." },
-        names[Health.NOT_SERVING]?.let { "No cards came from $it." },
-        names[Health.UNREACHABLE]?.let { "Can't reach $it." },
-        names[Health.CONNECTING]?.let { if (names.size > 1) "Still checking $it…" else "Checking $it…" },
-    ).joinToString("\n")
+/** What an inbox with no cards says of [machines]: that nothing waits only once every one has said so. */
+fun emptyText(machines: List<Machine>): String = when {
+    machines.all { it.health == Health.UP } -> "Baa-ram-ewe, baa-ram-ewe\nThere are no messages for you"
+    machines.any { it.health == Health.CONNECTING } -> "Checking your machines…"
+    else -> "Some cards may be missing"
 }
 
-/** The names as a phrase, such as "enoki, cremini and studio". */
-private fun List<String>.listed() = if (size < 2) joinToString() else "${dropLast(1).joinToString()} and ${last()}"
-
-/** The inbox with no cards: the app's icon, or the crook tracing itself while a machine is still being checked, over the [emptyText]. */
+/** The inbox with no cards: the app's icon when nothing waits, and otherwise the machines, so that whose cards may be missing shows, over the [emptyText]. */
 @Composable
 private fun NothingListed(machines: List<Machine>) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        // One size for both, so that the text stays put when the last machine answers.
-        Box(Modifier.size(112.dp).clip(CircleShape), contentAlignment = Alignment.Center) {
-            if (machines.any { it.health == Health.CONNECTING }) {
-                Crook(Modifier.size(32.dp, 64.dp))
-            } else {
-                // The icon's foreground is drawn for a mask that shows its middle two thirds.
-                Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.requiredSize(168.dp).background(Color.Black))
+        if (machines.all { it.health == Health.UP }) {
+            // The icon's foreground is drawn for a mask that shows its middle two thirds.
+            Box(Modifier.size(112.dp).clip(CircleShape).background(Color.Black), contentAlignment = Alignment.Center) {
+                Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.requiredSize(168.dp))
             }
+        } else {
+            MachineGrid(machines)
         }
         Text(
             emptyText(machines),
@@ -1114,6 +1075,26 @@ private fun NothingListed(machines: List<Machine>) {
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+/** Each machine as the Machines tab's icon in the color of how it is doing, over its name and that in a word. */
+@Composable
+private fun MachineGrid(machines: List<Machine>) {
+    FlowRow(
+        Modifier.padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        maxItemsInEachRow = 3,
+    ) {
+        for (machine in machines.sortedBy { it.host }) {
+            val health = machine.health
+            Column(Modifier.width(104.dp).semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(painterResource(R.drawable.machines), null, Modifier.size(48.dp), tint = health.color)
+                Text(machineName(machine.host), Modifier.padding(top = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                Muted(health.word)
+            }
+        }
     }
 }
 

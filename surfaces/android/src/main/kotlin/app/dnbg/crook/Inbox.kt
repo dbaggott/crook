@@ -531,7 +531,8 @@ private val LAST_RETRY = 1.minutes
  * nothing about cards: the servers do. It reads a machine's list only when
  * something asks it to: the app coming to the front, an event, a press, a pull
  * to refresh, a tap on the machine, a read that failed, and the phone's network
- * changing after one did. A machine is shown as failed only once [FAILURES_SHOWN] reads in a row have failed.
+ * changing after one did. A machine is shown as failed only once
+ * [FAILURES_SHOWN] reads in a row have failed.
  */
 class Inbox(
     private val store: Store,

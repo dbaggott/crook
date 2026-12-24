@@ -1005,19 +1005,19 @@ class ScreenTest {
         val cremini = Machine("cremini.ts.net", none)
         val nothing = "There are no messages for you"
         assertTrue(emptyText(listOf(enoki, cremini.copy(link = Link.Reachable))).endsWith(nothing))
-        assertEquals("Checking cremini and enoki…", emptyText(listOf(enoki.copy(link = Link.Waiting), cremini)))
-        assertEquals("Nothing on enoki.\nStill checking cremini…", emptyText(listOf(enoki, cremini)))
-        assertEquals("Nothing on enoki.\nCan't reach cremini.", emptyText(listOf(enoki, cremini.copy(link = Link.Failed("timeout")))))
-        assertEquals("Nothing on enoki.\nNo cards came from cremini.", emptyText(listOf(enoki, cremini.copy(link = Link.Failed("HTTP 502", Fault.SERVER)))))
+        assertEquals("Checking your machines…", emptyText(listOf(enoki, cremini)))
+        val missing = "Some cards may be missing"
+        assertEquals(missing, emptyText(listOf(enoki, cremini.copy(link = Link.Failed("timeout")))))
+        assertEquals(missing, emptyText(listOf(enoki, cremini.copy(link = Link.Failed("HTTP 502", Fault.SERVER)))))
         val partly = cremini.copy(list = none.copy(unreadable = listOf(Unreadable("herdr", "Herdr", "no answer"))), link = Link.Reachable)
-        assertEquals("Nothing on enoki.\nNot everything on cremini could be read.", emptyText(listOf(enoki, partly)))
-        assertEquals("Can't reach alpha, cremini and enoki.", emptyText(listOf("enoki", "cremini", "alpha").map { Machine("$it.ts.net", link = Link.Failed("timeout")) }))
+        assertEquals(missing, emptyText(listOf(enoki, partly)))
     }
 
     @Test
     fun `an empty inbox whose machines were empty before still waits for them`() {
         show("item-list.json", "turn") { it.copy(list = ItemList(PROTOCOL_VERSION, "dev", items = emptyList()), link = Link.Waiting) }
-        screen.onNodeWithText("Checking enoki…").assertIsDisplayed()
+        screen.onNodeWithText("Checking your machines…").assertIsDisplayed()
+        screen.onNodeWithText("connecting").assertIsDisplayed()
         screen.onNodeWithText("There are no messages for you", substring = true).assertDoesNotExist()
         machines = machines.map { it.copy(link = Link.Reachable) }
         screen.waitForIdle()

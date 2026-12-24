@@ -500,8 +500,7 @@ as 9+ past nine. Cards stay in place as others come and go while the pointer is
 over the pane, as [Parts](ARCHITECTURE.md#parts) says. Cards found at the same
 time, as at a start, are listed this computer's first, then by machine and
 agent. The mod's version is at the bottom right of its pane. When no card is
-waiting, the pane shows the Android app's icon,
-`Baa-ram-ewe, baa-ram-ewe` over `There are no messages for you`, and how many of
+waiting, the pane shows the Android app's icon, `Baa-ram-ewe, baa-ram-ewe` over `There are no messages for you`, and how many of
 the machines it read did not answer.
 
 When a card arrives while Herdr is not the active app, the mod posts a banner, a
@@ -582,7 +581,8 @@ it. A line above the cards names each machine: a check when it has answered, a
 turning arc while the app is still connecting to it, `!` when it is up but not
 all its cards could be read, and an empty ring when it can't be reached. Only
 when every machine has a check does an empty inbox say that there are no
-messages. Tap the line for the Machines tab. Each card's stripe is the color of
+messages; until then it shows the machines, each in its color on the Machines
+tab's icon. Tap the line for the Machines tab. Each card's stripe is the color of
 its category: waiting on you (blocked, an error, a question or a check),
 stopped without saying what it needs, at the account's usage limit, or done
 (ready to merge, or finished, with its terminal to close). Each card's place ends on its machine, after a dot in the color of how that machine
