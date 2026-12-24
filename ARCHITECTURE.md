@@ -424,7 +424,9 @@ merge"). A card has its own buttons, and each ask the buttons of that ask alone:
 - a turn's card: Reply, which sends the answer given to each ask, Jump and
   Dismiss, and Exit agent and Close terminal when it holds a `done` ask. Each ask has Open
   for a subject a provider claims, and a `merge` ask whose subject is a GitHub
-  PR has Merge, once the commit to merge and the method are known;
+  PR has Merge, once the commit to merge and the method are known. When a card
+  with a Reply has several such asks, each Merge is a *tick* that Reply carries
+  out, since the agent goes on, and its card goes, as soon as it is told of one;
 - the blocked card: Jump, and on its ask its picker's options. It has no
   Dismiss, since hiding it would leave the agent stuck unseen;
 - a decision's card: Reply, which types to no agent and so is always there, Jump
@@ -670,6 +672,13 @@ crook serve
   answer is refused. Numbering the answers instead would need the agent to count
   its asks as the card does, which it may not: identical asks are one on the
   card.
+- **Reply makes the merges that are ticked, and then sends its one message**
+  ("The merge"). A ticked Merge is an ask's whole answer. A surface shows each
+  as ticked until the operator takes the tick off or gives that ask another
+  answer, labels its Send with how many it merges, and keeps no tick as
+  something they filled in, since most are not theirs. In the mod, Enter in an
+  answer box sends nothing while a merge is ticked. A surface older than ticks
+  shows Merge as a button, which merges that one alone and tells the agent.
 - **No command runs agent-written text.** Text an agent wrote reaches a command
   only as a merge ask's PR URL, head and method, each checked before any `gh`
   runs, the method against its three values and the others against their
@@ -838,7 +847,7 @@ by which method: the ask's `head` and `method`. The core decides the rest.
   method composed then, also when the operator's own has changed since, and a
   press that carries what its ask names is stale. Until the PR is read, an ask
   that leaves either open has no Merge, so a phone's notification, sent before
-  the read, has none either.
+  the read, has none either, nor one for a tick, which would leave the others.
 - **The form** comes from one read of the PR and one of what its repo and base
   branch allow, in this order: `none` with the PR's state, `merged` or `closed`, as the
   reason when it is no longer open, since that is final whatever its head;
@@ -885,6 +894,16 @@ by which method: the ask's `head` and `method`. The core decides the rest.
   pressing Merge again tells it, except for a PR in a merge queue, which GitHub
   refuses to merge twice, where Reply does. A merge that did not go through, or
   is unknown, tells the agent nothing.
+- **Several merges are made one after the other, in the card's order**, and the
+  first that does not end merged is the last one tried, one waiting on its
+  checks included: a later one may need those before it, and crook can't tell.
+  Nor does one start later than 2 minutes after the press, so that the press
+  ends in time. The agent hears of all of them in one message, with the
+  operator's other answers: merged, not merged, unknown, not tried and why, or
+  for a merge ask with no answer, that the operator did not merge it. The
+  operator reads a line for each. When the first does not go through, nothing is
+  sent, the other answers included, and the card stays. A tick that is stale
+  stops the press before any merge.
 - **The mod shows what came of a merge before the agent is told**, since `hc
   send` waits for a draft in the agent's terminal, which can take a minute or
   more. It presses with `--tell-later`, which an action that takes it says as

@@ -50,6 +50,7 @@ enum class AskPart {
     @SerialName("options") OPTIONS,
     @SerialName("command") COMMAND,
     @SerialName("facts") FACTS,
+    @SerialName("tick") TICK,
     @SerialName("buttons") BUTTONS,
     @SerialName("box") BOX,
 }
@@ -71,7 +72,7 @@ fun cardLayout(item: Item): CardLayout {
             listOfNotNull("snooze", "dismiss".takeIf { item.actions.any { it.id == "dismiss" } }),
         asks = item.asks.mapIndexed { i, ask ->
             val open = openAction(ask.actions)
-            val buttons = orderActions(ask.actions.filter { it != open }).map { it.id }
+            val buttons = orderActions(ask.actions.filter { it != open && it != tickOf(item, ask) }).map { it.id }
             AskLayout(
                 key = ask.key,
                 number = if (several) i + 1 else null,
@@ -81,6 +82,7 @@ fun cardLayout(item: Item): CardLayout {
                     (if (send != null) AskPart.CHOICES else AskPart.OPTIONS).takeIf { ask.options.isNotEmpty() },
                     AskPart.COMMAND.takeIf { ask.command != null },
                     AskPart.FACTS.takeIf { shownFacts(ask.subject).isNotEmpty() },
+                    AskPart.TICK.takeIf { tickOf(item, ask) != null },
                     AskPart.BUTTONS.takeIf { buttons.isNotEmpty() },
                     AskPart.BOX.takeIf { send != null },
                 ),

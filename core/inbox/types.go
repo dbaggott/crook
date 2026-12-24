@@ -227,6 +227,9 @@ type Action struct {
 	Target *Target `json:"target,omitempty"`
 	// TellLater is whether `crook act` takes --tell-later for the press.
 	TellLater bool `json:"tellLater,omitempty"`
+	// Tick is whether a surface has the operator tick this action of an ask,
+	// ticked at first, for the card's Reply to carry out as that ask's answer.
+	Tick bool `json:"tick,omitempty"`
 }
 
 // Target is where a navigate action goes: one of its fields is set.
@@ -356,6 +359,9 @@ type Answer struct {
 	Text string `json:"text,omitempty"`
 	// Options are the labels of the options chosen.
 	Options []string `json:"options,omitempty"`
+	// Action is the id of the ask's action with Tick that was ticked, which is
+	// then the whole answer.
+	Action string `json:"action,omitempty"`
 }
 
 // ActResult is what `crook act` prints and the server answers a press

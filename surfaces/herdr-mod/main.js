@@ -10,7 +10,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Popover, ScrollHandle, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, debugInfo, dismissSaid, dismissUnsent, filledIn, hasChoices, HOLD_MS, inHerdr, leftUnsent, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, reactArgs, reactFailure, reactionsTo, reactKey, saidAt, sayDone, ScrollArea, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, setReaction, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, debugInfo, dismissSaid, dismissUnsent, filledIn, hasChoices, HOLD_MS, inHerdr, leftUnsent, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, reactArgs, reactFailure, reactionsTo, reactKey, saidAt, sayDone, ScrollArea, sendLabel, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, setReaction, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, tickOf, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -195,6 +195,9 @@ export default class Inbox extends View {
       this.boxes = new Map();
       // The labels of the options chosen for an ask, by askKey, kept as long as its box.
       this.choices = new Map();
+      // The askKeys of the asks whose tick the operator took off, or answered
+      // otherwise.
+      this.unticked = new Set();
       // The keys of the cards whose info is open.
       this.info = new Set();
       // The key of the card whose reactions are open, or null, and, by
@@ -529,11 +532,17 @@ export default class Inbox extends View {
   // render leaves it to this.
   keepBoxes(cx) {
     const { make, free } = boxPlan(this.boxes, this.listed);
-    for (const key of free) { this.boxes.get(key).release(); this.boxes.delete(key); this.choices.delete(key); }
+    for (const key of free) { this.boxes.get(key).release(); this.boxes.delete(key); this.choices.delete(key); this.unticked.delete(key); }
     for (const { key, card, ask } of make) {
       const box = InputState.new({ placeholder: hasChoices(card, ask) ? "Another answer" : "Answer" });
       box.on("submit", (_e, cx) => this.enter(cx, card.key, ask.key));
-      box.on("change", (_e, cx) => { if (box.value().trim() && !ask.multiSelect) this.choices.delete(key); cx.notify(); });
+      box.on("change", (_e, cx) => { 
+        if (box.value().trim()) {
+          this.unticked.add(key);
+          if (!ask.multiSelect) this.choices.delete(key);
+        }
+        cx.notify();
+      });
       this.boxes.set(key, box);
     }
     cx.notify();
@@ -542,7 +551,26 @@ export default class Inbox extends View {
   // What is filled in on a card, by filledIn.
   given(card) {
     const texts = new Map([...this.boxes].map(([key, box]) => [key, box.value()]));
-    return filledIn(card, this.choices, texts);
+    return filledIn(card, this.choices, texts, this.unticked);
+  }
+
+  // Whether the action of an ask that Send carries out is ticked.
+  ticked(card, ask) {
+    return this.given(card).some((a) => a.ask === ask.key && a.tick !== undefined);
+  }
+
+  // Takes the tick of an ask off, or puts it back instead of what is filled in
+  // for the ask.
+  toggleTick(cx, card, ask) {
+    const key = askKey(card, ask);
+    if (this.ticked(card, ask)) {
+      this.unticked.add(key);
+    } else {
+      this.unticked.delete(key);
+      this.choices.delete(key);
+      this.boxes.get(key)?.set_value("");
+    }
+    cx.notify();
   }
 
   // Chooses an option of an ask, or takes the choice back, instead of what is
@@ -551,20 +579,23 @@ export default class Inbox extends View {
     const key = askKey(card, ask);
     const chosen = chooseOption(ask, this.choices.get(key) ?? [], option);
     this.choices.set(key, chosen);
+    this.unticked.add(key);
     if (chosen.length > 0 && !ask.multiSelect) this.boxes.get(key)?.set_value("");
     cx.notify();
   }
 
-  // Enter in an answer box: to the next one without an answer, or Send.
+  // Enter in an answer box: to the next one without an answer, or Send, but a
+  // merge takes a press of the button that says so.
   enter(cx, cardKey, from) {
     const card = this.listed.find((c) => c.key === cardKey);
     if (!card) return;
-    const next = nextAsk(card, this.given(card), from);
+    const given = this.given(card);
+    const next = nextAsk(card, given, from);
     if (next) this.boxes.get(askKey(card, next))?.focus();
-    else this.send(cx, card);
+    else if (!given.some((a) => a.tick !== undefined)) this.send(cx, card);
   }
 
-  // Sends the answers given on a card, and keeps them until they have reached
+  // Carries out what is ticked on a card and sends the answers given on it, and keeps them until they have reached
   // the agent.
   send(cx, card) {
     if (this.busy(card)) return;
@@ -924,7 +955,7 @@ export default class Inbox extends View {
   // The line of what a press that went through said.
   saidLine(entry, key) {
     const color = messageColor(theme(), "ok");
-    return this.leftLine(entry, key, color, [div().text_size(11.5).text_color(color).child(entry.text)],
+    return this.leftLine(entry, key, color, [v_flex().text_size(11.5).text_color(color).children(entry.text.split("\n").map((text) => div().child(text)))],
       () => { this.said = dismissSaid(this.said, entry.number); });
   }
 
@@ -973,6 +1004,7 @@ export default class Inbox extends View {
         .children(shownFacts(ask.subject).map((f) => h_flex().gap(8).items_start()
           .child(div().w(64).flex_none().text_color(t.dim).child(f.name))
           .child(div().flex_1().min_w_0().text_color(t.muted).child(subjectRef(f.value))))),
+      tick: () => this.choiceRow(`${key}-tick`, key, card, { label: tickOf(card, ask).label }, this.ticked(card, ask), true, (cx) => this.toggleTick(cx, card, ask)),
       buttons: () => this.buttons(key, card, ask, layout.buttons.map((id) => ask.actions.find((a) => a.id === id))),
       box: () => (box === undefined ? null : h_flex().child(this.box(box))),
     };
@@ -1000,18 +1032,21 @@ export default class Inbox extends View {
   // description, the chosen ones marked: with a square mark where the question
   // takes several, and a round one where it takes one.
   options(key, card, ask) {
+    return v_flex().gap(2).children((ask.options ?? []).map((option, i) => this.choiceRow(`${key}-option-${i}`, key, card, option,
+      (this.choices.get(key) ?? []).includes(option.label), ask.multiSelect, (cx) => this.choose(cx, card, ask, option.label))));
+  }
+
+  // One row to choose, in the block `key` of a card, marked when chosen.
+  choiceRow(id, key, card, { label, description }, chosen, square, onChoose) {
     const t = theme();
     const busy = this.busy(card);
-    return v_flex().gap(2).children((ask.options ?? []).map(({ label, description }, i) => {
-      const chosen = (this.choices.get(key) ?? []).includes(label);
-      return h_flex().id(`${key}-option-${i}`).gap(8).px(8).py(4).items_start().rounded(6).text_size(12)
-        .accessibility_label(label).text_color(busy ? t.dim : t.foreground).when(chosen, (el) => el.bg(t.selected))
-        .when(!busy, (el) => el.cursor_pointer().hover((s) => s.bg(t.selected))
-          .on_click(this.ifStill(key, (_e, cx) => { cx.stop_propagation(); this.choose(cx, card, ask, label); })))
-        .child(div().size(12).mt(2).flex_none().rounded(ask.multiSelect ? 3 : 6).border_1().border_color(chosen ? t.accent : t.muted).when(chosen, (el) => el.bg(t.accent)))
-        .child(v_flex().flex_1().min_w_0().child(div().child(label))
-          .when(description !== undefined, (el) => el.child(div().text_size(11.5).text_color(busy ? t.dim : t.muted).child(description))));
-    }));
+    return h_flex().id(id).gap(8).px(8).py(4).items_start().rounded(6).text_size(12)
+      .accessibility_label(label).text_color(busy ? t.dim : t.foreground).when(chosen, (el) => el.bg(t.selected))
+      .when(!busy, (el) => el.cursor_pointer().hover((s) => s.bg(t.selected))
+        .on_click(this.ifStill(key, (_e, cx) => { cx.stop_propagation(); onChoose(cx); })))
+      .child(div().size(12).mt(2).flex_none().rounded(square ? 3 : 6).border_1().border_color(chosen ? t.accent : t.muted).when(chosen, (el) => el.bg(t.accent)))
+      .child(v_flex().flex_1().min_w_0().child(div().child(label))
+        .when(description !== undefined, (el) => el.child(div().text_size(11.5).text_color(busy ? t.dim : t.muted).child(description))));
   }
 
   // An agent's card, as cardLayout lays it out: a stripe down its left edge in
@@ -1043,7 +1078,7 @@ export default class Inbox extends View {
     const ready = !needsAll(card) || canSend(card, this.given(card));
     const bottom = (id) => {
       const a = actions.find((b) => b.id === id);
-      if (a === send) return this.button(`${card.key}-${a.id}`, "Send", this.ifStill(sendKey(card), (_e, cx) => { cx.stop_propagation(); this.send(cx, card); }), this.busy(card) || !ready, "primary");
+      if (a === send) return this.button(`${card.key}-${a.id}`, sendLabel(this.given(card)), this.ifStill(sendKey(card), (_e, cx) => { cx.stop_propagation(); this.send(cx, card); }), this.busy(card) || !ready, "primary");
       if (needsHold(a)) {
         return this.holdButton(`${card.key}-${a.id}`, sendKey(card), a.label, "Hold to end the agent and remove its terminal. This can't be undone.", (cx) => this.press(cx, card, undefined, a), this.busy(card));
       }
@@ -1104,14 +1139,14 @@ export default class Inbox extends View {
             .text_color(t.background).child(count))))));
   }
 
-  // What is filled in on the listed cards and not sent, each { card, press }
+  // What the operator filled in on the listed cards and did not send, each { card, press }
   // as cardsLeft takes it: the answers for each card's Send, unless a Send of
   // them is running, which keeps what did not go through itself, and the text
   // in the pending box.
   drafts() {
     const sending = (card) => this.marks.get(card.key)?.pressing && this.marks.get(card.key).action === sendOf(card).id;
     const drafts = this.listed.filter((card) => sendOf(card) && !sending(card))
-      .map((card) => ({ card, press: { action: sendOf(card), answers: this.given(card) } }))
+      .map((card) => ({ card, press: { action: sendOf(card), answers: this.given(card).filter((a) => a.tick === undefined) } }))
       .filter(({ press }) => press.answers.length > 0);
     const p = this.pending;
     if (p?.input && p.input.value().trim()) drafts.push({ card: p.card, press: { ask: p.ask?.key, action: p.action, text: p.input.value() } });
@@ -1178,7 +1213,7 @@ export default class Inbox extends View {
           // The gap also holds what is under the card before it, and both borders.
           { ...buttonBlock(c.key, CARD_GAP + CARD_BOX, c.item.actions), least: Math.max(0, slot.least - CARD_BOX) },
           ...c.item.asks.map((a) => buttonBlock(askKey(c, a), BLOCK_GAP, a.actions)),
-          ...(layout.bottom.length > 0 ? [{ key: sendKey(c), gap: BLOCK_GAP }] : []),
+          ...(layout.bottom.length > 0 ? [{ key: sendKey(c), gap: BLOCK_GAP, ticks: c.item.asks.filter((a) => tickOf(c, a)).length }] : []),
           ...(footerShown(this.footer(c, layout)) ? [{ key: footerKey(c), gap: BLOCK_GAP }] : []),
         ];
       }),

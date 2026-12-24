@@ -1306,7 +1306,7 @@ private fun UnsentLine(host: String, unsent: Unsent, moves: ButtonMoves, onDismi
                 for (given in unsent.answers) {
                     Column {
                         Text(given.question, style = MaterialTheme.typography.bodySmall)
-                        Text((given.options + listOfNotNull(given.text)).joinToString("\n"), style = MaterialTheme.typography.bodyMedium)
+                        Text((listOfNotNull(given.ticked) + given.options + listOfNotNull(given.text)).joinToString("\n"), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
@@ -1333,11 +1333,20 @@ private fun LeftLine(agent: String, host: String, color: Color, moves: ButtonMov
 /** The id under which a button of [ask], or of the card when that is null, moves. */
 private fun buttonId(ask: Ask?, action: Action) = if (ask == null) action.id else "${ask.key}/${action.id}"
 
-/** What the operator is filling in on a card: the labels of the options chosen and the texts typed, by ask key, and the button whose text they are typing. */
-private class Filling(start: List<Answer>, typing: String?) {
+/** The id under which the card's Send moves: another one when what it could merge changes, so that a press just then is ignored. */
+private fun sendId(item: Item, send: Action) = "${send.id}/${item.asks.count { tickOf(item, it) != null }}"
+
+/**
+ * What the operator is filling in on a card: the labels of the options chosen
+ * and the texts typed, by ask key, the keys of the asks whose tick they took
+ * off or answered otherwise, and the button whose text they are typing.
+ */
+private class Filling(start: List<Answer>, val unticked: MutableState<Set<String>>, typing: String?) {
     val chosen = mutableStateMapOf<String, List<String>>().apply { start.forEach { a -> if (a.options.isNotEmpty()) put(a.ask, a.options) } }
     val texts = mutableStateMapOf<String, String>().apply { start.forEach { a -> a.text?.let { put(a.ask, it) } } }
     var typing by mutableStateOf(typing)
+
+    fun answers(item: Item): List<Answer> = filledIn(item, chosen, texts, unticked.value)
 }
 
 /**
@@ -1356,6 +1365,7 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
     val layout = cardLayout(item)
     val ids = buildSet {
         item.actions.forEach { add(it.id) }
+        if (send != null) add(sendId(item, send))
         add("snooze")
         add("info")
         add("react")
@@ -1365,12 +1375,18 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
         }
     }
     val buttons = rememberButtonMoves(moves, itemKey(card), ids)
+    val unticked = rememberSaveable(card.key.toString()) {
+        // A press that did nothing brings the card back as it was sent.
+        val sent = card.press?.takeIf { it.action == send }?.input?.answers
+        mutableStateOf(item.asks.filter { ask -> sent != null && tickOf(item, ask) != null && sent.none { it.ask == ask.key && it.action != null } }.map { it.key }.toSet())
+    }
     val filling = remember(card.key) {
         // What was filled in comes back, also when its press did nothing or its answer was lost.
         val lost = card.press?.takeIf { it.outcome is Outcome.Lost }
         val draft = card.drafts.find { it.ask == null && it.action == send?.id }
         Filling(
             draft?.answers?.map { it.answer } ?: lost?.takeIf { it.action == send }?.input?.answers.orEmpty(),
+            unticked,
             card.drafts.find { it.text != null }?.let { "${it.ask}/${it.action}" },
         )
     }
@@ -1379,9 +1395,9 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
     var closing by rememberSaveable(card.key.toString()) { mutableStateOf(false) }
     var showInfo by rememberSaveable(card.key.toString()) { mutableStateOf(false) }
     val close = item.actions.find { it.id == "close" }
-    val answers = filledIn(item, filling.chosen, filling.texts)
+    val answers = filling.answers(item)
     fun filled() {
-        if (send != null) on.fill(host, item, send, filledIn(item, filling.chosen, filling.texts))
+        if (send != null) on.fill(host, item, send, filling.answers(item).filter { it.action == null })
     }
     val stripe = categoryColor(categoryOf(item))
     Card(buttons.itself.fillMaxWidth(), colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceBright)) {
@@ -1444,9 +1460,9 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
                                 if (action == send) {
                                     Button(
                                         { on.press(host, item, null, send, Input(answers = answers)) },
-                                        buttons.button(send.id),
+                                        buttons.button(sendId(item, send)),
                                         enabled = card.enabled && canSend(item, answers),
-                                    ) { Text("Send") }
+                                    ) { Text(sendLabel(answers)) }
                                 } else if (action == close) {
                                     HoldButton(
                                         close.label,
@@ -1546,6 +1562,7 @@ private fun AskBlock(card: Card, ask: Ask, layout: AskLayout, buttons: ButtonMov
                     fun choose() {
                         filling.chosen[ask.key] = chooseOption(ask, filling.chosen[ask.key].orEmpty(), option.label)
                         if (!chosen && !ask.multiSelect) filling.texts.remove(ask.key)
+                        filling.unticked.value += ask.key
                         filled()
                     }
                     Row(
@@ -1593,6 +1610,28 @@ private fun AskBlock(card: Card, ask: Ask, layout: AskLayout, buttons: ButtonMov
                         Muted(fact.name, Modifier.width(88.dp))
                         Muted(subjectRef(fact.value), Modifier.weight(1f))
                     }
+                }
+            }
+            AskPart.TICK -> tickOf(item, ask)?.let { tick ->
+                val ticked = filling.answers(item).any { it.ask == ask.key && it.action != null }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .then(buttons.button(buttonId(ask, tick)))
+                        .toggleable(ticked, enabled = card.enabled, role = Role.Checkbox) {
+                            if (ticked) {
+                                filling.unticked.value += ask.key
+                            } else {
+                                filling.unticked.value -= ask.key
+                                filling.chosen.remove(ask.key)
+                                filling.texts.remove(ask.key)
+                            }
+                            filled()
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(ticked, onCheckedChange = null, enabled = card.enabled)
+                    Text(tick.label, Modifier.padding(start = 8.dp, top = 4.dp, bottom = 4.dp), style = MaterialTheme.typography.bodyMedium)
                 }
             }
             AskPart.BUTTONS -> {
@@ -1645,7 +1684,10 @@ private fun AskBlock(card: Card, ask: Ask, layout: AskLayout, buttons: ButtonMov
                 value = filling.texts[ask.key].orEmpty(),
                 onValueChange = {
                     filling.texts[ask.key] = it
-                    if (it.isNotBlank() && !ask.multiSelect) filling.chosen.remove(ask.key)
+                    if (it.isNotBlank()) {
+                        filling.unticked.value += ask.key
+                        if (!ask.multiSelect) filling.chosen.remove(ask.key)
+                    }
                     filled()
                 },
                 modifier = Modifier.fillMaxWidth().then(rememberAboveKeyboard(if (last) SEND_ROW else 0.dp)),

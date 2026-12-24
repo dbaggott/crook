@@ -63,7 +63,14 @@ data class Press(
 
 /** An answer to one ask, with the ask's text, so that it can be read once the card has left. */
 @Serializable
-data class Given(val ask: String, val question: String, val text: String? = null, val options: List<String> = emptyList()) {
+data class Given(
+    val ask: String,
+    val question: String,
+    val text: String? = null,
+    val options: List<String> = emptyList(),
+    /** The label of the ask's action that was ticked. */
+    val ticked: String? = null,
+) {
     val answer: Answer get() = Answer(ask, text, options)
 }
 
@@ -478,7 +485,9 @@ data class Machine(
     private fun Unsent.isFor(of: Ask?, button: Action) = ask == of?.key && action == button.id
 
     private fun given(item: Item, answers: List<Answer>) = answers.mapNotNull { a ->
-        item.asks.find { it.key == a.ask }?.let { Given(a.ask, it.text, a.text, a.options) }
+        item.asks.find { it.key == a.ask }?.let { ask ->
+            Given(a.ask, ask.text, a.text, a.options, ask.actions.find { it.id == a.action }?.label)
+        }
     }
 }
 

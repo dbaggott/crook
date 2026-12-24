@@ -1,0 +1,28 @@
+[
+  {
+    "item": "7610-1766246000000000:w5:turn",
+    "layout": {
+      "header": ["title", "where", "machine"],
+      "corner": ["react", "jump", "snooze", "dismiss"],
+      "asks": [
+        {
+          "key": "merge-infra",
+          "number": 1,
+          "parts": ["subject", "text", "command", "facts", "tick", "box"]
+        },
+        {
+          "key": "c41d7e02",
+          "number": 2,
+          "parts": ["subject", "text", "command", "facts", "tick", "box"]
+        },
+        {
+          "key": "email",
+          "number": 3,
+          "parts": ["text", "choices", "box"]
+        }
+      ],
+      "bottom": ["reply"],
+      "footer": ["message"]
+    }
+  }
+]

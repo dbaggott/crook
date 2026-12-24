@@ -242,12 +242,18 @@ export const sendOf = (card) => card.item.actions.find((a) => a.input === "answe
 // Whether Send needs an answer to every ask of the card, as a prompt does.
 export const needsAll = (card) => sendOf(card)?.input === "choices";
 
+// The action of an ask that the card's Send carries out while it is ticked, or undefined.
+export const tickOf = (card, ask) => (sendOf(card) ? ask.actions.find((a) => a.tick) : undefined);
+
 // What is filled in on a card, an answer for each ask that has one, from the
-// labels of the options chosen and the texts typed, by askKey. An ask that
-// takes one answer has its choice before its text.
-export function filledIn(card, choices, texts) {
+// labels of the options chosen and the texts typed, by askKey, and the keys of
+// the asks whose tick the operator took off. An ask that takes one answer has
+// its choice before its text, and either before its tick.
+export function filledIn(card, choices, texts, unticked = new Set()) {
   return card.item.asks.flatMap((ask) => {
     const key = askKey(card, ask), options = choices.get(key) ?? [], text = texts.get(key) ?? "";
+    const tick = tickOf(card, ask);
+    if (tick && !unticked.has(key) && text.trim() === "" && options.length === 0) return [{ ask: ask.key, tick: tick.id }];
     const typed = text.trim() !== "" && (ask.multiSelect || options.length === 0);
     return typed || options.length > 0 ? [{ ask: ask.key, ...(options.length > 0 && { options }), ...(typed && { text }) }] : [];
   });
@@ -267,7 +273,15 @@ export function chooseOption(ask, chosen, label) {
 }
 
 // An answer as the operator reads it: its options, then its text.
-export const answerText = ({ options, text }) => [...(options ?? []), ...(text === undefined ? [] : [text])].join("\n");
+export const answerText = ({ options, text, tick }) => [...(tick === undefined ? [] : ["Merge"]), ...(options ?? []), ...(text === undefined ? [] : [text])].join("\n");
+
+// What Send says it does with these answers: the merges ticked, and whether it
+// sends anything else.
+export function sendLabel(answers) {
+  const ticks = answers.filter((a) => a.tick !== undefined).length;
+  if (ticks === 0) return "Send";
+  return `Merge ${ticks}${answers.length > ticks ? " and send" : ""}`;
+}
 
 // Whether Send can send these answers.
 export function canSend(card, answers) {
@@ -314,7 +328,8 @@ export function actArgs(itemId, { ask, action, text, answers }) {
   if (ask !== undefined) args.push("--ask", ask);
   if (text !== undefined) args.push("--text", text);
   if (action.tellLater) args.push("--tell-later");
-  for (const { ask: key, text: answer, options } of answers ?? []) {
+  for (const { ask: key, text: answer, options, tick } of answers ?? []) {
+    if (tick !== undefined) args.push("--tick", `${key}=${tick}`);
     for (const option of options ?? []) args.push("--choose", `${key}=${option}`);
     if (answer !== undefined) args.push("--answer", `${key}=${answer}`);
   }
@@ -863,13 +878,14 @@ export function cardLayout(item) {
   const several = item.asks.length > 1;
   const ask = (a, i) => {
     const open = openAction(a.actions);
-    const buttons = orderActions(a.actions.filter((b) => b !== open)).map((b) => b.id);
+    const buttons = orderActions(a.actions.filter((b) => b !== open && b !== tickOf(card, a))).map((b) => b.id);
     const parts = [
       a.subject && "subject",
       "text",
       a.options?.length > 0 && (hasChoices(card, a) ? "choices" : "options"),
       a.command != null && "command",
       shownFacts(a.subject).length > 0 && "facts",
+      tickOf(card, a) && "tick",
       buttons.length > 0 && "buttons",
       send && "box",
     ].filter(Boolean);
@@ -917,12 +933,12 @@ export const CARD_GAP = 12;
 export function listPlaces(blocks, heights) {
   const places = new Map();
   let y = -CARD_GAP, cardEnd = y;
-  for (const { key, gap, buttons, least } of blocks) {
+  for (const { key, gap, buttons, ticks, least } of blocks) {
     if (!heights.has(key) || (buttons !== undefined && !heights.has(aboveKey(key)))) return null;
     if (least !== undefined) y = Math.max(y, cardEnd);
     y += gap;
     if (least !== undefined) cardEnd = y + least;
-    places.set(key, { top: y, height: heights.get(key), above: heights.get(aboveKey(key)), buttons });
+    places.set(key, { top: y, height: heights.get(key), above: heights.get(aboveKey(key)), buttons, ticks });
     y += heights.get(key);
   }
   return { places, height: Math.max(y, cardEnd) };
@@ -951,7 +967,7 @@ export function movedBlocks(before, after, offset) {
   };
   const shift = start(after) - start(before);
   // An empty slot's height is measured as one and its card's as a sum, which can differ by a rounding.
-  const stayed = (a, b) => a !== undefined && Math.abs(a.top - b.top - shift) < 0.5 && a.above === b.above && a.buttons === b.buttons
+  const stayed = (a, b) => a !== undefined && Math.abs(a.top - b.top - shift) < 0.5 && a.above === b.above && a.buttons === b.buttons && a.ticks === b.ticks
     && hidden(before, a) - hidden(after, b) < 0.5;
   return [...after.places].filter(([key, place]) => !stayed(before.places.get(key), place)).map(([key]) => key);
 }

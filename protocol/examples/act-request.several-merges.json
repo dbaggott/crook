@@ -1,0 +1,9 @@
+{
+  "item": "7610-1766246000000000:w5:turn",
+  "action": "reply",
+  "answers": [
+    { "ask": "merge-infra", "action": "merge" },
+    { "ask": "c41d7e02", "action": "merge-7b1e4d0c2f9a8e6d5c3b1a0f9e8d7c6b5a493827-squash" },
+    { "ask": "email", "options": ["Mine"] }
+  ]
+}

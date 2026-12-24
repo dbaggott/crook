@@ -183,6 +183,7 @@
           "enum": ["text", "answers", "choices"]
         },
         "tellLater": { "description": "Whether `crook act` takes --tell-later for this action, with which the result does not wait for the agent to be told and carries what it has yet to be told as untold.", "type": "boolean" },
+        "tick": { "description": "True on an ask's effect that the card's action with input answers carries out: on Merge, when a card asks for several. A surface shows it as ticked until the operator takes the tick off or gives that ask another answer, and passes each one still ticked with that action, as --tick <key>=<action-id>. A surface that does not know it can press the action itself, which leaves the others undone.", "type": "boolean" },
         "target": {
           "description": "Where a navigate action goes.",
           "type": "object",

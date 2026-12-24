@@ -1,0 +1,78 @@
+{
+  "protocolVersion": 7,
+  "crookVersion": "7.6.0",
+  "items": [
+    {
+      "id": "7610-1766246000000000:w5:turn",
+      "agent": { "name": "7610-1766246000000000", "integration": "herdr", "address": "t7", "where": "shop / 1", "title": "shop", "harness": "claude-code", "status": "done", "pid": 7610, "turn": 9 },
+      "asks": [
+        {
+          "key": "merge-infra",
+          "kind": "merge",
+          "text": "merge https://github.com/acme/infra/pull/219.",
+          "command": "gh pr merge 219 --repo acme/infra --squash --match-head-commit 3f1c2a9e8b7d6c5f4e3d2c1b0a9f8e7d6c5b4a39",
+          "subject": {
+            "url": "https://github.com/acme/infra/pull/219",
+            "kind": "github-pr",
+            "facts": [
+              { "name": "title", "value": "Add the alarm topic" },
+              { "name": "state", "value": "open" },
+              { "name": "base", "value": "main" },
+              { "name": "review", "value": "approved" },
+              { "name": "checks", "value": "3 passing, 0 failing, 0 pending" },
+              { "name": "mergeable", "value": "mergeable (clean)" },
+              { "name": "diff", "value": "+48 -12" },
+              { "name": "closes", "value": "none" }
+            ]
+          },
+          "actions": [
+            { "id": "open", "label": "Open", "kind": "navigate", "target": { "url": "https://github.com/acme/infra/pull/219" } },
+            { "id": "merge", "label": "Merge", "kind": "effect", "tick": true }
+          ]
+        },
+        {
+          "key": "c41d7e02",
+          "kind": "merge",
+          "text": "merge https://github.com/acme/shop/pull/261.",
+          "command": "gh pr merge 261 --repo acme/shop --squash --match-head-commit 7b1e4d0c2f9a8e6d5c3b1a0f9e8d7c6b5a493827",
+          "subject": {
+            "url": "https://github.com/acme/shop/pull/261",
+            "kind": "github-pr",
+            "facts": [
+              { "name": "title", "value": "Alert on failed payments" },
+              { "name": "state", "value": "open" },
+              { "name": "base", "value": "main" },
+              { "name": "review", "value": "approved" },
+              { "name": "checks", "value": "3 passing, 0 failing, 0 pending" },
+              { "name": "mergeable", "value": "mergeable (clean)" },
+              { "name": "diff", "value": "+48 -12" },
+              { "name": "closes", "value": "none" },
+              { "name": "commit", "value": "7b1e4d0, the latest when read: the agent named none" },
+              { "name": "method", "value": "squash, chosen when read: the agent named none" }
+            ]
+          },
+          "actions": [
+            { "id": "open", "label": "Open", "kind": "navigate", "target": { "url": "https://github.com/acme/shop/pull/261" } },
+            { "id": "merge-7b1e4d0c2f9a8e6d5c3b1a0f9e8d7c6b5a493827-squash", "label": "Merge", "kind": "effect", "tick": true }
+          ]
+        },
+        {
+          "key": "email",
+          "kind": "question",
+          "text": "Which address should the alarms go to?",
+          "options": [
+            { "label": "Mine" },
+            { "label": "The team's" }
+          ],
+          "actions": []
+        }
+      ],
+      "actions": [
+        { "id": "reply", "label": "Reply", "kind": "effect", "input": "answers" },
+        { "id": "jump", "label": "Jump", "kind": "navigate", "target": { "terminal": "t7" } },
+        { "id": "dismiss", "label": "Dismiss", "kind": "effect" }
+      ],
+      "source": "report"
+    }
+  ]
+}

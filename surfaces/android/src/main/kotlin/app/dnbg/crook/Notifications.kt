@@ -56,7 +56,7 @@ data class Button(val label: String, val action: Action, val ask: String? = null
 /**
  * The buttons a card's notification has room for: those that answer, then
  * Dismiss, then Snooze. A card with several asks has none that answer, but
- * keeps Merge when exactly one of them offers it. A question whose options, but for one that
+ * keeps Merge when exactly one of them offers it, to press by itself. A question whose options, but for one that
  * types an answer, do not all fit gets none, since a part of the answers misleads. One that
  * types an answer gets a button only in a place left over. A question that
  * takes several answers has no button for an option, which would be all of the
@@ -64,7 +64,7 @@ data class Button(val label: String, val action: Action, val ask: String? = null
  */
 fun notificationButtons(card: Item, snooze: Long): List<Button> {
     val answers = mutableListOf<Button>()
-    val merges = card.asks.flatMap { ask -> ask.actions.filter(::isMerge).map { Button(it.label, it, ask.key) } }
+    val merges = card.asks.flatMap { ask -> ask.actions.filter { isMerge(it) && !it.tick }.map { Button(it.label, it, ask.key) } }
     if (card.asks.size == 1) {
         val ask = card.asks.single()
         val send = sendOf(card)

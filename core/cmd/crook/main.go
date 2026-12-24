@@ -80,7 +80,8 @@ Low-level commands, used by crook itself and by scripts:
   ls [--json]
       prints the cards
   act <item-id> <action-id> [--ask <key>] [--text <text>]
-      [--answer <key>=<text>]... [--choose <key>=<option>]... [--tell-later]
+      [--answer <key>=<text>]... [--choose <key>=<option>]...
+      [--tick <key>=<action-id>]... [--tell-later]
       presses a card's button, both named as in ls --json
   tell <item-id> <text>
       tells a card's agent what act --tell-later left untold
@@ -370,6 +371,14 @@ func act(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.
 	fs.Func("choose", "the option that answers one ask, as <ask key>=<option>, for Reply and Answer; give it once for each option, several for an ask that takes several",
 		each(func(a *inbox.Answer, option string) error {
 			a.Options = append(a.Options, option)
+			return nil
+		}))
+	fs.Func("tick", "the ticked action of one ask, as <ask key>=<action id>, for Reply to carry out; give it once for each",
+		each(func(a *inbox.Answer, action string) error {
+			if a.Action != "" {
+				return fmt.Errorf("two actions ticked for the ask %s", a.Ask)
+			}
+			a.Action = action
 			return nil
 		}))
 	pos, ok := parse(fs, args)

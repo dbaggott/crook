@@ -455,6 +455,13 @@ Merge to tell the agent. It merges into the base the pull request names,
 whichever branch that is, and leaves deleting the merged branch to the
 repository's "Automatically delete head branches" setting.
 
+When a card asks for several merges, each has a tick instead of a button, on
+until you take it off or answer that merge otherwise. Send says how many it
+merges, makes them in the card's order, and tells the agent once what came of
+each, with your other answers. It stops at the first that is not merged yet,
+such as one waiting on its checks, since a later one may depend on it. When the
+first can't be merged, nothing is sent and the card stays.
+
 The command shows the merge method, and Merge uses that one. It is the one the
 agent names, as in `--rebase` or "rebase and merge", and otherwise your own on
 GitHub for that repository: the one you last used there, or else the
