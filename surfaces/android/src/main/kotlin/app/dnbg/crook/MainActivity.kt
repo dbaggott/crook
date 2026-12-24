@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val machines by inbox.machines.collectAsStateWithLifecycle()
             val chosen by settings.settings.collectAsStateWithLifecycle()
-            val front by inbox.fronts.collectAsStateWithLifecycle()
+            val front by inbox.frontSince.collectAsStateWithLifecycle()
             InboxTheme {
                 InboxScreen(
                     machines,
@@ -63,7 +63,7 @@ class MainActivity : ComponentActivity() {
                     notifying = notifying,
                     onVpn = ::onVpn,
                     settings = SettingsHandlers(chosen, ::change, ::moreSettings) { soundTitle(this, it) },
-                    front = front,
+                    frontSince = front,
                     showInbox = remember { showInbox.receiveAsFlow() },
                 )
             }

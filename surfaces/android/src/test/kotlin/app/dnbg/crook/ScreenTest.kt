@@ -28,7 +28,6 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -120,7 +119,7 @@ class ScreenTest {
                     onReplace = { host, to -> replaced += host to to },
                     now = { 0 },
                     settings = SettingsHandlers(settings, change = { settings = it(settings) }),
-                    front = front,
+                    frontSince = frontSince,
                 )
             }
         }
@@ -160,11 +159,10 @@ class ScreenTest {
         return items
     }
 
-    /** Closes the spaces that cards which left have left, as coming back to the app does once it has connected. */
+    /** Closes the spaces that cards which left have left, as coming back to the app does once each machine has been read. */
     private fun closeSpaces() {
-        front = Front(0, connecting = true)
-        screen.waitForIdle()
-        front = front.copy(connecting = false)
+        frontSince++
+        machines = machines.map { it.copy(readAt = frontSince) }
         screen.waitForIdle()
     }
 
@@ -968,20 +966,26 @@ class ScreenTest {
     }
 
     @Test
-    fun `the inbox has no line for a machine, and the Machines tab says how many are up`() {
+    fun `the inbox names each machine and how it is doing above the cards, and opens the Machines tab`() {
         show("item-list.json", "turn")
         machines = machines + Machine("cremini.ts.net", reading = true)
         screen.waitForIdle()
-        screen.onNodeWithText("cremini", substring = true).assertDoesNotExist()
         fun tab(says: String) = screen.onNode(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, says)).assertExists()
+        fun line(says: String) = screen.onNodeWithContentDescription(says, useUnmergedTree = true).assertIsDisplayed()
+        line("enoki up")
+        line("cremini connecting")
         tab("1 up, 1 connecting")
         machines = machines.map { if (it.host == "cremini.ts.net") it.copy(link = Link.Failed("timeout"), reading = false) else it }
         screen.waitForIdle()
-        screen.onNodeWithText("cremini", substring = true).assertDoesNotExist()
+        line("cremini unreachable")
         tab("1 up, 1 unreachable")
         machines = machines.map { if (it.host == "cremini.ts.net") it.copy(link = Link.Failed("HTTP 502", Fault.SERVER)) else it }
         screen.waitForIdle()
+        line("cremini not serving")
         tab("1 up, 1 not serving")
+        screen.onNodeWithContentDescription("cremini not serving", useUnmergedTree = true).performTouchInput { click() }
+        screen.waitForIdle()
+        screen.onNodeWithContentDescription("Machines").assertIsSelected()
     }
 
     @Test
@@ -995,13 +999,29 @@ class ScreenTest {
     }
 
     @Test
-    fun `the inbox says nothing waits only of the machines that answered`() {
-        show("item-list.json", "turn") { it.copy(list = ItemList(PROTOCOL_VERSION, "dev", items = emptyList())) }
-        screen.onNodeWithText("There are no messages for you", substring = true).assertIsDisplayed()
-        screen.onNodeWithText("machines unavailable", substring = true).assertDoesNotExist()
-        machines = machines + Machine("cremini.ts.net", link = Link.Failed("timeout"))
+    fun `an empty inbox says nothing waits only once every machine has answered with all it has`() {
+        val none = ItemList(PROTOCOL_VERSION, "dev", items = emptyList())
+        val enoki = Machine("enoki.ts.net", none, link = Link.Reachable)
+        val cremini = Machine("cremini.ts.net", none)
+        val nothing = "There are no messages for you"
+        assertTrue(emptyText(listOf(enoki, cremini.copy(link = Link.Reachable))).endsWith(nothing))
+        assertEquals("Checking cremini and enoki…", emptyText(listOf(enoki.copy(link = Link.Waiting), cremini)))
+        assertEquals("Nothing on enoki.\nStill checking cremini…", emptyText(listOf(enoki, cremini)))
+        assertEquals("Nothing on enoki.\nCan't reach cremini.", emptyText(listOf(enoki, cremini.copy(link = Link.Failed("timeout")))))
+        assertEquals("Nothing on enoki.\nNo cards came from cremini.", emptyText(listOf(enoki, cremini.copy(link = Link.Failed("HTTP 502", Fault.SERVER)))))
+        val partly = cremini.copy(list = none.copy(unreadable = listOf(Unreadable("herdr", "Herdr", "no answer"))), link = Link.Reachable)
+        assertEquals("Nothing on enoki.\nNot everything on cremini could be read.", emptyText(listOf(enoki, partly)))
+        assertEquals("Can't reach alpha, cremini and enoki.", emptyText(listOf("enoki", "cremini", "alpha").map { Machine("$it.ts.net", link = Link.Failed("timeout")) }))
+    }
+
+    @Test
+    fun `an empty inbox whose machines were empty before still waits for them`() {
+        show("item-list.json", "turn") { it.copy(list = ItemList(PROTOCOL_VERSION, "dev", items = emptyList()), link = Link.Waiting) }
+        screen.onNodeWithText("Checking enoki…").assertIsDisplayed()
+        screen.onNodeWithText("There are no messages for you", substring = true).assertDoesNotExist()
+        machines = machines.map { it.copy(link = Link.Reachable) }
         screen.waitForIdle()
-        screen.onNodeWithText("(1 of 2 machines unavailable)").assertIsDisplayed()
+        screen.onNodeWithText("There are no messages for you", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -1206,24 +1226,10 @@ class ScreenTest {
     }
 
     @Test
-    fun `coming back to the app closes the spaces once it has connected`() {
-        showOneLeft()
-        assertEquals(1, spaces())
-        front = Front(1, connecting = true)
-        screen.waitForIdle()
-        assertEquals(1, spaces())
-        front = front.copy(connecting = false)
-        screen.waitForIdle()
-        assertEquals(0, spaces())
-    }
-
-    @Test
     fun `coming back to the app closes the spaces only once each machine has been read since`() {
         showOneLeft()
         assertEquals(1, spaces())
-        front = Front(1_000, connecting = true)
-        screen.waitForIdle()
-        front = front.copy(connecting = false)
+        frontSince = 1_000
         screen.waitForIdle()
         assertEquals("read before the app came back", 1, spaces())
         machines = machines.map { it.copy(readAt = 1_000) }
@@ -1265,102 +1271,18 @@ class ScreenTest {
         assertEquals(listOf("cremini.ts.net"), machines.map { it.host })
     }
 
-    private var front by mutableStateOf(Front())
-    private var clock = 1_000L
+    private var frontSince by mutableStateOf(0L)
     private val inboxAsks = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
 
-    /** Shows the inbox of enoki, which answered, and cremini, being read, as the app comes to the front at 1000. */
-    private fun comeToFront(restoration: StateRestorationTester? = null) {
-        val list = Examples.list("item-list.json")
-        machines = listOf(
-            Machine("enoki.ts.net", list, readAt = 1, link = Link.Reachable),
-            Machine("cremini.ts.net", list, readAt = 1, reading = true),
-        )
-        front = Front(1_000, connecting = true)
-        screen.mainClock.autoAdvance = false
-        val content = @androidx.compose.runtime.Composable {
-            InboxTheme {
-                InboxScreen(machines, {}, {}, handlers, now = { clock }, front = front, showInbox = androidx.compose.runtime.remember { inboxAsks.receiveAsFlow() })
-            }
+    @Test
+    fun `a notification opens the inbox`() {
+        machines = listOf(Machine("enoki.ts.net", Examples.list("item-list.json"), readAt = 1, link = Link.Reachable))
+        screen.setContent {
+            InboxTheme { InboxScreen(machines, {}, {}, handlers, showInbox = androidx.compose.runtime.remember { inboxAsks.receiveAsFlow() }) }
         }
-        if (restoration == null) screen.setContent(content) else restoration.setContent(content)
-    }
-
-    private fun covered() = screen.onAllNodesWithTag(CONNECTING).fetchSemanticsNodes().isNotEmpty()
-
-    @Test
-    fun `a slow read covers the inbox with each machine's line, for a while at least`() {
-        comeToFront()
-        screen.mainClock.advanceTimeBy(400)
-        assertFalse(covered())
-        screen.mainClock.advanceTimeBy(200)
-        assertTrue(covered())
-        screen.onNodeWithText("Connecting to your machines and checking your agents").assertIsDisplayed()
-        screen.onNodeWithText("enoki").assertIsDisplayed()
-        screen.onNodeWithText("cremini").assertIsDisplayed()
-        screen.onNodeWithText("connecting…", substring = true).assertIsDisplayed()
-        machines = machines.map { if (it.host == "cremini.ts.net") it.copy(link = Link.Failed("timeout"), reading = false, retryAt = 3_000) else it }
-        screen.mainClock.advanceTimeBy(100)
-        screen.onNodeWithText("Unreachable · retrying in 2s").assertIsDisplayed()
-        front = front.copy(connecting = false)
-        screen.mainClock.advanceTimeBy(400)
-        assertTrue(covered())
-        screen.mainClock.advanceTimeBy(300)
-        assertFalse(covered())
-    }
-
-    @Test
-    fun `a quick read never covers the inbox`() {
-        comeToFront()
-        screen.mainClock.advanceTimeBy(300)
-        front = front.copy(connecting = false)
-        screen.mainClock.advanceTimeBy(2_000)
-        assertFalse(covered())
-    }
-
-    @Test
-    fun `Show cards now uncovers the inbox at once, and a turn of the screen brings it back neither way`() {
-        val restoration = StateRestorationTester(screen)
-        comeToFront(restoration)
-        screen.mainClock.advanceTimeBy(600)
-        assertTrue(covered())
-        restoration.emulateSavedInstanceStateRestore()
-        screen.mainClock.advanceTimeBy(50)
-        assertTrue("a turn does not start the wait again", covered())
-        screen.onNodeWithText("Show cards now").performClick()
-        screen.mainClock.advanceTimeBy(50)
-        assertFalse(covered())
-        restoration.emulateSavedInstanceStateRestore()
-        screen.mainClock.advanceTimeBy(1_000)
-        assertFalse(covered())
-    }
-
-    @Test
-    fun `the next coming to the front covers the inbox again`() {
-        comeToFront()
-        screen.mainClock.advanceTimeBy(600)
-        screen.onNodeWithText("Show cards now").performClick()
-        screen.mainClock.advanceTimeBy(50)
-        assertFalse(covered())
-        clock = 5_000
-        front = Front(clock, connecting = true)
-        screen.waitForIdle()
-        screen.mainClock.advanceTimeBy(400)
-        assertFalse(covered())
-        screen.mainClock.advanceTimeBy(200)
-        assertTrue(covered())
-    }
-
-    @Test
-    fun `the cover is over the inbox only, and a notification opens the inbox`() {
-        comeToFront()
-        screen.mainClock.advanceTimeBy(600)
         icon("Machines")
-        screen.mainClock.advanceTimeBy(50)
-        assertFalse(covered())
         inboxAsks.trySend(Unit)
-        screen.mainClock.advanceTimeBy(50)
+        screen.waitForIdle()
         screen.onNodeWithContentDescription("Inbox").assertIsSelected()
-        assertTrue(covered())
     }
 }

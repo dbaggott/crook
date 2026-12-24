@@ -44,8 +44,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -66,6 +64,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -163,6 +162,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -242,15 +242,14 @@ fun InboxScreen(
     /** Whether the app's traffic goes through a VPN, or null when Android can't say. */
     onVpn: () -> Boolean? = { null },
     settings: SettingsHandlers = SettingsHandlers(),
-    /** The app's latest coming to the front, which the inbox is covered for while it connects. */
-    front: Front = Front(),
+    /** When the app last came to the front, as [Inbox.frontSince] has it. */
+    frontSince: Long = 0,
     /** Each time it emits, the Inbox tab is chosen, as when a notification opened the app. */
     showInbox: Flow<Unit> = emptyFlow(),
 ) {
     var chosen by rememberSaveable { mutableStateOf(Tab.INBOX) }
     LaunchedEffect(showInbox) { showInbox.collect { chosen = Tab.INBOX } }
     val tab = if (machines.isEmpty()) Tab.MACHINES else chosen
-    val (covered, uncover) = rememberCover(front, now)
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val latest by rememberUpdatedState(machines)
@@ -266,7 +265,8 @@ fun InboxScreen(
     // Cards seen in view since they came back, kept beside the slots so that another tab does not forget them.
     val seen = rememberSaveable { mutableStateOf(emptyList<String>()) }
     LaunchedEffect(tab) { if (tab == Tab.INBOX) places.close() }
-    LaunchedEffect(front.connecting) { if (!front.connecting) places.close(once = readSince(front.since)) }
+    val settled = readSince(machines, frontSince)
+    LaunchedEffect(frontSince, settled) { if (settled) places.close() }
     BackHandler(enabled = chosen != Tab.INBOX) { chosen = Tab.INBOX }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -317,11 +317,11 @@ fun InboxScreen(
         // The keyboard covers the bottom bar, so only what it rises above that bar pads the content.
         Box(Modifier.padding(insets).consumeWindowInsets(insets).imePadding().fillMaxSize()) {
             when (tab) {
-                Tab.INBOX -> {
+                Tab.INBOX -> Column {
+                    if (machines.isNotEmpty()) MachinesLine(machines) { chosen = Tab.MACHINES }
                     Pulled({ places.close(once = readAfter(acting.refresh())) }) {
-                        QueueList(machines, slots, asleep, acting, notifying, settings.settings, seen, places, covered) { card, swipe -> swipes.run(card, swipe, settings.settings.snooze, acting) }
+                        QueueList(machines, slots, asleep, acting, notifying, settings.settings, seen, places) { card, swipe -> swipes.run(card, swipe, settings.settings.snooze, acting) }
                     }
-                    if (covered) ConnectingCover(machines, now, uncover)
                 }
                 Tab.MACHINES -> Pulled({ on.refresh() }) { MachineList(machines, onAdd, onReplace, onRemove, on.retry, onVpn, now, settings.settings.awayAfter) }
                 Tab.SETTINGS -> SettingsList(machines, settings, notifying)
@@ -335,79 +335,6 @@ const val SYNCING = "syncing"
 
 /** The test tag of an empty slot, the space a card left. */
 const val SPACE = "space"
-
-/** The test tag of the overlay that covers the inbox while the app connects. */
-const val CONNECTING = "connecting"
-
-/** How long the app connects before the overlay shows, and how long it then shows at least, so that it never just flickers. */
-private const val COVER_AFTER = 500L
-private const val COVER_SHOWN = 600L
-
-/**
- * Whether the inbox is covered while the app connects after [front], and what
- * uncovers it at once. Its state outlives the screen turning, and each coming
- * to the front starts it again.
- */
-@Composable
-private fun rememberCover(front: Front, now: () -> Long): Pair<Boolean, () -> Unit> {
-    // The coming to the front the rest is about: a new one starts afresh.
-    var of by rememberSaveable { mutableLongStateOf(0L) }
-    var shownAt by rememberSaveable { mutableStateOf<Long?>(null) }
-    var over by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(front, over) {
-        if (front.since != of) {
-            of = front.since
-            shownAt = null
-            over = false
-        }
-        if (over || front.since == 0L) return@LaunchedEffect
-        val shown = shownAt
-        if (!front.connecting) {
-            if (shown != null) delay(COVER_SHOWN - (now() - shown))
-            over = true
-        } else if (shown == null) {
-            delay(COVER_AFTER - (now() - front.since))
-            shownAt = now()
-        }
-    }
-    return (of == front.since && shownAt != null && !over) to { over = true }
-}
-
-/** What covers the inbox while the app connects: the crook tracing itself, and how each machine is doing. */
-@Composable
-private fun ConnectingCover(machines: List<Machine>, now: () -> Long, onShow: () -> Unit) {
-    val clock = rememberClock(machines, now)
-    // A Surface takes the touches meant for the cards below it.
-    Surface(Modifier.fillMaxSize().testTag(CONNECTING), color = MaterialTheme.colorScheme.surface) {
-        // It scrolls, so that "Show cards now" can be reached on a short screen.
-        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
-            Column(
-                Modifier.padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Crook(Modifier.size(32.dp, 64.dp))
-                Text("Connecting to your machines and checking your agents", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val (online, offline) = onlineFirst(machines)
-                    for (machine in online + offline) MachineLine(machine, clock)
-                }
-                TextButton(onShow) { Text("Show cards now") }
-            }
-        }
-    }
-}
-
-/** A machine on one line: a dot in the color of how it is doing, its name, and its status. */
-@Composable
-private fun MachineLine(machine: Machine, now: Long) {
-    val color = rememberMachineColor(machine)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Canvas(Modifier.size(10.dp)) { drawCircle(color) }
-        Text(machineName(machine.host), style = MaterialTheme.typography.bodyMedium)
-        Muted(machineStatus(machine, now))
-    }
-}
 
 /** The crook glyph's one stroke, as `surfaces/herdr-mod/crook.svg` draws it before its turn. */
 private const val CROOK = "M16 22V8a5 5 0 1 0-10 0q0 2 1.8 2.6"
@@ -432,6 +359,50 @@ private fun Crook(modifier: Modifier) {
             rotate(22f, Offset(12f, 12f))
         }) {
             drawPath(stroke, color, style = Stroke(2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+    }
+}
+
+/**
+ * Each machine by name with the [HealthMark] of how it is doing, above the
+ * inbox, so that whose cards may be missing shows beside the cards. It is there
+ * also when nothing is missing: that every machine answered is what the
+ * operator looks for.
+ */
+@Composable
+private fun MachinesLine(machines: List<Machine>, onOpen: () -> Unit) {
+    FlowRow(
+        Modifier.fillMaxWidth().clickable(onClickLabel = "Show the machines", onClick = onOpen).padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        for (machine in machines.sortedBy { it.host }) {
+            val name = machineName(machine.host)
+            Row(
+                Modifier.clearAndSetSemantics { contentDescription = "$name ${machine.health.word}" },
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                HealthMark(machine.health)
+                Muted(name)
+            }
+        }
+    }
+}
+
+/** [health] as a shape, so that it reads without its color: a check, a turning arc, an exclamation mark, or an empty ring. */
+@Composable
+private fun HealthMark(health: Health) {
+    val size = Modifier.size(14.dp)
+    when (health) {
+        Health.UP -> Icon(painterResource(R.drawable.copied), null, size, tint = health.color)
+        Health.CONNECTING -> CircularProgressIndicator(size, color = health.color, strokeWidth = 2.dp)
+        Health.PARTLY, Health.NOT_SERVING -> Box(size, contentAlignment = Alignment.Center) {
+            Text("!", color = health.color, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+        }
+        Health.UNREACHABLE -> Canvas(size) {
+            val stroke = 2.dp.toPx()
+            drawCircle(health.color, (this.size.minDimension - stroke) / 2, style = Stroke(stroke))
         }
     }
 }
@@ -872,11 +843,9 @@ private fun QueueList(
     settings: Settings,
     seen: MutableState<List<String>>,
     places: Places,
-    covered: Boolean,
     onSwipe: (Card, Swipe) -> Unit,
 ) {
     val list = rememberLazyListState()
-    // How each machine is doing is on the Machines tab, and counted on the tab itself.
     val unsent = machines.flatMap { machine -> machine.left.map { machine.host to it } }
     val cards = slots.mapNotNull { (it as? Slot.Showing)?.card }
     val listed = cards.map { it.key }.toSet()
@@ -888,7 +857,7 @@ private fun QueueList(
         slots.mapNotNull(::slotKey) + listOf(SNOOZED).filter { asleep.isNotEmpty() } + asleep.filter { asleepOpen }.map(::snoozedKey)
     val moves = rememberMoves(list, keys.toSet())
     StayAtTop(list, keys.firstOrNull())
-    for (of in said) key(saidKey(of)) { OnceSeen(list, saidKey(of), covered) { on.dismissSaid(of.first, of.second) } }
+    for (of in said) key(saidKey(of)) { OnceSeen(list, saidKey(of)) { on.dismissSaid(of.first, of.second) } }
     val back = cards.filter(::cameBack).map(::itemKey)
     val unseen = rememberUnseen(list, unsent.map(::unsentKey) + back, seen)
     val atTop by remember(list) { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 } }
@@ -929,7 +898,7 @@ private fun QueueList(
             if (empty) {
                 item(key = NOTHING) {
                     // Snoozed cards below it stay in sight.
-                    Box(Modifier.fillParentMaxWidth().fillParentMaxHeight(if (asleep.isEmpty()) 1f else 0.6f), contentAlignment = Alignment.Center) { NothingWaiting(machines.count { it.health != Health.UP }, machines.size) }
+                    Box(Modifier.fillParentMaxWidth().fillParentMaxHeight(if (asleep.isEmpty()) 1f else 0.6f), contentAlignment = Alignment.Center) { NothingListed(machines) }
                 }
             }
             for (slot in slots) {
@@ -1110,21 +1079,41 @@ private fun SnoozedRow(one: Snoozed, machine: Machine, moves: ButtonMoves, onWak
     }
 }
 
-/** The empty inbox: the app's icon, and how many of the [total] machines are [unavailable], since only those that answered can say nothing waits on them. */
+/** What an inbox with no cards says of [machines]: that nothing waits only once every one has said so, and otherwise whose cards may be missing. */
+fun emptyText(machines: List<Machine>): String {
+    val names = machines.sortedBy { it.host }.groupBy({ it.health }, { machineName(it.host) }).mapValues { (_, all) -> all.listed() }
+    if (names.keys == setOf(Health.UP)) return "Baa-ram-ewe, baa-ram-ewe\nThere are no messages for you"
+    return listOfNotNull(
+        names[Health.UP]?.let { "Nothing on $it." },
+        names[Health.PARTLY]?.let { "Not everything on $it could be read." },
+        names[Health.NOT_SERVING]?.let { "No cards came from $it." },
+        names[Health.UNREACHABLE]?.let { "Can't reach $it." },
+        names[Health.CONNECTING]?.let { if (names.size > 1) "Still checking $it…" else "Checking $it…" },
+    ).joinToString("\n")
+}
+
+/** The names as a phrase, such as "enoki, cremini and studio". */
+private fun List<String>.listed() = if (size < 2) joinToString() else "${dropLast(1).joinToString()} and ${last()}"
+
+/** The inbox with no cards: the app's icon, or the crook tracing itself while a machine is still being checked, over the [emptyText]. */
 @Composable
-private fun NothingWaiting(unavailable: Int, total: Int) {
+private fun NothingListed(machines: List<Machine>) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        // The icon's foreground is drawn for a mask that shows its middle two thirds.
-        Box(Modifier.size(112.dp).clip(CircleShape).background(Color.Black), contentAlignment = Alignment.Center) {
-            Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.requiredSize(168.dp))
+        // One size for both, so that the text stays put when the last machine answers.
+        Box(Modifier.size(112.dp).clip(CircleShape), contentAlignment = Alignment.Center) {
+            if (machines.any { it.health == Health.CONNECTING }) {
+                Crook(Modifier.size(32.dp, 64.dp))
+            } else {
+                // The icon's foreground is drawn for a mask that shows its middle two thirds.
+                Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.requiredSize(168.dp).background(Color.Black))
+            }
         }
         Text(
-            "Baa-ram-ewe, baa-ram-ewe\nThere are no messages for you",
+            emptyText(machines),
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (unavailable > 0) Muted("($unavailable of $total machines unavailable)")
     }
 }
 
@@ -1144,14 +1133,13 @@ private fun saidKey(of: Pair<String, Said>) = "said ${of.first} ${of.second.numb
 /** How long what a press said stays in view before it goes by itself. */
 private val SAID_SHOWN = 10.seconds
 
-/** Calls [then] once the item [key] of [list] has been in view for [SAID_SHOWN], with the app in front and the list not [covered]. */
+/** Calls [then] once the item [key] of [list] has been in view for [SAID_SHOWN], with the app in front. */
 @Composable
-private fun OnceSeen(list: LazyListState, key: String, covered: Boolean, then: () -> Unit) {
+private fun OnceSeen(list: LazyListState, key: String, then: () -> Unit) {
     val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val open = rememberUpdatedState(!covered)
     val done = rememberUpdatedState(then)
     LaunchedEffect(list, key) {
-        snapshotFlow { open.value && state.isAtLeast(Lifecycle.State.RESUMED) && key in list.inView() }.collectLatest { inView ->
+        snapshotFlow { state.isAtLeast(Lifecycle.State.RESUMED) && key in list.inView() }.collectLatest { inView ->
             if (inView) {
                 delay(SAID_SHOWN)
                 done.value()
@@ -1204,10 +1192,9 @@ private fun readAfter(ended: List<Machine>): (List<Machine>) -> Boolean = { all 
     all.all { machine -> machine.reads >= (ended.find { it.host == machine.host }?.reads ?: 0) }
 }
 
-/** Whether each machine with cards has been read, or shown failing, since [since], when the app came to the front. */
-private fun readSince(since: Long): (List<Machine>) -> Boolean = { all ->
-    all.all { !it.inPlay || it.link is Link.Failed || (it.readAt ?: 0) >= since }
-}
+/** Whether each of [machines] with cards has been read, or shown failing, since [since], when the app came to the front. */
+private fun readSince(machines: List<Machine>, since: Long): Boolean =
+    machines.all { !it.inPlay || it.link is Link.Failed || (it.readAt ?: 0) >= since }
 
 private const val NOTIFYING = "notifying"
 private const val NOTHING = "nothing waiting"

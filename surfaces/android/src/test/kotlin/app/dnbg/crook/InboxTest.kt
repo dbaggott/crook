@@ -3,6 +3,7 @@ package app.dnbg.crook
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -732,61 +733,23 @@ class InboxTest {
         return Inbox(store, this, now = { clock }, firstRetry = firstRetry) { HttpServer(server(it).web.url("/")) }
     }
 
-    private suspend fun Inbox.connected() = withTimeout(5.seconds) { fronts.first { it.since != 0L && !it.connecting } }
-
     private fun Inbox.machine(host: String) = machines.value.first { it.host == host }
 
     @Test
-    fun `the app connects until every machine with cards has answered`() = runBlocking {
+    fun `a retry reads at once each machine whose last read failed, and no other`() = runBlocking {
         val running = Job(coroutineContext[Job])
+        val scope = CoroutineScope(coroutineContext + running)
         val list = Examples.list("item-list.json")
-        val inbox = CoroutineScope(coroutineContext + running).savedInbox("enoki" to list, "cremini" to list)
-        assertEquals(Front(), inbox.fronts.value)
+        val inbox = scope.savedInbox("enoki" to list, "cremini" to list, firstRetry = 1.minutes)
         server("cremini").list = null
-        CoroutineScope(coroutineContext + running).launch { inbox.follow() }
+        scope.launch { inbox.follow() }
         inbox.until { all -> all.first { it.host == "enoki" }.link == Link.Reachable }
         withTimeout(5.seconds) { while (server("cremini").reads.isEmpty()) delay(10) }
-        // Cremini's first failure is not shown: the read after it may put it right.
-        assertTrue(inbox.fronts.value.connecting)
-        assertEquals(Front(clock, connecting = true), inbox.fronts.value)
         server("cremini").list = list
-        inbox.connected()
-        assertEquals(Link.Reachable, inbox.machine("cremini").link)
-        running.cancelAndJoin()
-    }
-
-    @Test
-    fun `a machine with cards that fails holds the app connecting until its failure is shown`() = runBlocking {
-        val running = Job(coroutineContext[Job])
-        val inbox = CoroutineScope(coroutineContext + running).savedInbox("enoki" to Examples.list("item-list.json"), firstRetry = 100.milliseconds)
-        server("enoki").list = null
-        CoroutineScope(coroutineContext + running).launch { inbox.follow() }
-        inbox.connected()
-        assertTrue(inbox.machine("enoki").link is Link.Failed)
-        assertEquals(2, server("enoki").reads.size)
-        running.cancelAndJoin()
-    }
-
-    @Test
-    fun `a machine with no cards does not hold the app connecting, however it fails`() = runBlocking {
-        val running = Job(coroutineContext[Job])
-        val list = Examples.list("item-list.json")
-        val inbox = CoroutineScope(coroutineContext + running).savedInbox("enoki" to list, "cremini" to list.copy(items = emptyList()), "slow" to null)
-        server("cremini").list = null
-        server("slow").web.close()
-        CoroutineScope(coroutineContext + running).launch { inbox.follow() }
-        inbox.connected()
-        assertEquals(Link.Reachable, inbox.machine("enoki").link)
-        assertEquals(Link.Waiting, inbox.machine("cremini").link)
-        running.cancelAndJoin()
-    }
-
-    @Test
-    fun `with no machine in play the app is not connecting at all`() = runBlocking {
-        val running = Job(coroutineContext[Job])
-        val inbox = CoroutineScope(coroutineContext + running).savedInbox("enoki" to null)
-        CoroutineScope(coroutineContext + running).launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { inbox.follow() }
-        assertEquals(Front(clock, connecting = false), inbox.fronts.value)
+        val reads = server("enoki").reads.size
+        inbox.retry()
+        inbox.read()
+        assertEquals(reads, server("enoki").reads.size)
         running.cancelAndJoin()
     }
 
@@ -809,7 +772,7 @@ class InboxTest {
     }
 
     @Test
-    fun `a card event holds the app connecting, over a restart too`() = runBlocking {
+    fun `a card event keeps its machine in play over a restart, until a read`() = runBlocking {
         val list = Examples.list("item-list.json").copy(items = emptyList())
         val first = Job(coroutineContext[Job])
         val inbox = CoroutineScope(coroutineContext + first).savedInbox("enoki" to list)
@@ -819,32 +782,27 @@ class InboxTest {
         first.cancelAndJoin()
 
         val running = Job(coroutineContext[Job])
-        val restarted = Inbox(store, CoroutineScope(coroutineContext + running), now = { clock }) { HttpServer(server(it).web.url("/")) }
+        val scope = CoroutineScope(coroutineContext + running)
+        val restarted = Inbox(store, scope, now = { clock }) { HttpServer(server(it).web.url("/")) }
         assertTrue(restarted.machine("enoki").inPlay)
-        server("enoki").list = null
-        CoroutineScope(coroutineContext + running).launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { restarted.follow() }
-        withTimeout(5.seconds) { while (server("enoki").reads.isEmpty()) delay(10) }
-        assertTrue(restarted.fronts.value.connecting)
         server("enoki").list = list.copy(observedAtMs = 300)
-        restarted.connected()
-        assertEquals(null, restarted.machine("enoki").heardCardAt)
+        scope.launch { restarted.follow() }
+        restarted.read()
+        assertFalse(restarted.machine("enoki").inPlay)
         running.cancelAndJoin()
     }
 
     @Test
-    fun `each coming to the front connects again`() = runBlocking {
+    fun `each following is a new coming to the front`() = runBlocking {
         val running = Job(coroutineContext[Job])
         val inbox = CoroutineScope(coroutineContext + running).savedInbox("enoki" to Examples.list("item-list.json"))
-        val front = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { inbox.follow() }
-        assertTrue(inbox.fronts.value.connecting)
-        inbox.connected()
-        front.cancelAndJoin()
-
-        clock = 2_000L
-        val again = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { inbox.follow() }
-        assertEquals(Front(2_000L, connecting = true), inbox.fronts.value)
-        inbox.connected()
-        again.cancelAndJoin()
+        assertEquals(0L, inbox.frontSince.value)
+        for (at in listOf(1_000L, 2_000L)) {
+            clock = at
+            val front = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { inbox.follow() }
+            assertEquals(at, inbox.frontSince.value)
+            front.cancelAndJoin()
+        }
         running.cancelAndJoin()
     }
 
