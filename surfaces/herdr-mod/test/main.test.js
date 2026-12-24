@@ -24,7 +24,7 @@ const HOST = `
   export const div = () => element(false), h_flex = div, v_flex = () => element(true);
   export const theme = () => ({});
   export const image = div, svg = div, InputState = null, Input = null, Popover = { new: (id) => element(false).id(id) }, ScrollHandle = null, TextView = { markdown: () => element(false) };
-  export const appHome = null, exec = (...args) => globalThis.host.exec(...args), readTextFile = null, run = null, panes = null, machines = () => [],
+  export const appHome = null, exec = (...args) => globalThis.host.exec(...args), readTextFile = null, run = null, panes = null, machines = () => globalThis.host.machines ?? [],
     terminals = () => globalThis.host.terminals, setBadge = () => {}, checking = () => !globalThis.host.live, home = () => "/x", window = () => globalThis.host.window, props = () => ({ part: "panel" }), layout = null,
     shared = (key) => globalThis.host.shared.get(key), setShared = (key, value) => globalThis.host.shared.set(key, value), settings = () => ({ zoom: globalThis.host.zoom ?? 1 });
 `;
@@ -66,6 +66,43 @@ test("the cards already waiting at the first whole list post no banner, and a la
     await Promise.all(spawned);
   }
   assert.deepEqual(seeds, [[1, 1], [2, 1], [3, 0]]);
+});
+
+test("a card outside Herdr on a machine with no agent in it shows once it comes, with a banner, and what can't be followed is no failure", async () => {
+  const outside = parseItemList(readFileSync(new URL("../../../protocol/examples/item-list.no-integration.json", import.meta.url), "utf8")).items;
+  const waits = [], asked = [], spawned = [], seeds = [];
+  const cards = { "": [], vps: [] };
+  globalThis.host = {
+    live: false, shared: new Map(), terminals: [], machines: [{ name: null }, { name: "vps" }, { name: "bare" }], window: { active: false },
+    exec: (_command, args, { on }) => {
+      if (args[0] === "outside") return on === "bare" ? Promise.reject(new Error("no crook")) : new Promise((resolve) => waits.push({ on, args, says: (mark) => resolve({ code: 0, stdout: `${mark}\n`, stderr: "" }) }));
+      asked.push(on);
+      return Promise.resolve({ code: 0, stdout: JSON.stringify({ protocolVersion: 7, items: cards[on ?? ""] }), stderr: "" });
+    },
+  };
+  const cx = { notify() {}, spawn: (run) => spawned.push(run(cx)) };
+  const view = Object.assign(new Inbox(), { bannerSeen: new Set() });
+  view.startRunning(cx);
+  Object.assign(view, { versionHere: async () => null, banners: (_cx, shown, seeding) => seeds.push([shown.length, [...seeding]]) });
+  globalThis.host.live = true;
+  view.follow(cx);
+  assert.deepEqual(waits.map((w) => [w.on, w.args]), [[null, ["outside"]], ["vps", ["outside"]]]);
+  waits[1].says("a");
+  await turn();
+  await turn();
+  assert.deepEqual([asked, seeds], [[null, "vps"], [[0, [null, "vps"]]]]);
+  view.refresh(cx);
+  await turn();
+  assert.deepEqual(asked.slice(2), [null]);
+  view.follow(cx);
+  assert.deepEqual([waits.length, waits[2].on, waits[2].args], [3, "vps", ["outside", "a"]]);
+  cards.vps = outside;
+  waits[2].says("b");
+  await turn();
+  await turn();
+  assert.deepEqual(asked.slice(3), [null, "vps"]);
+  assert.deepEqual(seeds.at(-1), [outside.length, []]);
+  assert.deepEqual(view.failures, []);
 });
 
 const inbox = () => Object.assign(new Inbox(), { marks: new Map(), choices: new Map() });

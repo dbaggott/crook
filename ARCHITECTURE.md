@@ -72,8 +72,16 @@ agents whose end no integration reports. The mod watches Herdr's terminals, on
 which crook sets the label `crook.changed` to another number whenever the record
 of the agent there changes, and runs `ls` on this computer, and on each machine
 that has an agent, or still has cards in its list and is among Herdr's machines,
-when they change, and once a minute for GitHub's facts, so a card leaves its list only when its own
-machine's answer no longer has it or Herdr no longer has the machine. Each
+when they change, and once a minute for GitHub's facts. No terminal tells of an
+agent outside Herdr, so the mod also keeps `crook outside` running on this
+computer and on each of Herdr's machines. It reads the records alone, and ends
+once the cards that no change in Herdr announces are others than at its last
+run, or after a minute; only then does the mod run `ls` for them, so a machine
+where nothing changed is not asked, and can't hold up the cards of the others.
+Where it can't run, as on a machine that is offline or has an older crook, the
+mod tries it again a minute later, and shows no failure. So a card leaves its
+list only when its own machine's answer no longer has it or Herdr no longer has
+the machine. Each
 server publishes every change of an agent's card as an event: `card` when the
 agent's card is another one, `gone` when it has none, `facts` when what was read
 from GitHub for it changed, and, once after the server starts, `current`, which
@@ -125,7 +133,7 @@ at once.
 | Server → app | The item list and a press's result, over Tailscale | The app keeps the last list, less the cards an event says are gone, its buttons off, marks its cards as from a machine it can't reach, and on the Machines tab says where the read most likely broke, and why; on coming to the front, it covers the inbox while the machines in play are unsettled |
 | Server → server | Each presence report a server makes, signed with its key, to each of its peers, over Tailscale (`protocol/peer-presence-request.schema.json`) | A peer that is unreachable, or answers with a server error, is tried again with growing pauses until it takes the report or a newer one replaces it. One that refuses it, not knowing the sender or its signature, or runs a crook without the request, is not tried again until the next report, and is logged once. Either way the receiver keeps the last report it took, and the phone ends that report's quiet as it would its own: a failure ends in the card sounding within the 30-minute lease |
 | Server → Google → app | Sealed events, each card event carrying the server's latest report of whether someone is at it, and the latest it holds from each peer, and the phone's registration with each server | No key on the machine: no events, though it still shares its presence with its peers. An idle phone holds back `presence` events, which go at normal priority, but not card events, which go at high, so a card's sound is decided from the reports it carries. A card that does not fit with every peer's report goes without the oldest, rather than not at all. Google keeps an event until the phone can take it, and if it discards some, the app says that cards may have been missed, keeps the cards a lost event would have taken away until the next read, and does not wait for a lost card's machine on coming to the front |
-| Mod → core | `ls`, `act` and `tell` run on each machine | The mod says which machine failed, or could not read Herdr, beneath its cards |
+| Mod → core | `ls`, `act`, `tell` and `outside` run on each machine | The mod says which machine failed, or could not read Herdr, beneath its cards. Without `outside`, the cards of agents outside Herdr come and go within a minute on this computer and on a machine that has an agent in Herdr or a card in the list, and don't show from any other |
 
 | Part | What it stores |
 | --- | --- |
@@ -253,9 +261,9 @@ Any other workflow that writes the contract gets the same cards.
   owns the drawing, the badge, which notifications show and which sound (on the
   phone, from the machines' presence), when to list again, the navigate actions,
   such as Jump and Open, and snoozes, which reach no core. It decides no card
-  and runs no effect. Each card says which integration its agent is in, if any:
-  the mod shows those in Herdr, since it learns of changes from Herdr alone and
-  can take the operator to no other, and the app shows all. Both show an
+  and runs no effect. Each card says which integration its agent is in, if any,
+  and every surface shows every card, without the buttons that it can't carry
+  out: the mod has no Jump to an agent outside Herdr. Both show an
   integration that a machine could not read as they show a machine that failed,
   beside the cards that stay. A card's structure, which parts it shows and in
   what order, is each surface's `cardLayout` (`surfaces/herdr-mod/inbox.js`, the
@@ -479,15 +487,11 @@ has ended, and any agent that has its id can read how it was settled.
   so that no agent waits on what the operator has put away. Both only settle
   the decision, so they need neither an integration nor the agent. Jump is there
   while the agent that asked is in an integration that has it. The card says
-  that agent's integration, also once the agent has ended, so the Herdr mod
-  shows the decisions of agents in Herdr, and the app shows all.
+  that agent's integration, also once the agent has ended.
 
 Where a card names its agent, a decision's has `0-<id>`, which is no agent's
 name, since no process has pid 0. So each decision has a slot, a notification
-and a snooze of its own on every surface. When its agent has ended, the mod
-hears that a decision was settled elsewhere only at its next list, within a
-minute, and one that just started asks another machine for its decisions only
-once an agent runs there. The app has neither limit.
+and a snooze of its own on every surface.
 
 ## Looking back
 

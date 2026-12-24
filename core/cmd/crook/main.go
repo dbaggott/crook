@@ -83,6 +83,9 @@ Low-level commands, used by crook itself and by scripts:
       [--answer <key>=<text>]... [--choose <key>=<option>]...
       [--tick <key>=<action-id>]... [--tell-later]
       presses a card's button, both named as in ls --json
+  outside [<mark>]
+      prints a mark of the cards that no change in Herdr announces, once it is
+      not <mark>, or after a minute as it is, for the Herdr mod to follow them
   tell <item-id> <text>
       tells a card's agent what act --tell-later left untold
   react <request>
@@ -163,6 +166,8 @@ func run(ctx context.Context, in *inbox.Inbox, args []string, stdin io.Reader, s
 	switch args[0] {
 	case "ls":
 		return ls(ctx, in, args[1:], stdout, stderr)
+	case "outside":
+		return outside(ctx, in, args[1:], stdout, stderr)
 	case "act":
 		return act(ctx, in, args[1:], stdout, stderr)
 	case "tell":
@@ -268,6 +273,31 @@ func ls(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.W
 			fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\t%s\n", it.ID, cmp.Or(it.Agent.Where, it.Agent.Folder), a.Key, a.Kind, first)
 		}
 	}
+	return 0
+}
+
+// outsideWait is how long outside waits for a change at most. Whoever ran it
+// may have gone, and nothing else ends it then.
+const outsideWait = time.Minute
+
+// outside waits for the cards that no change in Herdr announces to change.
+func outside(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.Writer) int {
+	if len(args) > 1 {
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	was := ""
+	if len(args) == 1 {
+		was = args[0]
+	}
+	ctx, stop := context.WithTimeout(ctx, outsideWait)
+	defer stop()
+	mark, err := in.AwaitOutside(ctx, was)
+	if err != nil {
+		fmt.Fprintf(stderr, "crook outside: %v\n", err)
+		return 1
+	}
+	fmt.Fprintln(stdout, mark)
 	return 0
 }
 

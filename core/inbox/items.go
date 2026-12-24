@@ -110,7 +110,7 @@ func (in *Inbox) Items(ctx context.Context) (Listing, error) {
 	live := map[string]agent{}
 	add := func(a agent) {
 		live[a.name.String()] = a
-		if it, ok := in.AgentItem(ctx, a); ok && a.record.Dismissed != it.Dismissed() {
+		if it, ok := in.card(ctx, a); ok {
 			l.Items = append(l.Items, it)
 		}
 	}
@@ -157,6 +157,12 @@ func (in *Inbox) Items(ctx context.Context) (Listing, error) {
 		l.Items = append(l.Items, in.decisionItem(d, live[d.Asker.Agent]))
 	}
 	return l, nil
+}
+
+// card returns a's card unless it has none or the operator dismissed it.
+func (in *Inbox) card(ctx context.Context, a agent) (Item, bool) {
+	it, ok := in.AgentItem(ctx, a)
+	return it, ok && a.record.Dismissed != it.Dismissed()
 }
 
 // Ended reports whether an agent with a record has ended that no integration
