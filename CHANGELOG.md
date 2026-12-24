@@ -2,6 +2,14 @@
 
 <!-- releases below -->
 
+## 7.5.0 — 2026-12-24
+
+- You can react to a card, in Herdr and the Android app: "Didn't need me",
+  "Needed more context" and "Card format could be improved", any of them at
+  once. Only crook gets it, never the agent, and the card stays as it is.
+  `crook decisions --reacted` lists the decisions you reacted to and counts each
+  reaction.
+
 ## 7.4.0 — 2026-12-23
 
 - An agent that ends its turn without saying whether it needs you is asked once, in Claude Code and Codex, and when it still doesn't say, or can't be asked, its card shows what it last said. An agent that merely finishes and says so alerts no one, as before.
