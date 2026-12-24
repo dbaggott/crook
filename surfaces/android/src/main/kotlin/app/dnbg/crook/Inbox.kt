@@ -4,7 +4,6 @@ import java.io.IOException
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -685,10 +684,13 @@ class Inbox(
     /** Reads [host]'s cards now, and has its server read GitHub again. */
     fun refresh(host: String) = wake(host, fresh = true)
 
-    /** Refreshes, and returns the machines once every read it asked for has ended. */
+    /** Refreshes, and returns the machines once every read it asked for has ended, each on its own: machines that keep failing may never all rest at once. */
     suspend fun refreshed(): List<Machine> {
         refresh()
-        return machines.first { all -> all.none { it.reading } }
+        coroutineScope {
+            for (host in state.value.map { it.host }) launch { machines.first { all -> all.none { it.host == host && it.reading } } }
+        }
+        return machines.value
     }
 
     /**

@@ -315,7 +315,7 @@ fun InboxScreen(
         Box(Modifier.padding(insets).consumeWindowInsets(insets).imePadding().fillMaxSize()) {
             when (tab) {
                 Tab.INBOX -> Column {
-                    if (machines.isNotEmpty()) MachinesLine(machines) { chosen = Tab.MACHINES }
+                    MachinesLine(machines) { chosen = Tab.MACHINES }
                     Pulled({ places.close(once = readAfter(acting.refresh())) }) {
                         QueueList(machines, slots, asleep, acting, notifying, settings.settings, seen, places) { card, swipe -> swipes.run(card, swipe, settings.settings.snooze, acting) }
                     }
@@ -533,8 +533,8 @@ private fun MachineList(
 
 /**
  * A machine as a card, like an agent's, with a stripe in the color of how it
- * is doing: yellow while its list is read, and for a moment after each read
- * so that a quick one is seen.
+ * is doing, breathing while its list is read, and for a moment after each read
+ * so that a quick one is seen: in yellow, or in its own color while it is failed.
  */
 @Composable
 private fun MachineRow(machine: Machine, phone: Boolean?, now: Long, awayAfter: Long, onRetry: () -> Unit, onEdit: () -> Unit, onRemove: () -> Unit) {
@@ -571,7 +571,7 @@ private fun MachineRow(machine: Machine, phone: Boolean?, now: Long, awayAfter: 
 @Composable
 private fun rememberMachineColor(machine: Machine): Color {
     val busy = rememberBusy(machine.reads, machine.reading)
-    val color by animateColorAsState(if (busy) Health.CONNECTING.color else machine.health.color, label = "health")
+    val color by animateColorAsState(if (busy && machine.link !is Link.Failed) Health.CONNECTING.color else machine.health.color, label = "health")
     val breath = if (busy) {
         rememberInfiniteTransition("breath").animateFloat(1f, 0.3f, infiniteRepeatable(tween(600), RepeatMode.Reverse), "breath").value
     } else {

@@ -1,10 +1,13 @@
 package app.dnbg.crook
 
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -254,6 +257,30 @@ class InboxTest {
         withTimeout(5.seconds) { inbox.refreshed() }
         assertFalse(inbox.machines.value.single().reading)
         assertTrue(server("enoki").reads.size > before)
+    }
+
+    @Test
+    fun `a pull to refresh ends though the machines never rest at the same time`() = following("enoki", "cremini") { inbox ->
+        inbox.until { all -> all.all { it.link == Link.Reachable && !it.reading } }
+        fun hold(host: String) = Semaphore(0).also { gate ->
+            server(host).web.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    gate.acquire()
+                    return MockResponse.Builder().code(502).build()
+                }
+            }
+        }
+        val gates = listOf("enoki", "cremini").associateWith(::hold)
+        val pull = async(start = CoroutineStart.UNDISPATCHED) { inbox.refreshed() }
+        // Two failures, and enoki rests.
+        gates.getValue("enoki").release(2)
+        inbox.until { all -> all.any { it.host == "enoki" && !it.reading } }
+        // Enoki is being read again before cremini rests.
+        inbox.refresh("enoki")
+        gates.getValue("cremini").release(2)
+        withTimeout(5.seconds) { pull.await() }
+        assertTrue(inbox.machine("enoki").reading)
+        gates.values.forEach { it.release(100) }
     }
 
     @Test
@@ -780,7 +807,7 @@ class InboxTest {
         assertEquals(0L, inbox.frontSince.value)
         for (at in listOf(1_000L, 2_000L)) {
             clock = at
-            val front = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { inbox.follow() }
+            val front = launch(start = CoroutineStart.UNDISPATCHED) { inbox.follow() }
             assertEquals(at, inbox.frontSince.value)
             front.cancelAndJoin()
         }
