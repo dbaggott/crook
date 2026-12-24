@@ -13,6 +13,7 @@ const HOST = `
       if (name in el) return el[name];
       if (name === "id") return (id) => { el.name = id; return proxy; };
       if (name === "child") return (c) => { el.drawn.push(c); return proxy; };
+      if (name === "trigger" || name === "content") return (c) => { el.drawn.push(c); return proxy; };
       if (name === "children") return (cs) => { el.drawn.push(...cs); return proxy; };
       if (name === "when") return (on, draw) => (on ? draw(proxy) : proxy);
       return (...args) => { if (name.startsWith("on_")) el.on[name] = args.at(-1); return proxy; };
@@ -22,7 +23,7 @@ const HOST = `
   export class View {}
   export const div = () => element(false), h_flex = div, v_flex = () => element(true);
   export const theme = () => ({});
-  export const image = div, svg = div, InputState = null, Input = null, ScrollHandle = null, TextView = { markdown: () => element(false) };
+  export const image = div, svg = div, InputState = null, Input = null, Popover = { new: (id) => element(false).id(id) }, ScrollHandle = null, TextView = { markdown: () => element(false) };
   export const appHome = null, exec = (...args) => globalThis.host.exec(...args), readTextFile = null, run = null, panes = null, machines = () => [],
     terminals = () => globalThis.host.terminals, setBadge = () => {}, checking = () => !globalThis.host.live, home = () => "/x", window = () => globalThis.host.window, props = () => ({ part: "panel" }), layout = null,
     shared = (key) => globalThis.host.shared.get(key), setShared = (key, value) => globalThis.host.shared.set(key, value), settings = () => ({ zoom: globalThis.host.zoom ?? 1 });
@@ -246,4 +247,61 @@ test("the strip's cap is 40% of the pane at any zoom", () => {
   globalThis.host.zoom = 2;
   assert.equal(view.stripCap(), 160);
   assert.ok(draw().strip);
+});
+
+const choices = [{ id: "context", label: "Needed more context" }];
+const reactPanel = () => {
+  const runs = [];
+  const it = panel({});
+  globalThis.host.exec = (_command, args) => new Promise((resolve) => runs.push({ args, resolve }));
+  Object.assign(it.cx, { spawn: (run) => run(it.cx), stop_propagation() {} });
+  return { ...it, runs, kept: () => Object.values(globalThis.host.shared.get("crook.reacted") ?? {}).flatMap((r) => r.ids) };
+};
+
+test("a card offers the reactions its machine's core takes, and none for an older one", () => {
+  const { view } = reactPanel();
+  const names = (el) => (typeof el === "string" ? [] : [el.name, ...el.drawn.flatMap(names)]);
+  const corner = (reactions) => names(view.corner(card, cardLayout(card.item).corner, reactions));
+  assert.ok(corner(choices).includes(`${card.key}-react-context`));
+  assert.ok(!corner([]).some((name) => name?.includes("-react")));
+});
+
+const reactOk = { code: 0, stdout: '{"protocolVersion":7,"result":"ok"}', stderr: "" };
+const reactRefused = { code: 1, stdout: '{"protocolVersion":7,"result":"error","message":"disk full"}', stderr: "" };
+const settle = async () => { for (let i = 0; i < 5; i++) await turn(); };
+
+test("reactions to a card reach its core in the order they were pressed, and one refused leaves what was kept", async () => {
+  const { view, cx, runs, kept } = reactPanel();
+  const of = { ...card, machine: null };
+  view.react(cx, of, choices[0]);
+  view.react(cx, of, choices[0]);
+  await settle();
+  assert.equal(runs.length, 1);
+  assert.deepEqual(kept(), []);
+  runs[0].resolve(reactOk);
+  await settle();
+  assert.deepEqual(runs.map((r) => JSON.parse(r.args[1]).on), [true, false]);
+  assert.deepEqual(kept(), ["context"]);
+  runs[1].resolve(reactRefused);
+  await settle();
+  assert.deepEqual(kept(), ["context"]);
+  assert.match([...view.unkept.values()][0].reason, /was not taken back: disk full/);
+});
+
+test("a reaction set and taken back that never reached its core is shown as neither", async () => {
+  const { view, cx, runs, kept } = reactPanel();
+  const of = { ...card, machine: null };
+  view.react(cx, of, choices[0]);
+  view.react(cx, of, choices[0]);
+  for (let i = 0; i < 4; i++) { await settle(); runs[i].resolve({ code: 255, stdout: "", stderr: "no route" }); }
+  await settle();
+  assert.equal(runs.length, 4);
+  assert.deepEqual(kept(), []);
+  assert.match([...view.unkept.values()][0].reason, /may not have been taken back: no route/);
+  // Pressed again, it is set, not taken back.
+  view.react(cx, of, choices[0]);
+  await settle();
+  assert.equal(JSON.parse(runs[4].args[1]).on, true);
+  runs[4].resolve(reactOk);
+  await settle();
 });

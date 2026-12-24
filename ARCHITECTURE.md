@@ -132,9 +132,9 @@ at once.
 | crook's records (`core/store/`) | A file for each agent, in a folder beside the server's files, which only the user can read: its last report as written, the harness, title and session that its reports gave, whether crook is off for it, whether its turn runs, stopped or failed, how many reports it made, the prompts that wait, the integration it was last seen in, what names the dismissed card, the id of the turn's card a press was last refused on as stale, and what crook 6 called it, while a surface may still know that. Each write is made under the agent's lock and replaces the file whole. A record goes once its process has ended. In the same folder, for each decision, a file with what was asked, and once it is settled, one with how ("Decisions") |
 | The log of decisions (`core/store/log.go`) | One file beside the records' folder, readable by its user only, with a line for each thing crook saw of a decision that reached the operator ("Looking back"). Nothing drops a line of it |
 | Server | Its identity, an id and a signing key pair, in a file of its own, made at its first start. Its peers, each with its id, public key, address and when it was added, in a file of their own, and its open invite, the SHA-256 of its secret, the address it gave, when it expires, and the machine it is bound to once one introduced itself, in another. The registered phones, in a file of their own. Each file is readable by its user only. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, the refused reports it last logged, what its last read said of the Mac, and the latest presence report each peer sent it, all of it a copy it can lose |
-| Herdr mod | Its snoozes, the request of each agent's card the operator knows waits on them, and the requests a press of runs, in values Herdr keeps for it |
+| Herdr mod | Its snoozes, the request of each agent's card the operator knows waits on them, the requests a press of runs, and the reactions kept to the last card reacted to of each agent, in values Herdr keeps for it |
 | `crook notify`, on Linux | `$XDG_RUNTIME_DIR/crook/notify/`: a file for each banner posted and not yet closed, an expired one included, named for its group (escaped), holding the notification's id and the pid and bus name of the `crook` process that waits on it, the one process the notification service lets close it. Cleared at logout, with the notifications |
-| Android app | Its machines, their last lists, its snoozes, each with its card, the request of each agent's card the operator knows waits on them, what the operator did not get through, what their presses said and has yet to be seen, each machine's last presence, the latest presence a machine's card carried of a peer the app has no machine with that id for, with that peer's address, the time of each machine's newest card event newer than its list, each machine's identity as its registration answered, and the machines removed that have yet to drop the phone, in its saved file; its settings (theme, how each category of card notifies and with which sound, each machine's own of those, what a swipe each way does, how long a swiped or notification snooze lasts, and whether to keep quiet while someone is at a Mac, and after how long without input they count as away), in a file of their own; its key pair and id; each notification keeps its own card, the time of its event, and whether it was posted quietly |
+| Android app | Its machines, their last lists, its snoozes, each with its card, the request of each agent's card the operator knows waits on them, what the operator did not get through, what their presses said and has yet to be seen, the reactions kept to the last card reacted to of each agent, each machine's last presence, the latest presence a machine's card carried of a peer the app has no machine with that id for, with that peer's address, the time of each machine's newest card event newer than its list, each machine's identity as its registration answered, and the machines removed that have yet to drop the phone, in its saved file; its settings (theme, how each category of card notifies and with which sound, each machine's own of those, what a swipe each way does, how long a swiped or notification snooze lasts, and whether to keep quiet while someone is at a Mac, and after how long without input they count as away), in a file of their own; its key pair and id; each notification keeps its own card, the time of its event, and whether it was posted quietly |
 
 **What the agents are given**, by crook's own writer, in each harness whose
 hooks, or plugin, `crook setup` installed: at a session's start, the instruction
@@ -515,6 +515,20 @@ it. The log is of one machine, as its records are.
   the decision needed the operator is "not stated", beside the agent's own
   words. Who merged a pull request that no press merged is asked of GitHub when
   the operator looks.
+- **The operator can react to a card**, to say that it didn't need them, lacked
+  context or was hard to use. A reaction is no press: it goes to the log alone,
+  by `crook react` or `POST /v3/react`, never to the agent, and it changes no
+  card, record or list. A surface sends what the card was with it and the core
+  does not look for the card, so one made just before an answer is kept though
+  the card has left. That also gives a reaction to a card the log has no
+  decision of, such as one that says all is done, an entry of its own. The core
+  names the reactions it takes in its list (`core/inbox/react.go`), and a
+  surface offers those. A surface shows on a card, also when it left and its
+  asks return, the ones it knows the core kept, with those on their way over them, and none set on
+  another surface; one without an answer it sends once more, which sets the
+  same. Only the reader shows and counts them later. A reaction to a prompt
+  crook read off the screen is not tied to the permission its harness logged,
+  since nothing says that they are the same, as with a press on its card.
 - **It decides nothing.** No card, button or dismissal comes from it, and one
   that can't be written stops neither a hook nor a press, and is told in the
   program's log.
@@ -615,6 +629,7 @@ Herdr keeps for it, and the app in its saved file.
 crook ls [--json]
 crook act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]... [--tell-later]
 crook tell <item-id> <text>
+crook react <request>
 crook serve
 ```
 
@@ -785,7 +800,8 @@ What `ls` prints and `act` returns are `protocol/item-list.schema.json` and
 `protocol/act-result.schema.json`. `serve` answers in the same two forms, a
 request it refuses or fails included, and takes a press as
 `protocol/act-request.schema.json`. It answers a registration it took as
-`protocol/register-result.schema.json`. An introduction is
+`protocol/register-result.schema.json`. A reaction is
+`protocol/react-request.schema.json`. An introduction is
 `protocol/peer-introduce-request.schema.json`, answered as
 `protocol/peer-introduce-result.schema.json`, and its confirm
 `protocol/peer-confirm-request.schema.json`, with the invite and the

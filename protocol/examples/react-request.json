@@ -1,0 +1,21 @@
+{
+  "item": "48211-1766239200000000:w12:turn",
+  "request": "48211-1766239200000000:w11",
+  "reaction": "context",
+  "on": true,
+  "card": {
+    "title": "acme-api",
+    "folder": "/Users/me/src/acme-api",
+    "harness": "claude-code",
+    "integration": "herdr",
+    "asks": [
+      {
+        "key": "old-flag",
+        "kind": "question",
+        "text": "Should the old flag keep working for one release?",
+        "options": ["Keep it", "Drop it"],
+        "subject": "https://github.com/acme/api/pull/571"
+      }
+    ]
+  }
+}

@@ -45,6 +45,9 @@ interface Server {
     /** Sends [request] once. */
     suspend fun press(request: ActRequest): Outcome
 
+    /** Keeps a reaction, which can be sent again. */
+    suspend fun react(request: ReactRequest): Outcome
+
     /**
      * Asks for the machine's events, and returns the machine's identity, or
      * null from a server older than identities. Throws [IOException] unless
@@ -112,8 +115,12 @@ class HttpServer(private val base: HttpUrl, client: OkHttpClient = OkHttpClient(
         } catch (e: IOException) {
             return Outcome.Lost(e.text())
         }
+        return outcome(status, answer)
+    }
+
+    private fun outcome(status: Int, answer: String): Outcome {
         // Tailscale answers for a server it can't reach, and its answer does
-        // not say whether the press ran.
+        // not say whether the request ran.
         val result = try {
             parseActResult(answer)
         } catch (_: SerializationException) {
@@ -124,6 +131,15 @@ class HttpServer(private val base: HttpUrl, client: OkHttpClient = OkHttpClient(
             "stale" -> Outcome.Stale
             else -> Outcome.Failed(result.message ?: "HTTP $status")
         }
+    }
+
+    override suspend fun react(request: ReactRequest): Outcome {
+        val (status, answer) = try {
+            post("v3/react", wire.encodeToString(ReactRequest.serializer(), request))
+        } catch (e: IOException) {
+            return Outcome.Lost(e.text())
+        }
+        return outcome(status, answer)
     }
 
     override suspend fun register(request: RegisterRequest): Identity? {

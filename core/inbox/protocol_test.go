@@ -68,6 +68,8 @@ func TestExamples(t *testing.T) {
 		"act-request": func() any { return &ActRequest{} },
 		"event":       func() any { return &Event{} },
 
+		"react-request": func() any { return &ReactRequest{} },
+
 		"register-request":       func() any { return &RegisterRequest{} },
 		"unregister-request":     func() any { return &UnregisterRequest{} },
 		"register-result":        func() any { return &RegisterResult{} },

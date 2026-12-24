@@ -19,6 +19,7 @@ class IdentityTest {
     private class FakeMachine(@Volatile var identity: Identity?) : Server {
         override suspend fun cards(fresh: Boolean) = ItemList(PROTOCOL_VERSION, "dev", items = emptyList(), observedAtMs = 1)
         override suspend fun press(request: ActRequest): Outcome = Outcome.Stale
+        override suspend fun react(request: ReactRequest): Outcome = Outcome.Done(null)
         override suspend fun register(request: RegisterRequest): Identity? = identity
         override suspend fun unregister(request: UnregisterRequest) = Unit
     }

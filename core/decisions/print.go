@@ -3,10 +3,12 @@ package decisions
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
 
+	"github.com/dbaggott/crook/core/inbox"
 	"github.com/dbaggott/crook/core/store"
 )
 
@@ -29,8 +31,26 @@ func List(w io.Writer, ds []Decision) {
 		for _, c := range d.Came() {
 			fmt.Fprintf(w, "         %s%s\n", d.after(c), line(c.What))
 		}
+		if len(d.Reactions) > 0 {
+			fmt.Fprintf(w, "         your reaction: %s\n", strings.Join(d.reacted(), ", "))
+		}
 		fmt.Fprintln(w)
 	}
+}
+
+// Counts says how many of ds got each reaction.
+func Counts(ds []Decision) string {
+	var b strings.Builder
+	for _, r := range inbox.Reactions {
+		n := 0
+		for _, d := range ds {
+			if slices.Contains(d.Reactions, r.ID) {
+				n++
+			}
+		}
+		fmt.Fprintf(&b, "%5d  %s\n", n, r.Label)
+	}
+	return b.String() + "\n"
 }
 
 // Show prints all that is known of d.
@@ -45,9 +65,12 @@ func Show(w io.Writer, d Decision) {
 		return value
 	}
 	field("Decision", d.ID)
-	if d.From == store.FromScreen {
+	switch d.From {
+	case store.FromScreen:
 		field("Asked", "not known when: crook knows this prompt only from the press on its card")
-	} else {
+	case store.FromReaction:
+		field("Asked", "not known when: crook has this card only from your reaction to it on "+clock(d.AskedAtMs))
+	default:
 		field("Asked", clock(d.AskedAtMs)+", "+asked[d.From])
 	}
 	field("Work", d.about())
@@ -65,7 +88,7 @@ func Show(w io.Writer, d Decision) {
 		if a.Command != "" {
 			field("Command", a.Command)
 		}
-		if d.From != store.FromPermission && d.From != store.FromScreen {
+		if d.From != store.FromPermission && d.From != store.FromScreen && d.From != store.FromReaction {
 			field("Recommended", or(a.Recommended, "not said apart from the text"))
 		}
 	}
@@ -77,6 +100,9 @@ func Show(w io.Writer, d Decision) {
 			name = ""
 		}
 		field(name, d.after(c)+c.What)
+	}
+	if len(d.Reactions) > 0 {
+		field("Reactions", strings.Join(d.reacted(), ", "))
 	}
 	if d.Message != "" {
 		fmt.Fprintf(w, "\nWhat the agent said:\n\n%s\n", strings.TrimSpace(printable(d.Message)))
@@ -95,7 +121,7 @@ var asked = map[string]string{
 // after is how long d waited for c, to go before it, or empty when that is not
 // known.
 func (d Decision) after(c Came) string {
-	if c.AtMs == 0 || d.From == store.FromScreen {
+	if c.AtMs == 0 || d.From == store.FromScreen || d.From == store.FromReaction {
 		return ""
 	}
 	if c.AtMs < d.AskedAtMs {

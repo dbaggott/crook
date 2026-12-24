@@ -3,7 +3,7 @@
     "item": "61200-1766246000000000:w4:turn",
     "layout": {
       "header": ["title", "where", "machine"],
-      "corner": ["snooze", "dismiss"],
+      "corner": ["react", "snooze", "dismiss"],
       "asks": [
         {
           "key": "8a4b7c21",
@@ -24,7 +24,7 @@
     "item": "61377-1766246000000000-0199c1f2-7c1e-7d52-9a44-3f0c5b6a7d18:w2:turn",
     "layout": {
       "header": ["title", "where", "machine"],
-      "corner": ["snooze", "dismiss"],
+      "corner": ["react", "snooze", "dismiss"],
       "asks": [
         {
           "key": "c1e2a7b0",
@@ -39,7 +39,7 @@
     "item": "61544-1766246000000000:w8:blocked-6b1f0c9e",
     "layout": {
       "header": ["title", "where", "machine"],
-      "corner": ["snooze"],
+      "corner": ["react", "snooze"],
       "asks": [
         {
           "key": "permission-1766246400000-2f9d6c40",

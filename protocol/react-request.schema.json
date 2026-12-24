@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dbaggott/crook/protocol/react-request.schema.json",
+  "title": "crook react request",
+  "description": "What `crook react` takes and the body of POST /v3/react on `crook serve`: one reaction of the operator to a card, set or taken back. It is no press: it goes to the log of decisions alone, never to the agent, and is taken as well once the card has left. The answer is an act result, ok or error.",
+  "type": "object",
+  "required": ["item", "reaction", "on", "card"],
+  "additionalProperties": false,
+  "properties": {
+    "item": { "description": "The card's id, from the item list.", "$ref": "item-list.schema.json#/$defs/id" },
+    "request": { "description": "The card's request, when it has one.", "type": "string", "minLength": 1 },
+    "reaction": { "description": "The id of one of the item list's reactions.", "type": "string", "minLength": 1 },
+    "on": { "description": "Whether the reaction is set, or taken back.", "type": "boolean" },
+    "card": {
+      "description": "The card as the operator saw it, for a card that the log holds no decision of.",
+      "type": "object",
+      "required": ["asks"],
+      "additionalProperties": false,
+      "properties": {
+        "title": { "description": "Its agent's title.", "type": "string" },
+        "folder": { "type": "string" },
+        "harness": { "type": "string" },
+        "integration": { "type": "string" },
+        "asks": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["key", "kind", "text"],
+            "additionalProperties": false,
+            "properties": {
+              "key": { "type": "string", "minLength": 1 },
+              "kind": { "type": "string", "minLength": 1 },
+              "text": { "type": "string" },
+              "options": { "description": "The labels of its options.", "type": "array", "items": { "type": "string" } },
+              "subject": { "description": "Its subject's URL.", "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

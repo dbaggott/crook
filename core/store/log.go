@@ -28,6 +28,9 @@ const (
 	EventSettled EventKind = "settled"
 	// EventLeft is that the agent no longer asks it, with nothing said to it.
 	EventLeft EventKind = "left"
+	// EventReacted is a reaction of the operator to its card, which says
+	// nothing of how it was decided.
+	EventReacted EventKind = "reacted"
 )
 
 // How a decision reached the operator.
@@ -40,6 +43,8 @@ const (
 	FromStop = "stop"
 	// FromScreen is a prompt that crook knows only from a press on its card.
 	FromScreen = "screen"
+	// FromReaction is a card that the log knows only from a reaction to it.
+	FromReaction = "reaction"
 )
 
 // LoggedAsk is one thing asked, as it was asked.
@@ -83,6 +88,12 @@ type Event struct {
 	// writer did not tell it.
 	Answers []LoggedAnswer `json:"answers,omitempty"`
 	Said    string         `json:"said,omitempty"`
+	// Card is the id of the card of a decision FromScreen, and of the card
+	// reacted to.
+	Card string `json:"card,omitempty"`
+	// Reaction is the id of one, and On whether it was set or taken back.
+	Reaction string `json:"reaction,omitempty"`
+	On       bool   `json:"on,omitempty"`
 	// Settlement is that of a settled one.
 	Settlement *Settlement `json:"settlement,omitempty"`
 }
@@ -97,12 +108,14 @@ func (s *Store) Log(events ...Event) {
 	if len(events) == 0 {
 		return
 	}
-	if err := s.log(events); err != nil {
+	if err := s.Append(events...); err != nil {
 		slog.Warn("could not log a decision, which crook decisions will lack", "error", err)
 	}
 }
 
-func (s *Store) log(events []Event) error {
+// Append adds events to the log of decisions, for a caller to whom it matters
+// that they are kept.
+func (s *Store) Append(events ...Event) error {
 	var lines []byte
 	for _, e := range events {
 		line, err := json.Marshal(e)

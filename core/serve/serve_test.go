@@ -954,6 +954,7 @@ func TestBadRequestsFailInTheActResultForm(t *testing.T) {
 		{"POST", "/v3/act", `{"item":"` + card1 + `","action":"dismiss","for":"1h"}`, 400, "for"},
 		{"POST", "/v3/act", `{"item":"` + card1 + `","action":"reply","text":"` + strings.Repeat("x", maxBody) + `"}`, 400, "too large"},
 		{"POST", "/v3/act", pressBody(card1, "jump"), 500, "navigate"},
+		{"POST", "/v3/react", `{"item":"` + card1 + `","reaction":"love","on":true,"card":{"asks":[{"key":"k","kind":"question","text":"?"}]}}`, 400, "no reaction"},
 		{"DELETE", "/v3/cards", "", 404, "no request"},
 		{"GET", "/v1/cards", "", 404, "no request"},
 	} {
@@ -1365,5 +1366,24 @@ func TestOnlyThePeerRouteTakesARequestWithoutTheLogin(t *testing.T) {
 		if code := do(cremini, r).Code; code != http.StatusForbidden {
 			t.Errorf("%s %s without the login: %d", method, path, code)
 		}
+	}
+}
+
+func TestAReactionIsKeptAndMakesNoList(t *testing.T) {
+	s := newServer(t, newHC())
+	body := func(item string) string {
+		return `{"item":"` + item + `","reaction":"unneeded","on":true,"card":{"asks":[{"key":"k","kind":"question","text":"?"}]}}`
+	}
+	for _, item := range []string{card1, "1-2:w3:turn"} {
+		if w := do(s, request("POST", "/v3/react", body(item))); w.Code != 200 {
+			t.Fatalf("%s: %d %s", item, w.Code, w.Body)
+		}
+	}
+	events, _, err := s.inbox.Store.Events()
+	if err != nil || len(events) != 2 || events[1].Reaction != "unneeded" {
+		t.Errorf("events = %+v, %v", events, err)
+	}
+	if len(s.wake) != 0 || len(s.presses) != 0 {
+		t.Error("a reaction has the cards listed again")
 	}
 }

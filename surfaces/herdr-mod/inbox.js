@@ -62,7 +62,8 @@ export function agentsKey(terminals) {
   return JSON.stringify(terminals.filter((t) => t.status).map((t) => [t.address, t.status, t.turn ?? null, t.labels ?? null]));
 }
 
-// An `ls --json`: its items, the version of the crook that sent it, or
+// An `ls --json`: its items, the reactions its core takes, none for one older
+// than them, the version of the crook that sent it, or
 // null when it names none, and `unread`, a line for the integrations that its
 // core could not read, null when it read them all. Its error says which side to update when the
 // protocol versions differ.
@@ -74,7 +75,7 @@ export function parseItemList(stdout) {
   if (version < PROTOCOL_VERSION) throw new Error("its crook is older than this mod. Upgrade crook there with brew or the curl installer.");
   if (!Array.isArray(list.items)) throw new Error("not an item list");
   const unread = (list.unreadable ?? []).map((u) => `could not read ${u.title}: ${u.error}`).join("\n") || null;
-  return { items: list.items, crookVersion: typeof list.crookVersion === "string" ? list.crookVersion : null, unread };
+  return { items: list.items, reactions: list.reactions ?? [], crookVersion: typeof list.crookVersion === "string" ? list.crookVersion : null, unread };
 }
 
 // The items of the agents in Herdr, which are those this inbox shows.
@@ -355,6 +356,44 @@ export function toldOutcome(done, told) {
 export function undoneReason({ result, message }) {
   if (result === "ok") return null;
   return message ?? (result === "stale" ? "nothing was done, because the card had changed" : "the press failed");
+}
+
+// What a reaction to a card is of: its request, which the repeats of its asks
+// keep, or else the card.
+export const reactKey = (card) => card.request ?? card.key;
+
+// The argv for `crook react`, which sets the reaction with `id` on a card, or
+// takes it back. It says what the card was, since it can leave meanwhile.
+export function reactArgs({ item }, id, on) {
+  const { title, folder, harness, integration } = item.agent;
+  const asks = item.asks.map((a) => ({
+    key: a.key, kind: a.kind, text: a.text, ...(a.options && { options: a.options.map((o) => o.label) }), ...(a.subject && { subject: a.subject.url }),
+  }));
+  return ["react", JSON.stringify({ item: item.id, request: item.request, reaction: id, on, card: { title, folder, harness, integration, asks } })];
+}
+
+// `reacted` with the reaction `id` to a card set or taken back. It has the last
+// card reacted to of each agent, by agentKey, as { of, ids }: its reactKey and
+// the ids set. A card that leaves keeps its own, as the same asks can return.
+export function setReaction(reacted, card, id, on) {
+  const { [card.agentKey]: _, ...rest } = reacted;
+  const of = reactKey(card), was = reactionsTo(reacted, card);
+  if (!on && !was.includes(id)) return reacted;
+  const ids = [...was.filter((i) => i !== id), ...(on ? [id] : [])];
+  return ids.length > 0 ? { ...rest, [card.agentKey]: { of, ids } } : rest;
+}
+
+// The ids of the reactions in `reacted` to a card.
+export function reactionsTo(reacted, card) {
+  const last = reacted[card.agentKey];
+  return last?.of === reactKey(card) ? last.ids : [];
+}
+
+// Why the core did not keep a reaction, by what `crook react` gave, or null when
+// it did, and whether that is sure: without an answer it may have kept it.
+export function reactFailure(run) {
+  const done = actOutcome(run);
+  return done.result === "ok" ? null : { reason: done.message, sure: run.stdout.trim() !== "" };
 }
 
 // What the operator has not got through, as the Android app's Unsent has it: what
@@ -814,7 +853,7 @@ export function messageText(layout, ask, text) {
 
 // What an item's card shows and in what order, by id and kind, which each
 // renderer draws in its own look: the header's lines; the corner row's
-// entries, the card's navigate actions between info and Snooze; each ask's
+// entries, React first, furthest from Dismiss, and the card's navigate actions between info and Snooze; each ask's
 // parts; the bottom row's buttons; and the footer, under every button, so a
 // press's message moves none. surfaces/card-layout/ holds it in common with
 // the app's cardLayout.
@@ -839,6 +878,7 @@ export function cardLayout(item) {
   return {
     header: ["title", placeLine(item.agent) && "where", "machine"].filter(Boolean),
     corner: [
+      "react",
       item.report && "info",
       ...item.actions.filter((a) => a.kind === "navigate").map((a) => a.id),
       "snooze",

@@ -75,6 +75,7 @@ class ScreenTest {
     private val snoozes = mutableListOf<Long>()
     private val retries = mutableListOf<String>()
     private val wakes = mutableListOf<String>()
+    private val reactions = mutableListOf<String>()
     private val replaced = mutableListOf<Pair<String, String>>()
 
     /** Whether a snooze takes its card off, as the app's does, and a wake brings it back. */
@@ -93,6 +94,10 @@ class ScreenTest {
         },
         dismiss = { _, unsent -> machines = machines.map { it.copy(unsent = it.unsent - unsent) } },
         dismissSaid = { _, said -> machines = machines.map { it.copy(said = it.said - said) } },
+        react = { _, item, reaction ->
+            reactions += reaction.id
+            machines = machines.map { it.react(Reacting(reactions.size.toLong(), item, reaction, on = reaction.id !in it.reactions(item))) }
+        },
         refresh = { refreshing() },
         retry = { retries += it },
         wake = { _, id ->
@@ -411,6 +416,41 @@ class ScreenTest {
         click("4 hours")
         assertEquals(listOf(240 * 60_000L), snoozes)
         assertTrue(presses.isEmpty())
+    }
+
+    private val offered = Examples.list("item-list.json").reactions
+
+    @Test
+    fun `reactions are set beside each other from a menu that stays open, and press nothing`() {
+        show("item-list.json", "turn") { it.copy(list = it.list!!.copy(reactions = offered)) }
+        fun dismiss() = screen.onNodeWithContentDescription("Dismiss").fetchSemanticsNode().boundsInRoot
+        val before = dismiss()
+        screen.onNodeWithContentDescription("React").performClick()
+        click("Didn't need me")
+        click("Needed more context")
+        screen.onNodeWithText("Didn't need me").assertIsOn()
+        screen.onNodeWithText("Needed more context").assertIsOn()
+        click("Didn't need me")
+        screen.onNodeWithText("Didn't need me").assertIsOff()
+        assertEquals(listOf("unneeded", "context", "unneeded"), reactions)
+        assertTrue(presses.isEmpty())
+        assertEquals(before, dismiss())
+    }
+
+    @Test
+    fun `a card of a machine that takes no reactions offers none`() {
+        show("item-list.json", "turn")
+        screen.onNodeWithContentDescription("React").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a reaction that was not kept is off again, and its card says why`() {
+        show("item-list.json", "turn") {
+            val reaction = Reacting(1, it.items.first(), offered[1], on = true)
+            it.react(reaction).reacted(reaction, Outcome.Failed("no answer"))
+        }
+        assertTrue(machines.single().reactions(machines.single().items.first()).isEmpty())
+        screen.onNodeWithText("Your reaction \"Needed more context\" was not kept: no answer").assertIsDisplayed()
     }
 
     @Test

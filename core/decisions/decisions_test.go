@@ -167,3 +167,61 @@ func TestMatches(t *testing.T) {
 		t.Error("matches by other than every word")
 	}
 }
+
+func reaction(decision, card, id string, minutes int64, on bool) store.Event {
+	return store.Event{
+		TimeMs: asked1 + minutes*minute, Decision: decision, Kind: store.EventReacted, From: store.FromReaction, Card: card, Reaction: id, On: on,
+		Asker: &store.Asker{Title: "the cache"}, Asks: []store.LoggedAsk{{Kind: "blocked", Text: "Which?"}},
+	}
+}
+
+func TestReactionsAreShownWithTheirDecision(t *testing.T) {
+	ds := From([]store.Event{
+		askedOf("d", store.FromTurn, store.LoggedAsk{Kind: "question", Text: "Which one?"}),
+		reaction("d", "c", "context", 1, true), reaction("d", "c", "unneeded", 2, true), reaction("d", "c", "format", 3, true),
+		reaction("d", "c", "format", 4, false), reaction("d", "c", "context", 5, true),
+	})
+	if len(ds) != 1 || !slices.Equal(ds[0].Reactions, []string{"unneeded", "context"}) {
+		t.Fatalf("%+v", ds)
+	}
+	if got := came(ds[0]); !slices.Equal(got, []string{"no answer seen"}) {
+		t.Errorf("a reaction is taken for what came of it: %q", got)
+	}
+	if !ds[0].Matches([]string{"more context"}) {
+		t.Error("not found by its reaction")
+	}
+	var out bytes.Buffer
+	Show(&out, ds[0])
+	List(&out, ds)
+	for _, want := range []string{"Reactions    Didn't need me, Needed more context", "your reaction: Didn't need me, Needed more context"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("no %q in\n%s", want, out.String())
+		}
+	}
+	if got := Counts(ds); !strings.Contains(got, "1  Didn't need me") || !strings.Contains(got, "0  Card format") {
+		t.Errorf("counts:\n%s", got)
+	}
+}
+
+func TestAReactionToWhatTheLogLacksIsItsOwn(t *testing.T) {
+	ds := From([]store.Event{reaction("p", "c1", "context", 1, true), reaction("p", "c1", "format", 2, true), reaction("p", "c2", "context", 3, true), reaction("q", "c3", "context", 4, true), reaction("q", "c3", "context", 5, false)})
+	if len(ds) != 2 || len(ds[0].Reactions) != 1 || len(ds[1].Reactions) != 2 || ds[0].ID == ds[1].ID {
+		t.Fatalf("%+v", ds)
+	}
+	if got := came(ds[0]); !slices.Equal(got, []string{"not known: crook has this prompt from your reaction to its card, and a permission that the harness asked for is listed apart"}) {
+		t.Errorf("%q", got)
+	}
+}
+
+// A prompt known only from a press on its card has a name with the time of the
+// press, which a reaction can't know.
+func TestAReactionToAPromptKnownFromItsPress(t *testing.T) {
+	press := func(name string, minutes int64) store.Event {
+		return store.Event{TimeMs: asked1 + minutes*minute, Decision: name, Kind: store.EventPressed, From: store.FromScreen, Card: "c", Button: "Yes",
+			Asker: &store.Asker{}, Asks: []store.LoggedAsk{{Text: "Run it?"}}}
+	}
+	ds := From([]store.Event{reaction("p", "c", "context", 1, true), press("p-1", 2), press("p-2", 10), reaction("p", "c", "format", 9, true), reaction("p", "c", "unneeded", 11, true)})
+	if len(ds) != 2 || !slices.Equal(ds[1].Reactions, []string{"context"}) || !slices.Equal(ds[0].Reactions, []string{"unneeded", "format"}) {
+		t.Errorf("%+v", ds)
+	}
+}

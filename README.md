@@ -357,7 +357,7 @@ outside Herdr shows on your phone only, as such an agent's cards do.
 To look back at what your agents asked of you, and what came of it:
 
 ```bash
-crook decisions [<words>...] [--last <n>] [--json]
+crook decisions [<words>...] [--last <n>] [--reacted] [--json]
 crook decisions <id>
 ```
 
@@ -375,12 +375,19 @@ are there only when you answered them from a card. Each machine has its own:
 can delete. A permission's command, or the start of what a tool was given, is
 kept as it was, with any password or token in it.
 
+To say what was wrong with a card, press React, the face in its corner, in Herdr
+or the app, and choose any of "Didn't need me", "Needed more context" and "Card
+format could be improved". Only crook gets it, never the agent, and the card
+stays as it is. `crook decisions --reacted` shows the decisions whose cards you
+reacted to, and how many got each reaction.
+
 The other commands are for surfaces and scripts:
 
 ```bash
 crook ls [--json]
 crook act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]... [--tell-later]
 crook tell <item-id> <text>
+crook react <request>
 crook serve
 ```
 
