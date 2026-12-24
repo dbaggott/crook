@@ -4,6 +4,7 @@ import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
+import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,7 +25,8 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasAnySibling
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -45,6 +47,9 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import kotlinx.coroutines.flow.receiveAsFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -791,10 +796,10 @@ class ScreenTest {
             screen.onNodeWithText("Merged into main.").assertDoesNotExist()
         }
         comesAndGoes(1)
-        screen.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+        screen.onNode(hasScrollToIndexAction()).performTouchInput { swipeUp() }
         settle()
         comesAndGoes(2)
-        repeat(8) { screen.onNode(hasScrollAction()).performTouchInput { swipeUp() } }
+        repeat(8) { screen.onNode(hasScrollToIndexAction()).performTouchInput { swipeUp() } }
         settle()
         comesAndGoes(3)
     }
@@ -807,9 +812,9 @@ class ScreenTest {
         screen.waitForIdle()
         val dismiss = screen.onNodeWithContentDescription("Dismiss").fetchSemanticsNode().boundsInRoot.center
         // Scrolls the third card down until its Dismiss is beneath the line's.
-        screen.onNode(hasScrollAction()).performScrollToIndex(2)
+        screen.onNode(hasScrollToIndexAction()).performScrollToIndex(2)
         val card = screen.onNodeWithContentDescription("Dismiss 3").fetchSemanticsNode().boundsInRoot.center
-        screen.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, card.y - dismiss.y) }
+        screen.onNode(hasScrollToIndexAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, card.y - dismiss.y) }
         settle()
         val at = screen.onNodeWithContentDescription("Dismiss 3").fetchSemanticsNode().boundsInRoot
         assertTrue("$at is beneath $dismiss", dismiss in at)
@@ -826,6 +831,69 @@ class ScreenTest {
         screen.onNodeWithText("Merged into main.").assertDoesNotExist()
         press()
         assertEquals(listOf("many-3:1:1:turn"), presses.map { it[0] })
+    }
+
+    /** Raises the keyboard to [height] pixels, or puts it away at 0. */
+    private fun keyboard(height: Int) {
+        screen.runOnUiThread {
+            val view = screen.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+            ViewCompat.dispatchApplyWindowInsets(view, WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, height)).build())
+        }
+        screen.waitForIdle()
+    }
+
+    @Test
+    fun `what a press said waits while the keyboard is up`() {
+        showTwo()
+        keyboard(800)
+        machines = machines.map { it.copy(said = listOf(said)) }
+        screen.mainClock.advanceTimeBy(20_000)
+        screen.onNodeWithText("Merged into main.").assertDoesNotExist()
+        keyboard(0)
+        screen.onNodeWithText("Merged into main.").assertIsDisplayed()
+    }
+
+    @Test
+    fun `what a press said has its time to itself, whichever comes meanwhile and whatever its number`() {
+        showTwo()
+        val other = Machine("aaa.ts.net", readAt = 1, link = Link.Reachable)
+        machines = listOf(other) + machines.map { it.copy(said = listOf(said)) }
+        screen.waitForIdle()
+        screen.mainClock.advanceTimeBy(8_000)
+        machines = machines.map { if (it.host == other.host) it.copy(said = listOf(said.copy(text = "Queued."))) else it }
+        screen.waitForIdle()
+        screen.mainClock.advanceTimeBy(1_000)
+        screen.onNodeWithText("Merged into main.").assertIsDisplayed()
+        screen.mainClock.advanceTimeBy(2_000)
+        screen.onNodeWithText("Merged into main.").assertDoesNotExist()
+        screen.onNodeWithText("Queued.").assertIsDisplayed()
+
+        // The next line of the machine takes the number of the one that is fading.
+        screen.mainClock.autoAdvance = false
+        screen.onNodeWithContentDescription("Dismiss").performClick()
+        screen.mainClock.advanceTimeBy(100)
+        machines = machines.map { if (it.host == other.host) it.copy(said = listOf(said.copy(text = "Merged too."))) else it }
+        screen.mainClock.advanceTimeBy(9_500)
+        screen.onNodeWithText("Merged too.").assertIsDisplayed()
+        screen.mainClock.advanceTimeBy(2_000)
+        screen.onNodeWithText("Merged too.").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h800dp")
+    fun `the end of the list scrolls clear of what a press said, however long that is`() {
+        showMany()
+        machines = machines.map { it.copy(unsent = listOf(unsent), said = listOf(said)) }
+        screen.waitForIdle()
+        repeat(10) { screen.onNode(hasScrollToIndexAction()).performTouchInput { swipeUp(startY = centerY) } }
+        val last = screen.onNodeWithText("Drop the flag, please").fetchSemanticsNode().boundsInRoot
+        val over = screen.onNode(hasText("plugins · enoki") and hasAnySibling(hasText("Merged into main."))).fetchSemanticsNode().boundsInRoot
+        assertTrue("$last is above $over", last.bottom < over.top)
+        machines = machines.map { it.copy(said = listOf(said.copy(number = 2, text = "Why. ".repeat(2_000)))) }
+        screen.waitForIdle()
+        settle()
+        val long = screen.onNodeWithText("Why.", substring = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("$long", long.height <= 160)
     }
 
     @Test
@@ -856,14 +924,16 @@ class ScreenTest {
     @Config(qualifiers = "w411dp-h800dp")
     fun `what was not sent is still announced while what a press said covers it`() {
         showMany()
-        repeat(8) { screen.onNode(hasScrollAction()).performTouchInput { swipeUp() } }
+        repeat(8) { screen.onNode(hasScrollToIndexAction()).performTouchInput { swipeUp() } }
         settle()
         machines = machines.map { it.copy(said = listOf(said)) }
         screen.waitForIdle()
         machines = machines.map { it.copy(unsent = listOf(unsent)) }
         screen.waitForIdle()
         settle()
-        repeat(2) { screen.onNode(hasScrollAction()).performTouchInput { swipeUp() } }
+        // The whole line is within the list's bounds, and beneath the other.
+        screen.onNode(hasScrollToIndexAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 60f) }
+        screen.onNodeWithText("Drop the flag, please").assertIsDisplayed()
         screen.onNodeWithText("Needs another look: 1").assertIsDisplayed()
         screen.mainClock.advanceTimeBy(11_000)
         screen.onNodeWithText("Drop the flag, please").assertIsDisplayed()
@@ -885,7 +955,7 @@ class ScreenTest {
     @Config(qualifiers = "w411dp-h800dp")
     fun `a scrolled list announces what was not sent beneath it without moving a card, and the notice brings it into view`() {
         showMany()
-        screen.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+        screen.onNode(hasScrollToIndexAction()).performTouchInput { swipeUp() }
         settle()
         fun lineShown() = screen.onAllNodesWithText("Drop the flag, please").fetchSemanticsNodes().isNotEmpty()
         movesNoCard { machines = machines.map { it.copy(unsent = listOf(unsent)) } }
@@ -904,7 +974,7 @@ class ScreenTest {
     @Config(qualifiers = "w411dp-h800dp")
     fun `the operator's own scrolling turns no press away`() {
         showMany()
-        screen.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+        screen.onNode(hasScrollToIndexAction()).performTouchInput { swipeUp() }
         val height = screen.onRoot().fetchSemanticsNode().size.height
         val (shown, button) = (1..8).firstNotNullOf { n ->
             screen.onAllNodesWithContentDescription("Dismiss $n").fetchSemanticsNodes()
@@ -1111,7 +1181,7 @@ class ScreenTest {
         show("item-list.json", "turn") { it.copy(list = null, link = Link.Failed("timeout")) }
         machines = machines + (1..8).map { Machine("m$it.ts.net", link = Link.Failed("timeout")) }
         screen.waitForIdle()
-        screen.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+        screen.onNode(hasScrollToIndexAction()).performTouchInput { swipeUp() }
         screen.onNodeWithText("Some cards may be missing").assertIsDisplayed()
     }
 
@@ -1227,12 +1297,12 @@ class ScreenTest {
         val items = showMany()
         list(*items.drop(1).toTypedArray())
         assertEquals(1, spaces())
-        screen.onNode(hasScrollAction()).performScrollToIndex(5)
-        screen.onNode(hasScrollAction()).performScrollToIndex(0)
+        screen.onNode(hasScrollToIndexAction()).performScrollToIndex(5)
+        screen.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
         screen.waitForIdle()
         assertEquals("scrolled by itself", 1, spaces())
-        screen.onNode(hasScrollAction()).performTouchInput { swipeUp() }
-        screen.onNode(hasScrollAction()).performScrollToIndex(0)
+        screen.onNode(hasScrollToIndexAction()).performTouchInput { swipeUp() }
+        screen.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
         screen.waitForIdle()
         assertEquals("dragged", 0, spaces())
     }
@@ -1241,7 +1311,7 @@ class ScreenTest {
     fun `a drag closes the spaces of a list too short to scroll`() {
         showOneLeft()
         assertEquals(1, spaces())
-        screen.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+        screen.onNode(hasScrollToIndexAction()).performTouchInput { swipeUp() }
         screen.waitForIdle()
         assertEquals(0, spaces())
     }
@@ -1284,7 +1354,7 @@ class ScreenTest {
             machines = machines.map { it.copy(list = it.list!!.copy(items = listOf(third))) }
             machines
         }
-        screen.onNode(hasScrollAction()).performTouchInput { swipeDown() }
+        screen.onNode(hasScrollToIndexAction()).performTouchInput { swipeDown() }
         screen.waitForIdle()
         screen.onNodeWithContentDescription("Dismiss 1").assertDoesNotExist()
         assertEquals(0, spaces())
@@ -1296,7 +1366,7 @@ class ScreenTest {
         val (_, second) = showTwo()
         val read = machines.map { it.copy(list = it.list!!.copy(items = listOf(second)), reads = it.reads + 1) }
         refreshing = { read }
-        screen.onNode(hasScrollAction()).performTouchInput { swipeDown() }
+        screen.onNode(hasScrollToIndexAction()).performTouchInput { swipeDown() }
         screen.waitForIdle()
         screen.onNodeWithContentDescription("Dismiss 1").assertIsDisplayed()
         machines = read

@@ -53,6 +53,8 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -327,9 +329,10 @@ fun InboxScreen(
                 Tab.MACHINES -> Pulled({ on.refresh() }) { MachineList(machines, onAdd, onReplace, onRemove, on.retry, onVpn, now, settings.settings.awayAfter) }
                 Tab.SETTINGS -> SettingsList(machines, settings, notifying)
             }
-            // Together, so that neither covers the other, and here rather than in the Scaffold's place for it, so that the keyboard covers neither.
+            // Together, so that neither covers the other. What a press said waits while the keyboard is up, whose field it would cover.
+            val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
             Column(Modifier.align(Alignment.BottomCenter).onSizeChanged { covered = it.height }) {
-                if (tab == Tab.INBOX) SaidOver(said) { (host, what) -> on.dismissSaid(host, what) }
+                if (tab == Tab.INBOX && !typing) SaidOver(said) { (host, what) -> on.dismissSaid(host, what) }
                 SnackbarHost(snackbar)
             }
         }
@@ -862,7 +865,8 @@ private fun QueueList(
         LazyColumn(
             Modifier.fillMaxSize().nestedScroll(moves.scrolling),
             list,
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+            // The bottom leaves room to scroll the last item clear of what a press said.
+            contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 120.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (!notifying) {
@@ -1132,7 +1136,7 @@ private fun saidKey(of: Pair<String, Said>) = "said ${of.first} ${of.second.numb
 private val SAID_SHOWN = 10.seconds
 
 /**
- * The first of [said], what presses said, laid over the inbox so that no card
+ * One of [said], what presses said, laid over the inbox so that no card
  * moves when it comes or goes. [onDone] is called once it was dismissed or has
  * been there for [SAID_SHOWN] with the app in front, and the next one follows.
  * One that goes stays, fading, while presses settle, so that a press meant for
@@ -1140,8 +1144,8 @@ private val SAID_SHOWN = 10.seconds
  */
 @Composable
 private fun SaidOver(said: List<Pair<String, Said>>, onDone: (Pair<String, Said>) -> Unit) {
-    val next = said.firstOrNull()
-    var drawn by remember { mutableStateOf(next) }
+    var drawn by remember { mutableStateOf(said.firstOrNull()) }
+    val next = drawn?.takeIf { it in said } ?: said.firstOrNull()
     LaunchedEffect(next) {
         if (drawn != null) delay(SETTLE_MILLIS)
         drawn = next
@@ -1150,7 +1154,8 @@ private fun SaidOver(said: List<Pair<String, Said>>, onDone: (Pair<String, Said>
     val (host, what) = of
     val scope = rememberCoroutineScope()
     val moves = remember { Moves(scope) }
-    key(saidKey(of)) {
+    // By the whole line: a machine can use a number again once its line has gone.
+    key(of) {
         val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
         val inFront = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
         val done by rememberUpdatedState(onDone)
@@ -1170,7 +1175,7 @@ private fun SaidOver(said: List<Pair<String, Said>>, onDone: (Pair<String, Said>
             },
         ) {
             LeftLine(what.agent, host, if (what.unkept) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer, rememberButtonMoves(moves, saidKey(of), setOf("dismiss")), { onDone(of) }) {
-                Text(what.text, style = MaterialTheme.typography.bodySmall)
+                Text(what.text, Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodySmall)
             }
         }
     }

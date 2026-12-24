@@ -823,7 +823,8 @@ crook serve
   it.
 - **What a press that went through said shows once its card has left**, as a
   line laid over the bottom of the app's list and in the Herdr mod's strip: of
-  the actions, Merge says something. It goes by itself once it has been in view for 10 seconds, or when the operator
+  the actions, Merge says something. In the app it waits while the keyboard is
+  up, whose field it would cover. It goes by itself once it has been in view for 10 seconds, or when the operator
   dismisses it, since it holds nothing to lose.
 - **What the operator filled in and did not get through stays until a press of
   it goes through or they dismiss it**, with the reason when a press of it was
