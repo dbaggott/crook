@@ -267,8 +267,8 @@ const (
 )
 
 // merge makes merges, of asks on item, the card of agent a, whose button was
-// pressed at the time pressed, one after the other. A later one may need the
-// ones before it, so the first that does not end merged is the last it tries.
+// pressed at the time pressed, one after the other. The first that
+// GitHub does not take, or that can't be confirmed, is the last it tries.
 // Unless nothing went through, it sends the agent what came of each, with the
 // operator's other answers, as one reply, or with tellLater leaves that to the
 // caller. An agent that nothing can tell is not told, which the result says.
@@ -310,8 +310,8 @@ func (in *Inbox) merge(ctx context.Context, a agent, item Item, button string, m
 		default:
 			operator, agent = res.sentences(url)
 		}
-		if err != nil || res.State != MergeDone && res.State != MergeAlready {
-			why = url + " is not merged yet"
+		if err != nil || res.State == MergeNone {
+			why = url + " did not go through"
 		}
 		e := store.Event{Result: operator + ": " + url}
 		if err == nil && res.State == MergeDone {

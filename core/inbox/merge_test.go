@@ -625,14 +625,14 @@ func TestOneMergeBesideAnotherAsk(t *testing.T) {
 }
 
 // Reply makes the ticked merges in the card's order, stops after the first that
-// is not merged, and tells the agent once what came of every merge on the card.
+// does not go through, and tells the agent once what came of every merge on the card.
 func TestReplyMergesWhatIsTicked(t *testing.T) {
 	done, auto, none := MergeResult{State: MergeDone, Base: "main"}, MergeResult{State: MergeAuto}, MergeResult{Why: "dirty"}
 	merged := func(url string) string { return "I merged " + url + "." }
 	left := func(url string) string {
 		return "I did not merge " + url + " from this card. crook did not check whether it is merged."
 	}
-	untried := "I did not try to merge " + mergePR3 + ", since " + mergePR2 + " is not merged yet."
+	untried := "I did not try to merge " + mergePR3 + ", since " + mergePR2 + " did not go through."
 	cases := []struct {
 		name    string
 		answers []Answer
@@ -653,14 +653,16 @@ func TestReplyMergesWhatIsTicked(t *testing.T) {
 			[]string{mergePR, mergePR2}, ResultOK, mergePR + ": Already merged.\n" + mergePR2 + ": Merged into main.",
 			[]string{mergePR + " is already merged.", merged(mergePR2), left(mergePR3)}},
 		{"a later one fails", []Answer{tick("a"), tick("b"), tick("c")}, map[string]MergeResult{mergePR: done, mergePR2: none},
-			[]string{mergePR, mergePR2}, ResultOK, mergePR + ": Merged into main.\n" + mergePR2 + ": Not merged: dirty.\n" + mergePR3 + ": Not tried, since " + mergePR2 + " is not merged yet.",
+			[]string{mergePR, mergePR2}, ResultOK, mergePR + ": Merged into main.\n" + mergePR2 + ": Not merged: dirty.\n" + mergePR3 + ": Not tried, since " + mergePR2 + " did not go through.",
 			[]string{merged(mergePR), "I tried to merge " + mergePR2 + ", but it was not merged.", untried}},
 		{"a later one unknown", []Answer{tick("a"), tick("b"), tick("c")}, map[string]MergeResult{mergePR: done},
-			[]string{mergePR, mergePR2}, ResultOK, mergePR + ": Merged into main.\n" + mergePR2 + ": Could not confirm the merge: boom.\n" + mergePR3 + ": Not tried, since " + mergePR2 + " is not merged yet.",
+			[]string{mergePR, mergePR2}, ResultOK, mergePR + ": Merged into main.\n" + mergePR2 + ": Could not confirm the merge: boom.\n" + mergePR3 + ": Not tried, since " + mergePR2 + " did not go through.",
 			[]string{merged(mergePR), "I asked GitHub to merge " + mergePR2 + ", but crook could not confirm whether it merged.", untried}},
-		{"the first waits on checks", []Answer{tick("b"), tick("c")}, map[string]MergeResult{mergePR2: auto},
-			[]string{mergePR2}, ResultOK, mergePR2 + ": Auto-merge is on: GitHub merges the PR once its required checks pass.\n" + mergePR3 + ": Not tried, since " + mergePR2 + " is not merged yet.",
-			[]string{left(mergePR), "I turned on auto-merge for " + mergePR2 + ". It is not merged yet: GitHub merges it once its required checks pass.", untried}},
+		{"those GitHub merges later go on", []Answer{tick("a"), tick("b"), tick("c")}, map[string]MergeResult{mergePR: auto, mergePR2: {State: MergeAccepted, Base: "main"}, mergePR3: done},
+			[]string{mergePR, mergePR2, mergePR3}, ResultOK,
+			mergePR + ": Auto-merge is on: GitHub merges the PR once its required checks pass.\n" + mergePR2 + ": GitHub accepted the merge into main, but crook has not seen it merged yet.\n" + mergePR3 + ": Merged into main.",
+			[]string{"I turned on auto-merge for " + mergePR + ". It is not merged yet: GitHub merges it once its required checks pass.",
+				"I asked GitHub to merge " + mergePR2 + ". GitHub accepted, but it may not be merged yet, as when it waits in a merge queue.", merged(mergePR3)}},
 		{"the first fails", []Answer{{Ask: "q", Text: "Red"}, tick("a"), tick("b")}, map[string]MergeResult{mergePR: none},
 			[]string{mergePR}, ResultError, "Not merged, and nothing else was merged or sent: " + mergePR + ": dirty", nil},
 		{"the first unknown", []Answer{tick("a"), tick("b")}, nil,

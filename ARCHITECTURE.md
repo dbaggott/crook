@@ -897,8 +897,9 @@ by which method: the ask's `head` and `method`. The core decides the rest.
   refuses to merge twice, where Reply does. A merge that did not go through, or
   is unknown, tells the agent nothing.
 - **Several merges are made one after the other, in the card's order**, and the
-  first that does not end merged is the last one tried, one waiting on its
-  checks included: a later one may need those before it, and crook can't tell.
+  first that GitHub refuses, or that can't be confirmed, is the last one tried.
+  One that GitHub merges later, by auto-merge or a merge queue, stops none:
+  where the order matters, the operator makes the merges separately.
   Nor does one start later than 2 minutes after the press, and one after the
   first is given up on at 3, so that what came of them is told in time. The agent hears of all of them in one message, with the
   operator's other answers: merged, not merged, unknown, not tried and why, or

@@ -459,9 +459,9 @@ When a card asks for a merge and anything else, another merge or a question,
 each merge has a tick instead of a button, on until you take it off or answer
 that merge otherwise. Send says how many it merges, makes them in the card's
 order, and tells the agent once what came of each, with your other answers. It
-stops at the first that is not merged yet, such as one waiting on its checks,
-since a later one may depend on it. When the first can't be merged, nothing is
-sent and the card stays.
+stops at the first that GitHub refuses, but not at one that waits on its checks
+or in a merge queue, so when the order matters, make those merges separately.
+When the first can't be merged, nothing is sent and the card stays.
 
 The command shows the merge method, and Merge uses that one. It is the one the
 agent names, as in `--rebase` or "rebase and merge", and otherwise your own on
