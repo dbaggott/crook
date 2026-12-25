@@ -26,6 +26,19 @@ func TestWithin(t *testing.T) {
 	}
 }
 
+func TestChildren(t *testing.T) {
+	cmd := start(t, "sleep 60 & sleep 60")
+	children := func() []int { return Children(cmd.Process.Pid) }
+	for deadline := time.Now().Add(5 * time.Second); len(children()) != 2; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("Children = %v, want the two it started", children())
+		}
+	}
+	if !slices.Contains(Children(os.Getpid()), cmd.Process.Pid) || Children(0) != nil {
+		t.Error("this process's children lack the one it started, or 0 has some")
+	}
+}
+
 func TestProcess(t *testing.T) {
 	var s System
 	self, ok := s.Of(os.Getpid())

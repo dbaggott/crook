@@ -218,15 +218,43 @@ func (in *Inbox) PromptAsked(r Reporter, w store.Waiting, listened bool) error {
 	})
 }
 
-// PromptsWait keeps that the operator has left the prompts of r unanswered for a
-// while.
-func (in *Inbox) PromptsWait(r Reporter) error {
+// PromptsWait keeps that the operator has left the prompts of r that these holds
+// for unanswered for a while.
+func (in *Inbox) PromptsWait(r Reporter, these func(store.Waiting) bool) error {
 	return in.Store.Update(r.name, func(rec *store.Record, _ bool) error {
 		for i := range rec.Waiting {
-			rec.Waiting[i].Shown = true
+			if these(rec.Waiting[i]) {
+				rec.Waiting[i].Shown = true
+			}
 		}
 		return nil
 	})
+}
+
+// PromptsAre keeps that waiting are all the prompts of r that wait.
+func (in *Inbox) PromptsAre(r Reporter, waiting []store.Waiting) error {
+	return in.Store.Update(r.name, func(rec *store.Record, exists bool) error {
+		if !exists {
+			*rec = r.first()
+		}
+		rec.Waiting = waiting
+		return nil
+	})
+}
+
+// Prompt returns the prompt of r with id as it is now, or false once it waits no
+// longer.
+func (in *Inbox) Prompt(r Reporter, id string) (store.Waiting, bool, error) {
+	rec, _, err := in.Store.Get(r.name)
+	if err != nil {
+		return store.Waiting{}, false, err
+	}
+	for _, w := range rec.Waiting {
+		if w.ID == id {
+			return w, true, nil
+		}
+	}
+	return store.Waiting{}, false, nil
 }
 
 // PromptsOver keeps that the prompts of r that over holds for wait no longer.

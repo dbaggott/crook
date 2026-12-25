@@ -46,10 +46,11 @@ func (s *run) hookHosts() []hookHost {
 	places := map[string]hookHost{
 		"claude": {title: "Claude Code", home: claude, file: filepath.Join(claude, "settings.json"), key: "hooks"},
 		"codex": {title: "Codex", home: codex, file: filepath.Join(codex, "hooks.json"), key: "hooks",
-			note: "Codex runs them once you trust them: its next session asks, or run /hooks in it. Start it with codex --no-daemon, as crook can't tell its sessions apart otherwise"},
+			note: "Codex runs them once you trust them: its next session asks, or run /hooks in it. Until then, no card shows what the new ones tell. Start it with codex --no-daemon, as crook can't tell its sessions apart otherwise"},
 		// Antigravity's file is keyed by a name for each set of hooks.
 		"agy": {title: "Antigravity CLI", home: filepath.Join(gemini, "antigravity-cli"),
-			file: filepath.Join(gemini, "config", "hooks.json"), key: "crook", flat: true},
+			file: filepath.Join(gemini, "config", "hooks.json"), key: "crook", flat: true,
+			note: "Outside Herdr, crook shows when Antigravity CLI waits for leave to run a command or to read or change a file. It can't tell when an MCP tool, the web or a subagent waits for one: look for those in its terminal"},
 		"opencode": {title: "OpenCode", home: openCode, plugin: filepath.Join(openCode, "plugins", "crook")},
 	}
 	var hosts []hookHost

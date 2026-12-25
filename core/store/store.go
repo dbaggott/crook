@@ -92,6 +92,9 @@ type Waiting struct {
 	// is, or empty, and Text what any other asks for.
 	Prompt string `json:"prompt,omitempty"`
 	Text   string `json:"text,omitempty"`
+	// Call is what the tool call that shows it does, such as its command, where
+	// the harness has no better name for the call.
+	Call string `json:"call,omitempty"`
 	// Shown is whether it has waited long enough to need a card.
 	Shown bool `json:"shown,omitempty"`
 }

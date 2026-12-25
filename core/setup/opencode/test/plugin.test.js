@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { EventEmitter } from "node:events"
 import { test } from "node:test"
-import { loading, readBack, reporter, stateOf, withSession } from "../follow.js"
+import { leftWaiting, loading, promptsOf, readBack, reporter, stateOf, withSession } from "../follow.js"
 import { hookRunner } from "../hook.js"
 import { instruct } from "../server.js"
 
@@ -160,6 +160,60 @@ test("a stopped reporter reports nothing more", async () => {
   reports.report(stateOf(null, [], { whole: true }))
   await settled()
   assert.deepEqual(sent, [])
+})
+
+test("the prompts are those of the session and its subagents", () => {
+  const lists = {
+    s1: { permissions: [], forms: [{ id: "f1", title: "Questions", fields: [{ description: "Which?", options: [{ label: "A" }] }, { title: "Name" }] }] },
+    s2: { permissions: [{ id: "p1", action: "shell", resources: ["ls"], save: [] }] },
+  }
+  assert.deepEqual(promptsOf("s1", ["s1", "s2"], (id) => lists[id].permissions, (id) => lists[id].forms), [
+    { id: "f1", questions: [{ text: "Which?", options: ["A"] }, { text: "Name", options: [] }] },
+    { id: "p1", subagent: "s2", action: "shell", resources: ["ls"] },
+  ])
+})
+
+test("a prompt is told once it was left waiting, and once it is gone", async () => {
+  const told = []
+  const waiting = leftWaiting((prompts) => told.push(prompts.map((p) => p.id)), 30)
+  const after = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  waiting.show([{ id: "quick" }])
+  await after(5)
+  waiting.show([])
+  await after(50)
+  assert.deepEqual(told, [])
+  waiting.show([{ id: "a" }])
+  waiting.show([{ id: "a" }])
+  await after(60)
+  waiting.show([{ id: "a" }, { id: "b" }])
+  assert.deepEqual(told, [["a"]])
+  await after(60)
+  waiting.show([])
+  assert.deepEqual(told, [["a"], ["a", "b"], []])
+  waiting.show([{ id: "c" }])
+  waiting.stop()
+  await after(50)
+  assert.equal(told.length, 3)
+})
+
+test("prompts are reported after the state, and again after another state", async () => {
+  const sent = []
+  const reports = reporter(async (input) => void sent.push(input))
+  const [a, b] = [stateOf("s1", [user()]), stateOf("s2", [user()])]
+  const prompts = { moment: "prompts", prompts: [{ id: "p" }] }
+  reports.report(a)
+  reports.prompts(prompts.prompts)
+  await settled()
+  assert.deepEqual(sent.splice(0), [started, prompts])
+  reports.report(a)
+  await settled()
+  assert.deepEqual(sent.splice(0), [])
+  reports.report(b)
+  await settled()
+  assert.deepEqual(sent.splice(0), [started, prompts])
+  reports.prompts([])
+  await settled()
+  assert.deepEqual(sent, [{ moment: "prompts", prompts: [] }])
 })
 
 test("a transcript that fails or is late is told as not loaded, and as loaded once it is", async () => {
