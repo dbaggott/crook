@@ -378,19 +378,41 @@ class NotificationsTest {
     }
 
     @Test
-    fun `a card seen in the app does not notify when its server sends it again, and the agent's next card does`() {
-        val seen = ItemList(PROTOCOL_VERSION, "dev", items = listOf(card("w1")), observedAtMs = 100)
+    fun `a card seen in the app does not notify when its server sends it again, nor an event older than the list, and the agent's next card does`() {
+        val seen = ItemList(PROTOCOL_VERSION, "dev", items = listOf(card("w1", request = "w1")), observedAtMs = 100)
         Store(inboxFile).save(Saved(listOf(SavedMachine(HOST, seen, readAt = 100))))
         process(FakeServer(Outcome.Done(null))) { inbox, _ ->
-            take(inbox, event(Event.CARD, card("w1"), at = 200))
+            take(inbox, event(Event.CARD, card("w1", request = "w1"), at = 200))
+            take(inbox, event(Event.CARD, card("w0", request = "w0"), at = 50))
+            take(inbox, event(Event.CARD, card("w1", agent = "102-5"), at = 50))
             assertTrue(showing().isEmpty())
-            take(inbox, event(Event.CARD, card("w2"), at = 300))
+            take(inbox, event(Event.CARD, card("w2", request = "w2"), at = 300))
             assertTrue(sounds(showing().getValue("101-5")))
         }
     }
 
-    /** Presses Reply on a card in the app, leaves the app, applies [meanwhile], and has the press end with [outcome]. */
-    private fun pressedAndLeft(outcome: Outcome, meanwhile: suspend (Inbox) -> Unit = {}) = runBlocking {
+    @Test
+    fun `a prompt with the id of one seen in the app notifies, since the agent may have stopped at it again`() {
+        val seen = ItemList(PROTOCOL_VERSION, "dev", items = listOf(blocked("3")), observedAtMs = 100)
+        Store(inboxFile).save(Saved(listOf(SavedMachine(HOST, seen, readAt = 100))))
+        process(FakeServer(Outcome.Done(null))) { inbox, _ ->
+            take(inbox, event(Event.CARD, blocked("3"), at = 200))
+            assertTrue(sounds(showing().getValue("101-5")))
+        }
+    }
+
+    @Test
+    fun `an older event of an agent that an incomplete list leaves out still notifies`() {
+        val seen = ItemList(PROTOCOL_VERSION, "dev", items = emptyList(), observedAtMs = 100, unreadable = listOf(Unreadable("herdr", "Herdr", "no Herdr is running")))
+        Store(inboxFile).save(Saved(listOf(SavedMachine(HOST, seen, readAt = 100))))
+        process(FakeServer(Outcome.Done(null))) { inbox, _ ->
+            take(inbox, event(Event.CARD, card("w1"), at = 50))
+            assertEquals(setOf("101-5"), showing().keys)
+        }
+    }
+
+    /** Presses Reply on a card in the app, leaves the app, applies [meanwhile], and has the press end with [outcome], before the app leaves the front when [early]. */
+    private fun pressedAndLeft(outcome: Outcome, early: Boolean = false, meanwhile: suspend (Inbox) -> Unit = {}) = runBlocking {
         manager.cancelAll()
         val answer = CompletableDeferred<Unit>()
         val pressed = CompletableDeferred<Unit>()
@@ -408,11 +430,15 @@ class NotificationsTest {
             withTimeout(5.seconds) { inbox.machines.first { it.single().link == Link.Reachable } }
             inbox.press(HOST, card("w1"), card("w1").asks.single(), reply, Input(answers = listOf(Answer("q", "Drop it"))))
             pressed.await()
+            if (early) {
+                answer.complete(Unit)
+                withTimeout(5.seconds) { inbox.machines.first { it.single().presses.values.none { p -> p.outcome == null } } }
+            }
             front.cancelAndJoin()
             meanwhile(inbox)
             answer.complete(Unit)
             withTimeout(5.seconds) { inbox.machines.first { it.single().presses.values.none { p -> p.outcome == null } } }
-            delay(50)
+            delay(if (early) 2_200 else 50)
         }
     }
 
@@ -423,6 +449,8 @@ class NotificationsTest {
             assertTrue("$outcome", sounds(showing().getValue("101-5")))
             assertTrue("$outcome", shown().result!!.startsWith("Reply: "))
         }
+        pressedAndLeft(Outcome.Failed("no Herdr"), early = true)
+        assertTrue("the answer came as the operator left", sounds(showing().getValue("101-5")))
         pressedAndLeft(Outcome.Done(null))
         assertTrue(showing().isEmpty())
         pressedAndLeft(Outcome.Lost("timeout")) { take(it, event(Event.GONE, agent = "101-5", at = 200)) }
@@ -547,7 +575,7 @@ class NotificationsTest {
         assertTrue(showing().isEmpty())
 
         server.cards = { throw IOException("no route") }
-        take(inbox, event(Event.CARD, card("w2")))
+        take(inbox, event(Event.CARD, card("w2"), at = 600))
         assertEquals(card("w2").id, shown().card.id)
     }
 

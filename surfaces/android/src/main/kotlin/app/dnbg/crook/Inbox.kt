@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -336,6 +337,20 @@ data class Machine(
     /** The machine with the requests of the cards shown at [now] known to the operator, who sees them in the app. */
     private fun seen(now: Long): Machine = copy(aware = aware + shown(now).mapNotNull { c -> c.request?.let { c.agent.key to it } })
 
+    /**
+     * Whether the app has already shown the operator the card [event]
+     * announces, or a later state of its agent: a server that starts again
+     * sends every card again, and an event can come late. A status card has
+     * one id each time its agent stops at the same prompt, so an event newer
+     * than the list may be of a prompt the operator has not seen.
+     */
+    fun showed(event: Event): Boolean {
+        val card = event.card ?: return false
+        val list = list ?: return false
+        val told = list.unreadable.isEmpty() || list.items.any { it.agent.key == card.agent.key }
+        return told && event.observedAtMs <= list.observedAtMs || card.request != null && list.items.any { it.id == card.id }
+    }
+
     /** Whether the operator knows that [card]'s request waits on them, or a press of it runs here. A status card has none. */
     fun knows(card: Item): Boolean = card.request != null &&
         (aware[card.agent.key] == card.request || presses.values.any { it.outcome == null && it.item.request == card.request })
@@ -522,6 +537,9 @@ interface Pushes {
 /** The pause after a press before its card's list is read again, while the list still names it as pressed. */
 private val PRESSED_PAUSE = 1.seconds
 private const val PRESSED_READS = 5
+
+/** Longer than Android takes to say that the app left the front. */
+private val LEAVING = 2.seconds
 
 /**
  * How many reads in a row fail before the machine is shown as failed, so that
@@ -788,13 +806,15 @@ class Inbox(
         scope.launch {
             val outcome = connection.server.press(actRequest(item, ask, action, input))
             change(host) { it.end(press, outcome) }
+            connection.pressed = true
+            connection.wake.trySend(Unit)
+            // The app counts as in front for a moment after the operator leaves it.
+            if (outcome !is Outcome.Done && inFront(host)) delay(LEAVING)
             val list = machine(host)?.list
-            // A card that an event took away meanwhile asks for nothing more.
+            // A card that left the list meanwhile asks for nothing more.
             if (outcome !is Outcome.Done && !inFront(host) && list != null && list.items.any { it.id == item.id }) {
                 pushes?.undone(host, item, list.observedAtMs, action, outcome)
             }
-            connection.pressed = true
-            connection.wake.trySend(Unit)
         }
     }
 

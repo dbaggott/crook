@@ -677,9 +677,11 @@ runs for, does not alert. On the phone a card that does not alert posts
 silently, so the shade shows the current card; the mod posts no banner. A
 status card alerts as before. The phone's shade holds what the operator has not
 seen: a list read with the app in front takes away the notification of each card
-on it, but for one whose press runs, and a card on the last list read does not
-notify again. A press made in the app that did not go through posts its card
-with why, when the app is no longer in front to show it.
+on it, but for one whose press runs, and a card of a turn's asks on the last
+list read does not notify again, nor does an event older than that list. A
+status card may, since the agent may have stopped at the same prompt again. A
+press made in the app that did not go through posts its card with why, when the
+app is no longer in front to show it.
 
 A snooze is the surface's own. A surface keeps the card's id, its agent, whether
 it is a blocked card, and when the snooze ends, and leaves the card out of its
