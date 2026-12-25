@@ -162,6 +162,28 @@ type openCall struct {
 	said int
 }
 
+// answered has what was said until now count no more, since the operator spoke
+// after it. Calls made before that can still wait.
+func (t *claudeTail) answered() {
+	t.spoken, t.said = true, nil
+	for i := range t.open {
+		t.open[i].said = 0
+	}
+}
+
+// tailLines are in the lines that claudeTail reads: a quick look, since the
+// others can be long.
+var tailLines = [][]byte{[]byte(`"user"`), []byte(`"assistant"`), []byte(`"queued_command"`)}
+
+// origin is where Claude Code says that a message came from.
+type origin struct {
+	Kind string `json:"kind"`
+}
+
+// operator reports whether that may be the operator: nothing is said of what
+// they type at some places, such as a command.
+func (o origin) operator() bool { return o.Kind == "" || o.Kind == "human" }
+
 // read reads the transcript's whole lines in data. A line is a message or part
 // of one, or a record of another kind.
 func (t *claudeTail) read(data []byte) error {
@@ -171,19 +193,30 @@ func (t *claudeTail) read(data []byte) error {
 			Type string `json:"type"`
 			// Meta marks what the harness put in, Summary a compaction's, and
 			// Sidechain a subagent's.
-			Meta      bool `json:"isMeta"`
-			Summary   bool `json:"isCompactSummary"`
-			Sidechain bool `json:"isSidechain"`
-			Message   struct {
+			Meta      bool   `json:"isMeta"`
+			Summary   bool   `json:"isCompactSummary"`
+			Sidechain bool   `json:"isSidechain"`
+			Origin    origin `json:"origin"`
+			// Attachment is what was put in while a turn ran.
+			Attachment struct {
+				Type   string `json:"type"`
+				Mode   string `json:"commandMode"`
+				Origin origin `json:"origin"`
+			} `json:"attachment"`
+			Message struct {
 				Model   string          `json:"model"`
 				Content json.RawMessage `json:"content"`
 			} `json:"message"`
 		}
-		if !bytes.Contains(line, []byte(`"user"`)) && !bytes.Contains(line, []byte(`"assistant"`)) {
+		if !slices.ContainsFunc(tailLines, func(mark []byte) bool { return bytes.Contains(line, mark) }) {
 			continue
 		}
 		if err := json.Unmarshal(line, &l); err != nil {
 			return fmt.Errorf("a line of the transcript: %w", err)
+		}
+		if a := l.Attachment; l.Type == "attachment" && a.Type == "queued_command" && a.Mode == "prompt" && a.Origin.operator() && !l.Sidechain {
+			t.answered()
+			continue
 		}
 		if l.Sidechain || l.Type != "user" && l.Type != "assistant" {
 			continue
@@ -216,16 +249,18 @@ func (t *claudeTail) read(data []byte) error {
 				if i < 0 {
 					continue
 				}
-				if t.open[i].tool == askTool && !b.Error {
-					// The operator answered, having read what came before.
-					*t = claudeTail{spoken: true}
-					continue
-				}
+				picked := t.open[i].tool == askTool && !b.Error
 				t.open = slices.Delete(t.open, i, i+1)
+				if picked {
+					t.answered()
+				}
 			}
 		}
-		if l.Type == "user" && !results && !l.Meta && !l.Summary {
-			*t = claudeTail{spoken: true}
+		var text string
+		_ = json.Unmarshal(l.Message.Content, &text)
+		if l.Type == "user" && !results && !l.Meta && !l.Summary && l.Origin.operator() && !strings.HasPrefix(text, taskNotification) {
+			t.open = nil
+			t.answered()
 		}
 	}
 	return nil

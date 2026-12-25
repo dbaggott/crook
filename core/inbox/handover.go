@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -244,18 +245,20 @@ func (in *Inbox) PromptShows(r Reporter, id, subagent string) error {
 		if !exists {
 			*rec = r.first()
 		}
-		rec.Prelude = &store.Prelude{Prompt: id, Subagent: subagent}
+		rec.Preludes = slices.DeleteFunc(rec.Preludes, func(p store.Prelude) bool { return p.Subagent == subagent })
+		rec.Preludes = append(rec.Preludes, store.Prelude{Prompt: id, Subagent: subagent})
 		return nil
 	})
 }
 
 // PromptExplained keeps said, all that the agent r said before the prompt with
-// id, unless another prompt has followed or that one is over.
+// id, unless another of its own has followed or that one is over.
 func (in *Inbox) PromptExplained(ctx context.Context, r Reporter, id, said string) error {
 	kept := false
 	err := in.Store.Update(r.name, func(rec *store.Record, _ bool) error {
-		if kept = rec.Prelude != nil && rec.Prelude.Prompt == id; kept {
-			rec.Prelude.Said, rec.Prelude.Read = cutContext(said), true
+		p, _ := rec.Prelude()
+		if kept = p != nil && p.Prompt == id; kept {
+			p.Said, p.Read = cutContext(said), true
 		}
 		return nil
 	})
@@ -270,7 +273,7 @@ func (in *Inbox) PromptExplained(ctx context.Context, r Reporter, id, said strin
 func (in *Inbox) Waits(pid int) bool {
 	records, _ := in.Store.All()
 	for a, r := range records {
-		if a.Pid == pid && (len(r.Waiting) > 0 || r.Prelude != nil) {
+		if a.Pid == pid && (len(r.Waiting) > 0 || len(r.Preludes) > 0) {
 			return true
 		}
 	}

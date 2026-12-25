@@ -474,7 +474,7 @@ func take(r *store.Record, report string) error {
 	}
 	if now.Session != nil {
 		if r.Session.ID != "" && now.Session.ID != r.Session.ID {
-			r.Waiting, r.Listening, r.Prelude, r.Dismissed, r.Refused = nil, nil, nil, "", ""
+			r.Waiting, r.Listening, r.Preludes, r.Dismissed, r.Refused = nil, nil, nil, "", ""
 			r.Title = now.Title
 		}
 		r.Session = *now.Session
@@ -497,13 +497,10 @@ func contextAfter(last, now store.Record, said string, read bool) store.Context 
 	if state == reportStarted {
 		return on
 	}
-	if _, repeats := was.unanswered(); repeats && goesOn(was, is) {
-		read = read && on.Read
-	}
 	switch said = cutContext(said); {
 	case said == "":
 		return store.Context{First: on.First, Latest: on.Latest, Read: read}
-	case on.First == "" || said == on.First:
+	case strings.Contains(said, on.First):
 		return store.Context{First: said, Read: read}
 	}
 	return store.Context{First: on.First, Latest: said, Read: read}

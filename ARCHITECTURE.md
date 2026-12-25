@@ -464,7 +464,8 @@ A card holds one ask or more. The cards, with the ask kind each carries:
   that said nothing more from one whose words crook couldn't read, and only the
   transcript can set it. A card made from neither a turn's asks nor a prompt in
   Claude Code says that crook can't tell: a decision's, an error's, a
-  subagent's prompt's.
+  subagent's prompt's. A task's notification is no word of the operator's, so
+  the context goes back past it.
 - **The context of a prompt in Claude Code** reaches its card a moment after the
   card shows, since Claude Code writes what came before the prompt to its
   transcript only once the prompt's hooks run. The hook keeps that the prompt

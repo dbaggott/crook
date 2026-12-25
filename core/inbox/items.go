@@ -285,7 +285,7 @@ func (in *Inbox) AgentItem(ctx context.Context, a agent) (Item, bool) {
 	switch s, message := a.status(); {
 	case s == StateBlocked:
 		c := in.blockedCard(ctx, a, r.Prompt)
-		if p := a.record.Prelude; p != nil {
+		if p := preludeOf(a, r.Prompt, c); p != nil {
 			c.context, c.contextRead = quotable(p.Said), p.Read
 		}
 		return made(c)
@@ -529,6 +529,23 @@ func waitingCard(r store.Record, prompt *Prompt) card {
 	}
 	c.key = KindBlocked + "-" + digest(shown...)
 	return c
+}
+
+// preludeOf is what a said before the prompt of its blocked card c, or nil when
+// the prompt is a subagent's or may be. prompt is the one in a's report.
+func preludeOf(a agent, prompt *Prompt, c card) *store.Prelude {
+	own, others := a.record.Prelude()
+	switch {
+	case own == nil:
+		return nil
+	case a.in == nil:
+		if !slices.ContainsFunc(a.record.Shown(), func(w store.Waiting) bool { return w.Subagent == "" }) {
+			return nil
+		}
+	case others && (prompt == nil || c.key != promptKey(*prompt)):
+		return nil
+	}
+	return own
 }
 
 // The options of a permission, which the ids of their actions start with.
