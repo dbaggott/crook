@@ -23,7 +23,7 @@ If the notifier is missing or notifications are blocked, the mod displays why ab
 
 ## Layout and reloading
 
-`crook setup` writes the embedded mod to `~/.local/share/crook/herdr-mod/` (under `$XDG_DATA_HOME` when set), links it into Herdr's mods folder, and adds a **Crook** tab/panel beside **Files** and **Changes** (remembered per workspace).
+`crook setup` writes the embedded mod to `~/.local/share/crook/herdr-mod/` (under `$XDG_DATA_HOME` when set), links it into Herdr's mods folder, and adds a **Crook** tab/panel beside **Files** and **Changes** (remembered per workspace). The panel opens by itself the first time a new workspace is shown; workspaces that were already there stay as they are.
 
 Because Herdr's built-in layouts are read-only, `crook setup` clones `main` to a personal `crook` layout (or `--layout <name>`), wires up the button and panel, and switches to it when a Herdr window is open. The first setup run needs a Herdr window open to clone `main`. The badge and banners run whenever the layout is active, even if the panel is closed.
 
