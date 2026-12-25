@@ -30,7 +30,7 @@ crook decisions <id>
 * The first form lists the last 20 decisions (newest first), or those matching every word given: what was asked, for which work, what came of it, and how long it waited.
 * The second shows one decision in full, including options, recommendation, and what the agent said when asking.
 
-It records turn-end questions, checks, and merges, question prompts, `crook ask` decisions, and (in Claude Code) permissions. Where crook cannot tell something, it says so: it records the next message you typed, not whether it answered that decision, and Claude Code does not report how a permission was answered. Prompts from other harnesses appear only when answered from a card.
+It records turn-end questions, checks, and merges, question prompts, `crook ask` decisions, and, in [some harnesses](harnesses.md#per-harness-details), permissions. Where crook cannot tell something, it says so: it records the next message you typed, not whether it answered that decision, and no harness reports how a permission was answered in its terminal. Any other prompt appears only when answered from a card.
 
 History is local to each machine (`ssh <machine> crook decisions` checks another) and is stored in `~/.local/state/crook/decisions.jsonl`, readable only by you and safe to delete. A permission's command or tool input prefix is stored as-is, including any secrets in it.
 

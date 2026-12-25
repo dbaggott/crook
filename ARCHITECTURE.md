@@ -430,9 +430,9 @@ an agent in none, or whose integration can't be read, the record says it, by
 what crook was told of the turn and not by what the report declares: `working`
 once a report starts a turn, `idle` once one ends it or is refused, or the
 writer says it ended with nothing declared, `error` once the writer says it
-failed, and `blocked` while a prompt waits that its harness has told the
-operator of, which it does only after some seconds, so that one answered at once
-alerts no one. The turn is then the number of
+failed, and `blocked` while a prompt waits that the
+operator has left for some seconds, by the harness's word or the writer's own
+watch, so that one answered at once alerts no one. The turn is then the number of
 its reports, or, for an agent whose integration can't be read, the one it last
 counted. A record and a status are read as of one moment, since a turn's end
 changes both. An agent that an integration was seen to have, and which that no
@@ -513,6 +513,15 @@ A card holds one ask or more. The cards, with the ask kind each carries:
   operator types a message.
   Claude Code tells no hook of a "Yes" in the terminal, so until then the card
   can show a prompt that was already allowed.
+- **A harness that never says a prompt was left waiting**, Codex or Antigravity
+  CLI, has the hook of a prompt outside an integration start `crook
+  watch-prompt`, which outlives it. It gives the prompt a card once it has
+  waited some seconds, and takes it away when the harness shows that it was
+  answered: by a process that runs the command, or by the transcript, which alone has
+  a refusal in Antigravity CLI and of a Codex subagent's prompt. A hook that tells of it sooner
+  ends the watch. Antigravity CLI's hook runs before a call whether or not it
+  needs a permission, so there only commands and files are watched, which show
+  whether they run.
 - **The error card**, `error`, shows the status's message, or "The agent
   reported an error" when there is none. It replaces any asks the report has,
   but those of a turn that ended with a `limited` ask: Claude Code reports a
@@ -1079,8 +1088,7 @@ the definition by the app that the agent's status names.
   command, the hooks that run `crook hook`, how to read what each sends (which
   moment of a turn or session it is, and whether it is a subagent's), how it
   tells a session with no operator, how to read from its transcript what the
-  agent said, where crook does, how a hook has the agent go on with its turn and
-  answers a prompt, where it can, the form
+  agent said, where crook does, how a hook has the agent go on with its turn and answers a prompt, where it can, whether crook must watch its prompts and how it shows that one was answered, the form
   in which a session-start hook hands the agent the instruction and the operator
   a notice, and, for a harness that can run every session's hooks in one process
   shared between them and in no terminal, how to start a session that runs its
@@ -1090,8 +1098,7 @@ the definition by the app that the agent's status names.
   shared process gets no cards. Where the harness takes its hooks from is
   setup's (`core/setup/hooks.go`).
 - **OpenCode runs its hooks in no process of the agent's terminal**, so crook
-  has a plugin in each of its windows (`core/setup/opencode/`) that runs `crook
-  hook` for the root session the window shows. One function reads the session's
+  has a plugin in each of its windows (`core/setup/opencode/`) that runs `crook hook` for the root session the window shows, and for the prompts left waiting there and in its subagents' sessions. One function reads the session's
   state from its transcript, whatever changed it: a turn, an undo, or the
   operator's move to another session. It decides nothing about asks or the
   report. The plugin's part in OpenCode's shared server only gives the agents
@@ -1182,8 +1189,9 @@ retired one leaves a gap.
 ## Departures
 
 Where the code does not yet follow a principle, each with the issue that
-removes it:
+removes it, or why none can:
 
-- **P2**: a prompt that waits in an agent in no integration makes a card only in
-  Claude Code. https://github.com/dbaggott/crook/issues/172 gives it one in Codex,
-  and says what is left for the other harnesses.
+- **P2**: a prompt that waits in an agent in no integration makes no card where
+  the harness gives crook no sign of it, which
+  [`docs/harnesses.md`](docs/harnesses.md) lists. Only the harness can change
+  that.

@@ -105,12 +105,17 @@ func TestYesInstallsEachHarnessesHooksAndIsNotAskedAgain(t *testing.T) {
 	  "SessionStart": [{"hooks": [{"type": "command", "command": "crook hook codex \"$PPID\" || true", "timeout": 10}]}],
 	  "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "crook hook codex \"$PPID\" || true", "timeout": 10}]}],
 	  "Stop": [{"hooks": [{"type": "command", "command": "crook hook codex \"$PPID\" || true", "timeout": 10}]}],
-	  "SessionEnd": [{"hooks": [{"type": "command", "command": "crook hook codex \"$PPID\" || true", "timeout": 3}]}]
+	  "SessionEnd": [{"hooks": [{"type": "command", "command": "crook hook codex \"$PPID\" || true", "timeout": 3}]}],
+	  "PermissionRequest": [{"hooks": [{"type": "command", "command": "crook hook codex \"$PPID\" || true", "timeout": 10}]}],
+	  "PostToolUse": [{"hooks": [{"type": "command", "command": "crook hook codex \"$PPID\" || true", "timeout": 10}]}],
+	  "SubagentStop": [{"hooks": [{"type": "command", "command": "crook hook codex \"$PPID\" || true", "timeout": 10}]}],
+	  "Interrupt": [{"hooks": [{"type": "command", "command": "crook hook codex \"$PPID\" || true", "timeout": 3}]}]
 	}}`)
 	wantJSON(t, f.read(files["agy"]), `{"crook": {
 	  "SessionStart": [{"type": "command", "command": "crook hook agy \"$PPID\" || true", "timeout": 10}],
 	  "PreInvocation": [{"type": "command", "command": "crook hook agy \"$PPID\" || true", "timeout": 10}],
-	  "PreToolUse": [{"matcher": "ask_question", "hooks": [{"type": "command", "command": "crook hook agy \"$PPID\" || true", "timeout": 10}]}],
+	  "PreToolUse": [{"matcher": "ask_question|run_command|read_file|write_file|edit_file", "hooks": [{"type": "command", "command": "crook hook agy \"$PPID\" || true", "timeout": 10}]}],
+	  "PostToolUse": [{"matcher": "ask_question|run_command|read_file|write_file|edit_file", "hooks": [{"type": "command", "command": "crook hook agy \"$PPID\" || true", "timeout": 10}]}],
 	  "Stop": [{"type": "command", "command": "crook hook agy \"$PPID\" || true", "timeout": 10}]
 	}}`)
 	f.wantStdout(t, "/hooks")
@@ -373,7 +378,8 @@ func TestAnOlderEntryIsUpdatedInItsPlace(t *testing.T) {
 	const own = `{"hooks": [{"type": "command", "command": "crook hook codex \"$PPID\" || true", "timeout": 10}]}`
 	wantJSON(t, f.read(files["codex"]), `{"hooks": {
 	  "Stop": [`+own+`, {"hooks": [{"type": "command", "command": "mine"}]}],
-	  "SessionStart": [`+own+`], "UserPromptSubmit": [`+own+`], "SessionEnd": [`+strings.Replace(own, "10", "3", 1)+`]
+	  "SessionStart": [`+own+`], "UserPromptSubmit": [`+own+`], "SessionEnd": [`+strings.Replace(own, "10", "3", 1)+`],
+	  "PermissionRequest": [`+own+`], "PostToolUse": [`+own+`], "SubagentStop": [`+own+`], "Interrupt": [`+strings.Replace(own, "10", "3", 1)+`]
 	}}`)
 }
 

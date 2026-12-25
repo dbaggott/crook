@@ -56,23 +56,88 @@ export function withSession(state, info) {
   return { ...state, input: { ...state.input, session } }
 }
 
+// promptsOf are the prompts that session id and its subagents' sessions, family,
+// show the operator: what permissions and forms list of each, if anything.
+export function promptsOf(id, family, permissions, forms) {
+  return [...new Set([id, ...family])].flatMap((of) => {
+    const subagent = of === id ? {} : { subagent: of }
+    return [
+      ...(permissions(of) ?? []).map((p) => ({ id: p.id, ...subagent, action: p.action, resources: [...p.resources] })),
+      ...(forms(of) ?? []).map((f) => ({
+        id: f.id,
+        ...subagent,
+        questions: f.fields.map((q) => ({
+          text: q.description || q.title || f.title || "",
+          options: (q.options ?? []).map((o) => o.label),
+        })),
+      })),
+    ]
+  })
+}
+
+// promptPatience is how many milliseconds a prompt may take to be answered
+// before it is reported.
+const promptPatience = 6_000
+
+// leftWaiting calls told with the prompts shown that were left waiting for
+// patience, whenever those are others. show gives it all that are shown.
+export function leftWaiting(told, patience = promptPatience) {
+  const since = new Map()
+  let shown = []
+  let waiting = ""
+  let timer
+
+  function look() {
+    clearTimeout(timer)
+    const now = Date.now()
+    const due = shown.filter((p) => now - since.get(p.id) >= patience)
+    const ids = JSON.stringify(due.map((p) => p.id))
+    if (ids !== waiting && (waiting || due.length)) told(due)
+    waiting = ids
+    const rest = shown.filter((p) => !due.includes(p)).map((p) => since.get(p.id) + patience - now)
+    if (rest.length) timer = setTimeout(look, Math.min(...rest))
+  }
+
+  return {
+    show(prompts) {
+      shown = prompts
+      const ids = new Set(prompts.map((p) => p.id))
+      for (const id of since.keys()) if (!ids.has(id)) since.delete(id)
+      for (const id of ids) if (!since.has(id)) since.set(id, Date.now())
+      look()
+    },
+    stop: () => clearTimeout(timer),
+  }
+}
+
 // reporter reports each new state it is given through hook, which resolves
-// once its run is done. One report runs at a time, as the contract asks of a
-// writer. Of the states given meanwhile, the last is reported.
+// once its run is done, and then the prompts left waiting. One report runs at a
+// time, as the contract asks of a writer. Of the states given meanwhile, the last
+// is reported, and of the prompts too.
 export function reporter(hook) {
   let next
   let last
+  let waiting = []
+  let told = true
   let running = false
   let stopped = false
 
   async function run() {
     running = true
-    while (next && !stopped) {
+    while ((next || !told) && !stopped) {
+      if (!next) {
+        told = true
+        await hook({ moment: "prompts", prompts: waiting })
+        continue
+      }
       const state = next
       next = undefined
       const reported = isReported(last, state)
       last = state
-      if (!reported) await hook(state.input)
+      if (reported) continue
+      await hook(state.input)
+      // A turn or a session that starts takes the prompts there were with it.
+      if (waiting.length) told = false
     }
     running = false
   }
@@ -80,6 +145,11 @@ export function reporter(hook) {
   return {
     report(state) {
       next = state
+      if (!running) void run()
+    },
+    prompts(left) {
+      waiting = left
+      told = false
       if (!running) void run()
     },
     stop: () => void (stopped = true),

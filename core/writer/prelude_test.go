@@ -70,7 +70,7 @@ func (f *fakeHC) wantSaid(t *testing.T, said string, read bool) {
 }
 
 func TestWhatTheOperatorHasNotAnsweredIsWhatWasSaid(t *testing.T) {
-	picked, bash := &toolCall{askTool, "p1"}, &toolCall{tool: "Bash"}
+	picked, bash := &toolCall{tool: askTool, id: "p1"}, &toolCall{tool: "Bash"}
 	for name, c := range map[string]struct {
 		lines  []string
 		before *toolCall

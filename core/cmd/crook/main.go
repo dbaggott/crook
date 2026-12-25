@@ -208,6 +208,12 @@ func run(ctx context.Context, in *inbox.Inbox, args []string, stdin io.Reader, s
 			return 1
 		}
 		return 0
+	case writer.WatchCommand:
+		if err := writer.WatchPrompt(ctx, hookEnv(in, stdin, stdout, stderr), args[1:]); err != nil {
+			fmt.Fprintf(stderr, "crook %s: %v\n", args[0], err)
+			return 1
+		}
+		return 0
 	case "await-reply":
 		ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, syscall.SIGHUP, os.Interrupt)
 		defer stop()
@@ -247,7 +253,7 @@ func hookEnv(in *inbox.Inbox, stdin io.Reader, stdout, stderr io.Writer) writer.
 	return writer.Env{
 		In: stdin, Out: stdout, Err: stderr,
 		Inbox: in, Agent: writer.AgentProcess, Detached: writer.Detached,
-		Getenv: os.Getenv, Args: process.Args,
+		Getenv: os.Getenv, Args: process.Args, Children: process.Children,
 		Settle: writer.Settle(hosted), Hosted: hosted, Limited: c.Limited(), Now: time.Now,
 		Lives: process.Lives, Detach: detach,
 	}

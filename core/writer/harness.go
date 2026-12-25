@@ -2,6 +2,7 @@ package writer
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -46,6 +48,13 @@ type Harness struct {
 	// the transcript doesn't show all of that, or not yet. It is nil in a harness
 	// whose transcript crook doesn't read.
 	said func(transcript string, before *toolCall) (string, bool, error)
+	// silent marks a harness that tells no hook that a prompt was left waiting,
+	// so that crook watches each prompt itself.
+	silent bool
+	// settled reports whether the harness, whose process is pid, shows w no
+	// more, where no hook of its says so. It is nil in a harness that gives no
+	// such sign.
+	settled func(env Env, pid int, w watched) bool
 	// sharedFix, in a harness that can run every session's hooks in one
 	// process shared between them and in no terminal, is how to start a
 	// session that runs its own; it is empty in any other.
@@ -111,6 +120,8 @@ const (
 	promptAsked
 	promptsWait
 	promptsOver
+	// promptsAre is which prompts were left waiting for a while, all of them.
+	promptsAre
 )
 
 // event is a harness's hook event, as every harness's is read.
@@ -131,8 +142,16 @@ type event struct {
 	permission string
 	cut        bool
 	input      json.RawMessage
-	// call is the tool call that shows the prompt.
+	// call is the tool call that shows the prompt, or whose prompt waits no
+	// longer.
 	call toolCall
+	// at is where in the transcript the call is, by the id of its turn or the
+	// number of its step, and waiting the prompts of promptsAre.
+	at string
+	// unsure is whether the tool call may need no permission, as where the
+	// harness runs its hook for every call.
+	unsure  bool
+	waiting []store.Waiting
 	// subagent is the id of the subagent whose prompt it is, or empty, and
 	// stopped the ids of those that a turn's start tells have stopped.
 	subagent string
@@ -253,6 +272,7 @@ type claudeInput struct {
 	Session    string `json:"session_id"`
 	Folder     string `json:"cwd"`
 	Transcript string `json:"transcript_path"`
+	Turn       string `json:"turn_id"`
 	// AgentID is a subagent's, and empty in the main session.
 	AgentID string `json:"agent_id"`
 	Source  string `json:"source"`
@@ -429,7 +449,13 @@ const permissionLength = 2000
 // command stands alone only when the rest of the input changes nothing about
 // what it may do.
 func claudePermission(in claudeInput) (text string, cut bool) {
-	input := []rune(string(in.ToolInput))
+	text, cut = permissionInput(in)
+	return in.Tool + ": " + text, cut
+}
+
+// permissionInput is claudePermission's text without the tool.
+func permissionInput(in claudeInput) (text string, cut bool) {
+	input := string(in.ToolInput)
 	var fields map[string]any
 	_ = json.Unmarshal(in.ToolInput, &fields)
 	if command, ok := fields["command"].(string); ok && command != "" {
@@ -437,13 +463,18 @@ func claudePermission(in claudeInput) (text string, cut bool) {
 			delete(fields, harmless)
 		}
 		if len(fields) == 0 {
-			input = []rune(command)
+			input = command
 		}
 	}
-	if len(input) > permissionLength {
-		input, cut = append(input[:permissionLength], '…'), true
+	return shortened(input)
+}
+
+// shortened is text, cut to what the operator is shown, and whether that cut any.
+func shortened(text string) (string, bool) {
+	if r := []rune(text); len(r) > permissionLength {
+		return string(r[:permissionLength]) + "…", true
 	}
-	return in.Tool + ": " + string(input), cut
+	return text, false
 }
 
 // claudePrompt is the prompt an AskUserQuestion call shows. A call with a
@@ -487,7 +518,10 @@ var codex = Harness{
 	Name: "codex", App: "codex",
 	Hooks: []Hook{
 		{Event: "SessionStart"}, {Event: "UserPromptSubmit"}, {Event: "Stop"}, {Event: "SessionEnd", Timeout: sessionEndTimeout},
+		{Event: "PermissionRequest"}, {Event: "PostToolUse"}, {Event: "SubagentStop"}, {Event: "Interrupt", Timeout: sessionEndTimeout},
 	},
+	silent:  true,
+	settled: codexSettled,
 	// Codex shows a hook's systemMessage to the operator and keeps it from the
 	// agent, which gets the additionalContext (observed with Codex 0.179.0).
 	output: func(w io.Writer, o sessionOutput) error {
@@ -512,7 +546,9 @@ var codex = Harness{
 	sharedFix: "codex --no-daemon",
 	read: func(input []byte) (event, error) {
 		var in claudeInput
-		if err := json.Unmarshal(input, &in); err != nil || in.AgentID != "" {
+		// A subagent's permission is asked of the operator too.
+		of := []string{"PermissionRequest", "PostToolUse", "SubagentStop"}
+		if err := json.Unmarshal(input, &in); err != nil || in.AgentID != "" && !slices.Contains(of, in.Event) {
 			return event{}, err
 		}
 		return in.of(codexEvent(in), nil)
@@ -579,8 +615,108 @@ func codexEvent(in claudeInput) event {
 		return e
 	case "SessionEnd":
 		return event{moment: sessionEnded}
+	case "PermissionRequest":
+		e := event{moment: promptAsked, subagent: in.AgentID, at: in.Turn}
+		e.call, e.permission, e.cut = codexPermission(in)
+		return e
+	case "PostToolUse":
+		e := event{moment: promptsOver, subagent: in.AgentID}
+		e.call, _, _ = codexPermission(in)
+		return e
+	case "SubagentStop", "Interrupt":
+		return event{moment: promptsOver, subagent: in.AgentID}
 	}
 	return event{}
+}
+
+// codexPermission is the tool call in in, and what the operator is told of it
+// when it asks for a permission. Only PermissionRequest has why the agent asks
+// and what for, and neither hook of one call names the other's.
+func codexPermission(in claudeInput) (call toolCall, text string, cut bool) {
+	call = toolCall{tool: in.Tool, does: in.Tool + " " + string(in.ToolInput)}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(in.ToolInput, &fields) != nil {
+		text, cut = permissionInput(in)
+		return call, in.Tool + ": " + text, cut
+	}
+	var why, command string
+	_ = json.Unmarshal(fields["description"], &why)
+	_ = json.Unmarshal(fields["command"], &command)
+	delete(fields, "description")
+	delete(fields, "sandbox_permissions")
+	var rest bytes.Buffer
+	if inbox.WriteJSON(&rest, fields) == nil {
+		in.ToolInput = bytes.TrimSpace(rest.Bytes())
+	}
+	call.does = cmp.Or(command, in.Tool+" "+string(in.ToolInput))
+	text, cut = permissionInput(in)
+	text = in.Tool + ": " + text
+	if why != "" {
+		text += "\n\n" + why
+	}
+	return call, text, cut
+}
+
+// codexSettled reports whether the operator answered w: Codex runs the command
+// they allowed, or writes to a subagent's transcript that they refused its prompt, for which it
+// runs no hook (observed with Codex 0.180.0).
+func codexSettled(env Env, pid int, w watched) bool {
+	return runs(env, pid, w) || w.Subagent != "" && codexAborted(w.transcript, w.at)
+}
+
+// runs reports whether the harness runs the command that w is for, and did not
+// before w showed.
+func runs(env Env, pid int, w watched) bool {
+	return slices.ContainsFunc(running(env, pid, w.Call), func(p int) bool { return !slices.Contains(w.ran, p) })
+}
+
+// running are the processes that run command for the harness with pid, which has
+// it as an argument of one that it starts (observed with Codex 0.180.0 and
+// Antigravity CLI 1.6.4).
+func running(env Env, pid int, command string) []int {
+	if command == "" {
+		return nil
+	}
+	return slices.DeleteFunc(env.Children(pid), func(child int) bool { return !slices.Contains(env.Args(child), command) })
+}
+
+// codexAborted reports whether the transcript at path ends the turn with id as
+// aborted.
+func codexAborted(path, turn string) bool {
+	return hasLine(path, `"turn_aborted"`, func(entry struct {
+		Payload struct {
+			Type string `json:"type"`
+			Turn string `json:"turn_id"`
+		} `json:"payload"`
+	}) bool {
+		return entry.Payload.Type == "turn_aborted" && entry.Payload.Turn == turn
+	})
+}
+
+// hasLine reports whether is holds for a line at the end of the transcript at
+// path, of those with text in them.
+func hasLine[T any](path, text string, is func(T) bool) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	if fi, err := f.Stat(); err == nil && fi.Size() > tailStart {
+		if _, err := f.Seek(-tailStart, io.SeekEnd); err != nil {
+			return false
+		}
+	}
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return false
+	}
+	for line := range bytes.Lines(data) {
+		var entry T
+		if bytes.Contains(line, []byte(text)) && json.Unmarshal(line, &entry) == nil && is(entry) {
+			return true
+		}
+	}
+	return false
 }
 
 // agyPrint matches the flags with which Antigravity CLI answers one prompt and
@@ -590,9 +726,45 @@ var agyPrint = regexp.MustCompile(`^--?(p|print|prompt)(=.*)?$`)
 // agyAskTool is the tool with which Antigravity's agent asks questions.
 const agyAskTool = "ask_question"
 
+// agyQuickTools are the tools that take no time once they are allowed, and
+// agyRunTool the one that runs a command, for which it starts a process. Of any
+// other tool, crook couldn't tell whether it runs or waits for a permission: the
+// hooks before and after a call run whether or not it needs one.
+var agyQuickTools = []string{"read_file", "write_file", "edit_file"}
+
+const agyRunTool = "run_command"
+
+var agyTools = strings.Join(append([]string{agyAskTool, agyRunTool}, agyQuickTools...), "|")
+
+// agyPermission is the tool call that the call of the tool name with args is, and
+// what the operator is told of the permission for it.
+func agyPermission(id, name string, args json.RawMessage) (call toolCall, text string, cut bool) {
+	var in struct {
+		Command string `json:"CommandLine"`
+		Path    string `json:"Path"`
+	}
+	_ = json.Unmarshal(args, &in)
+	call = toolCall{tool: name, id: id, does: cmp.Or(in.Command, name+" "+string(args))}
+	text, cut = shortened(cmp.Or(in.Command, in.Path, string(args)))
+	return call, name + ": " + text, cut
+}
+
+// agySettled reports whether the call of w runs or is over: Antigravity writes the
+// step that a call is to its transcript once it is done or was refused, and
+// runs no hook when the operator refuses it (observed with 1.6.4).
+func agySettled(env Env, pid int, w watched) bool {
+	return runs(env, pid, w) || hasLine(w.transcript, `"step_index"`, func(step struct {
+		Index *int `json:"step_index"`
+	}) bool {
+		return step.Index != nil && strconv.Itoa(*step.Index) == w.at
+	})
+}
+
 var antigravity = Harness{
 	Name: "agy", App: "antigravity",
-	Hooks: []Hook{{Event: "SessionStart"}, {Event: "PreInvocation"}, {Event: "PreToolUse", Matcher: agyAskTool}, {Event: "Stop"}},
+	Hooks:   []Hook{{Event: "SessionStart"}, {Event: "PreInvocation"}, {Event: "PreToolUse", Matcher: agyTools}, {Event: "PostToolUse", Matcher: agyTools}, {Event: "Stop"}},
+	silent:  true,
+	settled: agySettled,
 	unattended: func(s session) bool {
 		return slices.ContainsFunc(s.env.Args(s.pid), func(arg string) bool { return agyPrint.MatchString(arg) })
 	},
@@ -618,6 +790,7 @@ var antigravity = Harness{
 			Transcript string `json:"transcriptPath"`
 			Folder     string `json:"cwd"`
 			Prompt     string `json:"lastUserInput"`
+			Step       int    `json:"stepIdx"`
 			Call       struct {
 				ID   string          `json:"id"`
 				Name string          `json:"name"`
@@ -641,8 +814,16 @@ var antigravity = Harness{
 				if err != nil {
 					return event{}, err
 				}
-				return event{moment: promptShown, session: session, prompt: prompt}, nil
+				return event{moment: promptShown, session: session, prompt: prompt, at: strconv.Itoa(in.Step)}, nil
 			}
+			if in.Call.Name == agyRunTool || slices.Contains(agyQuickTools, in.Call.Name) {
+				e := event{moment: promptAsked, session: session, unsure: true, at: strconv.Itoa(in.Step)}
+				e.call, e.permission, e.cut = agyPermission(in.Call.ID, in.Call.Name, in.Call.Args)
+				return e, nil
+			}
+		case "PostToolUse":
+			// It runs also for questions the operator skipped.
+			return event{moment: promptsOver, session: session, call: toolCall{tool: in.Call.Name, id: in.Call.ID}}, nil
 		case "Stop":
 			message, err := lastResponse(in.Transcript)
 			e := event{moment: turnStopped}
@@ -707,7 +888,8 @@ func lastResponse(path string) (string, error) {
 // openCodeInput is what crook's own plugin for OpenCode sends
 // (core/setup/opencode), which reports only the root session a window shows.
 type openCodeInput struct {
-	// Moment is turn-start, turn-end, turn-failed or session-start, or empty.
+	// Moment is turn-start, turn-end, turn-failed, session-start or prompts, or
+	// empty.
 	Moment string `json:"moment"`
 	// Message is the final message of a turn that ended, empty for one that
 	// ended with none, or what the error says that failed it.
@@ -723,6 +905,42 @@ type openCodeInput struct {
 	// Instruct asks for the instruction, which the plugin's part in OpenCode's
 	// server gives each root session.
 	Instruct bool `json:"instruct"`
+	// Prompts are, at prompts, all that were left waiting for a while.
+	Prompts []openCodePrompt `json:"prompts"`
+}
+
+// openCodePrompt is a permission, by its action and the resources that is for,
+// or a prompt of questions.
+type openCodePrompt struct {
+	ID        string   `json:"id"`
+	Subagent  string   `json:"subagent"`
+	Action    string   `json:"action"`
+	Resources []string `json:"resources"`
+	Questions []struct {
+		Text    string   `json:"text"`
+		Options []string `json:"options"`
+	} `json:"questions"`
+}
+
+func (p openCodePrompt) waiting() store.Waiting {
+	w := store.Waiting{ID: p.ID, Subagent: p.Subagent, Text: question, Shown: true}
+	if p.Action != "" {
+		w.Text, _ = shortened(strings.Join(p.Resources, "\n"))
+		w.Text = p.Action + ": " + w.Text
+	} else if len(p.Questions) > 0 {
+		var asked []string
+		for _, q := range p.Questions {
+			for _, o := range q.Options {
+				q.Text += "\n- " + o
+			}
+			asked = append(asked, q.Text)
+		}
+		w.Text = strings.Join(asked, "\n\n")
+	}
+	if w.Subagent != "" {
+		w.Text = forSubagent + w.Text
+	}
+	return w
 }
 
 var openCode = Harness{
@@ -746,6 +964,12 @@ var openCode = Harness{
 			e.moment, e.failure = turnFailed, in.Message
 		case "session-start":
 			e.moment = sessionStarted
+		case "prompts":
+			e.moment = promptsAre
+			for _, p := range in.Prompts {
+				e.waiting = append(e.waiting, p.waiting())
+			}
+			return e, nil
 		}
 		if in.Session != nil {
 			e.session, e.title = sessionOf(in.Session.ID, in.Session.Folder, ""), in.Session.Title

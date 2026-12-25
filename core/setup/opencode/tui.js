@@ -3,7 +3,7 @@
 // it at their hooks.
 import { spawn } from "node:child_process"
 import { createEffect, createMemo, createRoot, createSignal, on, onCleanup } from "solid-js"
-import { loading, readBack, reporter, stateOf, withSession } from "./follow.js"
+import { leftWaiting, loading, promptsOf, readBack, reporter, stateOf, withSession } from "./follow.js"
 import { hookRunner } from "./hook.js"
 
 // pageSize is how many messages a read of an older part of a transcript asks for.
@@ -16,6 +16,8 @@ export default {
     return createRoot((dispose) => {
       const reports = reporter(hookRunner(spawn, process.pid))
       onCleanup(reports.stop)
+      const waiting = leftWaiting(reports.prompts)
+      onCleanup(waiting.stop)
 
       // The root session shown: null at the home screen, and still the last one
       // while a plugin's page covers it.
@@ -76,6 +78,11 @@ export default {
         const ids = new Set(loaded.map((m) => m.id))
         const messages = before.messages && [...before.messages.filter((m) => !ids.has(m.id)), ...loaded]
         report(stateOf(id, messages, { undone, whole: before.whole }) ?? stateOf(id))
+      })
+
+      createEffect(() => {
+        const id = shown()
+        waiting.show(id ? promptsOf(id, session.family(id), (of) => session.permission.list(of), (of) => session.form.list(of)) : [])
       })
       return dispose
     })

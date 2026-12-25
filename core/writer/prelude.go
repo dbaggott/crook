@@ -28,9 +28,9 @@ const (
 	preludeTimeout = 10 * time.Second
 )
 
-// toolCall is a call of a tool: the tool's name, and its id, or empty where a hook
-// doesn't give it.
-type toolCall struct{ tool, id string }
+// toolCall is a call of a tool: the tool's name, its id, or empty where a hook
+// doesn't give it, and there what the call does, such as its command.
+type toolCall struct{ tool, id, does string }
 
 // said is what the agent said in the turn whose end is the session's event, and
 // whether that is known to be all of it.
@@ -252,7 +252,7 @@ func (t *claudeTail) read(data []byte) error {
 					t.said = append(t.said, text)
 				}
 			case "tool_use":
-				t.open = append(t.open, openCall{toolCall{b.Name, b.ID}, len(t.said)})
+				t.open = append(t.open, openCall{toolCall{tool: b.Name, id: b.ID}, len(t.said)})
 			case "tool_result":
 				results = true
 				i := slices.IndexFunc(t.open, func(c openCall) bool { return c.id == b.Of })

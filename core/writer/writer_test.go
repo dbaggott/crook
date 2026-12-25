@@ -57,6 +57,8 @@ type fakeHC struct {
 	unhosted bool
 	env      map[string]string
 	args     []string
+	// children is Env's Children for the harness.
+	children []int
 	// detached is Env's Detached for the agent.
 	detached bool
 	// fail is the hc command that fails.
@@ -158,7 +160,7 @@ func (f *fakeHC) runIn(t *testing.T, group int, harness, input string) string {
 	in.Processes = f
 	Main(context.Background(), Env{
 		In: strings.NewReader(input), Out: &out, Err: io.Discard,
-		Inbox: in, Agent: func(int) int { return group }, Detached: func(int) bool { return f.detached }, Settle: f.settle, Hosted: !f.unhosted, Limited: f.limited, Getenv: func(k string) string { return f.env[k] }, Args: func(int) []string { return f.args }, Now: func() time.Time { return time.UnixMilli(written) },
+		Inbox: in, Agent: func(int) int { return group }, Detached: func(int) bool { return f.detached }, Settle: f.settle, Hosted: !f.unhosted, Limited: f.limited, Getenv: func(k string) string { return f.env[k] }, Args: func(int) []string { return f.args }, Children: func(int) []int { return f.children }, Now: func() time.Time { return time.UnixMilli(written) },
 		Lives:  func(int) func() bool { return func() bool { return true } },
 		Detach: func(args ...string) error { f.started = append(f.started, args); return nil },
 	}, []string{harness, "1"})

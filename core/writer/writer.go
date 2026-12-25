@@ -6,6 +6,7 @@ package writer
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -49,6 +50,8 @@ type Env struct {
 	// nil when they can't be told.
 	Getenv func(string) string
 	Args   func(pid int) []string
+	// Children are the processes that the one with a pid started.
+	Children func(pid int) []int
 	// Settle is how long the first report of an agent waits for the integration
 	// it runs in to know it.
 	Settle time.Duration
@@ -268,7 +271,12 @@ func (s session) report(ctx context.Context, r inbox.Reporter) error {
 	case promptAsked:
 		return s.prompt(ctx, r)
 	case promptsWait:
-		return s.env.Inbox.PromptsWait(r)
+		return s.env.Inbox.PromptsWait(r, func(store.Waiting) bool { return true })
+	case promptsAre:
+		if !s.plain(r, r.Record()) {
+			return nil
+		}
+		return s.env.Inbox.PromptsAre(r, e.waiting)
 	case promptsOver:
 		return s.env.Inbox.PromptsOver(r, s.over)
 	}
@@ -305,6 +313,11 @@ func (s session) report(ctx context.Context, r inbox.Reporter) error {
 		return err
 	}
 	if e.moment == promptShown {
+		if s.harness.silent && s.plain(r, r.Record()) {
+			if err := s.waits(r, store.Waiting{ID: e.prompt.ID, Prompt: e.prompt.ID, Text: question}, false); err != nil {
+				return err
+			}
+		}
 		return s.readPrelude(r, e.prompt.ID)
 	}
 	if !asked {
@@ -331,21 +344,41 @@ func (s session) over(w store.Waiting) bool {
 	case sessionStarted, sessionEnded:
 		return true
 	}
-	return w.Subagent == s.event.subagent
+	return w.Subagent == s.event.subagent && (s.event.call.id == "" || w.ID == s.event.call.id) && (s.event.call.does == "" || w.Call == s.event.call.does)
+}
+
+// question is what the card of a prompt of questions says when it can't show
+// them.
+const question = "The agent asks a question."
+
+// promptID names a prompt that the log of decisions has no name for.
+func (s session) promptID() string { return fmt.Sprintf("prompt-%d", s.env.Now().UnixNano()) }
+
+// waits keeps that the harness is about to show the agent r's prompt w, for which
+// the hook listens when listens is set, and has crook watch it where the harness
+// doesn't say that it was left waiting.
+func (s session) waits(r inbox.Reporter, w store.Waiting, listens bool) error {
+	if err := s.env.Inbox.PromptAsked(r, w, listens); err != nil || !s.harness.silent {
+		return err
+	}
+	return s.watch(w)
 }
 
 // prompt tells crook of the prompt that the session's harness is about to show,
 // and where that shows it meanwhile, listens for the operator's answer.
 func (s session) prompt(ctx context.Context, r inbox.Reporter) error {
 	e, in := s.event, s.env.Inbox
-	w := store.Waiting{ID: fmt.Sprintf("question-%d", s.env.Now().UnixNano()), Subagent: e.subagent, Text: "The agent asks a question."}
+	w := store.Waiting{ID: cmp.Or(e.call.id, s.promptID()), Subagent: e.subagent, Text: question, Call: e.call.does}
 	if e.permission != "" {
-		w.ID, w.Text = in.LogPermission(r, e.permission), e.permission
+		w.Text = e.permission
+		if !e.unsure {
+			w.ID = in.LogPermission(r, e.permission)
+		}
 	} else {
 		w.Prompt = reportedAs(r.Record(), e.prompt)
 	}
 	if w.Subagent != "" {
-		w.Text = "For a subagent, " + w.Text
+		w.Text = forSubagent + w.Text
 	}
 	if e.permission != "" {
 		if err := s.readPrelude(r, w.ID); err != nil {
@@ -358,7 +391,7 @@ func (s session) prompt(ctx context.Context, r inbox.Reporter) error {
 	// Claude Code shows a background subagent's prompt only once its hooks have
 	// ended, and nobody can allow what they can't read whole.
 	listens := s.harness.answer != nil && e.subagent == "" && !e.cut && (e.permission != "" || w.Prompt != "")
-	if err := in.PromptAsked(r, w, listens); err != nil || !listens {
+	if err := s.waits(r, w, listens); err != nil || !listens {
 		return err
 	}
 	answer, err := in.Listen(ctx, r, func(store.Record) string { return w.ID }, s.env.Lives(s.pid))
@@ -374,6 +407,9 @@ func (s session) prompt(ctx context.Context, r inbox.Reporter) error {
 	}
 	return s.harness.answer(s.env.Out, e.input, v)
 }
+
+// forSubagent precedes what a subagent's prompt asks for.
+const forSubagent = "For a subagent, "
 
 // reportedAs is the id that the report in rec gives the prompt with p's
 // questions, or empty when it holds another or none, so that crook can't show

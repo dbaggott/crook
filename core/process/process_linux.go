@@ -43,23 +43,29 @@ func started(pid int) (string, bool) {
 	return string(fields[starttime]), true
 }
 
-// groupRuns reports whether a process of group runs.
-func groupRuns(group int) bool {
+// having returns the processes that run whose field, an index of stat's, is n.
+func having(field, n int) []int {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
-		return false
+		return nil
 	}
+	var out []int
 	for _, e := range entries {
 		pid, err := strconv.Atoi(e.Name())
 		if err != nil {
 			continue
 		}
-		if fields, ok := stat(pid); ok && string(fields[pgrp]) == strconv.Itoa(group) {
-			return true
+		if fields, ok := stat(pid); ok && string(fields[field]) == strconv.Itoa(n) {
+			out = append(out, pid)
 		}
 	}
-	return false
+	return out
 }
+
+// groupRuns reports whether a process of group runs.
+func groupRuns(group int) bool { return len(having(pgrp, group)) > 0 }
+
+func children(pid int) []int { return having(ppid, pid) }
 
 // parent returns the process that started the one with pid.
 func parent(pid int) (int, bool) {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
+	"os"
 	"slices"
 
 	"golang.org/x/sys/unix"
@@ -36,6 +37,21 @@ func parent(pid int) (int, bool) {
 		return 0, false
 	}
 	return int(k.Eproc.Ppid), true
+}
+
+// children looks among this user's processes.
+func children(pid int) []int {
+	mine, err := unix.SysctlKinfoProcSlice("kern.proc.uid", os.Getuid())
+	if err != nil {
+		return nil
+	}
+	var out []int
+	for _, k := range mine {
+		if int(k.Eproc.Ppid) == pid && k.Proc.P_stat != zombie {
+			out = append(out, int(k.Proc.P_pid))
+		}
+	}
+	return out
 }
 
 func inTerminal(pid int) bool {

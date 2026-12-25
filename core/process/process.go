@@ -104,6 +104,14 @@ func Args(pid int) []string {
 	return arguments(pid)
 }
 
+// Children returns the processes that the one with pid started and that run.
+func Children(pid int) []int {
+	if pid <= 0 {
+		return nil
+	}
+	return children(pid)
+}
+
 // split returns the strings that data holds, each ended by a NUL.
 func split(data []byte) []string {
 	var out []string
