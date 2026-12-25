@@ -2,6 +2,27 @@
 
 <!-- releases below -->
 
+## 7.18.0 — 2026-12-25
+
+- Outside Herdr, a permission or question that waits in Codex, OpenCode or
+  Antigravity CLI now has a card, as in Claude Code. Run `crook setup` to update
+  the hooks, trust the new ones in Codex, and start your agents again. What crook
+  still can't see is in [Harnesses and hooks](docs/harnesses.md).
+- `crook decisions` now records the permissions Codex asks for, in Herdr too, with
+  each command as it is, including any secrets in it.
+
+- **The web app now looks and works as the Android app does.** It has the same
+  Inbox, Machines and Settings tabs, each card's icons are beside its title, options
+  are round or square marks instead of buttons, and Send is at the bottom right.
+- **In a wide window, the web app shows what the agent said beside its question**,
+  without a press on Context, and has its tabs at the left.
+- **The web app's Settings say how to install it as an app**, in a window of its
+  own that fits beside a terminal or an editor.
+- **Cards start in the same order everywhere.** The Android app now has them by
+  machine name and then by the agent's place, as Herdr and the web app do, instead of in
+  the order you added the machines.
+- **Snooze is a moon in Herdr too**, as in the Android app.
+
 ## 7.17.0 — 2026-12-25
 
 - **In Herdr, the Crook panel is open in every new space.** Close it in one and
