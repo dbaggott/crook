@@ -72,6 +72,9 @@ func TestClosingAsks(t *testing.T) {
 
 		{"a tilde fence", "**Your move:** merge\n\n~~~\ngh pr merge 1\n~~~", asks{{Kind: merge, Text: "merge", Command: "gh pr merge 1"}}},
 		{"a fence closes on its own delimiter", "**Your move:** run it\n\n```\necho ~~~\n```\nlater", asks{{Kind: check, Text: "run it", Command: "echo ~~~"}}},
+		{"a code span in a fenced block", "```\n```make test``` passes\n```\n\n**Your move:** may I merge?", asks{{Kind: question, Text: "may I merge?"}}},
+		{"a code span beneath the lead", "**Your move:** run:\n```make test```", asks{{Kind: check, Text: "run:\n```make test```"}}},
+		{"a fence of four backticks", "**Your move:** run it\n\n````sh\nmake it\n````", asks{{Kind: check, Text: "run it", Command: "make it"}}},
 		{"a command alone", "**Your move:**\n```\nmake it\n```", asks{{Kind: check, Text: "make it", Command: "make it"}}},
 		{"an indented command", "**Your move:**\n- run\n  ```\n  a\n    b\n  ```", asks{{Kind: check, Text: "run", Command: "a\n  b"}}},
 		{"a merge in a code span", "**Your move:** run `gh pr merge`", asks{{Kind: merge, Text: "run `gh pr merge`"}}},

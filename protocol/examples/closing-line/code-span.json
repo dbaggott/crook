@@ -1,0 +1,13 @@
+{
+  "version": 8,
+  "writer": "crook",
+  "time": 1766246400000,
+  "turn": 1,
+  "ended": true,
+  "asks": [
+    {
+      "kind": "question",
+      "text": "may I merge?"
+    }
+  ]
+}
