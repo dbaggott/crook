@@ -106,7 +106,7 @@ data class Unsent(
     val holdsInput: Boolean get() = filled || unticked.isNotEmpty()
 }
 
-/** The [ids] of the reactions set to a card, [of] its [reactKey]. The card can leave and return with the same asks. */
+/** The [ids] of the reactions set to a card, [of] its [requestKey]. The card can leave and return with the same asks. */
 @Serializable
 data class Reacted(val of: String, val ids: Set<String>)
 
@@ -377,9 +377,9 @@ data class Machine(
 
     /** The reactions to show on [item]: those kept, with those on their way. */
     fun reactions(item: Item): Set<String> =
-        reacting.filter { it.item.reactKey == item.reactKey }.fold(kept(item)) { set, r -> r.on(set) }
+        reacting.filter { it.item.requestKey == item.requestKey }.fold(kept(item)) { set, r -> r.on(set) }
 
-    private fun kept(item: Item): Set<String> = reacted[item.agent.key]?.takeIf { it.of == item.reactKey }?.ids.orEmpty()
+    private fun kept(item: Item): Set<String> = reacted[item.agent.key]?.takeIf { it.of == item.requestKey }?.ids.orEmpty()
 
     /** The machine with [reaction] on its way. */
     fun react(reaction: Reacting): Machine = copy(reacting = reacting + reaction, said = said.filterNot { it.on == reaction.item.id && it.unkept })
@@ -394,7 +394,7 @@ data class Machine(
             return when {
                 set == was -> ended
                 set.isEmpty() -> ended.copy(reacted = reacted - item.agent.key)
-                else -> ended.copy(reacted = reacted + (item.agent.key to Reacted(item.reactKey, set)))
+                else -> ended.copy(reacted = reacted + (item.agent.key to Reacted(item.requestKey, set)))
             }
         }
         val (was, reason) = when (outcome) {

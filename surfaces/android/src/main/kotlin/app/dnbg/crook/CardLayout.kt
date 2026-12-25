@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
 /**
  * What an item's card shows and in what order, by id and kind, which the card
  * draws in its own look: the [header]'s lines; the [corner] row's entries,
- * `react`, `info`, the card's navigate actions by id, `snooze` and `dismiss`; each ask's
+ * `react`, `context`, `info`, the card's navigate actions by id, `snooze` and `dismiss`; each ask's
  * parts; the [bottom] row's buttons by action id; and the [footer], under every
  * button, so a press's message moves none. surfaces/card-layout/ holds it in
  * common with herdr-mod/inbox.js's cardLayout.
@@ -22,6 +22,7 @@ data class CardLayout(
 
 @Serializable
 enum class FooterPart {
+    @SerialName("context") CONTEXT,
     @SerialName("info") INFO,
     @SerialName("message") MESSAGE,
 }
@@ -67,7 +68,7 @@ fun cardLayout(item: Item): CardLayout {
             HeaderPart.WHERE.takeIf { whereLine(item.agent).isNotEmpty() },
             HeaderPart.MACHINE,
         ),
-        corner = listOfNotNull("react", "info".takeIf { item.report != null }) +
+        corner = listOfNotNull("react", "context".takeIf { item.context != null }, "info".takeIf { item.report != null }) +
             item.actions.filter { it.kind == "navigate" }.map { it.id } +
             listOfNotNull("snooze", "dismiss".takeIf { item.actions.any { it.id == "dismiss" } }),
         asks = item.asks.mapIndexed { i, ask ->
@@ -90,6 +91,6 @@ fun cardLayout(item: Item): CardLayout {
             )
         },
         bottom = listOf("exit", "close").filter { id -> item.actions.any { it.id == id } } + listOfNotNull(send?.id),
-        footer = listOfNotNull(FooterPart.INFO.takeIf { item.report != null }, FooterPart.MESSAGE),
+        footer = listOfNotNull(FooterPart.CONTEXT.takeIf { item.context != null }, FooterPart.INFO.takeIf { item.report != null }, FooterPart.MESSAGE),
     )
 }

@@ -250,6 +250,8 @@ type card struct {
 	// turn's asks, and digest a digest of them; a status card has neither.
 	request uint64
 	digest  string
+	// context is what the agent said beyond what the card's asks show.
+	context string
 }
 
 // AgentItem is the card decision in ARCHITECTURE.md, "The card decision", for
@@ -273,16 +275,21 @@ func (in *Inbox) AgentItem(ctx context.Context, a agent) (Item, bool) {
 		}
 		return it, true
 	}
+	turnCard := func() card {
+		c := askCard(r)
+		c.context = quotable(contextText(a.record.Context))
+		return c
+	}
 	switch s, message := a.status(); {
 	case s == StateBlocked:
 		return made(in.blockedCard(ctx, a, r.Prompt))
 	case s == StateError && state == reportEnded && hasAsk(r.Asks, KindLimited):
 		// Only the writer knows the failure was the usage limit.
-		return made(askCard(r))
+		return made(turnCard())
 	case s == StateError:
 		return made(errorCard(message))
 	case state == reportEnded && len(r.Asks) > 0:
-		c := askCard(r)
+		c := turnCard()
 		c.finished = hasAsk(r.Asks, KindDone)
 		return made(c)
 	case state == reportEnded:
@@ -423,7 +430,11 @@ func fallbackCard(state reportState, reportErr error, final string) card {
 	if final != "" {
 		text += " It last said:\n\n" + ending(quotable(final))
 	}
-	return statusCard(KindStopped, text, nil)
+	c := statusCard(KindStopped, text, nil)
+	if len([]rune(strings.TrimSpace(final))) > finalLength {
+		c.context = quotable(cutContext(final))
+	}
+	return c
 }
 
 // finalLength is how many characters of an agent's last words its card shows. A
@@ -582,6 +593,7 @@ func (in *Inbox) item(a agent, turn string, c card) Item {
 		Actions: own,
 		Source:  c.source,
 		Unread:  c.unread,
+		Context: c.context,
 		picker:  c.picker,
 		prompt:  c.prompt,
 

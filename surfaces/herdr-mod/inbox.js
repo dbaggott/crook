@@ -371,9 +371,9 @@ export function undoneReason({ result, message }) {
   return message ?? (result === "stale" ? "nothing was done, because the card had changed" : "the press failed");
 }
 
-// What a reaction to a card is of: its request, which the repeats of its asks
-// keep, or else the card.
-export const reactKey = (card) => card.request ?? card.key;
+// What a surface keeps a reaction to a card by, and whether its context is open:
+// its request, which the repeats of its asks keep, or else the card.
+export const requestKey = (card) => card.request ?? card.key;
 
 // The argv for `crook react`, which sets the reaction with `id` on a card, or
 // takes it back. It says what the card was, since it can leave meanwhile.
@@ -386,11 +386,11 @@ export function reactArgs({ item }, id, on) {
 }
 
 // `reacted` with the reaction `id` to a card set or taken back. It has the last
-// card reacted to of each agent, by agentKey, as { of, ids }: its reactKey and
+// card reacted to of each agent, by agentKey, as { of, ids }: its requestKey and
 // the ids set. A card that leaves keeps its own, as the same asks can return.
 export function setReaction(reacted, card, id, on) {
   const { [card.agentKey]: _, ...rest } = reacted;
-  const of = reactKey(card), was = reactionsTo(reacted, card);
+  const of = requestKey(card), was = reactionsTo(reacted, card);
   if (!on && !was.includes(id)) return reacted;
   const ids = [...was.filter((i) => i !== id), ...(on ? [id] : [])];
   return ids.length > 0 ? { ...rest, [card.agentKey]: { of, ids } } : rest;
@@ -399,7 +399,7 @@ export function setReaction(reacted, card, id, on) {
 // The ids of the reactions in `reacted` to a card.
 export function reactionsTo(reacted, card) {
   const last = reacted[card.agentKey];
-  return last?.of === reactKey(card) ? last.ids : [];
+  return last?.of === requestKey(card) ? last.ids : [];
 }
 
 // Why the core did not keep a reaction, by what `crook react` gave, or null when
@@ -894,6 +894,7 @@ export function cardLayout(item) {
     header: ["title", placeLine(item.agent) && "where", "machine"].filter(Boolean),
     corner: [
       "react",
+      item.context && "context",
       item.report && "info",
       ...item.actions.filter((a) => a.kind === "navigate").map((a) => a.id),
       "snooze",
@@ -901,7 +902,7 @@ export function cardLayout(item) {
     ].filter(Boolean),
     asks: item.asks.map(ask),
     bottom: [...["exit", "close"].filter((id) => item.actions.some((a) => a.id === id)), send?.id].filter(Boolean),
-    footer: [item.report && "info", "message"].filter(Boolean),
+    footer: [item.context && "context", item.report && "info", "message"].filter(Boolean),
   };
 }
 

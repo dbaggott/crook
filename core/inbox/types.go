@@ -63,6 +63,10 @@ type Item struct {
 	// Unread marks a blocked agent's card whose screen could not be read, so it
 	// may be any of the agent's prompts.
 	Unread bool `json:"unread,omitempty"`
+	// Context is the message that the agent's turn ended on, when that says
+	// more than the asks do, and for asks it repeated, the one that first raised
+	// them with the latest beneath it. No decision reads it.
+	Context string `json:"context,omitempty"`
 	// Report is what the core made of the agent's report.
 	Report *ReportState `json:"report,omitempty"`
 	// Request, on a card made from a turn's asks, names the request its asks

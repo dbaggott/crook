@@ -10,7 +10,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Popover, ScrollHandle, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, debugInfo, dismissSaid, dismissUnsent, filledIn, hasChoices, HOLD_MS, leftUnsent, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, reactArgs, reactFailure, reactionsTo, reactKey, saidAt, sayDone, ScrollArea, sendLabel, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, setReaction, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, tickOf, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, debugInfo, dismissSaid, dismissUnsent, filledIn, hasChoices, HOLD_MS, leftUnsent, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, reactArgs, reactFailure, reactionsTo, requestKey, saidAt, sayDone, ScrollArea, sendLabel, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, setReaction, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, tickOf, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -93,6 +93,9 @@ const shown = (cards, read) => awake(unsettled(cards, settled(), read), snoozes(
 // The pending action of a card whose Snooze was pressed.
 const SNOOZE = { id: "snooze" };
 
+// An agent's text as the lines it has.
+const textLines = (text) => text.split("\n").map((line) => div().child(line || " "));
+
 // The block of a card's Send row, the block of its footer, and its info.
 const sendKey = (card) => `${card.key}-send-row`;
 const footerKey = (card) => `${card.key}-footer`;
@@ -103,7 +106,7 @@ const saidKey = (entry) => `said-${entry.number}`;
 const emptyKey = (slot) => `${slot.key}-empty`;
 
 // Whether a card's footer, as footer() gives it, has anything to show.
-const footerShown = (footer) => footer.info || footer.messages.length > 0;
+const footerShown = (footer) => footer.context || footer.info || footer.messages.length > 0;
 
 // Runs `crook` with args on card's machine, for its outcome.
 async function crookOutcome(card, args) {
@@ -203,10 +206,12 @@ export default class Inbox extends View {
       // The askKeys of the asks whose tick the operator took off, or answered
       // otherwise.
       this.unticked = new Set();
-      // The keys of the cards whose info is open.
+      // The keys of the cards whose info is open, and by requestKey, those whose
+      // context is, so that it is open again when the agent repeats its asks.
       this.info = new Set();
+      this.context = new Set();
       // The key of the card whose reactions are open, or null, and, by
-      // reactKey, those not kept, each { agent, machine, reason }.
+      // requestKey, those not kept, each { agent, machine, reason }.
       this.choosing = null;
       this.unkept = new Map();
       // The ask whose command was just copied, { key }, or null.
@@ -872,7 +877,7 @@ export default class Inbox extends View {
   // Sets a reaction on a card or takes it back. The card and its buttons stay
   // as they are.
   react(cx, card, { id, label }) {
-    const key = reactKey(card);
+    const key = requestKey(card);
     const on = !reactionsTo(reacted(), card).includes(id);
     this.unkept.delete(key);
     const run = runReaction(cx, card, id, on);
@@ -925,6 +930,13 @@ export default class Inbox extends View {
     const open = this.info.has(card.key);
     const entry = (id) => {
       if (id === "react") return this.reactButton(card, reactions);
+      if (id === "context") {
+        const key = requestKey(card), reading = this.context.has(key);
+        return icon("context", reading ? "Hide the agent's message" : "Context: the agent's whole message", false, (cx) => {
+          if (reading) this.context.delete(key); else this.context.add(key);
+          cx.notify();
+        }, "context", reading ? t.accent : t.foreground);
+      }
       if (id === "info") {
         return icon("info", open ? "Hide what crook read" : "What crook read", false, (cx) => {
           if (open) this.info.delete(card.key); else this.info.add(card.key);
@@ -967,10 +979,11 @@ export default class Inbox extends View {
     return Input.new(input).flex_1().h(26).px(8).rounded(6).border_1().border_color(t.input).bg(t.background).text_size(12).text_color(t.foreground);
   }
 
-  // What a card's footer shows: what crook read, when it is open, and why the
+  // What a card's footer shows: the agent's message and what crook read, each when it is open, and why the
   // last presses on the card did nothing.
   footer(card, layout) {
     return {
+      context: layout.footer.includes("context") && this.context.has(requestKey(card)),
       info: layout.footer.includes("info") && this.info.has(card.key),
       messages: this.unsent.filter((e) => e.on === card.key && e.reason !== null).map((e) => messageText(layout, e.ask, e.reason)),
     };
@@ -1019,7 +1032,6 @@ export default class Inbox extends View {
   ask(card, ask, layout) {
     const t = theme();
     const key = askKey(card, ask);
-    const lines = (text) => text.split("\n").map((line) => div().child(line || " "));
     const title = ask.subject?.facts?.find((f) => f.name === "title");
     // The subject's reference is its Open: a click opens it in the browser.
     const open = openAction(ask.actions);
@@ -1032,7 +1044,7 @@ export default class Inbox extends View {
     const box = this.boxes.get(key);
     const draw = {
       subject: () => (title ? v_flex().gap(2).child(div().text_size(13).font_semibold().text_color(t.foreground).child(title.value)).child(ref()) : ref()),
-      text: () => v_flex().children(lines(ask.text)).text_size(title ? 12.5 : 13).text_color(title ? t.muted : t.foreground),
+      text: () => v_flex().children(textLines(ask.text)).text_size(title ? 12.5 : 13).text_color(title ? t.muted : t.foreground),
       choices: () => this.options(key, card, ask),
       options: () => v_flex().gap(4).pl(8).text_size(12).text_color(t.muted).children(ask.options.map(({ label, description }) => v_flex().child(div().child(label))
         .when(description !== undefined, (el) => el.child(div().text_size(11.5).text_color(t.dim).child(description))))),
@@ -1126,7 +1138,11 @@ export default class Inbox extends View {
     // Right padding 7: a corner icon's glyph sits 3 inside its box, so the
     // glyph is 10 from the edge, as the text is from the stripe.
     const footer = this.footer(card, layout);
-    const message = (text) => div().text_size(11.5).text_color(messageColor(t, "error")).child(text);
+    const foot = {
+      context: () => (footer.context ? [this.contextBlock(card)] : []),
+      info: () => (footer.info ? [this.infoBlock(card, debugInfo(card.item, { fetched: read[machineKey(card.machine)], crookVersion: crook[machineKey(card.machine)] }, Date.now()))] : []),
+      message: () => footer.messages.map((text) => div().text_size(11.5).text_color(messageColor(t, "error")).child(text)),
+    };
     const body = v_flex().flex_1().min_w_0().gap(BLOCK_GAP).py(CARD_PAD).pl(10).pr(7)
       .child(header)
       .children(layout.asks.map((a, i) => this.ask(card, asks[i], a)))
@@ -1134,12 +1150,16 @@ export default class Inbox extends View {
         .children(layout.bottom.map(bottom))))
       // Measured, so a message appearing here counts as moving every button below it.
       .when(footerShown(footer), (el) => el.child(this.measured(v_flex().id(footerKey(card)), footerKey(card)).gap(BLOCK_GAP)
-        .children(layout.footer.flatMap((p) => (p === "info"
-          ? (footer.info ? [this.infoBlock(card, debugInfo(card.item, { fetched: read[machineKey(card.machine)], crookVersion: crook[machineKey(card.machine)] }, Date.now()))] : [])
-          : footer.messages.map(message))))));
+        .children(layout.footer.flatMap((p) => foot[p]()))));
     return this.onHeight(h_flex().id(`${card.key}-card`), (height) => this.cardHeights.set(card.agentKey, height)).min_h(least).items_stretch().rounded(8).border_1().border_color(t.input).bg(t.popover).shadow_sm().overflow_hidden()
       .child(div().w(3).flex_none().bg(categoryColor(t, categoryOf(asks))))
       .child(body);
+  }
+
+  // The message that the agent's turn ended on, as it wrote it.
+  contextBlock(card) {
+    const t = theme();
+    return v_flex().px(8).py(6).rounded(5).bg(t.canvas).text_size(12).text_color(t.foreground).children(textLines(card.item.context));
   }
 
   // What the core read of a card's agent, as debugInfo gives it: its lines,

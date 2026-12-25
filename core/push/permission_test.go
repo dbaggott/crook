@@ -32,3 +32,10 @@ func TestAPermissionThatIsCutHasNoAnswers(t *testing.T) {
 		}
 	}
 }
+
+func TestACardsContextIsNotPushed(t *testing.T) {
+	it := inbox.Item{Asks: []inbox.Ask{{Key: "k", Kind: inbox.KindQuestion, Text: "Which?"}}, Context: "Red is louder."}
+	if c := eventCard(it, extras{buttons: true, options: true}, maxText); c.Context != "" {
+		t.Errorf("pushed the context %q", c.Context)
+	}
+}

@@ -123,6 +123,25 @@ func (l line) startsItem(indent int) bool {
 	return !l.fenced && l.indent() == indent && listItem.MatchString(l.text)
 }
 
+// explained is message when it says anything that asks, those of its closing
+// line, leave out, and otherwise empty.
+func explained(message string, asks []inbox.ReportAsk) string {
+	var shown strings.Builder
+	for _, a := range asks {
+		shown.WriteString(strings.Join(append([]string{a.Text, a.Command}, a.Options...), "\n") + "\n")
+	}
+	for _, l := range split(message) {
+		text := l.text
+		if !l.fenced {
+			text = listItem.ReplaceAllString(lead.ReplaceAllString(text, ""), "")
+		}
+		if !l.delimiter && !strings.Contains(shown.String(), strings.TrimSpace(text)) {
+			return message
+		}
+	}
+	return ""
+}
+
 // closingAsks are the asks of a turn whose final message is message. It is
 // false when the message has no closing line, or one that leads with an action
 // and gives none: that declares neither that something is owed nor that nothing

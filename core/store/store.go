@@ -108,6 +108,14 @@ type Listener struct {
 	Taken   bool   `json:"taken,omitempty"`
 }
 
+// Context is what an agent said as it asked. First is the message that first
+// raised its request, and Latest the last one that repeated it, which is often
+// only what changed since.
+type Context struct {
+	First  string `json:"first,omitempty"`
+	Latest string `json:"latest,omitempty"`
+}
+
 // Record is what crook keeps of one agent.
 type Record struct {
 	// Off is whether crook is turned off for the agent, which then has no card.
@@ -128,6 +136,9 @@ type Record struct {
 	// Final is what the agent ended its turn on, when that did not say whether
 	// it needs the operator.
 	Final string `json:"final,omitempty"`
+	// Context is what the agent said around the asks that its report has or
+	// carries over.
+	Context Context `json:"context,omitzero"`
 	// Waiting are the prompts that wait on the operator, and Listening the hooks
 	// that take an answer to one or to the turn that ended.
 	Waiting   []Waiting  `json:"waiting,omitempty"`
