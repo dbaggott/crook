@@ -6,7 +6,7 @@
 shellcheck $(find . \( -name '*.sh' -o -name '*.bash' \) -not -path './.git/*')
 actionlint                                             # brew install actionlint
 go vet ./... && go test ./...                          # the core and setup
-(cd surfaces/herdr-mod && node --test)                 # the Herdr mod
+(cd surfaces/herdr-mod && node --test 'test/*.test.js') # the Herdr mod
 (cd surfaces/web && node --test)                       # the web app
 npx --yes bats@1.13.0 tests/                           # the shell scripts
 .github/test-release-scripts.sh                        # the release scripts

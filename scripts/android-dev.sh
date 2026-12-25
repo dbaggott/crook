@@ -61,8 +61,9 @@ ${devices:-(none)}" ;;
 esac
 
 ANDROID_SERIAL=$serial "$android/gradlew" -p "$android" installDebug
-# monkey can report a launch it could not make in its output alone.
-if ! launched=$("$adb" -s "$serial" shell monkey -p "$app" -c android.intent.category.LAUNCHER 1 2>&1) ||
+# monkey can report a launch it could not make in its output alone. Unless told
+# to press no system keys, it refuses to run on a device without physical ones.
+if ! launched=$("$adb" -s "$serial" shell monkey -p "$app" -c android.intent.category.LAUNCHER --pct-syskeys 0 1 2>&1) ||
   [[ $launched == *aborted* ]]; then
   fail "installed $app on $serial but could not open it:
 $launched"

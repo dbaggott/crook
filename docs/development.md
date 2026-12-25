@@ -56,7 +56,7 @@ scripts/try.sh --stop                     # ends the trial's agents and removes 
 
 ```bash
 go vet ./... && go test ./...
-(cd surfaces/herdr-mod && node --test && herdr-app check .)
+(cd surfaces/herdr-mod && node --test 'test/*.test.js' && herdr-app check .)
 (cd surfaces/web && node --test)
 (cd core/setup/opencode && node --test test/plugin.test.js)
 surfaces/android/gradlew -p surfaces/android testDebugUnitTest lintDebug

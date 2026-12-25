@@ -85,7 +85,7 @@ jobs:
           && github.event.pull_request.user.login != 'crook-dbaggott[bot]'
           && !startsWith(github.event.head_commit.message, 'auto: release') }}
         working-directory: surfaces/herdr-mod
-        run: node --test
+        run: node --test 'test/*.test.js'
 
       - name: Test the web app
         if: >-

@@ -48,7 +48,7 @@ run_dev() { run "$R/scripts/android-dev.sh" "$@"; }
 
 installed_on() {
   [ "$(cat "$D/calls")" = "gradlew ANDROID_SERIAL=$1 -p $R/surfaces/android installDebug
-adb -s $1 shell monkey -p app.dnbg.crook.debug -c android.intent.category.LAUNCHER 1" ]
+adb -s $1 shell monkey -p app.dnbg.crook.debug -c android.intent.category.LAUNCHER --pct-syskeys 0 1" ]
 }
 
 @test "a ready device gets installDebug with its serial, then the launch" {
