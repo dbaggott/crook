@@ -332,9 +332,8 @@ Any other workflow that writes the contract gets the same cards.
   server of each machine. The web app takes its card logic, `cardLayout`
   included, from the mod's `inbox.js`, and what is said of the mod's cards and presses
   below holds for it where it follows from that file. It holds the spaces of cards
-  that left as the app does, until the list is dragged or the page comes to the
-  front and has read every machine. A surface
-  owns the drawing, the badge, which notifications show and which sound (on the
+  that left as the app does, until the list is dragged, its Inbox tab is chosen,
+  or the page comes to the front and has read every machine. A surface owns the drawing, the badge, which notifications show and which sound (on the
   phone, from the machines' presence), when to list again, the navigate actions,
   such as Jump and Open, and snoozes, which reach no core. It decides no card
   and runs no effect. Each card says which integration its agent is in, if any,
@@ -347,7 +346,13 @@ Any other workflow that writes the contract gets the same cards.
   one per item-list example: a change to the structure changes the golden files,
   and fails the other surface's tests until it follows. The web app's test holds
   what its page really draws to the same files, so a new part fails it until the
-  page draws it. A surface owns how each part looks. When no card is waiting, both surfaces show the same empty screen:
+  page draws it. A surface owns how each part looks, but the same thing has the
+  same place and the same icon on each, since the operator switches between them
+  ([operator's request](PRURL)): the corner row is beside the title, what ends an
+  ask is at the bottom right, and the first list of cards is by machine and then
+  by the agent's address. The web app is laid out as the Android app in a window
+  of any device, and only one 64rem wide or more has more: the tabs at its left,
+  and a card's context open beside its asks. When no card is waiting, both surfaces show the same empty screen:
   the app's icon, `Baa-ram-ewe, baa-ram-ewe` over `There are no messages for
   you`, and how many machines did not answer. The Herdr mod prints its version
   at the bottom right of its pane. For half a second after a button appears or

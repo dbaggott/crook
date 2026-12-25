@@ -14,11 +14,19 @@ class QueueTest {
     fun `two machines' cards are one queue, one for each agent, with the same terminal on each kept apart`() {
         val queue = queue(listOf(machine("enoki.ts.net", cards), machine("cremini.ts.net", Examples.list("item-list.pressed.json"))), now = 0)
         assertEquals(
-            listOf("enoki.ts.net" to "51234-1766246000000000", "enoki.ts.net" to "6120-1766246000000000", "enoki.ts.net" to "48810-1766246000000000", "cremini.ts.net" to "48810-1766246000000000"),
+            listOf("cremini.ts.net" to "48810-1766246000000000", "enoki.ts.net" to "6120-1766246000000000", "enoki.ts.net" to "51234-1766246000000000", "enoki.ts.net" to "48810-1766246000000000"),
             queue.map { it.key.host to it.item.agent.key },
         )
         assertEquals(queue.size, queue.map { it.key }.toSet().size)
-        assertEquals(listOf(true, true, true, false), queue.map { it.enabled })
+        assertEquals(listOf(false, true, true, true), queue.map { it.enabled })
+    }
+
+    @Test
+    fun `the cards are in the other surfaces' order, whatever order the machines were added in`() {
+        val item = cards.items.first()
+        fun of(vararg addresses: String?) = cards.copy(items = addresses.map { item.copy(id = "$it", agent = item.agent.copy(address = it, name = "9-1")) })
+        val queue = queue(listOf(machine("oak2", of("t12", "t2", null)), machine("birch", of("t3"))), now = 0)
+        assertEquals(listOf("birch" to "t3", "oak2" to "null", "oak2" to "t2", "oak2" to "t12"), queue.map { it.key.host to it.item.id })
     }
 
     @Test

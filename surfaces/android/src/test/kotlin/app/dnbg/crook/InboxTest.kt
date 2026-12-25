@@ -92,7 +92,7 @@ class InboxTest {
     @Test
     fun `two machines' cards are one queue`() = following("enoki", "cremini") { inbox ->
         val cards = queue(inbox.read(), clock)
-        assertEquals(listOf("enoki", "enoki", "enoki", "cremini", "cremini", "cremini"), cards.map { it.key.host })
+        assertEquals(listOf("cremini", "cremini", "cremini", "enoki", "enoki", "enoki"), cards.map { it.key.host })
         assertTrue(cards.all { it.enabled })
     }
 
