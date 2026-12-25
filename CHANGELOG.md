@@ -2,6 +2,13 @@
 
 <!-- releases below -->
 
+## 7.10.2 — 2026-12-25
+
+- Android app: opening the app clears the notifications of the cards it shows,
+  and a notification you answered from goes by itself half a minute after the
+  answer went through. A press in the app that fails after you left it now
+  notifies you.
+
 ## 7.10.1 — 2026-12-25
 
 - `crook setup` now says that enabling HTTPS certificates makes your machine names public, what to enter in the Android app, and, when it installs Codex's hooks, to start Codex with `--no-daemon`. The README is much shorter and leaves the details to setup.
