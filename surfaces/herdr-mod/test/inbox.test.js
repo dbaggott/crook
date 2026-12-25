@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   sendLabel, tickOf, aboveKey, actArgs, actionWeight, actOutcome, agentMachines, agentTitle, answerText, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, chooseOption, contextText, debugInfo, categoryColor, categoryOf, needsHold, outside, dismissSaid, dismissUnsent, filledIn, inView, leftUnsent, listPlaces, messageText, needsAll, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, moveFormer, navigation, nextAsk,
-  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, placeSlots, pressEnded, pressStarted, pruneMarks, reactArgs, reactionsTo, setReaction, SAID_MS, saidAt, sayDone, ScrollArea, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, tellArgs, textMarkdown, toCards, toldOutcome, TURN_DELAY_MS, unaware, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
+  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, placeSlots, pressEnded, pressStarted, pruneMarks, reactArgs, reactionsTo, setReaction, SAID_MS, saidAt, sayDone, ScrollArea, subjectLine, newSpace, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, tellArgs, textMarkdown, toCards, toldOutcome, TURN_DELAY_MS, unaware, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
 } from "../inbox.js";
 
 const examples = fileURLToPath(new URL("../../../protocol/examples/", import.meta.url));
@@ -654,6 +654,20 @@ test("the inbox joins the shared panels once, after Herdr's defaults when unset"
   assert.deepEqual(panelsWithInbox(undefined), ["files", "changes", "inbox"]);
   assert.deepEqual(panelsWithInbox([]), ["inbox"]);
   assert.equal(panelsWithInbox(["files", "inbox"]), null);
+});
+
+test("a space is new once, when first shown, and those a machine already had are not", () => {
+  const ready = (name) => ({ name, layout: "ready" });
+  const space = (id, machine = null, active = false) => ({ id, machine, active });
+  const first = newSpace(undefined, [ready(null), { name: "vps", layout: "loading" }], [space("a", null, true), space("b")]);
+  assert.deepEqual(first, { known: { "": ["a", "b"] }, fresh: null });
+  const { known } = first;
+  assert.deepEqual(newSpace(known, [ready(null)], [space("a", null, true), space("b"), space("c")]), { known, fresh: null });
+  assert.deepEqual(newSpace(known, [ready(null)], [space("a"), space("b"), space("c", null, true)]), { known, fresh: "c" });
+  assert.deepEqual(newSpace(known, [ready(null), ready("vps")], [space("a"), space("v", "vps", true)]),
+    { known: { "": ["a"], vps: ["v"] }, fresh: null });
+  assert.deepEqual(newSpace({ "": [], vps: ["v"] }, [ready(null), { name: "vps", layout: "unavailable" }], []),
+    { known: { "": [], vps: ["v"] }, fresh: null });
 });
 
 test("a copy's part is its props' button or panel, and whole otherwise", () => {

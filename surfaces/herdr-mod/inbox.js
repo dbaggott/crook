@@ -806,6 +806,22 @@ export function panelsWithInbox(panels) {
   return list.includes(PANEL_ID) ? null : [...list, PANEL_ID];
 }
 
+// The spaces the operator has been shown, by machineKey, brought in line with
+// Herdr's machines and spaces, and the id of the shown space when it is not
+// among them, or null. All the spaces of a machine first read count as shown,
+// and a machine that can't be read keeps those it had.
+export function newSpace(known, machines, spaces) {
+  const next = { ...known };
+  for (const { name } of machines.filter((m) => m.layout === "ready")) {
+    const key = machineKey(name);
+    const ids = spaces.filter((s) => s.machine === name).map((s) => s.id);
+    next[key] = known?.[key]?.filter((id) => ids.includes(id)) ?? ids;
+  }
+  const active = spaces.find((s) => s.active);
+  const listed = active && next[machineKey(active.machine)];
+  return { known: next, fresh: listed && !listed.includes(active.id) ? active.id : null };
+}
+
 // A GitHub pull request or issue URL as its short reference, owner/repo #n,
 // and any other URL as itself.
 export function subjectRef(url) {

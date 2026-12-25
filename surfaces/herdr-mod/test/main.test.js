@@ -24,8 +24,8 @@ const HOST = `
   export const div = () => element(false), h_flex = div, v_flex = () => element(true);
   export const theme = () => ({});
   export const image = div, svg = div, InputState = null, Input = null, Popover = { new: (id) => element(false).id(id) }, ScrollHandle = null, TextView = { markdown: () => element(false) };
-  export const appHome = null, exec = (...args) => globalThis.host.exec(...args), readTextFile = null, run = null, panes = null, machines = () => globalThis.host.machines ?? [],
-    terminals = () => globalThis.host.terminals, setBadge = () => {}, checking = () => !globalThis.host.live, home = () => "/x", window = () => globalThis.host.window, props = () => ({ part: "panel" }), layout = null,
+  export const appHome = null, exec = (...args) => globalThis.host.exec(...args), readTextFile = null, run = (...args) => globalThis.host.run(...args), panes = null, machines = () => globalThis.host.machines ?? [],
+    terminals = () => globalThis.host.terminals, setBadge = () => {}, checking = () => !globalThis.host.live, home = () => "/x", window = () => globalThis.host.window, props = () => ({ part: "panel" }), layout = () => globalThis.host.layout, spaces = () => globalThis.host.spaces,
     shared = (key) => globalThis.host.shared.get(key), setShared = (key, value) => globalThis.host.shared.set(key, value), settings = () => ({ zoom: globalThis.host.zoom ?? 1 });
 `;
 const hostUrl = `data:text/javascript,${encodeURIComponent(HOST)}`;
@@ -47,6 +47,34 @@ test("an ask's options that nothing can answer are text, with no control", () =>
   assert.deepEqual(texts(el), ["1", "Which database should the tests use?", " ", "Answer it in the agent's terminal.", "The shared one", "Slower to start", "One for each run"]);
   const clicks = (e) => (typeof e === "string" ? 0 : (e.on.on_click ? 1 : 0) + e.drawn.reduce((n, c) => n + clicks(c), 0));
   assert.equal(clicks(el), 0);
+});
+
+test("the panel opens once in each new space, after the tab row had its turn, and not in one already left", () => {
+  const ran = [], timers = [];
+  const layout = { id: "root", children: [{ id: "panel", hidden: true, children: [{ id: "panel-body", active: "files", children: [{ id: "inbox" }] }] }] };
+  globalThis.host = { live: true, shared: new Map(), machines: [{ name: null, layout: "ready" }], layout, run: (name) => ran.push(name) };
+  const view = new Inbox();
+  const cx = { timer: { after: (_ms, fire) => timers.push(fire) } };
+  const show = (active, ...ids) => {
+    globalThis.host.spaces = ids.map((id) => ({ id, machine: null, active: id === active }));
+    view.openInNewSpace(cx);
+  };
+  const fire = () => { for (const f of timers.splice(0)) f(); };
+  show("a", "a");
+  assert.equal(timers.length, 0);
+  show("b", "a", "b");
+  show("b", "a", "b");
+  assert.deepEqual([timers.length, ran], [1, []]);
+  fire();
+  assert.deepEqual(ran, ["layout.select", "layout.show"]);
+  show("b", "a", "b");
+  show("c", "a", "b", "c");
+  show("a", "a", "b", "c");
+  fire();
+  assert.equal(ran.length, 2);
+  show("c", "a", "b", "c");
+  fire();
+  assert.equal(ran.length, 4);
 });
 
 test("the cards already waiting at the first whole list post no banner, and a later one does", async () => {

@@ -9,8 +9,8 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Popover, ScrollHandle, TextView } from "gpui-base";
-import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, contextText, debugInfo, dismissSaid, dismissUnsent, filledIn, hasChoices, HOLD_MS, leftUnsent, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, reactArgs, reactFailure, reactionsTo, requestKey, saidAt, sayDone, ScrollArea, sendLabel, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, setReaction, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, tickOf, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder } from "./inbox.js";
+import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings, spaces } from "herdr";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, contextText, debugInfo, dismissSaid, dismissUnsent, filledIn, hasChoices, HOLD_MS, leftUnsent, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, newSpace, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, reactArgs, reactFailure, reactionsTo, requestKey, saidAt, sayDone, ScrollArea, sendLabel, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, setReaction, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, tickOf, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -73,6 +73,14 @@ const PRESSING_KEY = "crook.pressing";
 
 // The operator's reactions that their cores kept, as setReaction has them.
 const REACTED_KEY = "crook.reacted";
+
+// The spaces the operator has been shown, as newSpace keeps them.
+const SPACES_KEY = "crook.spaces";
+
+// How long after a new space is shown its panel opens: Herdr's tab row first
+// hides the panel of a space it has no choice for, and keeps what is shown
+// after that as the space's choice.
+const NEW_SPACE_MS = 100;
 
 // How long keeping a reaction may take.
 const REACT_TIMEOUT_MS = 20000;
@@ -1196,6 +1204,32 @@ export default class Inbox extends View {
       .child(raw("card", "Card", info.card));
   }
 
+  // Shows the inbox in its panel.
+  openPanel() {
+    run("layout.select", { stack: "panel-body", child: PANEL_ID });
+    run("layout.show", { id: "panel" });
+  }
+
+  // Opens the panel in a space shown for the first time. From then on Herdr's
+  // tab row keeps whether it is open there.
+  openInNewSpace(cx) {
+    if (checking() || !panelState(layout()).present) return;
+    const look = () => newSpace(shared(SPACES_KEY), herdrMachines(), spaces());
+    const { known, fresh } = look();
+    if (JSON.stringify(known) !== JSON.stringify(shared(SPACES_KEY))) setShared(SPACES_KEY, known);
+    if (fresh === null || fresh === this.opening) return;
+    this.opening = fresh;
+    cx.timer.after(NEW_SPACE_MS, () => {
+      if (this.opening !== fresh) return;
+      this.opening = null;
+      const now = look();
+      if (now.fresh !== fresh) return;
+      const key = machineKey(spaces().find((s) => s.id === fresh).machine);
+      setShared(SPACES_KEY, { ...now.known, [key]: [...now.known[key], fresh] });
+      this.openPanel();
+    });
+  }
+
   // The tab-row button, styled as Herdr's Files and Changes buttons are, with
   // the card count beside its label.
   renderButton() {
@@ -1205,8 +1239,7 @@ export default class Inbox extends View {
     const toggle = (_e, cx) => {
       cx.stop_propagation();
       if (open) { run("layout.hide", { id: "panel" }); return; }
-      run("layout.select", { stack: "panel-body", child: PANEL_ID });
-      run("layout.show", { id: "panel" });
+      this.openPanel();
     };
     return h_flex().id("crook-button-row").size_full().items_end()
       .child(h_flex().h(35).items_center().when(present, (el) => el
@@ -1257,7 +1290,10 @@ export default class Inbox extends View {
 
   render(cx) {
     if (this.runs) this.check(cx);
-    if (this.part === "button") return this.renderButton();
+    if (this.part === "button") {
+      this.openInNewSpace(cx);
+      return this.renderButton();
+    }
     this.keepHold();
     const { cards: all, failures, notices, read, crook = {}, reactions = {}, machines = { total: 0, unavailable: 0 }, version = null } = this.sync(cx);
     const cards = shown(all, read);
