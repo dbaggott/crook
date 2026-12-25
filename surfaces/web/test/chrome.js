@@ -61,7 +61,8 @@ export async function openChrome() {
     };
     const mouse = (type, x, y) => on("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
     await on("Page.navigate", { url });
-    return { on, js, until, mouse, close: () => send("Target.disposeBrowserContext", { browserContextId }) };
+    const allow = (permission) => send("Browser.grantPermissions", { permissions: [permission], origin: new URL(url).origin, browserContextId });
+    return { on, js, until, mouse, allow, close: () => send("Target.disposeBrowserContext", { browserContextId }) };
   }
 
   const close = async () => {

@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 
 import { PROTOCOL_VERSION, filledIn, sendOf, toCards } from "../inbox.js";
-import { CAN_WAIT, actBody, allAnswered, diagnose, health, listToSave, nextMorning, pressOutcome, readList, registration, savedList, settledSince } from "../page.js";
+import { CAN_WAIT, actBody, allAnswered, diagnose, health, listToSave, nextMorning, pressOutcome, readList, registration, savedList, seenSince, settledSince } from "../page.js";
 
 const examples = new URL("../../../protocol/examples/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, examples), "utf8");
@@ -91,6 +91,16 @@ test("only a read since a notification was shown can say that its card left", ()
   assert.equal(settledSince(data, reads(11), [{ key: "m/a" }]), false);
   assert.equal(settledSince(data, reads(11), []), true);
   assert.equal(settledSince(undefined, reads(11), []), false);
+});
+
+test("a notification is seen once its machine was read after it, or is none of the page's", () => {
+  const data = { machine: "m", at: 10 }, machines = [{ name: "m" }], reads = (at) => new Map([["m", { at }]]);
+  assert.equal(seenSince(data, machines, new Map()), false);
+  assert.equal(seenSince(data, machines, reads(undefined)), false);
+  assert.equal(seenSince(data, machines, reads(9)), false);
+  assert.equal(seenSince(data, machines, reads(11)), true);
+  assert.equal(seenSince(data, [], new Map()), true);
+  assert.equal(seenSince(null, machines, new Map()), true);
 });
 
 test("a registration carries the bytes in plain base64", () => {

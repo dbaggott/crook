@@ -119,6 +119,10 @@ export const allAnswered = (machines, reads) => machines.every((m) => health(rea
 // machine that began after it was shown does not have it.
 export const settledSince = (data, reads, cards) => reads.get(data?.machine)?.at > data?.at && !cards.some((c) => c.key === data.card);
 
+// Whether whoever looks at the page has seen what a notification, by its data,
+// says: its machine was read since it was shown, or is none of the page's.
+export const seenSince = (data, machines, reads) => !machines.some((m) => m.name === data?.machine) || reads.get(data.machine)?.at > data.at;
+
 // The bytes of a base64url text.
 export const fromBase64url = (text) => Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
 
