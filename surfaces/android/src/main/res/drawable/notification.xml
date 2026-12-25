@@ -5,12 +5,16 @@
     android:viewportWidth="24"
     android:viewportHeight="24">
     <group
-        android:rotation="22"
-        android:pivotX="12"
+        android:translateX="5.45"
+        android:translateY="-0.14"
+        android:scaleX="0.88"
+        android:scaleY="0.88"
+        android:rotation="10"
+        android:pivotX="6"
         android:pivotY="12">
         <path
-            android:pathData="M16,22V8a5,5 0,1 0,-10 0q0,2 1.8,2.6"
-            android:strokeWidth="2"
+            android:pathData="M7.6,23V13.5C7.6,10.5 10.8,9 10.8,5.8A4.7,4.7 0,0 0,1.4 5.8C1.4,8 3.2,9.2 1.2,11.4"
+            android:strokeWidth="2.2"
             android:strokeColor="#FFFFFFFF"
             android:strokeLineCap="round"
             android:strokeLineJoin="round" />
