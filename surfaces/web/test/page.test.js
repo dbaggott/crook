@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 
 import { PROTOCOL_VERSION, filledIn, sendOf, toCards } from "../inbox.js";
-import { actBody, allAnswered, diagnose, health, pressOutcome, readList, registration, settledSince } from "../page.js";
+import { actBody, allAnswered, diagnose, health, listToSave, pressOutcome, readList, registration, savedList, settledSince } from "../page.js";
 
 const examples = new URL("../../../protocol/examples/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, examples), "utf8");
@@ -13,6 +13,21 @@ test("every example list reads", () => {
     assert.ok(readList(200, read(name)).items.length > 0, name);
   }
   assert.ok(readList(200, read("item-list.pressed.json")).pressed.length > 0);
+});
+
+test("a list is saved again once it changed, or its time is a minute old", () => {
+  const list = readList(200, read("item-list.pressed.json")), was = listToSave(undefined, list, 1000);
+  assert.equal(was.at, 1000);
+  assert.deepEqual(savedList(JSON.parse(JSON.stringify(was))), was);
+  assert.equal(listToSave(was, structuredClone(list), 2000), was);
+  assert.equal(listToSave(was, list, 61000).at, 61000);
+  assert.deepEqual(listToSave(was, { ...list, items: [] }, 2000).items, []);
+});
+
+test("a saved list of another protocol version is not read", () => {
+  const list = listToSave(undefined, readList(200, read("item-list.pressed.json")), 1000);
+  assert.equal(savedList({ ...list, protocolVersion: PROTOCOL_VERSION + 1 }), null);
+  assert.equal(savedList(null), null);
 });
 
 test("an answer without a list says why", () => {

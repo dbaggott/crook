@@ -10,6 +10,23 @@ export const HIDDEN_READ_MS = 20000;
 // How often it asks which machines there are.
 export const MACHINES_READ_MS = 30000;
 
+// How long after it opens the page shows the saved cards of a machine that has
+// not answered. One that is awake answers sooner, so its old cards never show.
+export const SAVED_CARDS_MS = 3000;
+// How old the time saved with a list may get while its cards stay the same.
+const SAVED_TIME_MS = 60000;
+
+// A machine's list as the page saves it for its next visit, from the read that
+// began at `at`; or `was`, the one saved last, while that still says as much.
+export function listToSave(was, { items, reactions, crookVersion }, at) {
+  const shown = (list) => JSON.stringify([list?.items, list?.reactions, list?.crookVersion]);
+  if (was && at - was.at < SAVED_TIME_MS && shown(was) === shown({ items, reactions, crookVersion })) return was;
+  return { protocolVersion: PROTOCOL_VERSION, at, items, reactions, crookVersion };
+}
+
+// A saved list, or null for none that this page can read.
+export const savedList = (saved) => (saved?.protocolVersion === PROTOCOL_VERSION && Array.isArray(saved.items) ? saved : null);
+
 // A machine as the page names it: the first part of its tailnet name.
 export const machineLabel = (name) => name.split(".")[0];
 
