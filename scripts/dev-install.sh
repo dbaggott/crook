@@ -7,8 +7,9 @@
 # By default it installs from the repo's main checkout, even when run from a
 # linked worktree, so that removing a worktree does not leave Herdr's mod link
 # pointing at nothing. --here installs from the checkout this script is in,
-# for trying a branch. --layout and --phone are passed to `crook setup`, and
-# --phone sets up the server for a phone.
+# still in place of the crook in use; try.sh tries a branch beside it. --layout
+# and --phone are passed to `crook setup`, and --phone sets up the server for a
+# phone.
 #
 #   scripts/dev-install.sh [--here] [--phone] [--layout <name>]
 #

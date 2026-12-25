@@ -18,3 +18,6 @@ surfaces/android/gradlew -p surfaces/android \
 
 A pull request that changes what users get adds a changelog fragment
 ([`changelog.d/README.md`](changelog.d/README.md)).
+
+To run a branch beside a crook you use, see
+[Trying a branch](docs/development.md#trying-a-branch).

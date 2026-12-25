@@ -30,7 +30,24 @@ git clone https://github.com/dbaggott/crook
 crook/scripts/dev-install.sh
 ```
 
-This builds `crook` into `~/.local/bin` (or `$CROOK_BIN`) and runs `crook setup --dev <checkout>`, symlinking the checkout's `surfaces/herdr-mod` directly (without a version stamp) so edits show up on reload. By default it links from the repo's main checkout even when run from a worktree so removing a worktree won't break the mod; pass `--here` to link the current worktree instead. `--layout <name>` and `--phone` pass through to `crook setup`. Re-run after pulling.
+This builds `crook` into `~/.local/bin` (or `$CROOK_BIN`) and runs `crook setup --dev <checkout>`, symlinking the checkout's `surfaces/herdr-mod` directly (without a version stamp) so edits show up on reload. By default it links from the repo's main checkout even when run from a worktree so removing a worktree won't break the mod; pass `--here` to install and link the current worktree instead. `--layout <name>` and `--phone` pass through to `crook setup`. Re-run after pulling.
+
+## Trying a branch
+
+On a machine whose own crook is in use, run a branch's build only through `scripts/try.sh` in its worktree. It builds the checkout and runs a command with that `crook`, and with cards and a Herdr of the checkout's own, so the cards and agents in use stay as they are. The trial starts empty and lasts from call to call.
+
+```bash
+scripts/try.sh --herdr claude             # an agent in the trial's Herdr; prints its address
+scripts/try.sh claude                     # an agent outside Herdr, in this terminal
+scripts/try.sh crook ls --json            # the trial's cards, from any terminal
+scripts/try.sh crook act <item> dismiss   # a press on one of them
+scripts/try.sh hc attach t1               # that Herdr's terminals: also hc read, hc send
+scripts/try.sh --stop                     # end its Herdr and remove its files
+```
+
+* **The rest is real.** Merge on a trial's card merges the pull request, and an agent has your login, your files and your crook config.
+* **An agent's hooks are the installed ones**, which run the trial's `crook`. Without them ([harnesses.md](harnesses.md)) an agent makes no card. Start Codex with `--no-daemon`, since its daemon's hooks run in the environment of whoever started it.
+* **Not covered:** `crook setup`, `crook self-upgrade` and `crook serve`, which a trial refuses because they change the crook in use or take its port, and so the web app, the phone app and the mod in Herdr's app. Those have their tests, and `scripts/dev-install.sh --here`, which replaces the crook in use.
 
 ## Tests and checks
 
