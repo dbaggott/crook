@@ -196,7 +196,7 @@ be missing.
 | Server | Its identity, an id and a signing key pair, in a file of its own, made at its first start. Its peers, each with its id, public key, address and when it was added, in a file of their own, and its open invite, the SHA-256 of its secret, the address it gave, when it expires, and the machine it is bound to once one introduced itself, in another. The registered phones, in a file of their own. The browsers registered for notifications, each with its subscription, the key that signs its pushes, the peer whose page it was, and what it was last told of each agent, in another, with the last presence report of this machine and of each peer, so that a restart sends no browser what quiet holds back. Each file is readable by its user only. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, the refused reports it last logged, what its last read said of the Mac, and the latest presence report each peer sent it as cards carry it, all of it a copy it can lose |
 | Herdr mod | Its snoozes, the request of each agent's card the operator knows waits on them, the requests a press of runs, and the reactions kept to the last card reacted to of each agent, in values Herdr keeps for it |
 | `crook notify`, on Linux | `$XDG_RUNTIME_DIR/crook/notify/`: a file for each banner posted and not yet closed, an expired one included, named for its group (escaped), holding the notification's id and the pid and bus name of the `crook` process that waits on it, the one process the notification service lets close it. Cleared at logout, with the notifications |
-| Web app | In the browser's storage for its page: its machines, its snoozes, the reactions kept, its id, the key its subscription was made for, and whether to notify and be quiet |
+| Web app | In the browser's storage for its page: its machines, its snoozes, the reactions kept, what is filled in, with its cards, and what was not sent, its id, the key its subscription was made for, and whether to notify and be quiet |
 | Android app | Its machines, their last lists, its snoozes, each with its card, the request of each agent's card the operator knows waits on them, what the operator did not get through, what their presses said and has yet to be seen, the reactions kept to the last card reacted to of each agent, each machine's last presence, the latest presence a machine's card carried of a peer the app has no machine with that id for, with that peer's address, the time of each machine's newest card event newer than its list, each machine's identity as its registration answered, and the machines removed that have yet to drop the phone, in its saved file; its settings (theme, how each category of card notifies and with which sound, each machine's own of those, what a swipe each way does, how long a swiped or notification snooze lasts, and whether to keep quiet while someone is at a Mac, and after how long without input they count as away), in a file of their own; its key pair and id; each notification keeps its own card, the time of its event, and whether it was posted quietly |
 
 **What the agents are given**, by crook's own writer, in each harness whose
@@ -314,8 +314,10 @@ Any other workflow that writes the contract gets the same cards.
 - **The surfaces** draw the cards: `surfaces/herdr-mod/` in Herdr,
   `surfaces/web/` in a browser and `surfaces/android/` on a phone, both from the
   server of each machine. The web app takes its card logic, `cardLayout`
-  included, from the mod's `inbox.js`, and what is said of the mod's cards, slots
-  and presses below holds for it where it follows from that file. A surface
+  included, from the mod's `inbox.js`, and what is said of the mod's cards and presses
+  below holds for it where it follows from that file. It holds the spaces of cards
+  that left as the app does, until the list is dragged or the page comes to the
+  front and has read every machine. A surface
   owns the drawing, the badge, which notifications show and which sound (on the
   phone, from the machines' presence), when to list again, the navigate actions,
   such as Jump and Open, and snoozes, which reach no core. It decides no card
@@ -327,8 +329,9 @@ Any other workflow that writes the contract gets the same cards.
   what order, is each surface's `cardLayout` (`surfaces/herdr-mod/inbox.js`, the
   app's `CardLayout.kt`), held to the golden files in `surfaces/card-layout/`,
   one per item-list example: a change to the structure changes the golden files,
-  and fails the other surface's tests until it follows. A surface owns how each
-  part looks. When no card is waiting, both surfaces show the same empty screen:
+  and fails the other surface's tests until it follows. The web app's test holds
+  what its page really draws to the same files, so a new part fails it until the
+  page draws it. A surface owns how each part looks. When no card is waiting, both surfaces show the same empty screen:
   the app's icon, `Baa-ram-ewe, baa-ram-ewe` over `There are no messages for
   you`, and how many machines did not answer. The Herdr mod prints its version
   at the bottom right of its pane. For half a second after a button appears or

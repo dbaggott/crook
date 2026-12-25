@@ -20,7 +20,6 @@ body {
 }
 header { display: flex; gap: .75rem; align-items: center; justify-content: space-between; padding: .75rem 0; }
 #machines { display: flex; flex-wrap: wrap; gap: .25rem 1rem; list-style: none; margin: 0; padding: 0; font-size: .875rem; color: var(--dim); }
-#machines .why { flex-basis: 100%; color: var(--waiting); overflow-wrap: anywhere; }
 button, select, .open {
   font: inherit; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: .5rem;
   min-height: 2.75rem; padding: .4rem .85rem; cursor: pointer; text-align: left; touch-action: manipulation;
@@ -32,6 +31,7 @@ button.primary, button[aria-pressed="true"] { background: var(--accent); color: 
 label.check { display: flex; gap: .6rem; align-items: center; min-height: 2.75rem; }
 input[type="checkbox"] { width: 1.25rem; height: 1.25rem; accent-color: var(--accent); flex: none; }
 .card { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--waiting); border-radius: .75rem; padding: .85rem 1rem 1rem; margin-bottom: .75rem; overflow-wrap: anywhere; }
+.space { margin-bottom: .75rem; }
 .card.unknown { border-left-color: var(--dim); }
 .card.limited { border-left-color: var(--limited); }
 .card.done { border-left-color: var(--accent); }
@@ -53,7 +53,7 @@ input[type="checkbox"] { width: 1.25rem; height: 1.25rem; accent-color: var(--ac
 .facts dd { margin: 0; }
 pre { white-space: pre-wrap; background: var(--back); border-radius: .5rem; padding: .6rem; margin: .5rem 0; font-size: .8125rem; max-height: 20rem; overflow: auto; }
 textarea { display: block; width: 100%; margin-top: .6rem; font: inherit; color: inherit; background: var(--back); border: 1px solid var(--line); border-radius: .5rem; padding: .6rem; min-height: 2.75rem; resize: vertical; field-sizing: content; }
-.error { color: var(--waiting); }
+.error { color: var(--waiting); overflow-wrap: anywhere; }
 .holding { background: linear-gradient(to right, var(--waiting) 50%, transparent 50%) 100% 0 / 200% 100%; animation: hold .6s linear forwards; }
 @keyframes hold { from { background-position: 100% 0; } to { background-position: 0 0; } }
 #empty { text-align: center; padding: 3rem 1rem; }

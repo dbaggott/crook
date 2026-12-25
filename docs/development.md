@@ -45,7 +45,7 @@ scripts/android-dev.sh
 
 * **Core tests** use fake `hc` and `gh` runners and validate example payloads and `ls` output against `protocol/` schemas; `crook setup` tests run in a temporary home against fake commands.
 * **Herdr mod tests** validate item handling and rendering against the shared `protocol/examples/` and `surfaces/card-layout/` golden fixtures.
-* **Web app tests** cover what its page makes of the servers' answers; the page itself has no automated test.
+* **Web app tests** open the real page in a headless Chrome (`CHROME` names another one, and without any they are skipped, but in CI they fail), and hold it to the same golden layouts and to what the other surfaces' tests ask of a press, a card's place and what is typed. Notifications and Safari are not covered.
 * **Android tests** run on the JVM without an emulator against the same examples. The Android build needs a JDK and the Android SDK (`ANDROID_HOME` or `sdk.dir` in `surfaces/android/local.properties`). [`mise.toml`](../mise.toml) pins both: run `mise install`, then `android sdk install platform-tools` once for `adb`.
 * **`scripts/android-dev.sh [<serial>]`** builds the debug app (**Crook Dev**), installs it alongside a release build on a USB/wireless-debugging device, and launches it.
 

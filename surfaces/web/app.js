@@ -33,18 +33,25 @@ let loadAgain = false;
 // Each machine's last good list, and how its reads went, by name.
 const lists = new Map(), reads = new Map();
 // The cards of those lists, and their places on the page.
-let cards = [], slots = [];
+// Those of a machine that has not answered yet are the ones kept with something
+// filled in, which wait for its answer.
+let cards = kept.get("filled", {}).cards ?? [], slots = [];
+// The machines still to answer before the spaces that cards left are closed.
+const returning = new Set();
 let snoozes = kept.get("snoozes", []), reacted = kept.get("reacted", {});
-let settled = [], unsent = [], said = [];
+let settled = [], unsent = kept.get("unsent", []), said = [];
 // The cards with a press running, the cards whose info is open, and what a
 // reaction that failed said, by card key.
 const running = new Set(), infoOpen = new Set(), reactFailed = new Map();
-// What is filled in: chosen labels, by askKey; the asks whose tick is off; and
-// the text boxes, by askKey, or by askKey and action for an action's own.
-const choices = new Map(), unticked = new Set(), boxes = new Map();
-// Each card's element and what it was drawn from; and until when a button that
+// What is filled in, which outlives the page: chosen labels, by askKey; the asks
+// whose tick is off; and what is typed, by askKey, or by askKey and action for
+// an action's own box. And those boxes.
+const choices = new Map(kept.get("filled", {}).choices), unticked = new Set(kept.get("filled", {}).unticked), texts = new Map(kept.get("filled", {}).texts);
+const boxes = new Map();
+// Each card's element and what it was drawn from; the space of each slot whose
+// card left; and until when a button that
 // came or moved takes no press, by the name it has in data-press.
-const drawn = new Map(), restless = new Map();
+const drawn = new Map(), spaces = new Map(), restless = new Map();
 // The agent a tapped notification was of, until its card shows.
 let wanted = decodeURIComponent(location.hash.slice(1)) || null;
 
@@ -65,8 +72,7 @@ const urlOf = (name) => {
   return m === machines[0] ? "" : m.url;
 };
 
-const texts = () => new Map([...boxes].map(([key, box]) => [key, box.value]));
-const answersOf = (card) => filledIn(card, choices, texts(), unticked);
+const answersOf = (card) => filledIn(card, choices, texts, unticked);
 
 // ---- Reading the machines
 
@@ -98,6 +104,7 @@ async function read(machine, fresh = false) {
         : "it can't be reached, or won't answer this page; check that it is awake, that its crook is up to date, and that crook peer ls lists each machine on the other"
       : error.message;
   }
+  if (returning.delete(machine.name) && returning.size === 0) closeSpaces();
   update();
   schedule(machine, document.hidden ? HIDDEN_READ_MS : READ_MS);
 }
@@ -111,15 +118,16 @@ async function readMachines() {
     // The browser lets a page reach only the machines it was loaded with.
     loadAgain = newPeer(loadedWith, now);
     machines = now;
-    for (const m of before) if (!now.some((n) => n.name === m.name)) { lists.delete(m.name); reads.delete(m.name); registerErrors.delete(m.name); clearTimeout(timers.get(m.name)); }
+    for (const m of before) if (!now.some((n) => n.name === m.name)) { lists.delete(m.name); reads.delete(m.name); returning.delete(m.name); registerErrors.delete(m.name); clearTimeout(timers.get(m.name)); }
     for (const m of now) if (!before.some((b) => b.name === m.name)) read(m, true);
     update();
   } catch { /* the reads of the cards say how the machine is doing */ }
 }
 
-const typing = () => running.size > 0 || [...boxes.values()].some((b) => b.value.trim() !== "");
+const typing = () => running.size > 0 || [...texts.values()].some((text) => text.trim() !== "");
 
 function readAll() {
+  for (const m of machines) returning.add(m.name);
   readMachines();
   for (const m of machines) read(m, true);
 }
@@ -131,15 +139,30 @@ function update() {
   const now = Date.now();
   // What a running press sends is not left unsent.
   const drafts = cards.filter((c) => !running.has(c.key)).flatMap(draftsOf);
-  cards = toCards(machines.filter((m) => lists.has(m.name)).map((m) => ({ machine: m.name, items: lists.get(m.name).items })));
+  const listedNow = toCards(machines.filter((m) => lists.has(m.name)).map((m) => ({ machine: m.name, items: lists.get(m.name).items })));
+  cards = [...listedNow, ...cards.filter((c) => !lists.has(c.machine) && machines.some((m) => m.name === c.machine))];
   unsent = cardsLeft(unsent, cards, drafts);
-  const live = liveSnoozes(snoozes, cards, now);
+  const live = liveSnoozes(snoozes, listedNow, now);
   if (live.length !== snoozes.length) kept.set("snoozes", snoozes = live);
   settled = liveSettled(settled, readTimes());
   const asks = new Set(cards.flatMap((c) => c.item.asks.map((a) => askKey(c, a))));
   const listed = (key) => asks.has(key.split("\n")[0]);
-  for (const map of [choices, unticked, boxes]) for (const key of [...map.keys()]) if (!listed(key)) map.delete(key);
+  for (const map of [choices, unticked, texts, boxes]) for (const key of [...map.keys()]) if (!listed(key)) map.delete(key);
   render();
+}
+
+// Keeps what is filled in and what was not sent, since a phone can end the page
+// at any time in the background.
+function keepFilled() {
+  const some = cards.filter((c) => c.item.asks.some((a) => {
+    const key = askKey(c, a);
+    return choices.has(key) || unticked.has(key) || [...texts.keys()].some((k) => k.split("\n")[0] === key);
+  }));
+  for (const [key, value] of Object.entries({ unsent, filled: { cards: some, choices: [...choices], unticked: [...unticked], texts: [...texts] } })) {
+    const now = JSON.stringify(value);
+    if (keepFilled[key] !== now) kept.set(key, value);
+    keepFilled[key] = now;
+  }
 }
 
 const readTimes = () => Object.fromEntries([...reads].filter(([, r]) => r.at).map(([name, r]) => [name, r.at]));
@@ -150,7 +173,7 @@ function draftsOf(card) {
   const answers = send ? answersOf(card).filter((a) => a.tick === undefined) : [];
   if (answers.length > 0) out.push({ card, press: { action: send, answers } });
   for (const ask of card.item.asks) for (const action of ask.actions) {
-    const text = action.input === "text" ? boxes.get(boxKey(card, ask, action))?.value ?? "" : "";
+    const text = action.input === "text" ? texts.get(boxKey(card, ask, action)) ?? "" : "";
     if (text.trim() !== "") out.push({ card, press: { ask: ask.key, action, text } });
   }
   return out;
@@ -162,9 +185,14 @@ function forget(card, { ask, action, answers }) {
   for (const { ask: key } of answers ?? []) {
     choices.delete(askKey(card, { key }));
     unticked.delete(askKey(card, { key }));
-    boxes.delete(askKey(card, { key }));
+    clearText(askKey(card, { key }));
   }
-  if (action.input === "text") boxes.delete(boxKey(card, { key: ask }, action));
+  if (action.input === "text") clearText(boxKey(card, { key: ask }, action));
+}
+
+function clearText(key) {
+  texts.delete(key);
+  if (boxes.has(key)) boxes.get(key).value = "";
 }
 
 // ---- Pressing
@@ -188,6 +216,7 @@ async function press(card, what) {
   if (undoneReason(outcome) === null) {
     forget(card, what);
     settled = [...settled.filter((s) => s.key !== card.key), settledBy(card, Date.now())];
+    takeSlot(card);
     const layout = cardLayout(card.item);
     said = sayDone(said, card, outcome.message && messageText(layout, what.ask, outcome.message));
   }
@@ -216,6 +245,7 @@ async function react(card, id, on) {
 
 function snooze(card, length) {
   kept.set("snoozes", snoozes = [...snoozes.filter((s) => s.agentKey !== card.agentKey), snoozeFor(card, length, Date.now())]);
+  takeSlot(card);
   render();
 }
 
@@ -242,27 +272,47 @@ function refocus(element, active) {
 
 // ---- Drawing
 
+// A card that the operator put away leaves no space.
+function takeSlot(card) {
+  slots = slots.filter((s) => s.key !== card.agentKey);
+}
+
+// The heights of the agents' slots as they are drawn.
+const heights = () => new Map(slots.map((s) => [s.key, (s.shown ? drawn.get(s.shown.key)?.element : spaces.get(s.key))?.getBoundingClientRect().height ?? 0]));
+
+// Closes the spaces that cards left, once nothing under a finger can move by it.
+function closeSpaces() {
+  if (!slots.some((s) => s.shown === null || s.least > 0)) return;
+  slots = slots.filter((s) => s.shown !== null).map((s) => ({ ...s, least: 0 }));
+  render();
+}
+
 // `chosen` is the key of the card that the operator just changed something on,
 // whose own buttons may move under their finger.
 function render(chosen = null) {
   const now = Date.now();
-  const shown = awake(unsettled(cards, settled, readTimes()), snoozes);
-  slots = placeCards(slots, shown, null);
+  const shown = awake(unsettled(cards.filter((c) => lists.has(c.machine)), settled, readTimes()), snoozes);
+  slots = placeCards(slots, shown, heights());
   const list = $("cards"), before = places();
-  const order = slots.map((s) => s.shown);
-  const keys = new Set(order.map((c) => c.key));
+  const keys = new Set(slots.map((s) => s.shown?.key));
   for (const [key, d] of [...drawn]) if (!keys.has(key)) { d.element.remove(); drawn.delete(key); }
+  const empty = new Set(slots.filter((s) => !s.shown).map((s) => s.key));
+  for (const [key, space] of [...spaces]) if (!empty.has(key)) { space.remove(); spaces.delete(key); }
   let last = null;
-  for (const card of order) {
-    const from = signature(card), was = drawn.get(card.key);
+  for (const { key, shown: card, least } of slots) {
+    const from = card && signature(card), was = card && drawn.get(card.key);
     let element = was?.element;
-    if (was?.signature !== from) {
+    if (!card) {
+      if (!spaces.has(key)) spaces.set(key, el("div", { className: "space" }));
+      element = spaces.get(key);
+    } else if (was?.signature !== from) {
       const active = document.activeElement, held = was?.element.contains(active);
       element = drawCard(card);
       if (was) was.element.replaceWith(element);
       if (held) refocus(element, active);
       drawn.set(card.key, { element, signature: from });
     }
+    element.style.minHeight = least > 0 ? `${least}px` : "";
     // Moving an element takes its focus, so only one out of place is moved.
     const place = last ? last.nextSibling : list.firstChild;
     if (place !== element) list.insertBefore(element, place);
@@ -280,6 +330,7 @@ function render(chosen = null) {
   document.title = shown.length > 0 ? `(${shown.length}) Crook` : "Crook";
   (shown.length > 0 ? navigator.setAppBadge?.(shown.length) : navigator.clearAppBadge?.())?.catch(() => {});
   tidyNotifications();
+  keepFilled();
   if (wanted) find(shown);
 }
 
@@ -302,7 +353,10 @@ const boxKey = (card, ask, action) => `${askKey(card, ask)}${action ? `\n${actio
 function box(card, ask, action, label) {
   const key = boxKey(card, ask, action);
   if (!boxes.has(key)) {
-    boxes.set(key, el("textarea", { rows: 1, placeholder: label, "aria-label": label, oninput: () => typed(card, ask, action) }));
+    boxes.set(key, el("textarea", { rows: 1, placeholder: label, "aria-label": label, value: texts.get(key) ?? "", oninput: (e) => {
+      texts.set(key, e.target.value);
+      typed(card, ask, action);
+    } }));
   }
   return boxes.get(key);
 }
@@ -311,17 +365,17 @@ function box(card, ask, action, label) {
 // place of an option or a tick, and either of those empties the box.
 function typed(card, ask, action) {
   const key = askKey(card, ask);
-  if (!action && boxes.get(key).value.trim() !== "") {
+  if (!action && texts.get(key).trim() !== "") {
     if (!ask.multiSelect) choices.delete(key);
     if (tickOf(card, ask)) unticked.add(key);
     render(card.key);
   }
   drawSend(card);
+  keepFilled();
 }
 
 function emptyBox(card, ask) {
-  const box = boxes.get(askKey(card, ask));
-  if (box && !ask.multiSelect) box.value = "";
+  if (!ask.multiSelect) clearText(askKey(card, ask));
 }
 
 function drawCard(card) {
@@ -335,12 +389,12 @@ function drawCard(card) {
   );
   const send = sendOf(card);
   const bottom = layout.bottom.map((id) => item.actions.find((a) => a.id === id));
-  root.append(el("div", { className: "row" }, bottom.map((action) => action === send
+  root.append(el("div", { className: "row" }, bottom.map((action) => part(action.id, action === send
     ? button("", steady(() => {
       const answers = answersOf(card);
       if (canSend(card, answers)) press(card, { action, answers });
     }), { className: "primary send", dataset: { press: pressName(card, null, action.id) } })
-    : actionButton(card, undefined, action, off))));
+    : actionButton(card, undefined, action, off)))));
   root.append(drawCorner(card, layout, off));
   for (const e of unsentOn(unsent, card)) if (e.reason) root.append(el("p", { className: "error", role: "alert" }, e.reason));
   if (unreached(card)) root.append(el("p", { className: "where" }, `${machineLabel(card.machine)} can't be reached now.`));
@@ -363,6 +417,13 @@ function drawSend(card, root = drawn.get(card.key)?.element) {
   send.disabled = disabled(card) || !canSend(card, answers);
 }
 
+// An element that draws the part of a card that its layout calls `name`, or
+// nothing for one this page can't offer.
+function part(name, element) {
+  if (element) element.dataset.part = name;
+  return element;
+}
+
 function drawCorner(card, { corner }, off) {
   const { item } = card, reactions = lists.get(card.machine).reactions;
   const draw = {
@@ -372,7 +433,7 @@ function drawCorner(card, { corner }, off) {
     snooze: () => pick("Snooze", Object.keys(SNOOZE_LENGTHS).map((l) => [l, l]), (length) => snooze(card, length), pressName(card, null, "snooze")),
     dismiss: () => actionButton(card, undefined, item.actions.find((a) => a.id === "dismiss"), off),
   };
-  return el("div", { className: "row corner" }, corner.map((id) => draw[id]?.()));
+  return el("div", { className: "row corner" }, corner.map((id) => part(id, draw[id] ? draw[id]() : actionButton(card, undefined, item.actions.find((a) => a.id === id), off))));
 }
 
 // A menu that runs what is chosen and shows its name again.
@@ -415,7 +476,7 @@ function drawAsk(card, ask, layout, off) {
     buttons: () => el("div", { className: "row" }, layout.buttons.map((id) => actionButton(card, ask, ask.actions.find((a) => a.id === id), off))),
     box: () => box(card, ask, null, ask.options?.length > 0 ? "Or type an answer" : "Type an answer"),
   };
-  return el("section", { className: "ask" }, layout.parts.map((part) => draw[part]?.()),
+  return el("section", { className: "ask" }, layout.parts.map((name) => part(name, draw[name]())),
     unsentOn(unsent, card, ask.key).filter((e) => e.reason).map((e) => el("p", { className: "error", role: "alert" }, e.reason)));
 }
 
@@ -477,13 +538,15 @@ function redraw(id, from, make) {
 }
 
 function drawMachines() {
-  redraw("machines", machines.map((m) => [m.name, health(reads.get(m.name)), reads.get(m.name)?.error, reads.get(m.name)?.unread]), () => machines.flatMap((m) => {
-    const r = reads.get(m.name), { mark, state } = health(r), why = r?.failures > 1 ? r.error : r?.unread;
-    return [
-      el("li", { title: state }, el("span", { "aria-hidden": "true" }, `${mark} `), machineLabel(m.name), el("span", { className: "spoken" }, ` ${state}`)),
-      why && el("li", { className: "why" }, `${machineLabel(m.name)}: ${why}`),
-    ].filter(Boolean);
-  }));
+  const doing = machines.map((m) => ({ label: machineLabel(m.name), ...health(reads.get(m.name)) }));
+  redraw("machines", doing, () => doing.map(({ label, mark, state }) =>
+    el("li", { title: state }, el("span", { "aria-hidden": "true" }, `${mark} `), label, el("span", { className: "spoken" }, ` ${state}`))));
+  // Beneath the cards, so that it moves none.
+  const trouble = machines.flatMap((m) => {
+    const r = reads.get(m.name), why = r?.failures > 1 ? r.error : r?.unread;
+    return why ? [`${machineLabel(m.name)}: ${why}`] : [];
+  });
+  redraw("trouble", trouble, () => trouble.map((text) => el("p", { className: "error" }, text)));
 }
 
 function drawEmpty(count) {
@@ -661,6 +724,8 @@ $("settings-button").onclick = () => {
 // ---- Start
 
 document.addEventListener("visibilitychange", () => { if (document.hidden) return; readAll(); resume(); });
+// Dragging the list moves it under the finger anyway.
+for (const drag of ["wheel", "touchmove"]) addEventListener(drag, closeSpaces, { passive: true });
 // Snoozes and what presses said end by time.
 setInterval(() => { if (!document.hidden) update(); }, 1000);
 drawSettings();
