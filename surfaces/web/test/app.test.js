@@ -347,3 +347,15 @@ test("Try now reads a machine at once, and keeps the focus", { skip }, async () 
   await page.until(`${again}.innerText === "Try now"`);
   assert.equal(await page.js(`document.activeElement === ${again}`), true);
 });
+
+test("a clock that moves on leaves the commands of a machine that fails in place", { skip }, async () => {
+  machines.push(await machine("birch.example.ts.net"));
+  await open();
+  await page.js(`document.querySelector("#machines").click()`);
+  machines[1].refuses = true;
+  await page.until(`document.querySelector("#machine-list pre")`);
+  await page.js(`window.was = document.querySelector("#machine-list pre"); const now = Date.now; Date.now = () => now() + 120000`);
+  const time = await page.js(`document.querySelector("#machine-list .at").textContent`);
+  await page.until(`document.querySelector("#machine-list .at").textContent !== "${time}"`);
+  assert.equal(await page.js(`window.was.isConnected`), true);
+});

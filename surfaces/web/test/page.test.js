@@ -63,6 +63,9 @@ test("a machine that fails is told by what answered, here and elsewhere", () => 
   assert.deepEqual(commands(refuses), ["crook self-upgrade", "crook setup --phone", "crook peer ls"]);
   assert.match(of(two, up, down).text, /nothing answers there/);
   assert.match(of(two, down, down).text, /likely on this device/);
+  assert.match(of(two, { ...up, failures: 1, answers: false }, down).text, /nothing answers there/);
+  assert.match(of(two, undefined, down).text, /nothing answers there/);
+  assert.deepEqual(commands(of(two.slice(0, 1), { ...down, answers: true })), ["crook setup --phone"]);
   assert.match(of(two.slice(0, 1), down).text, /or this device/);
 });
 

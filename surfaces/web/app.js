@@ -86,8 +86,9 @@ function schedule(machine, wait) {
 }
 
 // Whether anything answers at a machine. The page may not read what, but the
-// request fails only when nothing does.
-const reaches = (machine) => fetch(machine.url, { mode: "no-cors", cache: "no-store", signal: AbortSignal.timeout(REACH_TIMEOUT_MS) }).then(() => true, () => false);
+// request fails only when nothing does. The service worker answers for the
+// page's own files, so it asks for none of them.
+const reaches = (machine) => fetch(`${machine.url}/v3/machines`, { mode: "no-cors", cache: "no-store", signal: AbortSignal.timeout(REACH_TIMEOUT_MS) }).then(() => true, () => false);
 
 async function read(machine, fresh = false) {
   clearTimeout(timers.get(machine.name));
@@ -104,8 +105,7 @@ async function read(machine, fresh = false) {
     register(machine);
   } catch (error) {
     const hidden = error instanceof TypeError || error.name === "TimeoutError";
-    // The page may read any answer of its own machine.
-    const answers = !hidden || (machine.name !== machines[0].name && await reaches(machine));
+    const answers = !hidden || await reaches(machine);
     if (was.latest !== began || !machines.some((m) => m.name === machine.name)) return;
     was.failures++;
     Object.assign(was, { error: hidden ? null : error.message, answers });
@@ -551,9 +551,20 @@ function drawMachines() {
   });
   redraw("machines", doing.map(({ label, mark, state }) => [label, mark, state]), () => doing.map(({ label, mark, state }) =>
     el("span", { title: state }, markOf(mark), label, el("span", { className: "spoken" }, ` ${state}. `))));
-  const focused = document.activeElement?.dataset.machine;
-  redraw("machine-list", doing, () => doing.map(drawMachine));
-  if (focused && !document.activeElement?.dataset.machine) [...document.querySelectorAll("[data-machine]")].find((b) => b.dataset.machine === focused)?.focus({ preventScroll: true });
+  for (const { at, ...of } of doing) {
+    const from = JSON.stringify(of), was = machineRows.get(of.name);
+    if (was?.from !== from) {
+      const row = drawMachine(of), focused = was?.row.contains(document.activeElement);
+      was?.row.replaceWith(row);
+      if (focused) row.querySelector("button").focus({ preventScroll: true });
+      machineRows.set(of.name, { row, from });
+    }
+    const time = machineRows.get(of.name).row.querySelector(".at"), text = at ? ` · last answered ${at}` : "";
+    if (time.textContent !== text) time.textContent = text;
+  }
+  for (const name of machineRows.keys()) if (!doing.some((m) => m.name === name)) machineRows.delete(name);
+  const rows = doing.map((m) => machineRows.get(m.name).row), list = $("machine-list");
+  if (list.children.length !== rows.length || rows.some((row, i) => list.children[i] !== row)) list.replaceChildren(...rows);
   // Beneath the cards, so that it moves none.
   const trouble = machines.flatMap((m) => {
     const wrong = diagnose(m.name, machines, reads);
@@ -570,18 +581,22 @@ const timeText = (at) => new Date(at).toLocaleString([], {
 // All as wide, so that a machine that goes or comes back moves no card.
 const markOf = (mark) => el("span", { className: "mark", "aria-hidden": "true" }, mark);
 
-function drawMachine({ name, label, mark, state, at, version, trying: again, wrong }) {
+// Each machine's row and what it was drawn from. The time of its last answer
+// changes in place, so that a command being copied stays.
+const machineRows = new Map();
+
+function drawMachine({ name, label, mark, state, version, trying: again, wrong }) {
   return el("li", {},
     el("div", { className: "machine" },
       el("div", {}, el("strong", {}, markOf(mark), label),
-        el("p", { className: "where" }, [state, at && `last answered ${at}`, version && `crook ${version}`].filter(Boolean).join(" · "))),
+        el("p", { className: "where" }, state, el("span", { className: "at" }), version && ` · crook ${version}`)),
       button(again ? "Trying…" : "Try now", () => {
         const machine = machines.find((m) => m.name === name);
         if (!machine || trying.has(name)) return;
         trying.add(name);
         read(machine, true);
         drawMachines();
-      }, { dataset: { machine: name }, "aria-label": `${again ? "Trying" : "Try"} ${label} ${again ? "" : "now"}`.trim() })),
+      }, { "aria-label": `${again ? "Trying" : "Try"} ${label} ${again ? "" : "now"}`.trim() })),
     wrong && el("p", { className: "error" }, wrong.text),
     wrong && drawSteps("ul", wrong.steps));
 }
@@ -602,7 +617,7 @@ function drawPairing() {
     el("details", {}, el("summary", {}, "Remove a machine"), drawSteps("ol", [
       { text: `On ${here}, find its id:`, command: "crook peer ls" },
       { text: `On ${here}, run this with that id:`, command: "crook peer remove <id>" },
-      { text: `On the other machine, do the same for ${here}.` },
+      { text: `On the other machine, do the same for ${here}. That also ends its notifications here.` },
     ])),
   ]);
 }

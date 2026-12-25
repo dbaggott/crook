@@ -65,13 +65,16 @@ export function diagnose(name, machines, reads) {
   if (read.error) return { text: read.error, steps: [] };
   const setup = { text: "If it is awake and connected, set up its server again. On it, run:", command: "crook setup --phone" };
   if (read.answers) {
-    return { text: "it is up, but its crook does not answer this page", steps: [
+    const text = "it is up, but its crook does not answer this page", restart = { text: "Its server may have stopped or be stuck. On it, run:", command: "crook setup --phone" };
+    if (name === machines[0].name) return { text, steps: [restart] };
+    return { text, steps: [
       { text: "Its crook may be older than the web app. On it, run:", command: "crook self-upgrade" },
-      { text: "Its server may have stopped. On it, run:", command: "crook setup --phone" },
+      restart,
       { text: `It and ${machineLabel(machines[0].name)} may not be paired. Each must list the other; on both, run:`, command: "crook peer ls" },
     ] };
   }
-  if (machines.some((m) => reads.get(m.name)?.answers)) {
+  const silent = (m) => reads.get(m.name)?.failures > 1 && !reads.get(m.name).answers;
+  if (!machines.every(silent)) {
     return { text: "nothing answers there", steps: [{ text: "Check that it is awake and connected to Tailscale." }, setup] };
   }
   const here = { text: "Check that Tailscale is connected on this device." };
