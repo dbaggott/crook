@@ -10,9 +10,15 @@
 2. With several machines, introduce the one whose page you will open to each of the others with [`crook peer`](android-app.md#peering). The page shows its own machine and that machine's peers. Pick one that is usually awake: the page opens from a copy while it sleeps, but finds new peers only from it.
 3. Open `https://<machine-tailnet-name>:8738`, which `crook setup --phone` prints.
 4. **On an iPhone or iPad** (iOS 16.4 or later), open it in Safari, tap **Share**, then **Add to Home Screen**, and open Crook from there. Safari gives notifications to Home Screen apps alone.
-5. Tap **Notifications** and turn on **Notify me when an agent needs me**.
+5. Open **Settings** and turn on **Notify me when an agent needs me**.
+
+### In a window of its own
+
+On a computer, install the page as an app to have it in a window without tabs or an address bar, which you can put beside your terminal or editor: in Chrome or Edge with **Install** in the address bar, or in **Settings** on the page; in Safari on a Mac with **File**, then **Add to Dock**. A browser can't keep such a window above the others.
 
 ## Using it
+
+The page is laid out as the Android app is, with the same tabs, **Inbox**, **Machines** and **Settings**, and each card's icons beside its title: ⋮ for reactions and what crook read, **Context**, **Snooze** and **Dismiss**. In a wide window, the tabs are at the left, and what the agent said is open beside its question; the **Context** icon closes it.
 
 The page reads the cards every few seconds while you look at it. Buttons, answers, merges, reactions and snoozes work as in [Using crook](usage.md). **Jump** is missing, since a browser can't show a terminal. Snoozes and reactions shown stay in that browser, and so does what you typed but did not send, until you do.
 
@@ -25,7 +31,7 @@ The page reads the cards every few seconds while you look at it. Buttons, answer
 
 ## Your machines
 
-The machines at the top of the page each have a mark: ✓ answered, … connecting, ! up but not giving all its cards, or none, ○ not reached. Press them for **Machines**, which shows when each last answered and its crook's version, and has a button to try it at once. For one that fails it says what is likely wrong and what to do:
+The machines above the cards each have a mark: ✓ answered, … connecting, ! up but not giving all its cards, or none, ○ not reached. Press them, or the tab, for **Machines**, which shows when each last answered and its crook's version, and has a button to try it at once. For one that fails it says what is likely wrong and what to do:
 
 * **It is up, but its crook does not answer this page:** something answers there. Its crook may be too old for the web app, its server stopped, or the two machines not paired on both sides. A browser can't tell which.
 * **Nothing answers there:** it is asleep, off Tailscale, or its server was never set up.

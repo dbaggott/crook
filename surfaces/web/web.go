@@ -9,7 +9,7 @@ import (
 	herdrmod "github.com/dbaggott/crook/surfaces/herdr-mod"
 )
 
-//go:embed index.html style.css app.js page.js sw.js crook.webmanifest *.png
+//go:embed index.html style.css app.js icons.js page.js sw.js crook.webmanifest *.png
 var own embed.FS
 
 // Files is the web app, at the root of the file system. Its card logic is the

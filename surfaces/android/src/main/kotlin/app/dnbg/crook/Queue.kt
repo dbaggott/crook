@@ -43,9 +43,21 @@ fun categoryOf(card: Item): Category = card.asks.minOfOrNull { ask ->
     }
 } ?: Category.WAITING
 
-/** Every machine's cards as one queue, in the machines' order and then their lists'. */
-fun queue(machines: List<Machine>, now: Long): List<Card> = machines.flatMap { machine ->
-    machine.shown(now).map(machine::card)
+/** Every machine's cards as one queue, in the order that inbox.js's toCards has: the machines by name, and then the agents by address or else name. */
+fun queue(machines: List<Machine>, now: Long): List<Card> = machines.sortedWith(compareBy(NATURAL) { it.host }).flatMap { machine ->
+    machine.shown(now).sortedWith(compareBy(NATURAL) { it.agent.address ?: it.agent.name }).map(machine::card)
+}
+
+private val RUNS = Regex("[0-9]+|[^0-9]+")
+
+/** Compares texts with their runs of digits as numbers, so that `t2` comes before `t12`. */
+private val NATURAL = Comparator<String> { a, b ->
+    val x = RUNS.findAll(a).map { it.value }.toList()
+    val y = RUNS.findAll(b).map { it.value }.toList()
+    x.zip(y).firstNotNullOfOrNull { (p, q) ->
+        val numbers = if (p[0] in '0'..'9' && q[0] in '0'..'9') p.toBigInteger().compareTo(q.toBigInteger()) else 0
+        (if (numbers != 0) numbers else p.compareTo(q)).takeIf { it != 0 }
+    } ?: x.size.compareTo(y.size)
 }
 
 private fun Machine.card(item: Item): Card =

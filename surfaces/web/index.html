@@ -6,6 +6,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="apple-mobile-web-app-title" content="Crook">
+<meta name="theme-color" content="#f4f4f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121212" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="/crook.webmanifest">
 <link rel="icon" href="/icon-192.png">
 <link rel="apple-touch-icon" href="/icon-180.png">
@@ -13,22 +15,21 @@
 <script type="module" src="/app.js"></script>
 </head>
 <body>
-<header>
-  <button id="machines" type="button" title="Machines" aria-expanded="false" aria-controls="machine-panel"></button>
-  <button id="settings-button" type="button" aria-expanded="false" aria-controls="settings">Notifications</button>
-</header>
-<section id="machine-panel" class="panel" aria-label="Machines" hidden>
-  <ul id="machine-list"></ul>
-  <div id="pairing"></div>
-</section>
-<section id="settings" class="panel" aria-label="Notifications" hidden></section>
-<main>
+<main id="inbox">
+  <button id="machines" type="button" title="Show the machines"></button>
   <div id="cards"></div>
   <div id="empty" hidden></div>
   <div id="trouble" role="status"></div>
   <div id="unsent"></div>
   <details id="snoozed" hidden><summary></summary><ul id="snoozed-cards"></ul></details>
 </main>
+<main id="machine-panel" aria-label="Machines" hidden>
+  <h1>Machines</h1>
+  <ul id="machine-list"></ul>
+  <div id="pairing" class="panel"></div>
+</main>
+<main id="settings" aria-label="Settings" hidden></main>
 <div id="said" role="status"></div>
+<nav id="tabs" aria-label="Crook"></nav>
 </body>
 </html>

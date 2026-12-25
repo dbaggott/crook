@@ -12,6 +12,7 @@ import {
 import {
   CAN_WAIT, HIDDEN_READ_MS, MACHINES_READ_MS, NO_ANSWER, READ_MS, SAVED_CARDS_MS, actBody, allAnswered, diagnose, fromBase64url, health, listToSave, machineLabel, nextMorning, pressOutcome, readList, registration, savedList, seenSince, settledSince,
 } from "./page.js";
+import { ICONS } from "./icons.js";
 
 const HEADERS = { "Crook-Client": "web" };
 const READ_TIMEOUT_MS = 15000;
@@ -60,9 +61,10 @@ const returning = new Set();
 let snoozes = kept.get("snoozes", []), reacted = kept.get("reacted", {});
 let settled = [], unsent = kept.get("unsent", []), said = [];
 // The cards with a press running, the cards whose info is open, and what a
-// reaction that failed said, by card key; and by requestKey, the cards whose
-// context is open, so that it is open again when the agent repeats its asks.
-const running = new Set(), infoOpen = new Set(), contextOpen = new Set(), reactFailed = new Map();
+// reaction that failed said, by card key; and by requestKey, whether
+// the operator opened or closed a card's context, which holds when the agent
+// repeats its asks.
+const running = new Set(), infoOpen = new Set(), contextOpen = new Map(), reactFailed = new Map();
 // What is filled in, which outlives the page: chosen labels, by askKey; the asks
 // whose tick is off; and what is typed, by askKey, or by askKey and action for
 // an action's own box. And those boxes.
@@ -90,6 +92,18 @@ function el(tag, props = {}, ...children) {
   return e;
 }
 
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", "aria-hidden": "true", class: "icon" })) svg.setAttribute(k, v);
+  svg.innerHTML = ICONS[name];
+  return svg;
+}
+
+const iconButton = (name, label, onclick, props = {}) => {
+  const { className = "", ...rest } = props;
+  return el("button", { type: "button", onclick, title: label, "aria-label": label, className: `tool ${className}`, ...rest }, icon(name));
+};
+
 const button = (label, onclick, props = {}) => el("button", { type: "button", onclick, ...props }, label);
 
 const urlOf = (name) => {
@@ -104,6 +118,11 @@ const listOf = (card) => lists.get(card.machine) ?? saved.get(card.machine);
 const lastRead = (name) => reads.get(name)?.at ?? saved.get(name)?.at;
 
 const answersOf = (card) => filledIn(card, choices, texts, unticked);
+
+// Whether the window is wide enough for a card's context beside its asks, as
+// style.css has it.
+const wide = matchMedia("(min-width: 64rem)");
+const showsContext = (card) => contextOpen.get(requestKey(card)) ?? (wide.matches && Boolean(card.item.context));
 
 // ---- Reading the machines
 
@@ -365,7 +384,9 @@ function render(chosen = null) {
     } else if (was?.signature !== from) {
       const active = document.activeElement, held = was?.element.contains(active);
       element = drawCard(card);
+      const read = was?.element.querySelector(".context")?.scrollTop;
       if (was) was.element.replaceWith(element);
+      if (read) element.querySelector(".context")?.scrollTo(0, read);
       if (held) refocus(element, active);
       drawn.set(card.key, { element, signature: from });
     }
@@ -378,6 +399,7 @@ function render(chosen = null) {
   drawMachines();
   drawPairing();
   drawEmpty(shown.length);
+  drawTabs(shown.length);
   drawUnsent();
   drawSnoozed();
   said = saidAt(said, () => !document.hidden, now);
@@ -389,13 +411,13 @@ function render(chosen = null) {
   (shown.length > 0 ? navigator.setAppBadge?.(shown.length) : navigator.clearAppBadge?.())?.catch(() => {});
   tidyNotifications();
   keepFilled();
-  if (wanted) find(shown);
+  if (wanted && tab === "inbox") find(shown);
 }
 
 // Everything a card is drawn from but what is typed.
 function signature(card) {
   return JSON.stringify([
-    card.item, listOf(card).reactions, disabled(card), unreached(card) && timeText(lastRead(card.machine)), running.has(card.key), infoOpen.has(card.key), contextOpen.has(requestKey(card)), reactFailed.get(card.key) ?? null,
+    card.item, listOf(card).reactions, disabled(card), unreached(card) && timeText(lastRead(card.machine)), running.has(card.key), infoOpen.has(card.key), showsContext(card), health(reads.get(card.machine)), reactFailed.get(card.key) ?? null,
     card.item.asks.map((a) => [choices.get(askKey(card, a)) ?? [], unticked.has(askKey(card, a))]),
     unsent.filter((e) => e.on === card.key).map((e) => [e.ask, e.reason]), reactionsTo(reacted, card),
   ]);
@@ -438,28 +460,31 @@ function emptyBox(card, ask) {
 function drawCard(card) {
   const { item } = card, layout = cardLayout(item), off = disabled(card);
   const root = el("article", { className: `card ${CATEGORIES.includes(categoryOf(item.asks)) ? categoryOf(item.asks) : ""}${unreached(card) ? " away" : ""}`, tabIndex: -1 });
-  const place = placeLine(item.agent);
-  root.append(
-    el("h2", {}, agentTitle(item.agent)),
-    el("p", { className: "where" }, [place, machineLabel(card.machine), unreached(card) && `as of ${timeText(lastRead(card.machine))}`].filter(Boolean).join(" · ")),
-    ...layout.asks.map((l, i) => drawAsk(card, item.asks[i], l, off)),
-  );
+  const place = placeLine(item.agent), { state } = health(reads.get(card.machine));
+  const main = el("div", { className: "main" },
+    el("header", {},
+      el("div", { className: "name" },
+        el("h2", {}, agentTitle(item.agent)),
+        el("p", { className: "where" }, place && `${place} · `, el("span", { className: `dot ${healthClass(card.machine)}`, title: state }),
+          [machineLabel(card.machine), unreached(card) && `as of ${timeText(lastRead(card.machine))}`].filter(Boolean).join(" · "))),
+      drawCorner(card, layout, off)),
+    layout.asks.map((l, i) => drawAsk(card, item.asks[i], l, off)));
   const send = sendOf(card);
   const bottom = layout.bottom.map((id) => item.actions.find((a) => a.id === id));
-  root.append(el("div", { className: "row" }, bottom.map((action) => part(action.id, action === send
+  if (bottom.length > 0) main.append(el("div", { className: "row bottom" }, bottom.map((action) => part(action.id, action === send
     ? button("", steady(() => {
       const answers = answersOf(card);
       if (canSend(card, answers)) press(card, { action, answers });
     }), { className: "primary send", dataset: { press: pressName(card, null, action.id) } })
     : actionButton(card, undefined, action, off)))));
-  root.append(drawCorner(card, layout, off));
-  for (const e of unsentOn(unsent, card)) if (e.reason) root.append(el("p", { className: "error", role: "alert" }, e.reason));
-  if (unreached(card)) root.append(el("p", { className: "where" }, `${machineLabel(card.machine)} gives no answer to this page now, so this may have changed. Its buttons work again once it answers.`));
-  if (reactFailed.has(card.key)) root.append(el("p", { className: "error" }, `Reaction: ${reactFailed.get(card.key)}`));
-  if (contextOpen.has(requestKey(card))) root.append(el("p", { className: "text context" }, contextText(item)));
+  for (const e of unsentOn(unsent, card)) if (e.reason) main.append(el("p", { className: "error", role: "alert" }, e.reason));
+  if (unreached(card)) main.append(el("p", { className: "where" }, `${machineLabel(card.machine)} gives no answer to this page now, so this may have changed. Its buttons work again once it answers.`));
+  if (reactFailed.has(card.key)) main.append(el("p", { className: "error" }, `Reaction: ${reactFailed.get(card.key)}`));
+  root.append(main);
+  if (showsContext(card)) root.append(el("p", { className: "text context", tabIndex: 0, "aria-label": "What the agent said" }, contextText(item)));
   if (infoOpen.has(card.key)) {
     const info = debugInfo(item, { fetched: lastRead(card.machine), crookVersion: listOf(card).crookVersion }, Date.now());
-    root.append(el("p", { className: "where text" }, info.lines.join("\n")), info.report && el("pre", {}, info.report), el("pre", {}, info.card));
+    root.append(el("div", { className: "info" }, el("p", { className: "where text" }, info.lines.join("\n")), info.report && el("pre", {}, info.report), el("pre", {}, info.card)));
   }
   drawSend(card, root);
   return root;
@@ -482,27 +507,36 @@ function part(name, element) {
   return element;
 }
 
+// The corner row, with the reactions and the info in one menu, as the Android
+// app has them.
 function drawCorner(card, { corner }, off) {
-  const { item } = card, reactions = listOf(card).reactions;
+  const { item } = card, reactions = listOf(card).reactions, set = reactionsTo(reacted, card);
+  const info = corner.includes("info"), toggleInfo = () => { infoOpen.has(card.key) ? infoOpen.delete(card.key) : infoOpen.add(card.key); render(card.key); };
   const draw = {
-    react: () => reactions.length > 0 && pick("React", reactions.map((r) => [r.id, `${reactionsTo(reacted, card).includes(r.id) ? "✓ " : ""}${r.label}`]),
-      (id) => react(card, id, !reactionsTo(reacted, card).includes(id)), pressName(card, null, "react"), unreached(card)),
+    react: () => (reactions.length > 0 || info) && pick("more", "More", [
+      reactions.length > 0 && el("optgroup", { label: "React: only crook sees it" }, reactions.map((r) => choice(`${set.includes(r.id) ? "✓ " : ""}${r.label}`, () => react(card, r.id, !set.includes(r.id)), { disabled: unreached(card) }))),
+      info && choice(infoOpen.has(card.key) ? "Hide what crook read" : "What crook read", toggleInfo),
+    ], pressName(card, null, "react"), set.length > 0 ? "lit" : "quiet"),
     context: () => {
-      const key = requestKey(card);
-      return button("Context", () => { contextOpen.has(key) ? contextOpen.delete(key) : contextOpen.add(key); render(card.key); }, { className: item.context ? "" : "quiet", title: item.context ? "What the agent said" : "Nothing to read", "aria-expanded": contextOpen.has(key), dataset: { press: pressName(card, null, "context") } });
+      const open = showsContext(card), label = open ? "Hide the context" : item.context ? "Context" : "Context: nothing to read";
+      return iconButton(item.context ? "context" : "context-empty", label, () => { contextOpen.set(requestKey(card), !open); render(card.key); },
+        { className: open ? "lit" : item.context ? "" : "quiet", "aria-expanded": open, dataset: { press: pressName(card, null, "context") } });
     },
-    info: () => button("Info", () => { infoOpen.has(card.key) ? infoOpen.delete(card.key) : infoOpen.add(card.key); render(card.key); }, { "aria-expanded": infoOpen.has(card.key), dataset: { press: pressName(card, null, "info") } }),
-    snooze: () => pick("Snooze", Object.keys(SNOOZES).map((l) => [l, l]), (label) => snooze(card, SNOOZES[label](Date.now())), pressName(card, null, "snooze")),
-    dismiss: () => actionButton(card, undefined, item.actions.find((a) => a.id === "dismiss"), off),
+    snooze: () => pick("snooze", "Snooze", Object.entries(SNOOZES).map(([label, until]) => choice(label, () => snooze(card, until(Date.now())))), pressName(card, null, "snooze")),
+    dismiss: () => iconButton("dismiss", "Dismiss", steady(() => press(card, { action: item.actions.find((a) => a.id === "dismiss") })), { disabled: off, dataset: { press: pressName(card, null, "dismiss") } }),
   };
-  return el("div", { className: "row corner" }, corner.map((id) => part(id, draw[id] ? draw[id]() : actionButton(card, undefined, item.actions.find((a) => a.id === id), off))));
+  return el("div", { className: "corner" }, corner.filter((id) => id !== "info").map((id) => part(id, draw[id] ? draw[id]() : actionButton(card, undefined, item.actions.find((a) => a.id === id), off))));
 }
 
-// A menu that runs what is chosen and shows its name again.
-function pick(label, options, run, name, off = false) {
-  const select = el("select", { "aria-label": label, disabled: off, dataset: { press: name } }, el("option", { value: "" }, label), options.map(([value, text]) => el("option", { value }, text)));
-  select.onchange = () => { const { value } = select; select.value = ""; if (value) run(value); };
-  return select;
+// One entry of a menu, and what it runs.
+const choice = (label, run, props = {}) => Object.assign(el("option", { value: label, ...props }, label), { run });
+
+// A menu behind an icon, which runs what is chosen. The browser's own, so that
+// it works as menus do on the device, and stays open while the page is drawn.
+function pick(name, label, options, press, className = "") {
+  const select = el("select", { "aria-label": label, title: label, dataset: { press } }, el("option", { value: "", hidden: true, disabled: true, selected: true }, label), options);
+  select.onchange = () => { const { run } = select.selectedOptions[0]; select.value = ""; run?.(); };
+  return el("span", { className: `tool ${className}` }, icon(name), select);
 }
 
 function drawAsk(card, ask, layout, off) {
@@ -510,19 +544,19 @@ function drawAsk(card, ask, layout, off) {
   const draw = {
     subject: () => {
       const { subject } = ask, title = subject.facts?.find((f) => f.name === "title")?.value;
-      return el("p", { className: "subject" }, title && el("strong", {}, title, el("br")),
-        open ? el("a", { href: open.target.url, target: "_blank", rel: "noopener noreferrer" }, subjectLine(subject)) : subjectLine(subject));
+      return el("p", { className: "subject" }, title && el("strong", {}, title),
+        open ? el("a", { href: open.target.url, target: "_blank", rel: "noopener noreferrer" }, subjectLine(subject), icon("open")) : el("span", {}, subjectLine(subject)));
     },
-    text: () => el("p", { className: "text" }, layout.number !== undefined && el("span", { className: "number" }, `${layout.number} · `), ask.text),
-    choices: () => el("div", { className: "row choices", role: "group", "aria-label": ask.multiSelect ? "Choose any" : "Choose one" }, ask.options.map((o) =>
-      button([el("span", {}, o.label), o.description && el("span", { className: "description" }, o.description)], steady(() => {
+    text: () => el("p", { className: "text" }, ask.text),
+    choices: () => el("div", { className: `choices${ask.multiSelect ? " any" : ""}`, role: "group", "aria-label": ask.multiSelect ? "Choose any" : "Choose one" }, ask.options.map((o) =>
+      button([el("span", { className: "pick" }), el("span", {}, o.label, o.description && el("span", { className: "description" }, o.description))], steady(() => {
         choices.set(key, chooseOption(ask, choices.get(key) ?? [], o.label));
         emptyBox(card, ask);
         if (tickOf(card, ask)) unticked.add(key);
         render(card.key);
       }), { "aria-pressed": chosen.includes(o.label), disabled: off, dataset: { press: pressName(card, ask, `option ${o.label}`) } }))),
     options: () => el("ul", {}, ask.options.map((o) => el("li", {}, o.label, o.description && el("span", { className: "description" }, o.description)))),
-    command: () => el("div", {}, el("pre", {}, ask.command), copyButton(ask.command, pressName(card, ask, "copy"))),
+    command: () => el("div", { className: "command" }, el("pre", {}, ask.command), copyButton(ask.command, pressName(card, ask, "copy"))),
     facts: () => el("dl", { className: "facts" }, shownFacts(ask.subject).flatMap((f) => [el("dt", {}, f.name), el("dd", {}, f.value)])),
     tick: () => el("label", { className: "check" }, el("input", {
       type: "checkbox", checked: !unticked.has(key), disabled: off, dataset: { press: pressName(card, ask, "tick") },
@@ -536,9 +570,12 @@ function drawAsk(card, ask, layout, off) {
       },
     }), tickOf(card, ask).label),
     buttons: () => el("div", { className: "row" }, layout.buttons.map((id) => actionButton(card, ask, ask.actions.find((a) => a.id === id), off))),
-    box: () => box(card, ask, null, ask.options?.length > 0 ? "Or type an answer" : "Type an answer"),
+    box: () => box(card, ask, null, ask.options?.length > 0 ? "Another answer" : "Answer"),
   };
-  return el("section", { className: "ask" }, layout.parts.map((name) => part(name, draw[name]())),
+  const drawn = layout.parts.map((name) => part(name, draw[name]())), beside = (p) => ["subject", "text"].includes(p.dataset.part);
+  return el("section", { className: "ask" },
+    el("div", { className: "asked" }, layout.number !== undefined && el("span", { className: "number" }, String(layout.number)), el("div", {}, drawn.filter(beside))),
+    drawn.filter((p) => !beside(p)),
     unsentOn(unsent, card, ask.key).filter((e) => e.reason).map((e) => el("p", { className: "error", role: "alert" }, e.reason)));
 }
 
@@ -560,32 +597,42 @@ function actionButton(card, ask, action, off) {
   return button(label, steady(run), { disabled: off, dataset, className: actionWeight(action) === "primary" ? "primary" : "" });
 }
 
+// How long a button that was let go too soon says to hold it.
+const HINT_MS = 1500;
+
 // A button that runs only once held down, or, from a keyboard or a screen
 // reader, which can't hold it, once confirmed.
 function holdButton(label, run, props) {
   let timer = null, pointer = false;
-  const b = button([...label, el("span", { className: "description" }, "Hold")], steady((e) => {
+  const b = button(label, steady((e) => {
     const tapped = pointer && e.detail !== 0;
     pointer = false;
     if (tapped) return;
     if (confirm("Close the terminal? This ends the agent, and can't be undone.")) run();
-  }), props);
+  }), { ...props, className: "hold", title: "Hold to close", "aria-label": label[0].textContent });
   const stop = () => { clearTimeout(timer); b.classList.remove("holding"); };
+  const hint = () => {
+    if (!b.classList.contains("holding")) return;
+    b.dataset.hint = "Hold to close";
+    setTimeout(() => { delete b.dataset.hint; }, HINT_MS);
+  };
   b.onpointerdown = (e) => { pointer = true; steady(() => { b.classList.add("holding"); timer = setTimeout(() => {
       stop();
       // A card drawn anew meanwhile has another button, and this one no longer
       // learns that it was let go.
       if (b.isConnected) run();
     }, PRESS_HOLD_MS); })(e); };
-  b.onpointerup = b.onpointerleave = b.onpointercancel = stop;
+  b.onpointerup = () => { hint(); stop(); };
+  b.onpointerleave = b.onpointercancel = stop;
   b.oncontextmenu = (e) => e.preventDefault();
   return b;
 }
 
 function copyButton(text, name) {
-  const b = button("Copy", async () => {
-    try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; } catch { b.textContent = "Could not copy"; }
-    setTimeout(() => { b.textContent = "Copy"; }, 2000);
+  const b = iconButton("copy", "Copy", async () => {
+    const say = (label, face) => { b.title = label; b.setAttribute("aria-label", label); b.replaceChildren(face); };
+    try { await navigator.clipboard.writeText(text); say("Copied", icon("copied")); } catch { say("Could not copy", "Could not copy"); }
+    setTimeout(() => say("Copy", icon("copy")), 2000);
   }, name ? { dataset: { press: name } } : {});
   return b;
 }
@@ -636,15 +683,20 @@ const timeText = (at) => new Date(at).toLocaleString([], {
   hour: "numeric", minute: "2-digit", ...(new Date(at).toDateString() !== new Date().toDateString() && { month: "short", day: "numeric" }),
 });
 
+// The class that colors a machine by the mark of its health, in the order the
+// Machines tab's bars have them.
+const HEALTH_CLASS = { "✓": "up", "…": "connecting", "!": "partly", "○": "off" };
+const healthClass = (name) => HEALTH_CLASS[health(reads.get(name)).mark];
+
 // All as wide, so that a machine that goes or comes back moves no card.
-const markOf = (mark) => el("span", { className: "mark", "aria-hidden": "true" }, mark);
+const markOf = (mark) => el("span", { className: `mark ${HEALTH_CLASS[mark]}`, "aria-hidden": "true" }, mark);
 
 // Each machine's row and what it was drawn from. The time of its last answer
 // changes in place, so that a command being copied stays.
 const machineRows = new Map();
 
 function drawMachine({ name, label, mark, state, version, trying: again, wrong }) {
-  return el("li", {},
+  return el("li", { className: HEALTH_CLASS[mark] },
     el("div", { className: "machine" },
       el("div", {}, el("strong", {}, markOf(mark), label),
         el("p", { className: "where" }, state, el("span", { className: "at" }), version && ` · crook ${version}`)),
@@ -680,6 +732,40 @@ function drawPairing() {
   ]);
 }
 
+// ---- The tabs
+
+const TABS = { inbox: "Inbox", machines: "Machines", settings: "Settings" };
+const PANELS = { inbox: "inbox", machines: "machine-panel", settings: "settings" };
+let tab = "inbox";
+// How far each tab was scrolled when it was left.
+const scrolled = {};
+
+function showTab(name) {
+  if (name === tab) return;
+  scrolled[tab] = scrollY;
+  tab = name;
+  for (const [t, id] of Object.entries(PANELS)) $(id).hidden = t !== tab;
+  // First, since a tapped notification's card is then scrolled to.
+  scrollTo(0, scrolled[tab] ?? 0);
+  if (tab === "inbox") closeSpaces();
+  render();
+}
+
+function drawTabs(waiting) {
+  const bars = machines.map((m) => healthClass(m.name)).sort((a, b) => Object.values(HEALTH_CLASS).indexOf(a) - Object.values(HEALTH_CLASS).indexOf(b));
+  const failed = notificationsFail();
+  const more = {
+    inbox: () => waiting > 0 && el("span", { className: "badge" }, String(waiting), el("span", { className: "spoken" }, " waiting")),
+    machines: () => el("span", { className: "bars", "aria-hidden": "true" }, bars.map((c) => el("i", { className: c }))),
+    settings: () => failed && el("span", { className: "badge" }, "!", el("span", { className: "spoken" }, " notifications have a problem")),
+  };
+  const focused = document.activeElement?.dataset?.tab;
+  redraw("tabs", [tab, waiting, bars, failed], () => Object.entries(TABS).map(([name, label]) =>
+    el("button", { type: "button", title: label, "aria-current": name === tab ? "page" : "false", dataset: { tab: name }, onclick: () => showTab(name) },
+      el("span", { className: "face" }, icon(name)), el("span", { className: "label" }, label), more[name]())));
+  if (focused) document.querySelector(`[data-tab=${focused}]`).focus({ preventScroll: true });
+}
+
 function drawEmpty(count) {
   $("empty").hidden = count > 0;
   if (count > 0) return;
@@ -693,7 +779,7 @@ function drawUnsent() {
   redraw("unsent", leftUnsent(unsent), () => leftUnsent(unsent).map((e) => {
     const text = e.text ?? e.answers.map(answerText).join("\n");
     return el("div", { className: "note" }, el("div", {}, el("strong", {}, `${e.agent} · ${machineLabel(e.machine)}`), el("p", {}, unsentHeadline(e)), text && el("pre", {}, text)),
-      el("div", { className: "row" }, text && copyButton(text), button("Dismiss", () => { unsent = dismissUnsent(unsent, e.number); render(); })));
+      el("div", { className: "row" }, text && copyButton(text), iconButton("dismiss", "Dismiss", () => { unsent = dismissUnsent(unsent, e.number); render(); })));
   }));
 }
 
@@ -704,14 +790,14 @@ function drawSnoozed() {
   root.querySelector("summary").textContent = `Snoozed (${away.length})`;
   redraw("snoozed-cards", away.map(({ card: c, until }) => [c.agentKey, c.item.agent.title, timeText(until)]), () => away.map(({ card: c, until }) => el("li", {},
     el("div", {}, `${agentTitle(c.item.agent)} · ${machineLabel(c.machine)}`, el("p", { className: "where" }, `Until ${timeText(until)}`)),
-    button("Wake", () => { kept.set("snoozes", snoozes = snoozes.filter((s) => s.agentKey !== c.agentKey)); render(); }))));
+    iconButton("wake", "Wake", () => { kept.set("snoozes", snoozes = snoozes.filter((s) => s.agentKey !== c.agentKey)); render(); }))));
 }
 
 // What presses said, and the machines whose tapped notification has no answer
 // yet. One that is awake answers sooner than its note shows.
 function drawSaid() {
   const silent = Date.now() - cameAt < SAVED_CARDS_MS ? [] : machines.map((m) => m.name).filter((name) => tapped[name]);
-  const note = (text, dismiss) => el("div", { className: "note" }, text, button("Dismiss", () => { dismiss(); render(); }));
+  const note = (text, dismiss) => el("div", { className: "note" }, text, iconButton("dismiss", "Dismiss", () => { dismiss(); render(); }));
   redraw("said", [silent, said.map((e) => e.number)], () => [
     ...silent.map((name) => note(`${machineLabel(name)} sent the notification you tapped, but gives no answer now. Once it answers, its request shows here if it still waits.`, () => forgetTap(name))),
     ...said.map((e) => note(`${e.agent}: ${e.text}`, () => { said = dismissSaid(said, e.number); })),
@@ -722,6 +808,7 @@ function drawSaid() {
 // and its own with a slash between.
 function tap(agent) {
   wanted = agent;
+  showTab("inbox");
   cameAt = Date.now();
   const [machine] = agent.split("/");
   if (machine) kept.set("tapped", tapped = { ...tapped, [machine]: cameAt });
@@ -856,49 +943,67 @@ async function startNotifications() {
   drawSettings();
 }
 
-// Whoever looks at the page has seen what its notifications say, once their
+// Whoever looks at the cards has seen what its notifications say, once their
 // machines answered.
 async function tidyNotifications() {
   if (!worker || document.hidden) return;
-  const looking = document.hasFocus();
+  const looking = document.hasFocus() && tab === "inbox";
   for (const n of await worker.getNotifications()) if (looking ? seenSince(n.data, machines, reads) : settledSince(n.data, reads, cards)) n.close();
 }
 
+const notificationsFail = () => Boolean(notifyError) || registerErrors.size > 0;
+
+// The browser's offer to install the page as an app, while it stands.
+let install = null;
+addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); install = e; drawSettings(); });
+addEventListener("appinstalled", () => { install = null; drawSettings(); });
+
+// How to have the page in a window of its own, or nothing where it is in one,
+// or where a phone has its own way to say so.
+function drawInstall() {
+  if (matchMedia("(display-mode: standalone)").matches || !(install || matchMedia("(pointer: fine)").matches)) return [];
+  const offer = install;
+  return [el("h1", {}, "A window of its own"), el("div", { className: "panel" },
+    el("p", {}, "As an app, Crook has its own window, which you can put beside your terminal or editor. A narrow one looks as it does on a phone."),
+    offer ? button("Install Crook", () => { offer.prompt(); install = null; drawSettings(); }, { className: "primary" })
+      : el("p", { className: "where" }, "In Chrome or Edge, use Install in the address bar or the browser's menu. In Safari on a Mac, use File, then Add to Dock."))];
+}
+
 function drawSettings() {
-  const root = $("settings"), can = worker && "PushManager" in window && "Notification" in window;
+  render();
+  $("settings").replaceChildren(el("h1", {}, "Notifications"), el("div", { className: "panel" }, drawNotifications()), ...drawInstall());
+}
+
+function drawNotifications() {
+  const can = worker && "PushManager" in window && "Notification" in window;
   const apple = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  const failed = notifyError || registerErrors.size > 0;
-  $("settings-button").textContent = failed ? "Notifications: problem" : notify.on ? "Notifications on" : "Notifications";
   if (!can) {
-    root.replaceChildren(el("p", {}, apple
+    return [el("p", {}, apple
       ? "To be notified, add this page to your Home Screen: tap Share, then Add to Home Screen. Open Crook from there and come back here."
-      : "This browser can't show notifications."));
-    return;
+      : "This browser can't show notifications.")];
   }
   const check = (label, name) => el("label", { className: "check" }, el("input", {
     type: "checkbox", checked: notify[name], onchange: (e) => setNotify({ ...notify, [name]: e.target.checked }),
   }), label);
-  root.replaceChildren(
+  return [
     check("Notify me when an agent needs me", "on"),
     check("Also when it can wait: finished, ready to merge, or at its usage limit", "canWait"),
     check("Quiet while I'm at a computer: wait until I've been away 5 minutes or locked it", "quiet"),
     ...[notifyError, ...[...registerErrors].map(([name, why]) => `${machineLabel(name)}: ${why}`)].filter(Boolean).map((t) => el("p", { className: "error", role: "alert" }, t)),
     ...[...unfiltered].map((name) => el("p", {}, `${machineLabel(name)}: notifies of everything until you run crook self-upgrade there`)),
-  );
+  ];
 }
 
-for (const [name, panel] of [["machines", "machine-panel"], ["settings-button", "settings"]]) {
-  $(name).onclick = () => {
-    $(panel).hidden = !$(panel).hidden;
-    $(name).setAttribute("aria-expanded", String(!$(panel).hidden));
-  };
-}
+$("machines").onclick = () => showTab("machines");
+wide.onchange = () => render();
 
 // ---- Start
 
 document.addEventListener("visibilitychange", () => { if (document.hidden) return; cameAt = Date.now(); readAll(); resume(); });
-// Dragging the list moves it under the finger anyway.
-for (const drag of ["wheel", "touchmove"]) addEventListener(drag, closeSpaces, { passive: true });
+// Dragging the list moves it under the finger anyway, but a context that scrolls
+// by itself does not move it.
+const scrollsAlone = (e) => { const context = e.target.closest?.(".context"); return context && context.scrollHeight > context.clientHeight; };
+for (const drag of ["wheel", "touchmove"]) addEventListener(drag, (e) => { if (!scrollsAlone(e)) closeSpaces(); }, { passive: true });
 // A peer can come or go while the page is open.
 setInterval(() => { if (!document.hidden) readMachines(); }, MACHINES_READ_MS);
 // Snoozes and what presses said end by time.

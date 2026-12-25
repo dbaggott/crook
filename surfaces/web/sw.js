@@ -3,7 +3,7 @@
 // while the machine it came from is asleep.
 
 const FILES = "crook";
-const PAGE = ["/", "/style.css", "/app.js", "/page.js", "/inbox.js", "/crook.webmanifest", "/icon-192.png"];
+const PAGE = ["/", "/style.css", "/app.js", "/page.js", "/icons.js", "/inbox.js", "/crook.webmanifest", "/icon-192.png"];
 // How long a file may take before the kept one is used.
 const FILE_MS = 2500;
 // Until when the kept files are used at once, since the machine just failed to

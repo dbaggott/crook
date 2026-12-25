@@ -72,9 +72,10 @@ const question = (pid, text, more = {}) => ({
 const options = { options: [{ label: "Red" }, { label: "Blue" }] };
 
 const card = (n) => `[...document.querySelectorAll(".card")].find((c) => c.querySelector("h2").innerText === "Agent ${n}")`;
-const named = (n, label) => `[...${card(n)}.querySelectorAll("button")].find((b) => b.innerText.startsWith("${label}"))`;
+const named = (n, label) => `[...${card(n)}.querySelectorAll("button")].find((b) => (b.innerText || b.ariaLabel).startsWith("${label}"))`;
 const click = (n, label) => page.js(`${named(n, label)}.click()`);
 const type = (n, text) => page.js(`(() => { const t = ${card(n)}.querySelector("textarea"); t.focus(); t.value = "${text}"; t.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+const context = (n) => page.js(`${card(n)}.querySelector("[data-part=context]").click()`);
 const chosen = (n) => page.js(`[...${card(n)}.querySelectorAll("[aria-pressed=true]")].map((b) => b.innerText).join()`);
 const top = (n) => page.js(`${card(n)}.getBoundingClientRect().top`);
 const settle = () => sleep(600);
@@ -96,7 +97,7 @@ if (!skip) {
   });
 }
 
-test("every example card has each part of its golden layout, in order, but Jump", { skip }, async () => {
+test("every example card has each part of its golden layout, in order, but Jump, with the info in the first menu", { skip }, async () => {
   const lists = readdirSync(new URL("../../protocol/examples/", root)).filter((n) => n.startsWith("item-list"));
   for (const name of lists) {
     const { items } = json(`../../protocol/examples/${name}`);
@@ -106,11 +107,12 @@ test("every example card has each part of its golden layout, in order, but Jump"
       const got = await page.js(`(() => {
         const c = [...document.querySelectorAll(".card")].find((c) => c.querySelector(".corner").innerHTML.includes("${item}"));
         const parts = (e) => [...e.querySelectorAll("[data-part]")].map((p) => p.dataset.part);
-        return { corner: parts(c.querySelector(".corner")), asks: [...c.querySelectorAll(".ask")].map(parts), bottom: parts(c.querySelector(".row:not(.corner):has(> [data-part])") ?? document.createElement("i")) };
+        return { corner: parts(c.querySelector(".corner")), info: c.querySelector("[data-part=react]")?.innerText.includes("What crook read") ?? false, asks: [...c.querySelectorAll(".ask")].map(parts), bottom: parts(c.querySelector(".bottom") ?? document.createElement("i")) };
       })()`);
       assert.ok(at >= 0);
-      assert.deepEqual(got.corner, layout.corner.filter((id) => id !== "jump"), `${name} ${item}`);
+      assert.deepEqual(got.corner, layout.corner.filter((id) => id !== "jump" && id !== "info"), `${name} ${item}`);
       assert.deepEqual(got.asks, layout.asks.map((a) => a.parts), `${name} ${item}`);
+      assert.equal(got.info, layout.corner.includes("info"), `${name} ${item}`);
       if (layout.bottom.length > 0) assert.deepEqual(got.bottom, layout.bottom, `${name} ${item}`);
     }
     await page.close();
@@ -134,23 +136,23 @@ test("an agent's text is never markup", { skip }, async () => {
 test("Context shows the agent's whole message as text, beneath the buttons, and is open again when it repeats its asks", { skip }, async () => {
   const said = "<b>Red</b> is louder.\n\nWhich?";
   await open({ ...question(1, "Which?", options), context: said }, question(2, "Second?"));
-  const unread = `${card(2)}.querySelector(".context")?.innerText`, quiet = (n) => page.js(`${named(n, "Context")}.classList.contains("quiet")`);
+  const unread = `${card(2)}.querySelector(".context")?.innerText`, quiet = (n) => page.js(`${card(n)}.querySelector("[data-part=context]").classList.contains("quiet")`);
   assert.deepEqual([await quiet(1), await quiet(2)], [false, true]);
-  await click(2, "Context");
+  await context(2);
   assert.match(await page.js(unread), /can't tell/);
   machines[0].items = [machines[0].items[0], { ...question(2, "Second?"), contextRead: true }];
   await page.until(`${unread}.includes("nothing more")`);
-  await click(2, "Context");
+  await context(2);
   const text = `${card(1)}.querySelector(".context")?.innerText`, red = `${named(1, "Red")}.getBoundingClientRect().top`;
   const was = await page.js(red);
-  await click(1, "Context");
+  await context(1);
   assert.equal(await page.js(text), said);
   assert.equal(await page.js(red), was);
   machines[0].items = [question(2, "Second?")];
   await page.until(`!${card(1)}`);
   machines[0].items = [{ ...question(1, "Which?", options), id: "1-1:w3:turn", context: `${said} Still.` }, question(2, "Second?")];
   await page.until(`${text} === ${JSON.stringify(`${said} Still.`)}`);
-  await click(1, "Context");
+  await context(1);
   assert.equal(await page.js(`Boolean(${card(1)}.querySelector(".context"))`), false);
 });
 
@@ -305,6 +307,7 @@ test("Close terminal runs only once held, and not when its card is drawn again m
   await page.mouse("mousePressed", ...await at());
   await sleep(100);
   await page.mouse("mouseReleased", ...await at());
+  assert.deepEqual(await page.js(`[${named(1, "Close")}.dataset.hint, ${named(1, "Close")}.ariaLabel]`), ["Hold to close", "Close terminal"]);
   await page.mouse("mousePressed", ...await at());
   machines[0].items = [closing("Done, again")];
   await page.until(`${card(1)}.innerText.includes("again")`);
@@ -417,13 +420,18 @@ test("the page in front closes the notifications of machines that answer, and th
   await page.on("Emulation.setFocusEmulationEnabled", { enabled: true });
   await page.allow("notifications");
   await page.until(`document.querySelector("#machines").innerText.includes("○birch")`);
-  await page.js(`navigator.serviceWorker.ready.then((w) => Promise.all(JSON.parse(localStorage.getItem("crook.machines")).map(({ name: machine }) => w.showNotification(machine, { tag: machine, data: { machine, agent: machine + "/7-1", card: machine + "/x", at: Date.now() } }))))`);
+  await page.js(`navigator.serviceWorker.ready.then((w) => Promise.all(JSON.parse(localStorage.getItem("crook.machines")).map(({ name: machine }) => w.showNotification(machine, { tag: machine, data: { machine, agent: machine + "/7-1", card: machine + "/7-1:w1:turn", at: Date.now() } }))))`);
   const left = `navigator.serviceWorker.ready.then((w) => w.getNotifications()).then((all) => all.map((n) => n.title).join())`;
   await page.until(`${left}.then((t) => t === "birch.example.ts.net")`);
   await sleep(1200);
   assert.equal(await page.js(left), "birch.example.ts.net");
+  await page.js(`document.querySelector("[data-tab=settings]").click()`);
   machines[1].items = [question(7, "Which?")];
   machines[1].down = false;
+  await page.until(`!!${card(7)}`);
+  await sleep(1200);
+  assert.equal(await page.js(left), "birch.example.ts.net");
+  await page.js(`document.querySelector("[data-tab=inbox]").click()`);
   await page.until(`${left}.then((t) => t === "")`);
   assert.ok(await page.js(`!!${card(7)}`));
 });
@@ -560,7 +568,7 @@ test("each machine learns what can wait, and one with an older crook sends every
   await page.on("Page.reload");
   const box = (label) => `[...document.querySelectorAll("#settings label")].find((l) => l.innerText.startsWith("${label}"))?.querySelector("input")`;
   await page.until(`${box("Notify me")} && document.querySelector("#machines").innerText.includes("birch")`);
-  await page.js(`document.querySelector("#settings-button").click()`);
+  await page.js(`document.querySelector("[data-tab=settings]").click()`);
   assert.equal(await page.js(`${box("Also when it can wait")}.checked`), true);
   await page.js(`${box("Notify me")}.click()`);
   const last = (m) => m.registrations.at(-1);
@@ -573,9 +581,69 @@ test("each machine learns what can wait, and one with an older crook sends every
   await page.until(`document.querySelector("#settings").innerText.includes("birch: notifies of everything")`);
   assert.deepEqual(last(machines[0]).skipKinds.toSorted(), ["done", "limited", "merge"]);
   assert.ok(!("skipKinds" in last(machines[1])));
-  assert.equal(await page.js(`document.querySelector("#settings-button").innerText`), "Notifications on");
+  assert.equal(await page.js(`document.querySelector("[data-tab=settings] .badge")`), null);
 
   Object.assign(machines[1], { old: false, version: "1.3.0" });
   await until(() => last(machines[1]).skipKinds);
   await page.until(`!document.querySelector("#settings").innerText.includes("birch")`);
+});
+
+test("one tab shows at a time, each as far down as it was left, and a tapped notification shows the inbox", { skip }, async () => {
+  await open(...[1, 2, 3, 4, 5, 6, 7].map((n) => question(n, "Which?", options)));
+  const shown = `[...document.querySelectorAll("main")].filter((m) => m.checkVisibility()).map((m) => m.id).join()`;
+  const go = (tab) => page.js(`document.querySelector("[data-tab=${tab}]").click()`);
+  assert.equal(await page.js(shown), "inbox");
+  assert.match(await page.js(`document.querySelector("[data-tab=inbox]").innerText`), /7/);
+  await page.js("scrollTo(0, 500)");
+  await go("machines");
+  assert.equal(await page.js(shown), "machine-panel");
+  assert.equal(await page.js("scrollY"), 0);
+  await go("settings");
+  assert.equal(await page.js(shown), "settings");
+  await go("inbox");
+  assert.deepEqual([await page.js(shown), await page.js("scrollY")], ["inbox", 500]);
+  await page.js("scrollTo(0, 0)");
+  await go("settings");
+  await page.on("Page.navigate", { url: `${machines[0].url}/?again#${encodeURIComponent("alder.example.ts.net/7-1")}` });
+  await page.js(`document.querySelector("[data-tab=machines]")?.click()`);
+  await page.until(`document.querySelectorAll(".card").length === 7`);
+  await sleep(READ_MS * 3);
+  await go("inbox");
+  await page.until(`${card(7)}.classList.contains("found")`);
+  const { y, height } = await page.js(`(({ y }) => ({ y, height: innerHeight }))(${card(7)}.getBoundingClientRect())`);
+  assert.ok(y >= 0 && y < height, `${y}`);
+});
+
+test("a wide window has a card's context beside its asks, and a narrow one behind its button", { skip }, async () => {
+  const said = "because\n".repeat(80);
+  await open({ ...question(1, "Which?", options), context: said }, question(2, "Second?"));
+  const context = (n) => `${card(n)}.querySelector(".context")`;
+  assert.equal(await page.js(context(1)), null);
+  await page.on("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  await page.until(context(1));
+  assert.equal(await page.js(`${context(1)}.getBoundingClientRect().left > ${card(1)}.querySelector(".main").getBoundingClientRect().right`), true);
+  assert.equal(await page.js(context(2)), null);
+  await settle();
+  await page.js(`${context(1)}.scrollTo(0, 90)`);
+  await click(1, "Red");
+  assert.deepEqual([await chosen(1), await page.js(`${context(1)}.scrollTop`)], ["Red", 90]);
+  machines[0].items = [machines[0].items[0], question(3, "Third?")];
+  await page.until(`${card(3)} && !${card(2)}`);
+  const third = await top(3);
+  await page.js(`${context(1)}.dispatchEvent(new Event("wheel", { bubbles: true }))`);
+  assert.equal(await top(3), third);
+  await page.js(`${card(3)}.dispatchEvent(new Event("wheel", { bubbles: true }))`);
+  assert.ok(await top(3) < third);
+  await page.js(`${card(1)}.querySelector("[data-part=context]").click()`);
+  assert.equal(await page.js(context(1)), null);
+});
+
+test("Settings offers to install the page as an app, by the browser's own offer where it makes one", { skip }, async () => {
+  await open();
+  await page.js(`document.querySelector("[data-tab=settings]").click()`);
+  const install = `[...document.querySelectorAll("#settings button")].find((b) => b.innerText === "Install Crook")`;
+  assert.equal(await page.js(`Boolean(${install})`), false);
+  await page.js(`dispatchEvent(Object.assign(new Event("beforeinstallprompt", { cancelable: true }), { prompt() { window.prompted = true; } }))`);
+  await page.js(`${install}.click()`);
+  assert.deepEqual(await page.js(`[window.prompted, Boolean(${install})]`), [true, false]);
 });

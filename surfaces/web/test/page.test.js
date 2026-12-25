@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 
 import { PROTOCOL_VERSION, filledIn, sendOf, toCards } from "../inbox.js";
+import { ICONS } from "../icons.js";
 import { CAN_WAIT, actBody, allAnswered, diagnose, health, listToSave, nextMorning, pressOutcome, readList, registration, savedList, seenSince, settledSince } from "../page.js";
 
 const examples = new URL("../../../protocol/examples/", import.meta.url);
@@ -122,5 +123,15 @@ test("a snooze until the morning ends when the clock next shows 9, also where it
   } finally {
     if (was === undefined) delete process.env.TZ;
     else process.env.TZ = was;
+  }
+});
+
+test("an icon that the Herdr mod has too is the same drawing", () => {
+  const mod = new URL("../../herdr-mod/", import.meta.url), have = readdirSync(mod);
+  const shared = Object.keys(ICONS).filter((name) => have.includes(`${name}.svg`));
+  assert.ok(shared.includes("snooze"));
+  for (const name of shared) {
+    const drawing = readFileSync(new URL(`${name}.svg`, mod), "utf8").replace(/^<svg[^>]*>|<\/svg>\s*$/g, "").replace(/\s*\n\s*/g, "");
+    assert.equal(ICONS[name].replace(/> </g, "><"), drawing, name);
   }
 });
