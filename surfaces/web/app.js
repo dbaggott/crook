@@ -10,7 +10,7 @@ import {
   tickOf, toCards, undoneReason, unsentHeadline, unsentOn, unsettled, messageText,
 } from "./inbox.js";
 import {
-  HIDDEN_READ_MS, MACHINES_READ_MS, NO_ANSWER, READ_MS, actBody, allAnswered, diagnose, fromBase64url, health, machineLabel, pressOutcome, readList, registration, settledSince,
+  HIDDEN_READ_MS, MACHINES_READ_MS, NO_ANSWER, READ_MS, SAVED_CARDS_MS, actBody, allAnswered, diagnose, fromBase64url, health, listToSave, machineLabel, pressOutcome, readList, registration, savedList, settledSince,
 } from "./page.js";
 
 const HEADERS = { "Crook-Client": "web" };
@@ -25,7 +25,10 @@ const kept = {
     try { return JSON.parse(localStorage.getItem(`crook.${key}`)) ?? or; } catch { return or; }
   },
   set(key, value) {
-    try { localStorage.setItem(`crook.${key}`, JSON.stringify(value)); } catch { /* it holds until the page ends */ }
+    try { localStorage.setItem(`crook.${key}`, JSON.stringify(value)); return true; } catch { return false; /* it holds until the page ends */ }
+  },
+  remove(key) {
+    try { localStorage.removeItem(`crook.${key}`); } catch { /* nothing was kept */ }
   },
 };
 
@@ -34,10 +37,18 @@ let machines = kept.get("machines", [{ name: location.hostname, url: location.or
 // Each machine's last good list, and how its reads went, by name; and the
 // machines that the operator asked to try again, until that read ends.
 const lists = new Map(), reads = new Map(), trying = new Set();
+// Each machine's list as it is saved for the next visit, by name. Until the
+// machine answers, it is the one of the last visit.
+const savedKey = (name) => `list.${name}`;
+const saved = new Map(machines.map((m) => [m.name, savedList(kept.get(savedKey(m.name), null))]).filter(([, list]) => list));
+const savedCards = toCards([...saved].map(([machine, { items }]) => ({ machine, items })));
+const savedKeys = new Set(savedCards.map((c) => c.key));
+// Whether the machines had their time to answer before their saved cards show.
+let overdue = false;
 // The cards of those lists, and their places on the page.
-// Those of a machine that has not answered yet are the ones that something kept
-// refers to, which wait for its answer.
-let cards = kept.get("filled", {}).cards ?? [], slots = [];
+// Those of a machine that has not answered yet are its saved ones, and the ones
+// that something kept refers to, which wait for its answer.
+let cards = [...savedCards, ...(kept.get("filled", {}).cards ?? []).filter((c) => !savedKeys.has(c.key))], slots = [];
 // The machines still to answer before the spaces that cards left are closed.
 const returning = new Set();
 let snoozes = kept.get("snoozes", []), reacted = kept.get("reacted", {});
@@ -74,6 +85,12 @@ const urlOf = (name) => {
   return m === machines[0] ? "" : m.url;
 };
 
+// Whether a card is on the page: its machine listed it since the page opened, or
+// is overdue and had it when last read.
+const isListed = (card) => lists.has(card.machine) || (overdue && savedKeys.has(card.key));
+const listOf = (card) => lists.get(card.machine) ?? saved.get(card.machine);
+const lastRead = (name) => reads.get(name)?.at ?? saved.get(name)?.at;
+
 const answersOf = (card) => filledIn(card, choices, texts, unticked);
 
 // ---- Reading the machines
@@ -102,6 +119,7 @@ async function read(machine, fresh = false) {
     if (was.latest !== began || !machines.some((m) => m.name === machine.name)) return;
     lists.set(machine.name, list);
     Object.assign(was, { at: began, failures: 0, error: null, answers: true, unread: list.unread });
+    saveList(machine.name);
     register(machine);
   } catch (error) {
     const hidden = error instanceof TypeError || error.name === "TimeoutError";
@@ -123,12 +141,27 @@ async function readMachines() {
     const now = (await answer.json()).machines, before = machines;
     kept.set("machines", now);
     machines = now;
-    for (const m of before) if (!now.some((n) => n.name === m.name)) { lists.delete(m.name); reads.delete(m.name); returning.delete(m.name); trying.delete(m.name); registerErrors.delete(m.name); clearTimeout(timers.get(m.name)); }
+    for (const m of before) if (!now.some((n) => n.name === m.name)) { lists.delete(m.name); reads.delete(m.name); returning.delete(m.name); trying.delete(m.name); registerErrors.delete(m.name); forgetList(m.name); clearTimeout(timers.get(m.name)); }
     for (const m of now) if (!before.some((b) => b.name === m.name)) read(m, true);
     update();
   } catch { /* the reads of the cards say how the machine is doing */ }
 }
 
+// Saves a machine's list for the next visit. One that can't be saved leaves
+// none, rather than an older one.
+function saveList(name) {
+  const list = lists.get(name), was = saved.get(name);
+  const items = unsettled(toCards([{ machine: name, items: list.items }]), settled, readTimes()).map((c) => c.item);
+  const now = listToSave(was, { ...list, items }, reads.get(name).at);
+  if (now === was) return;
+  saved.set(name, now);
+  if (!kept.set(savedKey(name), now)) forgetList(name);
+}
+
+function forgetList(name) {
+  saved.delete(name);
+  kept.remove(savedKey(name));
+}
 
 function readAll() {
   for (const m of machines) returning.add(m.name);
@@ -163,7 +196,11 @@ function keepFilled() {
   }));
   for (const [key, value] of Object.entries({ unsent, filled: { cards: some, choices: [...choices], unticked: [...unticked], texts: [...texts] } })) {
     const now = JSON.stringify(value);
-    if (keepFilled[key] !== now) kept.set(key, value);
+    // What the operator wrote goes before the saved lists where both don't fit.
+    if (keepFilled[key] !== now && !kept.set(key, value)) {
+      for (const m of machines) kept.remove(savedKey(m.name));
+      kept.set(key, value);
+    }
     keepFilled[key] = now;
   }
 }
@@ -219,6 +256,7 @@ async function press(card, what) {
   if (undoneReason(outcome) === null) {
     forget(card, what);
     settled = [...settled.filter((s) => s.key !== card.key), settledBy(card, Date.now())];
+    if (lists.has(card.machine)) saveList(card.machine);
     takeSlot(card);
     const layout = cardLayout(card.item);
     said = sayDone(said, card, outcome.message && messageText(layout, what.ask, outcome.message));
@@ -294,7 +332,7 @@ function closeSpaces() {
 // whose own buttons may move under their finger.
 function render(chosen = null) {
   const now = Date.now();
-  const shown = awake(unsettled(cards.filter((c) => lists.has(c.machine)), settled, readTimes()), snoozes);
+  const shown = awake(unsettled(cards.filter(isListed), settled, readTimes()), snoozes);
   slots = placeCards(slots, shown, heights());
   const list = $("cards"), before = places();
   const keys = new Set(slots.map((s) => s.shown?.key));
@@ -340,15 +378,14 @@ function render(chosen = null) {
 
 // Everything a card is drawn from but what is typed.
 function signature(card) {
-  const list = lists.get(card.machine);
   return JSON.stringify([
-    card.item, list.reactions, disabled(card), running.has(card.key), infoOpen.has(card.key), reactFailed.get(card.key) ?? null,
+    card.item, listOf(card).reactions, disabled(card), unreached(card) && timeText(lastRead(card.machine)), running.has(card.key), infoOpen.has(card.key), reactFailed.get(card.key) ?? null,
     card.item.asks.map((a) => [choices.get(askKey(card, a)) ?? [], unticked.has(askKey(card, a))]),
     unsent.filter((e) => e.on === card.key).map((e) => [e.ask, e.reason]), reactionsTo(reacted, card),
   ]);
 }
 
-const unreached = (card) => (reads.get(card.machine)?.failures ?? 0) > 1;
+const unreached = (card) => !lists.has(card.machine) || reads.get(card.machine).failures > 1;
 const disabled = (card) => running.has(card.key) || unreached(card) || lists.get(card.machine).pressed.includes(card.item.id);
 
 const boxKey = (card, ask, action) => `${askKey(card, ask)}${action ? `\n${action.id}` : ""}`;
@@ -388,7 +425,7 @@ function drawCard(card) {
   const place = placeLine(item.agent);
   root.append(
     el("h2", {}, agentTitle(item.agent)),
-    el("p", { className: "where" }, [place, machineLabel(card.machine)].filter(Boolean).join(" · ")),
+    el("p", { className: "where" }, [place, machineLabel(card.machine), unreached(card) && `as of ${timeText(lastRead(card.machine))}`].filter(Boolean).join(" · ")),
     ...layout.asks.map((l, i) => drawAsk(card, item.asks[i], l, off)),
   );
   const send = sendOf(card);
@@ -401,10 +438,10 @@ function drawCard(card) {
     : actionButton(card, undefined, action, off)))));
   root.append(drawCorner(card, layout, off));
   for (const e of unsentOn(unsent, card)) if (e.reason) root.append(el("p", { className: "error", role: "alert" }, e.reason));
-  if (unreached(card)) root.append(el("p", { className: "where" }, `${machineLabel(card.machine)} gives no answer to this page now.`));
+  if (unreached(card)) root.append(el("p", { className: "where" }, `${machineLabel(card.machine)} gives no answer to this page now, so this may have changed. Its buttons work again once it answers.`));
   if (reactFailed.has(card.key)) root.append(el("p", { className: "error" }, `Reaction: ${reactFailed.get(card.key)}`));
   if (infoOpen.has(card.key)) {
-    const info = debugInfo(item, { fetched: reads.get(card.machine).at, crookVersion: lists.get(card.machine).crookVersion }, Date.now());
+    const info = debugInfo(item, { fetched: lastRead(card.machine), crookVersion: listOf(card).crookVersion }, Date.now());
     root.append(el("p", { className: "where text" }, info.lines.join("\n")), info.report && el("pre", {}, info.report), el("pre", {}, info.card));
   }
   drawSend(card, root);
@@ -429,7 +466,7 @@ function part(name, element) {
 }
 
 function drawCorner(card, { corner }, off) {
-  const { item } = card, reactions = lists.get(card.machine).reactions;
+  const { item } = card, reactions = listOf(card).reactions;
   const draw = {
     react: () => reactions.length > 0 && pick("React", reactions.map((r) => [r.id, `${reactionsTo(reacted, card).includes(r.id) ? "✓ " : ""}${r.label}`]),
       (id) => react(card, id, !reactionsTo(reacted, card).includes(id)), pressName(card, null, "react"), unreached(card)),
@@ -543,9 +580,9 @@ function redraw(id, from, make) {
 
 function drawMachines() {
   const doing = machines.map((m) => {
-    const read = reads.get(m.name);
+    const read = reads.get(m.name), at = lastRead(m.name);
     return {
-      name: m.name, label: machineLabel(m.name), ...health(read), at: read?.at ? timeText(read.at) : null, version: lists.get(m.name)?.crookVersion ?? null,
+      name: m.name, label: machineLabel(m.name), ...health(read), at: at ? timeText(at) : null, version: (lists.get(m.name) ?? saved.get(m.name))?.crookVersion ?? null,
       trying: trying.has(m.name), wrong: diagnose(m.name, machines, reads),
     };
   });
@@ -640,7 +677,7 @@ function drawUnsent() {
 }
 
 function drawSnoozed() {
-  const away = cards.filter((c) => awake([c], snoozes).length === 0), root = $("snoozed");
+  const away = cards.filter((c) => isListed(c) && awake([c], snoozes).length === 0), root = $("snoozed");
   root.hidden = away.length === 0;
   root.querySelector("summary").textContent = `Snoozed (${away.length})`;
   redraw("snoozed-cards", away.map((c) => [c.agentKey, c.item.agent.title]), () => away.map((c) => el("li", {}, `${agentTitle(c.item.agent)} · ${machineLabel(c.machine)}`,
@@ -651,9 +688,10 @@ function drawSaid() {
   redraw("said", said.map((e) => e.number), () => said.map((e) => el("div", { className: "note" }, `${e.agent}: ${e.text}`, button("Dismiss", () => { said = dismissSaid(said, e.number); render(); }))));
 }
 
-// Scrolls to the card of the agent whose notification was tapped.
+// Scrolls to the card of the agent whose notification was tapped. A saved card
+// may be an earlier one than the notification is of.
 function find(shown) {
-  const card = shown.find((c) => c.agentKey === wanted);
+  const card = shown.find((c) => c.agentKey === wanted && lists.has(c.machine));
   if (!card) return;
   wanted = null;
   history.replaceState(null, "", "/");
@@ -806,5 +844,6 @@ setInterval(() => { if (!document.hidden) readMachines(); }, MACHINES_READ_MS);
 setInterval(() => { if (!document.hidden) update(); }, 1000);
 drawSettings();
 startNotifications().catch((error) => { notifyError = error.message; drawSettings(); });
+setTimeout(() => { overdue = true; render(); }, SAVED_CARDS_MS);
 render();
 readAll();

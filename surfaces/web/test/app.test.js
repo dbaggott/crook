@@ -305,6 +305,80 @@ test("two machines are one queue, and one that is down keeps its cards with thei
   assert.equal(machines[0].presses.length, 0);
 });
 
+// Two machines with a card each, and the page opened again, as `meanwhile` left them.
+async function reopen(meanwhile) {
+  machines.push(await machine("birch.example.ts.net"));
+  machines[1].items = [question(2, "Theirs?", options)];
+  await open(question(1, "Mine?", options));
+  await settle();
+  await meanwhile();
+  await page.on("Page.navigate", { url: `${machines[0].url}/?again` });
+  await page.until(`location.search === "?again" && ${card(1)}`);
+}
+
+test("a machine that sleeps when the page is opened again has its last cards, with their time and their buttons off", { skip }, async () => {
+  await reopen(() => { machines[1].down = true; });
+  assert.equal(await page.js(`!!${card(2)}`), false);
+  const first = await top(1);
+  await page.until(`${card(2)}`);
+  assert.equal(await top(1), first);
+  assert.match(await page.js(`${card(2)}.innerText`), /birch · as of \d[^]*Theirs\?[^]*may have changed/);
+  assert.equal(await page.js(`[${named(2, "Red")}, ${named(2, "Dismiss")}].every((b) => b.disabled)`), true);
+  await page.js(`document.querySelector("#machines").click()`);
+  assert.match(await page.js(`document.querySelectorAll("#machine-list > li")[1].innerText`), /○[^]*birch[^]*not reached · last answered \d/);
+  await type(2, "for later");
+  machines[1].down = false;
+  await page.until(`!${named(2, "Red")}.disabled`);
+  assert.doesNotMatch(await page.js(`${card(2)}.innerText`), /as of|may have changed/);
+  assert.equal(await page.js(`${card(2)}.querySelector("textarea").value`), "for later");
+});
+
+test("a saved card that its machine no longer has goes once that answers", { skip }, async () => {
+  await reopen(() => { machines[1].down = true; });
+  await page.until(`${card(2)}`);
+  machines[1].items = [];
+  machines[1].down = false;
+  await page.until(`!${card(2)}`);
+});
+
+test("a card answered or snoozed just before its machine slept is not shown again", { skip }, async () => {
+  await reopen(async () => {
+    machines[1].items.push(question(3, "Snoozed?"));
+    await page.until(`${card(3)}`);
+    await settle();
+    await page.js(`(() => { const s = ${card(3)}.querySelector("select[aria-label=Snooze]"); s.value = "1h"; s.dispatchEvent(new Event("change")); })()`);
+    await click(2, "Dismiss");
+    await page.until(`!${card(2)}`);
+    machines[1].down = true;
+  });
+  await page.until(`document.querySelector("#snoozed").innerText.includes("Snoozed (1)")`);
+  assert.equal(await page.js(`document.querySelectorAll(".card").length`), 1);
+});
+
+test("a machine that is no longer a peer leaves no saved cards", { skip }, async () => {
+  await reopen(() => {});
+  assert.equal(await page.js(`Object.keys(localStorage).filter((k) => k.startsWith("crook.list.")).length`), 2);
+  const [peer] = machines.splice(1);
+  await page.until(`!localStorage.getItem("crook.list.birch.example.ts.net")`);
+  peer.server.closeAllConnections();
+  peer.server.close();
+});
+
+test("what is typed is kept before the saved cards where storage is short", { skip }, async () => {
+  await open(question(1, "x".repeat(2000)));
+  await page.js(`(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      const others = Object.entries(this).reduce((n, [k, v]) => n + (k === key ? 0 : v.length), 0);
+      if (others + value.length > 4000) throw new Error("full");
+      set.call(this, key, value);
+    };
+  })()`);
+  await type(1, "keep me");
+  assert.match(await page.js(`localStorage.getItem("crook.filled")`), /keep me/);
+  assert.equal(await page.js(`localStorage.getItem("crook.list.alder.example.ts.net")`), null);
+});
+
 test("an empty inbox says that nothing waits only once every machine has answered", { skip }, async () => {
   machines.push(await machine("birch.example.ts.net"));
   await open();
