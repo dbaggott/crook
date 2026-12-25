@@ -23,7 +23,7 @@ usage() { echo "usage: try.sh [--outside] <command> [<argument>...] | try.sh --s
 
 outside=false
 case ${1-} in
-  --outside) outside=true; shift; [ "${1-}" != crook ] || usage ;;
+  --outside) outside=true; shift; case ${1-} in crook | -*) usage ;; esac ;;
   --stop) [ $# -eq 1 ] || usage ;;
   -*) usage ;;
 esac
@@ -38,7 +38,7 @@ screens=$trial/outside
 # These show a terminal in this one, and pass on the status its agent reports.
 if [ "$1" = hc ] && [ -n "${HC_TERMINAL_ID-}" ]; then
   case ${2-} in
-    '' | attach | run)
+    '' | -* | attach | run)
       echo "try.sh: hc ${2-} would show the trial's agent to the Herdr this terminal is in; use hc read and hc send, or a terminal outside Herdr" >&2
       exit 2 ;;
   esac

@@ -48,7 +48,7 @@ scripts/try.sh --stop                     # ends the trial's agents and removes 
 
 * **An agent never runs in your own terminal**, since it reports its status to the terminal it is in, and the Herdr in use would show it to the crook in use. `hc attach` passes that status on, so it works only from a terminal outside Herdr.
 * **The rest is real.** Merge on a trial's card merges the pull request, and an agent has your login, your files and your crook config.
-* **An agent's hooks are the installed ones**, which run the trial's `crook`. Without them ([harnesses.md](harnesses.md)) an agent makes no card. Start Codex with `--no-daemon`, since its daemon's hooks run in the environment of whoever started it.
+* **An agent's hooks are the installed ones**, which run the trial's `crook`. Without them ([harnesses.md](harnesses.md)) an agent gets a card only from its status in Herdr, and none outside it. Start Codex with `--no-daemon`, since its daemon's hooks run in the environment of whoever started it.
 * **A login shell puts the installed `crook` first again.** It still reads and writes the trial's cards, but it is not the branch's, and it doesn't refuse what a trial does. When an agent is to run `crook` itself, have it check `command -v crook`.
 * **Not covered:** `crook setup`, `self-upgrade`, `serve` and `peer`, which a trial refuses because they reach the crook in use or other machines, and so the web app, the phone app and the mod in Herdr's app. Those have their tests, and `scripts/dev-install.sh --here`, which replaces the crook in use.
 

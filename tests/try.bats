@@ -35,6 +35,7 @@ SH
   run "$TRY"; [ "$status" -eq 2 ]
   run "$TRY" --outside; [ "$status" -eq 2 ]
   run "$TRY" --outside crook ls; [ "$status" -eq 2 ]
+  run "$TRY" --outside --stop; [ "$status" -eq 2 ]
   run "$TRY" --bogus; [ "$status" -eq 2 ]
   run "$TRY" --stop now; [ "$status" -eq 2 ]
 }
@@ -73,6 +74,8 @@ SH
     run "$TRY" hc $c
     [ "$status" -eq 2 ]
   done
+  run "$TRY" hc --json attach t1
+  [ "$status" -eq 2 ]
   [ ! -e "$D/hc" ]
   unset HC_TERMINAL_ID
   "$TRY" hc attach t1
