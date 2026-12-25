@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 7.14.0 — 2026-12-25
+
+- Web app: snooze a card until 9 in the morning, and see under **Snoozed** when each card returns.
+
 ## 7.13.0 — 2026-12-25
 
 - **Context on a card.** When an agent's last message says more than what the card asks, **Context** in the card's corner opens the whole message on the card, in Herdr, the web app and the Android app, so you can read why it asks before you answer. It starts with cards of turns that end after this update.
