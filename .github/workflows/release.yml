@@ -1,26 +1,29 @@
 name: release
 
 # A merge to main that bumps VERSION, which only release-pr.yml's release PR
-# does, is a release: this workflow tags the commit that set VERSION
+# does, is a release: this workflow builds the Android app's signed APK from
+# the commit that set VERSION (.github/release-apk.sh) and tags that commit
 # v<VERSION>, then GoReleaser builds the cross-platform binaries and uploads
 # them to a draft GitHub Release, its notes the version's CHANGELOG.md section
 # (.github/release-notes.sh). Every archive then gets a build provenance
-# attestation, which `gh attestation verify` checks. The Android app's signed
-# APK, of the same version from the same commit, is attested and added to the
-# draft as crook.apk (.github/release-apk.sh). Only after that does the
-# workflow publish the release and push the Homebrew formula GoReleaser wrote
-# to dbaggott/homebrew-tap, so nothing is public before it is attested.
+# attestation, which `gh attestation verify` checks, and so does the APK,
+# which is added to the draft as crook.apk. Only after that does the workflow
+# publish the release and push the Homebrew formula GoReleaser wrote to
+# dbaggott/homebrew-tap, so nothing is public before it is attested.
 # Pushes that don't change VERSION find the tag already present and no-op. A
 # manual dispatch from any branch other than main is skipped, since install.sh
 # only accepts provenance for refs/heads/main.
 #
-# A re-run finds the tag and skips the rest, and only the run that built the
-# archives may attest them, so a failure before publishing means a fresh run:
-# nothing is public, so delete the tag and re-run (the re-run replaces the
-# draft release). The tap checkout comes before publishing, so a bad
-# TAP_GITHUB_TOKEN fails while the release is still a draft. If only the final
-# push to the tap fails, the release is out and attested: download the run's
-# `formula` artifact and commit it to the tap by hand.
+# The toolchains and dependencies are downloaded, and the APK built, before
+# the tag is pushed, so when one of those fails, re-running the run is enough.
+# Once the tag is pushed, a re-run finds it and skips the rest, and only the
+# run that built the archives may attest them, so a failure between the tag
+# and publishing means a fresh run: nothing is public, so delete the tag and
+# re-run (the re-run replaces the draft release). The tap checkout comes
+# before publishing, so a bad TAP_GITHUB_TOKEN fails while the release is
+# still a draft. If only the final push to the tap fails, the release is out
+# and attested: download the run's `formula` artifact and commit it to the tap
+# by hand.
 #
 # No concurrency group: GitHub keeps one pending run per group, so a burst of
 # release merges would lose a run, and with it a version's release. Instead
@@ -58,14 +61,14 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Tag the release if VERSION is new
-        id: tag
+      - name: Check whether VERSION is new
+        id: version
         run: |
           version="$(cat VERSION)"
           tag="v$version"
           if git rev-parse "$tag" >/dev/null 2>&1; then
             echo "Tag $tag already exists; nothing to release."
-            echo "release=false" >> "$GITHUB_OUTPUT"
+            echo "new=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # The newest commit that changed how often the version appears is
@@ -75,80 +78,100 @@ jobs:
             echo "::error::No commit on main sets VERSION to $version."
             exit 1
           fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # Annotated, with the run in its message, so a concurrent run's tag
-          # is a different object and its push is rejected rather than
-          # reported up to date.
-          git tag -a "$tag" "$set_at" -m "crook $version (run $GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT)"
-          if ! git push origin "refs/tags/$tag"; then
-            remote="$(git ls-remote --tags origin "refs/tags/$tag" | cut -f1)"
-            if [[ -z $remote ]]; then
-              echo "::error::Pushing $tag failed, and the remote has no such tag."
-              exit 1
-            fi
-            # A push that reached the remote but reported failure is ours.
-            if [[ $remote != "$(git rev-parse "refs/tags/$tag")" ]]; then
-              echo "A concurrent run tagged $tag; it releases it."
-              echo "release=false" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-          fi
-          # GoReleaser builds the commit checked out, which must be the tag's.
-          git checkout --quiet "$tag"
+          # Everything is built from the commit checked out.
+          git checkout --quiet "$set_at"
           {
-            echo "release=true"
+            echo "new=true"
             echo "tag=$tag"
             echo "version=$version"
           } >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: steps.tag.outputs.release == 'true'
+        if: steps.version.outputs.new == 'true'
         with:
           go-version: stable
           cache: true
 
       - name: Write the release notes
-        if: steps.tag.outputs.release == 'true'
+        if: steps.version.outputs.new == 'true'
         env:
-          VERSION: ${{ steps.tag.outputs.version }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: .github/release-notes.sh "$VERSION" >"$RUNNER_TEMP/notes.md"
 
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
-        if: steps.tag.outputs.release == 'true'
+        if: steps.version.outputs.new == 'true'
         with:
           version: v2.20.3
-          args: release --clean --release-notes ${{ runner.temp }}/notes.md
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # The tag to release, rather than the one GoReleaser would pick when
-          # the commit carries others too.
-          GORELEASER_CURRENT_TAG: ${{ steps.tag.outputs.tag }}
+          install-only: true
 
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        if: steps.tag.outputs.release == 'true'
-        with:
-          subject-checksums: dist/checksums.txt
+      - name: Download the Go modules
+        if: steps.version.outputs.new == 'true'
+        run: go mod download
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        if: steps.tag.outputs.release == 'true'
+        if: steps.version.outputs.new == 'true'
         with:
           distribution: temurin
           java-version: 25
 
       - name: Build the signed APK
         id: apk
-        if: steps.tag.outputs.release == 'true'
+        if: steps.version.outputs.new == 'true'
         env:
           CROOK_ANDROID_KEYSTORE: ${{ secrets.CROOK_ANDROID_KEYSTORE }}
           CROOK_KEYSTORE_PASSWORD: ${{ secrets.CROOK_ANDROID_KEYSTORE_PASSWORD }}
           CROOK_KEYSTORE: ${{ runner.temp }}/crook.p12
-          VERSION: ${{ steps.tag.outputs.version }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
           [ -n "$CROOK_ANDROID_KEYSTORE" ] || { echo "::error::the CROOK_ANDROID_KEYSTORE secret is not set"; exit 1; }
           base64 -d <<<"$CROOK_ANDROID_KEYSTORE" >"$CROOK_KEYSTORE"
-          echo "path=$(.github/release-apk.sh "$VERSION")" >>"$GITHUB_OUTPUT"
+          apk=$(.github/release-apk.sh "$VERSION")
+          # GoReleaser empties dist/.
+          mv "$apk" "$RUNNER_TEMP/crook.apk"
+          echo "path=$RUNNER_TEMP/crook.apk" >>"$GITHUB_OUTPUT"
+
+      - name: Tag the release
+        id: tag
+        if: steps.version.outputs.new == 'true'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Annotated, with the run in its message, so a concurrent run's tag
+          # is a different object and its push is rejected rather than
+          # reported up to date.
+          git tag -a "$TAG" -m "crook $VERSION (run $GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT)"
+          if ! git push origin "refs/tags/$TAG"; then
+            remote="$(git ls-remote --tags origin "refs/tags/$TAG" | cut -f1)"
+            if [[ -z $remote ]]; then
+              echo "::error::Pushing $TAG failed, and the remote has no such tag."
+              exit 1
+            fi
+            # A push that reached the remote but reported failure is ours.
+            if [[ $remote != "$(git rev-parse "refs/tags/$TAG")" ]]; then
+              echo "A concurrent run tagged $TAG; it releases it."
+              echo "release=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          echo "release=true" >> "$GITHUB_OUTPUT"
+
+      - name: Build the archives into a draft release
+        if: steps.tag.outputs.release == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The tag to release, rather than the one GoReleaser would pick when
+          # the commit carries others too.
+          GORELEASER_CURRENT_TAG: ${{ steps.version.outputs.tag }}
+        run: goreleaser release --clean --release-notes "$RUNNER_TEMP/notes.md"
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: steps.tag.outputs.release == 'true'
+        with:
+          subject-checksums: dist/checksums.txt
 
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         if: steps.tag.outputs.release == 'true'
@@ -159,7 +182,7 @@ jobs:
         if: steps.tag.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.tag.outputs.tag }}
+          TAG: ${{ steps.version.outputs.tag }}
           APK: ${{ steps.apk.outputs.path }}
         run: gh release upload "$TAG" "$APK" --repo "$GITHUB_REPOSITORY"
 
@@ -180,7 +203,7 @@ jobs:
         if: steps.tag.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.tag.outputs.tag }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
           # A concurrent run for an older version may publish after a newer
@@ -195,8 +218,8 @@ jobs:
         if: steps.tag.outputs.release == 'true'
         working-directory: tap
         env:
-          TAG: ${{ steps.tag.outputs.tag }}
-          VERSION: ${{ steps.tag.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
