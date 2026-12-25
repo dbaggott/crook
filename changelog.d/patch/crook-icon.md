@@ -1,0 +1,1 @@
+- crook's icon in the Herdr panel, and in Android's notifications and themed launcher icon, looks like a shepherd's crook rather than a candy cane.
