@@ -314,7 +314,7 @@ func (s *run) publish(ctx context.Context, ts string, self tailnetSelf) {
 	// Without certificates, `tailscale serve` would wait for someone to
 	// enable them.
 	if !self.certificates {
-		s.todo("HTTPS certificates are not enabled for your tailnet; enable them at https://login.tailscale.com/admin/dns and run %s", s.rerun())
+		s.todo("HTTPS certificates are not enabled for your tailnet; enable them at https://login.tailscale.com/admin/dns, which puts your machines' tailnet names in public certificate logs, and run %s", s.rerun())
 		return
 	}
 	held, err := s.portHolder(ctx, ts, self.host)
@@ -337,7 +337,7 @@ func (s *run) publish(ctx context.Context, ts string, self tailnetSelf) {
 			return
 		}
 	}
-	s.say("the server is published at https://%s:%d; open that on an iPhone or in a browser for the web app", self.host, serve.HTTPSPort)
+	s.say("the server is published at https://%s:%d; open that on an iPhone or in a browser for the web app, or add %s in the Android app", self.host, serve.HTTPSPort, self.host)
 }
 
 // refusedNonOperator says whether Tailscale refused a change because the
