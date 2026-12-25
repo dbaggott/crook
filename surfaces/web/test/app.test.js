@@ -24,21 +24,22 @@ let chrome, page, machines;
 // A stand-in for a machine's server: its cards, the presses it got, and whether
 // it answers.
 function machine(name) {
-  const m = { name, items: [], reactions: [{ id: "unneeded", label: "Didn't need me" }], pressed: [], presses: [], down: false };
+  const m = { name, items: [], reactions: [{ id: "unneeded", label: "Didn't need me" }], pressed: [], presses: [], result: { result: "ok" }, delay: 0, down: false };
   m.server = createServer(async (req, res) => {
     if (m.down) return req.socket.destroy();
     const { pathname } = new URL(req.url, "http://x");
     const headers = { "Access-Control-Allow-Origin": req.headers.origin ?? "*", "Access-Control-Allow-Headers": "Crook-Client, Content-Type" };
     const answer = (body) => res.writeHead(200, { ...headers, "Content-Type": "application/json" }).end(JSON.stringify({ protocolVersion: 7, ...body }));
     if (req.method === "OPTIONS") return res.writeHead(204, headers).end();
+    if (pathname === "/v3/cards") await sleep(m.delay);
     if (pathname === "/v3/cards") return answer({ crookVersion: "1.2.3", items: m.items, pressed: m.pressed, reactions: m.reactions });
     if (pathname === "/v3/machines") return answer({ machines: machines.map((o) => ({ name: o.name, url: o.url })) });
     if (pathname === "/v3/act") {
       let body = "";
       for await (const part of req) body += part;
       m.presses.push(JSON.parse(body));
-      m.items = m.items.filter((i) => i.id !== m.presses.at(-1).item);
-      return answer({ result: "ok" });
+      if (m.result.result === "ok") m.items = m.items.filter((i) => i.id !== m.presses.at(-1).item);
+      return answer(m.result);
     }
     // Without its worker, so that no test meets files kept by another.
     const file = pathname === "/" ? "index.html" : pathname.slice(1);
@@ -61,9 +62,9 @@ const question = (pid, text, more = {}) => ({
 const options = { options: [{ label: "Red" }, { label: "Blue" }] };
 
 const card = (n) => `[...document.querySelectorAll(".card")].find((c) => c.querySelector("h2").innerText === "Agent ${n}")`;
-const named = (n, label) => `[...${card(n)}.querySelectorAll("button")].find((b) => b.innerText.startsWith(${JSON.stringify(label)}))`;
+const named = (n, label) => `[...${card(n)}.querySelectorAll("button")].find((b) => b.innerText.startsWith("${label}"))`;
 const click = (n, label) => page.js(`${named(n, label)}.click()`);
-const type = (n, text) => page.js(`(() => { const t = ${card(n)}.querySelector("textarea"); t.focus(); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+const type = (n, text) => page.js(`(() => { const t = ${card(n)}.querySelector("textarea"); t.focus(); t.value = "${text}"; t.dispatchEvent(new Event("input", { bubbles: true })); })()`);
 const chosen = (n) => page.js(`[...${card(n)}.querySelectorAll("[aria-pressed=true]")].map((b) => b.innerText).join()`);
 const top = (n) => page.js(`${card(n)}.getBoundingClientRect().top`);
 const settle = () => sleep(600);
@@ -93,7 +94,7 @@ test("every example card has each part of its golden layout, in order, but Jump"
     for (const { item, layout } of json(`../card-layout/${name.replace("item-list", "card-layout")}`)) {
       const at = items.findIndex((i) => i.id === item);
       const got = await page.js(`(() => {
-        const c = [...document.querySelectorAll(".card")].find((c) => c.querySelector(".corner").innerHTML.includes(${JSON.stringify(item)}.replaceAll('"', "&quot;")));
+        const c = [...document.querySelectorAll(".card")].find((c) => c.querySelector(".corner").innerHTML.includes("${item}"));
         const parts = (e) => [...e.querySelectorAll("[data-part]")].map((p) => p.dataset.part);
         return { corner: parts(c.querySelector(".corner")), asks: [...c.querySelectorAll(".ask")].map(parts), bottom: parts(c.querySelector(".row:not(.corner):has(> [data-part])") ?? document.createElement("i")) };
       })()`);
@@ -203,6 +204,34 @@ test("what is typed survives a restart, and shows as not sent when its card left
   assert.equal(await page.js(`${card(1)}.querySelector("textarea").value`), "a long answer");
   assert.equal(await page.js(`${card(1)}.querySelector(".send").disabled`), false);
   assert.match(await page.js(`document.querySelector("#unsent").innerText`), /Agent 2[^]*not sent[^]*another/);
+});
+
+test("a press that failed says why on its card, after a restart too", { skip }, async () => {
+  await open(question(1, "First?"));
+  machines[0].result = { result: "failed", message: "the terminal is busy" };
+  await settle();
+  await click(1, "Dismiss");
+  await page.until(`${card(1)}.innerText.includes("the terminal is busy")`);
+  // Long enough that the page draws itself before its machine answers.
+  machines[0].delay = 1500;
+  await page.on("Page.navigate", { url: `${machines[0].url}/?again` });
+  await sleep(1200);
+  assert.equal(await page.js("document.querySelectorAll('.card').length"), 0);
+  await page.until(`${card(1)}?.innerText.includes("the terminal is busy")`);
+  assert.equal(await page.js(`document.querySelector("#unsent").innerText`), "");
+});
+
+test("a browser that refuses storage still shows cards and takes presses", { skip }, async () => {
+  await open(question(1, "First?"));
+  await page.on("Page.addScriptToEvaluateOnNewDocument", { source: `Storage.prototype.setItem = Storage.prototype.getItem = () => { throw new Error("refused"); }` });
+  await page.on("Page.navigate", { url: `${machines[0].url}/?again` });
+  await page.until(`${card(1)}`);
+  machines[0].items.push(question(2, "Second?"));
+  await page.until(`${card(2)}`);
+  await settle();
+  await click(1, "Dismiss");
+  await page.until(`!${card(1)}`);
+  assert.equal(machines[0].presses.length, 1);
 });
 
 test("a press leaves what was typed for another ask as not sent", { skip }, async () => {

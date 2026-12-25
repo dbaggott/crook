@@ -17,12 +17,14 @@ const HEADERS = { "Crook-Client": "web" };
 const READ_TIMEOUT_MS = 15000;
 const $ = (id) => document.getElementById(id);
 
-// What the page keeps across visits.
+// What the page keeps across visits, as far as the browser lets it.
 const kept = {
   get(key, or) {
     try { return JSON.parse(localStorage.getItem(`crook.${key}`)) ?? or; } catch { return or; }
   },
-  set(key, value) { localStorage.setItem(`crook.${key}`, JSON.stringify(value)); },
+  set(key, value) {
+    try { localStorage.setItem(`crook.${key}`, JSON.stringify(value)); } catch { /* it holds until the page ends */ }
+  },
 };
 
 // The machines, the one this page is from first.
@@ -33,8 +35,8 @@ let loadAgain = false;
 // Each machine's last good list, and how its reads went, by name.
 const lists = new Map(), reads = new Map();
 // The cards of those lists, and their places on the page.
-// Those of a machine that has not answered yet are the ones kept with something
-// filled in, which wait for its answer.
+// Those of a machine that has not answered yet are the ones that something kept
+// refers to, which wait for its answer.
 let cards = kept.get("filled", {}).cards ?? [], slots = [];
 // The machines still to answer before the spaces that cards left are closed.
 const returning = new Set();
@@ -151,10 +153,10 @@ function update() {
   render();
 }
 
-// Keeps what is filled in and what was not sent, since a phone can end the page
-// at any time in the background.
+// Keeps what is filled in and what was not sent, with every card that either is
+// on, since a phone can end the page at any time in the background.
 function keepFilled() {
-  const some = cards.filter((c) => c.item.asks.some((a) => {
+  const some = cards.filter((c) => unsent.some((e) => e.on === c.key) || c.item.asks.some((a) => {
     const key = askKey(c, a);
     return choices.has(key) || unticked.has(key) || [...texts.keys()].some((k) => k.split("\n")[0] === key);
   }));
