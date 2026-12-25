@@ -10,6 +10,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -144,9 +145,9 @@ type event struct {
 	// call is the tool call that shows the prompt, or whose prompt waits no
 	// longer.
 	call toolCall
-	// turnID is the harness's id of the turn that shows it, and waiting those of
-	// promptsAre.
-	turnID string
+	// at is where in the transcript the call is, by the id of its turn or the
+	// number of its step, and waiting the prompts of promptsAre.
+	at string
 	// unsure is whether the tool call may need no permission, as where the
 	// harness runs its hook for every call.
 	unsure  bool
@@ -615,7 +616,7 @@ func codexEvent(in claudeInput) event {
 	case "SessionEnd":
 		return event{moment: sessionEnded}
 	case "PermissionRequest":
-		e := event{moment: promptAsked, subagent: in.AgentID, turnID: in.Turn}
+		e := event{moment: promptAsked, subagent: in.AgentID, at: in.Turn}
 		e.call, e.permission, e.cut = codexPermission(in)
 		return e
 	case "PostToolUse":
@@ -658,7 +659,7 @@ func codexPermission(in claudeInput) (call toolCall, text string, cut bool) {
 // they allowed, or writes to a subagent's transcript that they refused its prompt, for which it
 // runs no hook (observed with Codex 0.180.0).
 func codexSettled(env Env, pid int, w watched) bool {
-	return runs(env, pid, w) || w.Subagent != "" && codexAborted(w.transcript, w.turn)
+	return runs(env, pid, w) || w.Subagent != "" && codexAborted(w.transcript, w.at)
 }
 
 // runs reports whether the harness runs the command that w is for: it is an
@@ -671,21 +672,36 @@ func runs(env Env, pid int, w watched) bool {
 // codexAborted reports whether the transcript at path ends the turn with id as
 // aborted.
 func codexAborted(path, turn string) bool {
-	data, err := os.ReadFile(path)
+	return hasLine(path, `"turn_aborted"`, func(entry struct {
+		Payload struct {
+			Type string `json:"type"`
+			Turn string `json:"turn_id"`
+		} `json:"payload"`
+	}) bool {
+		return entry.Payload.Type == "turn_aborted" && entry.Payload.Turn == turn
+	})
+}
+
+// hasLine reports whether is holds for a line at the end of the transcript at
+// path, of those with text in them.
+func hasLine[T any](path, text string, is func(T) bool) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	if fi, err := f.Stat(); err == nil && fi.Size() > tailStart {
+		if _, err := f.Seek(-tailStart, io.SeekEnd); err != nil {
+			return false
+		}
+	}
+	data, err := io.ReadAll(f)
 	if err != nil {
 		return false
 	}
 	for line := range bytes.Lines(data) {
-		if !bytes.Contains(line, []byte(`"turn_aborted"`)) {
-			continue
-		}
-		var entry struct {
-			Payload struct {
-				Type string `json:"type"`
-				Turn string `json:"turn_id"`
-			} `json:"payload"`
-		}
-		if json.Unmarshal(line, &entry) == nil && entry.Payload.Type == "turn_aborted" && entry.Payload.Turn == turn {
+		var entry T
+		if bytes.Contains(line, []byte(text)) && json.Unmarshal(line, &entry) == nil && is(entry) {
 			return true
 		}
 	}
@@ -722,11 +738,22 @@ func agyPermission(name string, args json.RawMessage) (call toolCall, text strin
 	return call, name + ": " + text, cut
 }
 
+// agySettled reports whether the call of w runs or is over: Antigravity writes the
+// step that a call is to its transcript once it is done or was refused, and
+// runs no hook when the operator refuses it (observed with 1.6.4).
+func agySettled(env Env, pid int, w watched) bool {
+	return runs(env, pid, w) || hasLine(w.transcript, `"step_index"`, func(step struct {
+		Index *int `json:"step_index"`
+	}) bool {
+		return step.Index != nil && strconv.Itoa(*step.Index) == w.at
+	})
+}
+
 var antigravity = Harness{
 	Name: "agy", App: "antigravity",
 	Hooks:   []Hook{{Event: "SessionStart"}, {Event: "PreInvocation"}, {Event: "PreToolUse", Matcher: agyTools}, {Event: "PostToolUse", Matcher: agyTools}, {Event: "Stop"}},
 	silent:  true,
-	settled: runs,
+	settled: agySettled,
 	unattended: func(s session) bool {
 		return slices.ContainsFunc(s.env.Args(s.pid), func(arg string) bool { return agyPrint.MatchString(arg) })
 	},
@@ -752,6 +779,7 @@ var antigravity = Harness{
 			Transcript string `json:"transcriptPath"`
 			Folder     string `json:"cwd"`
 			Prompt     string `json:"lastUserInput"`
+			Step       int    `json:"stepIdx"`
 			Call       struct {
 				ID   string          `json:"id"`
 				Name string          `json:"name"`
@@ -775,10 +803,10 @@ var antigravity = Harness{
 				if err != nil {
 					return event{}, err
 				}
-				return event{moment: promptShown, session: session, prompt: prompt}, nil
+				return event{moment: promptShown, session: session, prompt: prompt, at: strconv.Itoa(in.Step)}, nil
 			}
 			if in.Call.Name == agyRunTool || slices.Contains(agyQuickTools, in.Call.Name) {
-				e := event{moment: promptAsked, session: session, unsure: true}
+				e := event{moment: promptAsked, session: session, unsure: true, at: strconv.Itoa(in.Step)}
 				e.call, e.permission, e.cut = agyPermission(in.Call.Name, in.Call.Args)
 				return e, nil
 			}

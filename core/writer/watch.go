@@ -25,10 +25,10 @@ const (
 )
 
 // watched is a prompt that is watched, with the transcript of the agent that
-// shows it and its turn.
+// shows it, and where in that it is.
 type watched struct {
 	store.Waiting
-	transcript, turn string
+	transcript, at string
 }
 
 // watch has crook watch the prompt w of the session's event.
@@ -37,7 +37,7 @@ func (s session) watch(w store.Waiting) error {
 	if s.event.session != nil {
 		transcript = s.event.session.Transcript
 	}
-	return s.env.Detach(WatchCommand, s.harness.Name, strconv.Itoa(s.pid), w.ID, transcript, s.event.turnID)
+	return s.env.Detach(WatchCommand, s.harness.Name, strconv.Itoa(s.pid), w.ID, transcript, s.event.at)
 }
 
 // WatchPrompt tells crook that a prompt was left waiting, once it was, and that it
@@ -49,7 +49,7 @@ func WatchPrompt(ctx context.Context, env Env, args []string) error {
 
 func watchPrompt(ctx context.Context, env Env, args []string, patience, early, late time.Duration) error {
 	if len(args) != 5 {
-		return errors.New("want a harness, its pid, a prompt, a transcript and a turn")
+		return errors.New("want a harness, its pid, a prompt, a transcript and a place in it")
 	}
 	i := slices.IndexFunc(Harnesses, func(h Harness) bool { return h.Name == args[0] && h.silent })
 	if i < 0 {

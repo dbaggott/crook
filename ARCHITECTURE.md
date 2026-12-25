@@ -509,8 +509,8 @@ A card holds one ask or more. The cards, with the ask kind each carries:
   CLI, has the hook of a prompt outside an integration start `crook
   watch-prompt`, which outlives it. It gives the prompt a card once it has
   waited some seconds, and takes it away when the harness shows that it was
-  answered: by a process that runs the command, or, for a Codex subagent's, by
-  its transcript, which alone has a refusal. A hook that tells of it sooner
+  answered: by a process that runs the command, or by the transcript, which alone has
+  a refusal in Antigravity CLI and of a Codex subagent's prompt. A hook that tells of it sooner
   ends the watch. Antigravity CLI's hook runs before a call whether or not it
   needs a permission, so there only commands and files are watched, which show
   whether they run.

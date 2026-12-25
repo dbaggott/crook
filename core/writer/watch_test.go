@@ -132,6 +132,26 @@ func TestACodexSubagentsRefusalIsReadFromItsTranscript(t *testing.T) {
 	f.wantNoCard(t)
 }
 
+// Antigravity runs no hook when a permission is refused.
+func TestAnAntigravityRefusalIsReadFromTheTranscript(t *testing.T) {
+	transcript := filepath.Join(t.TempDir(), "t.jsonl")
+	prompt := with(t, agyCall(t, "PreToolUse", "write_file", map[string]any{"Path": "/x"}), map[string]any{"transcriptPath": transcript})
+	f := newPlain(t)
+	f.run(t, "agy", prompt)
+	lines := `{"step_index":4,"type":"PLANNER_RESPONSE","status":"DONE"}` + "\n"
+	if err := os.WriteFile(transcript, []byte(lines), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.watch(t, "", 0, looks(3))
+	f.wantCard(t, inbox.KindBlocked, "write_file: /x")
+	lines += `{"step_index":5,"type":"GENERIC","status":"CANCELED"}` + "\n"
+	if err := os.WriteFile(transcript, []byte(lines), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.watch(t, "", 0, forever)
+	f.wantNoCard(t)
+}
+
 // Its status there makes the card.
 func TestAPromptInAnIntegrationIsNotWatched(t *testing.T) {
 	for harness, prompt := range map[string]string{
