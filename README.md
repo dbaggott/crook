@@ -1,25 +1,20 @@
-> **crook** — an operator inbox for coding agents.
+> **crook** — one place to make the decisions your coding agents need from you.
 
-One queue of cards, across your machines, for whenever a coding agent needs you. Answer from [Herdr](https://herdr.dev), your phone, a browser, or the agent's own terminal.
+When an agent on any of your machines needs you, crook puts a card in one queue. Decide from your phone, a browser, or [Herdr](https://herdr.dev), and your answer goes back to the agent.
 
-* **Nothing to change:** Use Claude Code, Codex, OpenCode, or Antigravity CLI as you already do, in a terminal, an IDE, or Herdr.
-* **Only what needs you:** One card for each agent that needs you, and nothing when an agent is waiting on its own work.
+* **Any agent, any workspace:** Claude Code, Codex, OpenCode, or Antigravity CLI, in a terminal, an IDE, or Herdr.
+* **Only what needs you:** One card for each agent that needs you, and one for each open decision. Nothing when an agent is waiting on its own work.
 * **Your terminal still works:** Type to an agent directly and its card clears.
-* **Your machines only:** No crook account and no central server.
+* **Your machines only:** No crook account and no central server. Your phone and other machines connect over your own Tailscale network.
 
 ## How it works
 
-```mermaid
-flowchart LR
-    subgraph M["Each of your machines"]
-        Agents["Coding agents"] -- hooks --> Core["crook"]
-    end
-    Core --> CLI["Terminal"]
-    Core --> H["Herdr"]
-    Core -- "Tailscale (optional)" --> P["Phone or browser"]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/how-it-works-dark.png">
+  <img alt="Agents on a laptop and a remote dev box, peered over Tailscale, report to crook through hooks. What needs attention goes into one queue across the machines, which you see in the Android app, the web app on an iPhone or desktop, or Herdr. Your decision goes back to the agent." src="docs/images/how-it-works-light.png">
+</picture>
 
-Hooks in your coding agents tell `crook` when one needs you, and `crook` makes the card. When you answer on a card, `crook` tells the agent. Each machine keeps its own records and serves only its own agents; Herdr, the web app, and the Android app each gather the cards of several machines into one queue.
+Hooks in your coding agents tell `crook` when one needs you. Each machine keeps its own records and serves only its own agents; Herdr, the web app, and the Android app each gather the cards of several machines into one queue.
 
 [Architecture](ARCHITECTURE.md) has the full design.
 

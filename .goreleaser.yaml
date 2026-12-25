@@ -39,7 +39,7 @@ brews:
       owner: dbaggott
       name: homebrew-tap
     homepage: https://github.com/dbaggott/crook
-    description: Operator inbox for coding agents running under Herdr
+    description: One place to make the decisions your coding agents need from you
     dependencies:
       # The mod's banners on macOS go through a copy of it.
       - name: terminal-notifier
