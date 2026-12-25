@@ -73,7 +73,7 @@ textarea { display: block; width: 100%; margin-top: .6rem; font: inherit; color:
 #empty { text-align: center; padding: 3rem 1rem; }
 #empty img { width: 7rem; border-radius: 1.5rem; }
 #empty p { color: var(--dim); }
-#snoozed ul { list-style: none; padding: 0; }
+#snoozed ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
 #snoozed li { display: flex; justify-content: space-between; align-items: center; gap: .75rem; }
 #said { position: fixed; inset: auto 0 calc(.75rem + env(safe-area-inset-bottom)); margin: auto; max-width: 44rem; padding: 0 .75rem; }
 .corner select { width: 6.5rem; }

@@ -6,11 +6,11 @@ import {
   CATEGORIES, PRESS_HOLD_MS, SETTLE_MS, SNOOZE_LENGTHS, PRESS_TIMEOUT_MS, TURN_DELAY_MS,
   agentTitle, answerText, askKey, awake, canSend, cardLayout, cardsLeft, categoryOf, chooseOption, debugInfo, dismissSaid, dismissUnsent,
   filledIn, leftUnsent, liveSettled, liveSnoozes, needsHold, actionWeight, openAction, placeCards, placeLine, pressEnded, pressStarted,
-  reactArgs, reactionsTo, reactFailure, requestKey, saidAt, sayDone, sendLabel, sendOf, setReaction, settledBy, shownFacts, snoozeFor, subjectLine,
+  reactArgs, reactionsTo, reactFailure, requestKey, saidAt, sayDone, sendLabel, sendOf, setReaction, settledBy, shownFacts, snoozeFor, snoozeOf, subjectLine,
   tickOf, toCards, undoneReason, unsentHeadline, unsentOn, unsettled, messageText,
 } from "./inbox.js";
 import {
-  HIDDEN_READ_MS, MACHINES_READ_MS, NO_ANSWER, READ_MS, SAVED_CARDS_MS, actBody, allAnswered, diagnose, fromBase64url, health, listToSave, machineLabel, pressOutcome, readList, registration, savedList, settledSince,
+  HIDDEN_READ_MS, MACHINES_READ_MS, NO_ANSWER, READ_MS, SAVED_CARDS_MS, actBody, allAnswered, diagnose, fromBase64url, health, listToSave, machineLabel, nextMorning, pressOutcome, readList, registration, savedList, settledSince,
 } from "./page.js";
 
 const HEADERS = { "Crook-Client": "web" };
@@ -287,8 +287,15 @@ async function react(card, id, on) {
   render();
 }
 
-function snooze(card, length) {
-  kept.set("snoozes", snoozes = [...snoozes.filter((s) => s.agentKey !== card.agentKey), snoozeFor(card, length, Date.now())]);
+// The snoozes a card offers, by their labels, each as when one made at `now`
+// ends. No label names a day, since a card may be drawn long before the press.
+const SNOOZES = {
+  ...Object.fromEntries(Object.entries(SNOOZE_LENGTHS).map(([label, length]) => [label, (now) => now + length])),
+  [`Until ${new Date(nextMorning(Date.now())).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`]: nextMorning,
+};
+
+function snooze(card, until) {
+  kept.set("snoozes", snoozes = [...snoozes.filter((s) => s.agentKey !== card.agentKey), snoozeFor(card, until)]);
   takeSlot(card);
   render();
 }
@@ -479,7 +486,7 @@ function drawCorner(card, { corner }, off) {
       return button("Context", () => { contextOpen.has(key) ? contextOpen.delete(key) : contextOpen.add(key); render(card.key); }, { "aria-expanded": contextOpen.has(key), dataset: { press: pressName(card, null, "context") } });
     },
     info: () => button("Info", () => { infoOpen.has(card.key) ? infoOpen.delete(card.key) : infoOpen.add(card.key); render(card.key); }, { "aria-expanded": infoOpen.has(card.key), dataset: { press: pressName(card, null, "info") } }),
-    snooze: () => pick("Snooze", Object.keys(SNOOZE_LENGTHS).map((l) => [l, l]), (length) => snooze(card, length), pressName(card, null, "snooze")),
+    snooze: () => pick("Snooze", Object.keys(SNOOZES).map((l) => [l, l]), (label) => snooze(card, SNOOZES[label](Date.now())), pressName(card, null, "snooze")),
     dismiss: () => actionButton(card, undefined, item.actions.find((a) => a.id === "dismiss"), off),
   };
   return el("div", { className: "row corner" }, corner.map((id) => part(id, draw[id] ? draw[id]() : actionButton(card, undefined, item.actions.find((a) => a.id === id), off))));
@@ -685,10 +692,12 @@ function drawUnsent() {
 }
 
 function drawSnoozed() {
-  const away = cards.filter((c) => isListed(c) && awake([c], snoozes).length === 0), root = $("snoozed");
+  const away = cards.filter(isListed).map((card) => ({ card, until: snoozeOf(card, snoozes)?.until })).filter((a) => a.until).sort((a, b) => a.until - b.until);
+  const root = $("snoozed");
   root.hidden = away.length === 0;
   root.querySelector("summary").textContent = `Snoozed (${away.length})`;
-  redraw("snoozed-cards", away.map((c) => [c.agentKey, c.item.agent.title]), () => away.map((c) => el("li", {}, `${agentTitle(c.item.agent)} · ${machineLabel(c.machine)}`,
+  redraw("snoozed-cards", away.map(({ card: c, until }) => [c.agentKey, c.item.agent.title, timeText(until)]), () => away.map(({ card: c, until }) => el("li", {},
+    el("div", {}, `${agentTitle(c.item.agent)} · ${machineLabel(c.machine)}`, el("p", { className: "where" }, `Until ${timeText(until)}`)),
     button("Wake", () => { kept.set("snoozes", snoozes = snoozes.filter((s) => s.agentKey !== c.agentKey)); render(); }))));
 }
 

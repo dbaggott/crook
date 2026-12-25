@@ -27,6 +27,17 @@ export function listToSave(was, { items, reactions, crookVersion }, at) {
 // A saved list, or null for none that this page can read.
 export const savedList = (saved) => (saved?.protocolVersion === PROTOCOL_VERSION && Array.isArray(saved.items) ? saved : null);
 
+// The hour of the day a snooze until the morning ends.
+const MORNING = 9;
+
+// When the clock here next shows the morning's hour, today or else tomorrow.
+export function nextMorning(now) {
+  const at = new Date(now);
+  at.setHours(MORNING, 0, 0, 0);
+  if (at.getTime() <= now) at.setDate(at.getDate() + 1);
+  return at.getTime();
+}
+
 // A machine as the page names it: the first part of its tailnet name.
 export const machineLabel = (name) => name.split(".")[0];
 

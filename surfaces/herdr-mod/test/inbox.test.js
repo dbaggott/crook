@@ -141,7 +141,7 @@ test("a slot whose only entry left keeps its space while held", () => {
 test("a snoozed card is away until its time is up, and no other card is", () => {
   const card = cardOf("w1:turn"), other = cardOf("w1:turn", { agent: "t2" });
   for (const [length, ms] of Object.entries(SNOOZE_LENGTHS)) {
-    const s = [snoozeFor(card, length, 1000)];
+    const s = [snoozeFor(card, 1000 + SNOOZE_LENGTHS[length])];
     assert.deepEqual(keys(awake([card, other], liveSnoozes(s, [card, other], 1000 + ms - 1))), [other.key]);
     assert.deepEqual(keys(awake([card, other], liveSnoozes(s, [card, other], 1000 + ms))), [card.key, other.key]);
   }
@@ -149,30 +149,30 @@ test("a snoozed card is away until its time is up, and no other card is", () => 
 
 test("a snooze ends when the agent has moved on", () => {
   const card = cardOf("w1:turn"), next = cardOf("w2:turn");
-  const s = [snoozeFor(card, "4h", 0)];
+  const s = [snoozeFor(card, SNOOZE_LENGTHS["4h"])];
   assert.deepEqual(keys(awake([next], s)), [next.key]);
   assert.deepEqual(liveSnoozes(s, [next], 1), []);
 });
 
 test("a snooze outlasts a list without its agent", () => {
-  const s = [snoozeFor(cardOf("w1:turn"), "4h", 0)];
+  const s = [snoozeFor(cardOf("w1:turn"), SNOOZE_LENGTHS["4h"])];
   assert.deepEqual(liveSnoozes(s, [], 1), s);
   assert.deepEqual(liveSnoozes(s, [cardOf("w1:turn", { agent: "t2" })], 1), s);
 });
 
 test("a blocked card's snooze outlasts and hides an unread card of its agent alone", () => {
   const unread = cardOf("3:blocked-b", { blocked: true, unread: true });
-  const s = [snoozeFor(cardOf("3:blocked-a", { blocked: true }), "4h", 0)];
+  const s = [snoozeFor(cardOf("3:blocked-a", { blocked: true }), SNOOZE_LENGTHS["4h"])];
   assert.deepEqual(liveSnoozes(s, [unread], 1), s);
   assert.deepEqual(awake([unread], s), []);
   const elsewhere = cardOf("3:blocked-b", { blocked: true, unread: true, agent: "t2" });
   assert.deepEqual(awake([elsewhere], s), [elsewhere]);
   assert.deepEqual(liveSnoozes(s, [cardOf("3:blocked-c", { blocked: true })], 1), []);
-  assert.deepEqual(liveSnoozes([snoozeFor(cardOf("w1:turn"), "4h", 0)], [unread], 1), []);
+  assert.deepEqual(liveSnoozes([snoozeFor(cardOf("w1:turn"), SNOOZE_LENGTHS["4h"])], [unread], 1), []);
 });
 
 test("a snoozed card loses its banner and gets one when the snooze ends", () => {
-  const card = cardOf("w1:turn"), s = [snoozeFor(card, "15m", 0)];
+  const card = cardOf("w1:turn"), s = [snoozeFor(card, SNOOZE_LENGTHS["15m"])];
   const p = bannerPlan({ ...quiet, delivered: new Set([bannerGroup(card.key)]), seen: new Set([card.key]), cards: awake([card], s) });
   assert.deepEqual(p.remove, [bannerGroup(card.key)]);
   const ended = liveSnoozes(s, [card], SNOOZE_LENGTHS["15m"]);
@@ -1185,7 +1185,7 @@ test("a request the operator sees arrive, or that was there before the mod could
 });
 
 test("a snooze of a request holds over its repeats, until its time is up or another request", () => {
-  const card = cardOf("w1:turn", { request: "w1" }), s = [snoozeFor(card, "1h", 0)];
+  const card = cardOf("w1:turn", { request: "w1" }), s = [snoozeFor(card, SNOOZE_LENGTHS["1h"])];
   const repeat = cardOf("w2:turn", { request: "w1" });
   assert.deepEqual(awake([repeat], s), []);
   assert.deepEqual(liveSnoozes(s, [repeat], 1), s);

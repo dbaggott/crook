@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 
 import { PROTOCOL_VERSION, filledIn, sendOf, toCards } from "../inbox.js";
-import { actBody, allAnswered, diagnose, health, listToSave, pressOutcome, readList, registration, savedList, settledSince } from "../page.js";
+import { actBody, allAnswered, diagnose, health, listToSave, nextMorning, pressOutcome, readList, registration, savedList, settledSince } from "../page.js";
 
 const examples = new URL("../../../protocol/examples/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, examples), "utf8");
@@ -96,4 +96,20 @@ test("only a read since a notification was shown can say that its card left", ()
 test("a registration carries the bytes in plain base64", () => {
   const got = registration("b", { endpoint: "e", keys: { p256dh: "-_8", auth: "AAA" } }, { d: "_-4" }, true);
   assert.deepEqual(got, { browser: "b", endpoint: "e", publicKey: "+/8=", auth: "AAA=", signingKey: "/+4=", quiet: true });
+});
+
+test("a snooze until the morning ends when the clock next shows 9, also where it changes overnight", () => {
+  const was = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  try {
+    const at = (...parts) => new Date(2026, ...parts).getTime(), HOUR = 3600000;
+    assert.equal(nextMorning(at(5, 10, 2)), at(5, 10, 9));
+    assert.equal(nextMorning(at(5, 10, 9)), at(5, 11, 9));
+    assert.equal(nextMorning(at(5, 30, 20)), at(6, 1, 9));
+    assert.equal(nextMorning(at(2, 7, 20)) - at(2, 7, 20), 12 * HOUR);
+    assert.equal(nextMorning(at(9, 31, 20)) - at(9, 31, 20), 14 * HOUR);
+  } finally {
+    if (was === undefined) delete process.env.TZ;
+    else process.env.TZ = was;
+  }
 });
