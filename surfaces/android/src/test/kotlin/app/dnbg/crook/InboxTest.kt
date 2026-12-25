@@ -498,7 +498,7 @@ class InboxTest {
             val item = inbox.read().card("turn").item
             inbox.snooze("enoki", item, 60_000)
             assertEquals(null, inbox.machines.value.cardOrNull("turn"))
-            withTimeout(5.seconds) { while (Store(folder.root.resolve("inbox.json")).load().machines.single().snoozes.isEmpty()) delay(10) }
+            withTimeout(5.seconds) { while (Store(folder.root.resolve("inbox.json")).load().machines.none { it.snoozes.isNotEmpty() }) delay(10) }
         }
         following { inbox ->
             assertEquals(null, inbox.read().cardOrNull("turn"))
