@@ -307,6 +307,7 @@ test("Close terminal runs only once held, and not when its card is drawn again m
   await page.mouse("mousePressed", ...await at());
   await sleep(100);
   await page.mouse("mouseReleased", ...await at());
+  assert.deepEqual(await page.js(`[${named(1, "Close")}.dataset.hint, ${named(1, "Close")}.ariaLabel]`), ["Hold to close", "Close terminal"]);
   await page.mouse("mousePressed", ...await at());
   machines[0].items = [closing("Done, again")];
   await page.until(`${card(1)}.innerText.includes("again")`);
@@ -635,4 +636,14 @@ test("a wide window has a card's context beside its asks, and a narrow one behin
   assert.ok(await top(3) < third);
   await page.js(`${card(1)}.querySelector("[data-part=context]").click()`);
   assert.equal(await page.js(context(1)), null);
+});
+
+test("Settings offers to install the page as an app, by the browser's own offer where it makes one", { skip }, async () => {
+  await open();
+  await page.js(`document.querySelector("[data-tab=settings]").click()`);
+  const install = `[...document.querySelectorAll("#settings button")].find((b) => b.innerText === "Install Crook")`;
+  assert.equal(await page.js(`Boolean(${install})`), false);
+  await page.js(`dispatchEvent(Object.assign(new Event("beforeinstallprompt", { cancelable: true }), { prompt() { window.prompted = true; } }))`);
+  await page.js(`${install}.click()`);
+  assert.deepEqual(await page.js(`[window.prompted, Boolean(${install})]`), [true, false]);
 });
