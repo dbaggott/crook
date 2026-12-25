@@ -7,6 +7,7 @@ import android.content.Intent
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
@@ -349,13 +350,121 @@ class NotificationsTest {
     }
 
     @Test
-    fun `reading a list takes away what it does not have, but not a newer card's, nor a blocked one whose agent is unread, and posts none`() {
+    fun `reading a list takes away the notifications of its cards and of those gone, but not a newer card's, and posts none`() {
         cardEvent(card("w1"), at = 100)
         cardEvent(card("w1", agent = "102-5"), at = 300)
         cardEvent(blocked("3", agent = "103-5"), at = 100)
         cardEvent(card("w1", agent = "104-5"), at = 100)
         notifications.listed(HOST, ItemList(PROTOCOL_VERSION, "dev", items = listOf(card("w1", agent = "104-5"), blocked("4", agent = "103-5", unread = true), card("w9", agent = "105-5")), observedAtMs = 200))
-        assertEquals(setOf("102-5", "103-5", "104-5"), showing().keys)
+        assertEquals(setOf("102-5"), showing().keys)
+        // The list that an event was made from has the event's own time.
+        cardEvent(card("w2", agent = "104-5"), at = 400)
+        notifications.listed(HOST, ItemList(PROTOCOL_VERSION, "dev", items = listOf(card("w2", agent = "104-5")), observedAtMs = 400))
+        assertFalse("104-5" in showing())
+    }
+
+    @Test
+    fun `reading a list leaves a card's notification while its press runs, and the press that then fails alerts on it`() {
+        val list = ItemList(PROTOCOL_VERSION, "dev", items = listOf(card("w1", request = "w1")), observedAtMs = 200)
+        cardEvent(card("w1", request = "w1"), at = 100)
+        clock += 1000
+        assertTrue(notifications.begin(shown(), shown().buttons.first()))
+        notifications.listed(HOST, list)
+        assertEquals(Shown.State.RUNNING, shown().press)
+        notifications.end(HOST, card("w1", request = "w1"), "Reply", Outcome.Failed("no Herdr"))
+        assertTrue(sounds(showing().getValue("101-5")))
+        notifications.listed(HOST, list)
+        assertTrue(showing().isEmpty())
+    }
+
+    @Test
+    fun `a card seen in the app does not notify when its server sends it again, nor an event older than the list, and the agent's next card does`() {
+        val seen = ItemList(PROTOCOL_VERSION, "dev", items = listOf(card("w1", request = "w1")), observedAtMs = 100)
+        Store(inboxFile).save(Saved(listOf(SavedMachine(HOST, seen, readAt = 100))))
+        process(FakeServer(Outcome.Done(null))) { inbox, _ ->
+            take(inbox, event(Event.CARD, card("w1", request = "w1"), at = 200))
+            take(inbox, event(Event.CARD, card("w0", request = "w0"), at = 50))
+            take(inbox, event(Event.CARD, card("w1", agent = "102-5"), at = 50))
+            assertTrue(showing().isEmpty())
+            take(inbox, event(Event.CARD, card("w2", request = "w2"), at = 300))
+            assertTrue(sounds(showing().getValue("101-5")))
+        }
+    }
+
+    @Test
+    fun `a prompt with the id of one seen in the app notifies, since the agent may have stopped at it again`() {
+        val seen = ItemList(PROTOCOL_VERSION, "dev", items = listOf(blocked("3")), observedAtMs = 100)
+        Store(inboxFile).save(Saved(listOf(SavedMachine(HOST, seen, readAt = 100))))
+        process(FakeServer(Outcome.Done(null))) { inbox, _ ->
+            take(inbox, event(Event.CARD, blocked("3"), at = 200))
+            assertTrue(sounds(showing().getValue("101-5")))
+        }
+    }
+
+    @Test
+    fun `an older event of an agent that an incomplete list leaves out still notifies`() {
+        val seen = ItemList(PROTOCOL_VERSION, "dev", items = emptyList(), observedAtMs = 100, unreadable = listOf(Unreadable("herdr", "Herdr", "no Herdr is running")))
+        Store(inboxFile).save(Saved(listOf(SavedMachine(HOST, seen, readAt = 100))))
+        process(FakeServer(Outcome.Done(null))) { inbox, _ ->
+            take(inbox, event(Event.CARD, card("w1"), at = 50))
+            assertEquals(setOf("101-5"), showing().keys)
+        }
+    }
+
+    /** Presses Reply on a card in the app, leaves the app, applies [meanwhile], and has the press end with [outcome], before the app leaves the front when [early]. */
+    private fun pressedAndLeft(outcome: Outcome, early: Boolean = false, meanwhile: suspend (Inbox) -> Unit = {}) = runBlocking {
+        manager.cancelAll()
+        val answer = CompletableDeferred<Unit>()
+        val pressed = CompletableDeferred<Unit>()
+        val fake = FakeServer(outcome).apply { cards = { ItemList(PROTOCOL_VERSION, "dev", items = listOf(card("w1", request = "w1")), observedAtMs = 100) } }
+        val pressedCard = card("w1", request = "w1")
+        val server = object : Server by fake {
+            override suspend fun press(request: ActRequest): Outcome {
+                pressed.complete(Unit)
+                answer.await()
+                return outcome
+            }
+        }
+        Store(inboxFile).save(Saved(listOf(SavedMachine(HOST))))
+        wired(server) { inbox, _ ->
+            val front = launch { inbox.follow() }
+            withTimeout(5.seconds) { inbox.machines.first { it.single().link == Link.Reachable } }
+            inbox.press(HOST, pressedCard, pressedCard.asks.single(), reply, Input(answers = listOf(Answer("q", "Drop it"))))
+            pressed.await()
+            if (early) {
+                answer.complete(Unit)
+                withTimeout(5.seconds) { inbox.machines.first { it.single().presses.values.none { p -> p.outcome == null } } }
+            }
+            front.cancelAndJoin()
+            meanwhile(inbox)
+            answer.complete(Unit)
+            withTimeout(5.seconds) { inbox.machines.first { it.single().presses.values.none { p -> p.outcome == null } } }
+            delay(if (early) 2_200 else 50)
+        }
+    }
+
+    @Test
+    fun `a press made in the app that does not go through after the operator left alerts, unless its card is gone`() {
+        for (outcome in listOf(Outcome.Stale, Outcome.Failed("no Herdr"), Outcome.Lost("timeout"))) {
+            pressedAndLeft(outcome)
+            assertTrue("$outcome", sounds(showing().getValue("101-5")))
+            assertTrue("$outcome", shown().result!!.startsWith("Reply: "))
+        }
+        pressedAndLeft(Outcome.Failed("no Herdr"), early = true)
+        assertTrue("the answer came as the operator left", sounds(showing().getValue("101-5")))
+        pressedAndLeft(Outcome.Done(null))
+        assertTrue(showing().isEmpty())
+        pressedAndLeft(Outcome.Failed("no Herdr")) {
+            take(it, event(Event.CARD, card("w2", request = "w1"), at = 200))
+            assertFalse("a repeat while the press runs", sounds(showing().getValue("101-5")))
+        }
+        assertEquals(card("w2").id, shown().card.id)
+        assertTrue("the repeat, once the press failed", sounds(showing().getValue("101-5")))
+        pressedAndLeft(Outcome.Lost("timeout")) { take(it, event(Event.GONE, agent = "101-5", at = 200)) }
+        assertTrue(showing().isEmpty())
+        settings = Settings(alerts = Category.entries.associateWith { Alert.OFF })
+        pressedAndLeft(Outcome.Failed("no Herdr"))
+        assertTrue(showing().isEmpty())
     }
 
     @Test
@@ -412,6 +521,16 @@ class NotificationsTest {
         assertEquals(emptyList<String>(), labels(showing().getValue("101-5")))
         notifications.end(HOST, card("w1"), "Reply", Outcome.Done(null))
         assertTrue(shown().result!!.contains("done"))
+        notifications.end(HOST, card("w1"), "Reply", Outcome.Failed("no Herdr"))
+        notifications.doneSeen(HOST, card("w1").id)
+        assertTrue("a failure stays", shown().result!!.contains("no Herdr"))
+        notifications.end(HOST, card("w1"), "Reply", Outcome.Done(null))
+        cardEvent(card("w2"))
+        notifications.doneSeen(HOST, card("w1").id)
+        assertEquals("the agent's next card stays", card("w2").id, shown().card.id)
+        notifications.end(HOST, card("w2"), "Reply", Outcome.Done(null))
+        notifications.doneSeen(HOST, card("w2").id)
+        assertTrue(showing().isEmpty())
     }
 
     /** A machine that answers every press with [outcome], and each read with [cards]. */
@@ -435,6 +554,7 @@ class NotificationsTest {
         override val phone = "phone"
         override suspend fun registration() = null
         override fun listed(host: String, list: ItemList) = notifications.listed(host, list)
+        override fun undone(host: String, card: Item, listed: Item?, time: Long, action: Action, outcome: Outcome) = notifications.undone(host, card, listed, time, action.label, outcome)
         override fun removed(host: String) = notifications.forget(host)
     }
 
@@ -469,7 +589,7 @@ class NotificationsTest {
         assertTrue(showing().isEmpty())
 
         server.cards = { throw IOException("no route") }
-        take(inbox, event(Event.CARD, card("w2")))
+        take(inbox, event(Event.CARD, card("w2"), at = 600))
         assertEquals(card("w2").id, shown().card.id)
     }
 
@@ -1109,7 +1229,7 @@ class NotificationsTest {
         }
         val shown = old("""{"host":"$HOST","card":${card6(5)},"time":100,"posted":100,"quiet":false}""")
         manager.notify("$HOST t1", 0, Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.notification).addExtras(android.os.Bundle().apply { putString("app.dnbg.crook.shown", shown) }).build())
-        notifications.listed(HOST, ItemList(PROTOCOL_VERSION, "dev", listOf(refused), observedAtMs = 200))
+        cardEvent(refused, at = 200)
         assertEquals(refused.id, shown("7-900").card.id)
         assertFalse(sounds(showing().getValue("7-900")))
     }
@@ -1123,12 +1243,15 @@ class NotificationsTest {
     }
 
     @Test
-    fun `a list takes away the notification of 6_3_0 whose agent has no card, and moves the others`() {
+    fun `a list takes away the notification of 6_3_0 whether or not its agent has a card, and an event moves it`() {
         posted6(5)
-        notifications.listed(HOST, ItemList(PROTOCOL_VERSION, "dev", listOf(card7(5)), observedAtMs = 200))
+        cardEvent(card7(5), at = 150)
         assertEquals(setOf("7-900"), showing().keys)
         assertFalse(sounds(showing().getValue("7-900")))
         manager.cancelAll()
+        posted6(5)
+        notifications.listed(HOST, ItemList(PROTOCOL_VERSION, "dev", listOf(card7(5)), observedAtMs = 200))
+        assertEquals(emptySet<String>(), showing().keys)
         posted6(5)
         notifications.listed(HOST, ItemList(PROTOCOL_VERSION, "dev", emptyList(), observedAtMs = 200))
         assertEquals(emptySet<String>(), showing().keys)

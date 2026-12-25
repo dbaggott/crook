@@ -116,7 +116,16 @@ data class Shown(
     /** Whether it was posted silently because someone was at a machine, and its sound is still owed. */
     val quiet: Boolean = false,
 ) {
-    enum class State { NONE, RUNNING, ENDED }
+    enum class State {
+        NONE,
+        RUNNING,
+
+        /** The press went through. */
+        DONE,
+
+        /** The press may not have gone through, or did nothing. */
+        ENDED,
+    }
 
     /** None while a press runs, nor once it ended, until an event shows that the card is still there. */
     val buttons: List<Button> get() = if (press == State.NONE) notificationButtons(card, snooze) else emptyList()
@@ -190,22 +199,23 @@ class Notifications(
     }
 
     /**
-     * Brings [host]'s notifications in line with [list]: each older than the
-     * list whose card it does not have goes, unless the list has its agent as
-     * unread and the notification's card is a blocked one, or leaves the agent
-     * out while the machine's core could not read all of them. It posts none:
-     * the app shows the cards itself.
+     * Takes away [host]'s notifications that [list], which the open app shows,
+     * stands for: those of its cards, and those older than it, whose agents
+     * have another card there or none. It says nothing of an agent it leaves out
+     * while the machine's core could not read all of them. One whose press runs
+     * stays while its card may be there, since what comes of the press shows on
+     * it.
      */
     @Synchronized
     fun listed(host: String, list: ItemList) {
         list.items.forEach { rename(host, it) }
-        val ids = list.items.map { it.id }.toSet()
         val agents = list.items.map { it.agent.key }.toSet()
-        val unread = list.items.filter { it.unread }.map { it.agent.key }.toSet()
-        showing(host).values
-            .filter { it.time < list.observedAtMs && it.card.id !in ids && !(it.card.isBlocked && it.card.agent.key in unread) }
-            .filter { list.unreadable.isEmpty() || it.card.agent.key in agents }
-            .forEach(::cancel)
+        for (shown in showing(host).values) {
+            val card = shown.card
+            if (shown.press == Shown.State.RUNNING && list.items.any { it.mayBe(card.id, card.agent.key, card.isBlocked) }) continue
+            val older = shown.time < list.observedAtMs && (list.unreadable.isEmpty() || card.agent.key in agents)
+            if (older || list.items.any { it.id == card.id }) cancel(shown)
+        }
     }
 
     /**
@@ -375,18 +385,58 @@ class Notifications(
      */
     @Synchronized
     fun end(host: String, card: Item, label: String, outcome: Outcome) {
-        val showing = showing(host)[card.agent.key]
-        val current = showing?.takeIf { it.card.id == card.id }
-        val ended = current?.let {
-            val lost = if (outcome is Outcome.Lost) " Tap to see whether the card is still there." else ""
-            val press = if (outcome is Outcome.Failed) Shown.State.NONE else Shown.State.ENDED
-            it.copy(press = press, result = pressText(label, outcome) + lost, changed = now())
-        } ?: showing
-        val back = outcome !is Outcome.Done && ended != null && ended.card.request != null && ended.card.request == card.request && !knows(host, ended.card)
+        val shown = answered(host, card, label, outcome) ?: return
         when {
-            back -> sound(ended!!)
-            current != null -> post(ended!!)
+            outcome !is Outcome.Done && shown.card.request != null && !knows(host, shown.card) -> sound(shown)
+            shown.card.id == card.id -> post(shown)
         }
+    }
+
+    /**
+     * Alerts for a press of the button [label] on [card], made in the app,
+     * which did not go through and ended with the app no longer in front: on
+     * the notification of a card of its request, or else on a new one of
+     * [listed], as of [time], the card that the last list read has of the
+     * request, if any. A card whose alert is Off posts none.
+     */
+    @Synchronized
+    fun undone(host: String, card: Item, listed: Item?, time: Long, label: String, outcome: Outcome) {
+        val settings = settings()
+        val shown = answered(host, card, label, outcome)
+            ?: listed?.let { Shown(host, it, time, now(), snooze = settings.snooze).ended(label, outcome) }
+            ?: return
+        if (settings.alertOf(host, shown.card) != Alert.OFF) sound(shown)
+    }
+
+    /**
+     * What the notification of [card], or of another card of its request, is to
+     * show once a press of the button [label] on [card] ended, or null when
+     * none shows. Only [card]'s own says what came of the press.
+     */
+    private fun answered(host: String, card: Item, label: String, outcome: Outcome): Shown? {
+        val showing = showing(host)[card.agent.key] ?: return null
+        return when {
+            showing.card.id == card.id -> showing.ended(label, outcome)
+            card.request != null && showing.card.request == card.request -> showing
+            else -> null
+        }
+    }
+
+    /** Takes away the notification of the card [id] of [host] if it still says that its press went through. */
+    @Synchronized
+    fun doneSeen(host: String, id: String) {
+        showing(host).values.filter { it.card.id == id && it.press == Shown.State.DONE }.forEach(::cancel)
+    }
+
+    /** It with what came of a press of the button [label]. */
+    private fun Shown.ended(label: String, outcome: Outcome): Shown {
+        val lost = if (outcome is Outcome.Lost) " Tap to see whether the card is still there." else ""
+        val press = when (outcome) {
+            is Outcome.Done -> Shown.State.DONE
+            is Outcome.Failed -> Shown.State.NONE
+            Outcome.Stale, is Outcome.Lost -> Shown.State.ENDED
+        }
+        return copy(press = press, result = pressText(label, outcome) + lost, changed = now())
     }
 
     /** The notifications of [host] that show, by agent. */

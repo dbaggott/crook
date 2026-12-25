@@ -35,6 +35,7 @@ class IdentityTest {
     private val pushes = object : Pushes {
         override val phone = "phone"
         override suspend fun registration() = RegisterRequest("phone", "token", "key")
+        override fun undone(host: String, card: Item, listed: Item?, time: Long, action: Action, outcome: Outcome) = Unit
         override fun listed(host: String, list: ItemList) = Unit
         override fun removed(host: String) = Unit
     }
