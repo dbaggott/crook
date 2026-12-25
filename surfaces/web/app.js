@@ -73,7 +73,7 @@ const boxes = new Map();
 // came or moved takes no press, by the name it has in data-press.
 const drawn = new Map(), spaces = new Map(), restless = new Map();
 // The agent a tapped notification was of, until its card shows.
-let wanted = decodeURIComponent(location.hash.slice(1)) || null;
+let wanted = null;
 // When a notification of each machine was last tapped, by the machine's name,
 // until a later read of it, or the operator, puts that away.
 let tapped = kept.get("tapped", {});
@@ -193,7 +193,7 @@ function update() {
   const live = liveSnoozes(snoozes, listedNow, now);
   if (live.length !== snoozes.length) kept.set("snoozes", snoozes = live);
   settled = liveSettled(settled, readTimes());
-  for (const [name, at] of Object.entries(tapped)) if (reads.get(name)?.at > at) forgetTap(name);
+  for (const [name, at] of Object.entries(tapped)) if (reads.get(name)?.at >= at) forgetTap(name);
   const asks = new Set(cards.flatMap((c) => c.item.asks.map((a) => askKey(c, a))));
   const listed = (key) => asks.has(key.split("\n")[0]);
   for (const map of [choices, unticked, texts, boxes]) for (const key of [...map.keys()]) if (!listed(key)) map.delete(key);
@@ -739,7 +739,6 @@ function find(shown) {
   const card = shown.find((c) => c.agentKey === wanted && lists.has(c.machine));
   if (!card) return;
   wanted = null;
-  history.replaceState(null, "", "/");
   const { element } = drawn.get(card.key);
   element.scrollIntoView({ block: "start" });
   element.classList.add("found");
@@ -852,7 +851,7 @@ async function startNotifications() {
   if (!("serviceWorker" in navigator)) return;
   await navigator.serviceWorker.register("/sw.js");
   worker = await navigator.serviceWorker.ready;
-  navigator.serviceWorker.onmessage = (e) => { tap(e.data.agent); render(); };
+  navigator.serviceWorker.onmessage = (e) => { tap(e.data.agent); render(); for (const m of machines) if (m.name in tapped) read(m, true); };
   await resume();
   drawSettings();
 }
@@ -907,6 +906,10 @@ setInterval(() => { if (!document.hidden) update(); }, 1000);
 drawSettings();
 startNotifications().catch((error) => { notifyError = error.message; drawSettings(); });
 setTimeout(() => { overdue = true; render(); }, SAVED_CARDS_MS);
-if (wanted) tap(wanted);
+// The address keeps no tap, so that a reload is not taken for another one.
+if (location.hash.length > 1) {
+  tap(decodeURIComponent(location.hash.slice(1)));
+  history.replaceState(null, "", "/");
+}
 render();
 readAll();

@@ -78,3 +78,4 @@ textarea { display: block; width: 100%; margin-top: .6rem; font: inherit; color:
 #said { position: fixed; inset: auto 0 calc(.75rem + env(safe-area-inset-bottom)); margin: auto; max-width: 44rem; padding: 0 .75rem; }
 .corner select { width: 6.5rem; }
 .note { background: var(--card); border: 1px solid var(--line); border-radius: .75rem; padding: .6rem 1rem; margin-top: .5rem; display: flex; gap: .75rem; justify-content: space-between; align-items: center; overflow-wrap: anywhere; }
+.note > button { flex: none; }

@@ -24,14 +24,15 @@ let chrome, page, machines;
 // A stand-in for a machine's server: its cards, the presses it got, and whether
 // it answers, or refuses the page as one that does not know its machine does.
 function machine(name) {
-  const m = { name, items: [], reactions: [{ id: "unneeded", label: "Didn't need me" }], pressed: [], presses: [], registrations: [], old: false, version: "1.2.3", result: { result: "ok" }, delay: 0, down: false, refuses: false, worker: false };
+  const m = { name, items: [], reactions: [{ id: "unneeded", label: "Didn't need me" }], pressed: [], presses: [], registrations: [], old: false, version: "1.2.3", result: { result: "ok" }, delay: 0, down: false, refuses: false, worker: false, fresh: 0 };
   m.server = createServer(async (req, res) => {
     if (m.down) return req.socket.destroy();
     if (m.refuses) return res.writeHead(403).end();
-    const { pathname } = new URL(req.url, "http://x");
+    const { pathname, search } = new URL(req.url, "http://x");
     const headers = { "Access-Control-Allow-Origin": req.headers.origin ?? "*", "Access-Control-Allow-Headers": "Crook-Client, Content-Type" };
     const answer = (body) => res.writeHead(200, { ...headers, "Content-Type": "application/json" }).end(JSON.stringify({ protocolVersion: 7, ...body }));
     if (req.method === "OPTIONS") return res.writeHead(204, headers).end();
+    if (pathname === "/v3/cards" && search === "?fresh") m.fresh++;
     if (pathname === "/v3/cards") await sleep(m.delay);
     if (pathname === "/v3/cards") return answer({ crookVersion: m.version, items: m.items, pressed: m.pressed, reactions: m.reactions });
     if (pathname === "/v3/machines") return answer({ machines: machines.map((o) => ({ name: o.name, url: o.url })) });
@@ -378,13 +379,28 @@ test("a tapped notification of a machine that sleeps leaves a note, on a later v
   assert.equal(await page.js(`localStorage.getItem("crook.tapped")`), "{}");
 });
 
-test("the note of a tapped notification can be dismissed", { skip }, async () => {
+test("a dismissed note of a tapped notification stays away when the page is loaded again", { skip }, async () => {
   machines.push(await machine("birch.example.ts.net"));
   machines[1].down = true;
   page = await chrome.open(`${machines[0].url}/#${encodeURIComponent("birch.example.ts.net/7-1")}`);
   await page.until(`document.querySelector("#said .note")`);
   await page.js(`document.querySelector("#said button").click()`);
   assert.equal(await page.js(`document.querySelector("#said").innerText`), "");
+  await page.js(`window.before = true`);
+  await page.on("Page.reload");
+  await page.until(`!window.before && document.querySelector("#trouble .error")`);
+  await sleep(3500);
+  assert.equal(await page.js(`document.querySelector("#said").innerText`), "");
+});
+
+test("a notification tapped while the page is open has its machine read at once", { skip }, async () => {
+  machines[0].worker = true;
+  await open(question(7, "Which?"));
+  await page.until(`navigator.serviceWorker.ready.then(() => navigator.serviceWorker.onmessage !== null)`);
+  const before = machines[0].fresh;
+  await page.js(`navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { agent: "alder.example.ts.net/7-1" } }))`);
+  await page.until(`localStorage.getItem("crook.tapped") === "{}" && ${card(7)}.classList.contains("found")`);
+  assert.equal(machines[0].fresh, before + 1);
 });
 
 test("the page in front closes the notifications of machines that answer, and that of one that sleeps once it does", { skip }, async () => {
