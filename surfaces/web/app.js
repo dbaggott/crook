@@ -411,7 +411,7 @@ function render(chosen = null) {
   (shown.length > 0 ? navigator.setAppBadge?.(shown.length) : navigator.clearAppBadge?.())?.catch(() => {});
   tidyNotifications();
   keepFilled();
-  if (wanted) find(shown);
+  if (wanted && tab === "inbox") find(shown);
 }
 
 // Everything a card is drawn from but what is typed.
@@ -745,9 +745,10 @@ function showTab(name) {
   scrolled[tab] = scrollY;
   tab = name;
   for (const [t, id] of Object.entries(PANELS)) $(id).hidden = t !== tab;
+  // First, since a tapped notification's card is then scrolled to.
+  scrollTo(0, scrolled[tab] ?? 0);
   if (tab === "inbox") closeSpaces();
   render();
-  scrollTo(0, scrolled[tab] ?? 0);
 }
 
 function drawTabs(waiting) {
@@ -942,11 +943,11 @@ async function startNotifications() {
   drawSettings();
 }
 
-// Whoever looks at the page has seen what its notifications say, once their
+// Whoever looks at the cards has seen what its notifications say, once their
 // machines answered.
 async function tidyNotifications() {
   if (!worker || document.hidden) return;
-  const looking = document.hasFocus();
+  const looking = document.hasFocus() && tab === "inbox";
   for (const n of await worker.getNotifications()) if (looking ? seenSince(n.data, machines, reads) : settledSince(n.data, reads, cards)) n.close();
 }
 
@@ -999,8 +1000,10 @@ wide.onchange = () => render();
 // ---- Start
 
 document.addEventListener("visibilitychange", () => { if (document.hidden) return; cameAt = Date.now(); readAll(); resume(); });
-// Dragging the list moves it under the finger anyway.
-for (const drag of ["wheel", "touchmove"]) addEventListener(drag, closeSpaces, { passive: true });
+// Dragging the list moves it under the finger anyway, but a context that scrolls
+// by itself does not move it.
+const scrollsAlone = (e) => { const context = e.target.closest?.(".context"); return context && context.scrollHeight > context.clientHeight; };
+for (const drag of ["wheel", "touchmove"]) addEventListener(drag, (e) => { if (!scrollsAlone(e)) closeSpaces(); }, { passive: true });
 // A peer can come or go while the page is open.
 setInterval(() => { if (!document.hidden) readMachines(); }, MACHINES_READ_MS);
 // Snoozes and what presses said end by time.

@@ -419,13 +419,18 @@ test("the page in front closes the notifications of machines that answer, and th
   await page.on("Emulation.setFocusEmulationEnabled", { enabled: true });
   await page.allow("notifications");
   await page.until(`document.querySelector("#machines").innerText.includes("○birch")`);
-  await page.js(`navigator.serviceWorker.ready.then((w) => Promise.all(JSON.parse(localStorage.getItem("crook.machines")).map(({ name: machine }) => w.showNotification(machine, { tag: machine, data: { machine, agent: machine + "/7-1", card: machine + "/x", at: Date.now() } }))))`);
+  await page.js(`navigator.serviceWorker.ready.then((w) => Promise.all(JSON.parse(localStorage.getItem("crook.machines")).map(({ name: machine }) => w.showNotification(machine, { tag: machine, data: { machine, agent: machine + "/7-1", card: machine + "/7-1:w1:turn", at: Date.now() } }))))`);
   const left = `navigator.serviceWorker.ready.then((w) => w.getNotifications()).then((all) => all.map((n) => n.title).join())`;
   await page.until(`${left}.then((t) => t === "birch.example.ts.net")`);
   await sleep(1200);
   assert.equal(await page.js(left), "birch.example.ts.net");
+  await page.js(`document.querySelector("[data-tab=settings]").click()`);
   machines[1].items = [question(7, "Which?")];
   machines[1].down = false;
+  await page.until(`!!${card(7)}`);
+  await sleep(1200);
+  assert.equal(await page.js(left), "birch.example.ts.net");
+  await page.js(`document.querySelector("[data-tab=inbox]").click()`);
   await page.until(`${left}.then((t) => t === "")`);
   assert.ok(await page.js(`!!${card(7)}`));
 });
@@ -596,6 +601,16 @@ test("one tab shows at a time, each as far down as it was left, and a tapped not
   assert.equal(await page.js(shown), "settings");
   await go("inbox");
   assert.deepEqual([await page.js(shown), await page.js("scrollY")], ["inbox", 500]);
+  await page.js("scrollTo(0, 0)");
+  await go("settings");
+  await page.on("Page.navigate", { url: `${machines[0].url}/?again#${encodeURIComponent("alder.example.ts.net/7-1")}` });
+  await page.js(`document.querySelector("[data-tab=machines]")?.click()`);
+  await page.until(`document.querySelectorAll(".card").length === 7`);
+  await sleep(READ_MS * 3);
+  await go("inbox");
+  await page.until(`${card(7)}.classList.contains("found")`);
+  const { y, height } = await page.js(`(({ y }) => ({ y, height: innerHeight }))(${card(7)}.getBoundingClientRect())`);
+  assert.ok(y >= 0 && y < height, `${y}`);
 });
 
 test("a wide window has a card's context beside its asks, and a narrow one behind its button", { skip }, async () => {
@@ -611,6 +626,13 @@ test("a wide window has a card's context beside its asks, and a narrow one behin
   await page.js(`${context(1)}.scrollTo(0, 90)`);
   await click(1, "Red");
   assert.deepEqual([await chosen(1), await page.js(`${context(1)}.scrollTop`)], ["Red", 90]);
+  machines[0].items = [machines[0].items[0], question(3, "Third?")];
+  await page.until(`${card(3)} && !${card(2)}`);
+  const third = await top(3);
+  await page.js(`${context(1)}.dispatchEvent(new Event("wheel", { bubbles: true }))`);
+  assert.equal(await top(3), third);
+  await page.js(`${card(3)}.dispatchEvent(new Event("wheel", { bubbles: true }))`);
+  assert.ok(await top(3) < third);
   await page.js(`${card(1)}.querySelector("[data-part=context]").click()`);
   assert.equal(await page.js(context(1)), null);
 });

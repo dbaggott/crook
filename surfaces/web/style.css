@@ -171,6 +171,6 @@ textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   #said { left: var(--rail); }
   .card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 1.5rem; align-items: start; }
   .card .main { grid-column: 1; }
-  .card .context { grid-column: 2; margin: .125rem 0 0; max-height: 26rem; overflow: auto; }
+  .card .context { grid-column: 2; margin: .125rem 0 0; max-height: 26rem; overflow: auto; overscroll-behavior: contain; }
   .card .info { grid-column: 1 / -1; }
 }
