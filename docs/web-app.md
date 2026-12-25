@@ -17,6 +17,7 @@
 The page reads the cards every few seconds while you look at it. Buttons, answers, merges, reactions and snoozes work as in [Using crook](usage.md). **Jump** is missing, since a browser can't show a terminal. Snoozes and reactions shown stay in that browser, and so does what you typed but did not send, until you do.
 
 * **Notifications** come once for each new request, from each machine itself, through your browser maker's push service (Apple's on an iPhone), which can see when but not what. They have no buttons: tap one to open its card. A notification whose card was settled elsewhere stays until you open the page.
+* **Also when it can wait** is on to start with. Turn it off to be notified only of agents that need you: not of one that finished, has a pull request ready to merge, or is at its usage limit. Those cards still show on the page. An agent that stopped without saying what it needs still notifies. A machine whose crook is too old for this notifies of everything, and the page names it.
 * **A machine that is asleep** when you open the page has the cards it had when the page last read it, within a few seconds. They are dimmed, with that time and their buttons off, until it answers. A card that came after that time is not among them. The browser keeps each machine's last cards for this, until the machine is removed.
 * **Snooze** puts a card away for a while or until 9 in the morning. **Snoozed**, beneath the cards, says when each returns and can wake it now. A card that returns sends no notification: with the page closed, you see it when you next open the page.
 * **Quiet while I'm at a computer** holds notifications until every Mac you use has been idle for 5 minutes or is locked, and sends only those whose cards still wait. It starts on for a phone and off for a computer. Linux machines don't report whether you are at them.
@@ -34,7 +35,7 @@ The machines at the top of the page each have a mark: ✓ answered, … connecti
 
 ## Compared with the Android app
 
-It can't tell as exactly why a machine fails, or whether you are at one. It has no answers from the notification, no notification when a snooze ends, no snooze until a time you pick, swipes, sound for each category, or setting for how long counts as away.
+It can't tell as exactly why a machine fails, or whether you are at one. It has no answers from the notification, no notification when a snooze ends, no snooze until a time you pick, swipes, silent notifications or choice of sound, settings for each machine, or setting for how long counts as away.
 
 ## Who can use it
 

@@ -463,6 +463,9 @@ type WebRegisterRequest struct {
 	SigningKey []byte `json:"signingKey"`
 	// Quiet holds its notifications while someone is at a computer.
 	Quiet bool `json:"quiet"`
+	// SkipKinds are the kinds of ask it wants no notification of. A card with
+	// an ask of any other kind still sends one.
+	SkipKinds []string `json:"skipKinds,omitempty"`
 }
 
 // WebUnregisterRequest is a browser that no longer wants notifications.

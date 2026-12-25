@@ -24,7 +24,7 @@ let chrome, page, machines;
 // A stand-in for a machine's server: its cards, the presses it got, and whether
 // it answers, or refuses the page as one that does not know its machine does.
 function machine(name) {
-  const m = { name, items: [], reactions: [{ id: "unneeded", label: "Didn't need me" }], pressed: [], presses: [], result: { result: "ok" }, delay: 0, down: false, refuses: false };
+  const m = { name, items: [], reactions: [{ id: "unneeded", label: "Didn't need me" }], pressed: [], presses: [], registrations: [], old: false, version: "1.2.3", result: { result: "ok" }, delay: 0, down: false, refuses: false };
   m.server = createServer(async (req, res) => {
     if (m.down) return req.socket.destroy();
     if (m.refuses) return res.writeHead(403).end();
@@ -33,8 +33,16 @@ function machine(name) {
     const answer = (body) => res.writeHead(200, { ...headers, "Content-Type": "application/json" }).end(JSON.stringify({ protocolVersion: 7, ...body }));
     if (req.method === "OPTIONS") return res.writeHead(204, headers).end();
     if (pathname === "/v3/cards") await sleep(m.delay);
-    if (pathname === "/v3/cards") return answer({ crookVersion: "1.2.3", items: m.items, pressed: m.pressed, reactions: m.reactions });
+    if (pathname === "/v3/cards") return answer({ crookVersion: m.version, items: m.items, pressed: m.pressed, reactions: m.reactions });
     if (pathname === "/v3/machines") return answer({ machines: machines.map((o) => ({ name: o.name, url: o.url })) });
+    if (pathname === "/v3/web/register") {
+      let body = "";
+      for await (const part of req) body += part;
+      const asked = JSON.parse(body);
+      m.registrations.push(asked);
+      if (m.old && asked.skipKinds) return res.writeHead(400, { ...headers, "Content-Type": "application/json" }).end(JSON.stringify({ protocolVersion: 7, result: "error", message: "unknown field" }));
+      return answer({ result: "ok" });
+    }
     if (pathname === "/v3/act") {
       let body = "";
       for await (const part of req) body += part;
@@ -470,4 +478,42 @@ test("a clock that moves on leaves the commands of a machine that fails in place
   const time = await page.js(`document.querySelector("#machine-list .at").textContent`);
   await page.until(`document.querySelector("#machine-list .at").textContent !== "${time}"`);
   assert.equal(await page.js(`window.was.isConnected`), true);
+});
+
+test("each machine learns what can wait, and one with an older crook sends everything until it is updated", { skip }, async () => {
+  machines.push(Object.assign(await machine("birch.example.ts.net"), { old: true }));
+  await open();
+  const bytes = `new Uint8Array([4, 1]).buffer`;
+  await page.on("Page.addScriptToEvaluateOnNewDocument", { source: `{
+    let made = null;
+    const pushManager = {
+      getSubscription: async () => made,
+      subscribe: async (options) => (made = { options, unsubscribe: async () => { made = null; }, toJSON: () => ({ endpoint: "https://push.example.com/x", keys: { p256dh: "AQID", auth: "AQID" } }) }),
+    };
+    const worker = { pushManager, getNotifications: async () => [] };
+    Object.defineProperty(navigator, "serviceWorker", { value: { register: async () => worker, ready: Promise.resolve(worker) } });
+    window.PushManager = class {};
+    window.Notification = { permission: "granted", requestPermission: async () => "granted" };
+  }` });
+  await page.on("Page.reload");
+  const box = (label) => `[...document.querySelectorAll("#settings label")].find((l) => l.innerText.startsWith("${label}"))?.querySelector("input")`;
+  await page.until(`${box("Notify me")} && document.querySelector("#machines").innerText.includes("birch")`);
+  await page.js(`document.querySelector("#settings-button").click()`);
+  assert.equal(await page.js(`${box("Also when it can wait")}.checked`), true);
+  await page.js(`${box("Notify me")}.click()`);
+  const last = (m) => m.registrations.at(-1);
+  const until = async (is) => { for (const end = Date.now() + 5000; !is(); await sleep(25)) assert.ok(Date.now() < end, `never came true: ${is}`); };
+  await until(() => last(machines[0]) && last(machines[1]));
+  assert.ok(machines.every((m) => !("skipKinds" in last(m))));
+
+  await page.js(`${box("Also when it can wait")}.click()`);
+  await until(() => last(machines[0]).skipKinds);
+  await page.until(`document.querySelector("#settings").innerText.includes("birch: notifies of everything")`);
+  assert.deepEqual(last(machines[0]).skipKinds.toSorted(), ["done", "limited", "merge"]);
+  assert.ok(!("skipKinds" in last(machines[1])));
+  assert.equal(await page.js(`document.querySelector("#settings-button").innerText`), "Notifications on");
+
+  Object.assign(machines[1], { old: false, version: "1.3.0" });
+  await until(() => last(machines[1]).skipKinds);
+  await page.until(`!document.querySelector("#settings").innerText.includes("birch")`);
 });

@@ -108,6 +108,11 @@ type browser struct {
 	pause   time.Duration
 }
 
+// skips reports whether b wants no notification of it.
+func (b *browser) skips(it inbox.Item) bool {
+	return !slices.ContainsFunc(it.Asks, func(a inbox.Ask) bool { return !slices.Contains(b.SkipKinds, a.Kind) })
+}
+
 // browsersFile is the file's form.
 type browsersFile struct {
 	Browsers []*browser `json:"browsers"`
@@ -228,7 +233,9 @@ func (p *Pusher) save() {
 	}
 }
 
-// Listed has the browsers told of each card of c that they were not told of.
+// Listed has the browsers told of each card of c that they were not told of. One
+// that a browser skips counts as told, so that it sends nothing later either,
+// when the browser no longer skips it.
 func (p *Pusher) Listed(c push.Cards) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -236,9 +243,9 @@ func (p *Pusher) Listed(c push.Cards) {
 	for _, it := range c.Items {
 		listed[it.Agent.Name] = it.ID
 	}
+	changed := false
 	// A card that could not be read may still be there.
 	if c.Whole {
-		changed := false
 		for _, b := range p.browsers {
 			for agent, t := range b.Told {
 				id, there := listed[agent]
@@ -254,9 +261,17 @@ func (p *Pusher) Listed(c push.Cards) {
 				changed = true
 			}
 		}
-		if changed {
-			p.save()
+	}
+	for _, b := range p.browsers {
+		for _, it := range c.Items {
+			if t := b.Told[it.Agent.Name]; b.skips(it) && !t.of(it) {
+				b.Told[it.Agent.Name] = t.with(it, p.now())
+				changed = true
+			}
 		}
+	}
+	if changed {
+		p.save()
 	}
 	p.cards = c.Items
 	if p.cards == nil {
@@ -329,7 +344,7 @@ func (p *Pusher) due() (now []send, later bool) {
 		wait := b.Quiet && quiet || p.now().Before(b.retryAt)
 		for _, it := range p.cards {
 			switch {
-			case b.Told[it.Agent.Name].of(it):
+			case b.Told[it.Agent.Name].of(it), b.skips(it):
 			case wait:
 				later = true
 			default:
@@ -398,7 +413,7 @@ func (p *Pusher) deliver(ctx context.Context, s send) {
 }
 
 func (p *Pusher) post(ctx context.Context, s send) error {
-	plain, err := json.Marshal(p.notice(s.item))
+	plain, err := json.Marshal(p.notice(s.item, s.to))
 	if err != nil {
 		return err
 	}
@@ -455,8 +470,9 @@ func (p *Pusher) post(ctx context.Context, s send) error {
 	}
 }
 
-// notice is what the notification of it says.
-func (p *Pusher) notice(it inbox.Item) Notice {
+// notice is what b's notification of it says: the first ask that b wants to know
+// of, and how many more there are.
+func (p *Pusher) notice(it inbox.Item, b *browser) Notice {
 	a := it.Agent
 	title := a.Title
 	for _, or := range []string{a.Where, a.Folder, a.Harness, "An agent"} {
@@ -464,7 +480,8 @@ func (p *Pusher) notice(it inbox.Item) Notice {
 			title = or
 		}
 	}
-	text, more := strings.TrimSpace(it.Asks[0].Text), ""
+	first := max(0, slices.IndexFunc(it.Asks, func(a inbox.Ask) bool { return !slices.Contains(b.SkipKinds, a.Kind) }))
+	text, more := strings.TrimSpace(it.Asks[first].Text), ""
 	if n := len(it.Asks) - 1; n > 0 {
 		more = fmt.Sprintf(" (+%d more)", n)
 	}

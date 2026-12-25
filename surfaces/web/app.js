@@ -10,7 +10,7 @@ import {
   tickOf, toCards, undoneReason, unsentHeadline, unsentOn, unsettled, messageText,
 } from "./inbox.js";
 import {
-  HIDDEN_READ_MS, MACHINES_READ_MS, NO_ANSWER, READ_MS, SAVED_CARDS_MS, actBody, allAnswered, diagnose, fromBase64url, health, listToSave, machineLabel, nextMorning, pressOutcome, readList, registration, savedList, settledSince,
+  CAN_WAIT, HIDDEN_READ_MS, MACHINES_READ_MS, NO_ANSWER, READ_MS, SAVED_CARDS_MS, actBody, allAnswered, diagnose, fromBase64url, health, listToSave, machineLabel, nextMorning, pressOutcome, readList, registration, savedList, settledSince,
 } from "./page.js";
 
 const HEADERS = { "Crook-Client": "web" };
@@ -148,7 +148,7 @@ async function readMachines() {
     const now = (await answer.json()).machines, before = machines;
     kept.set("machines", now);
     machines = now;
-    for (const m of before) if (!now.some((n) => n.name === m.name)) { lists.delete(m.name); reads.delete(m.name); returning.delete(m.name); trying.delete(m.name); registerErrors.delete(m.name); forgetList(m.name); clearTimeout(timers.get(m.name)); }
+    for (const m of before) if (!now.some((n) => n.name === m.name)) { lists.delete(m.name); reads.delete(m.name); returning.delete(m.name); trying.delete(m.name); registerErrors.delete(m.name); registered.delete(m.name); unfiltered.delete(m.name); forgetList(m.name); clearTimeout(timers.get(m.name)); }
     for (const m of now) if (!before.some((b) => b.name === m.name)) read(m, true);
     update();
   } catch { /* the reads of the cards say how the machine is doing */ }
@@ -720,10 +720,11 @@ function find(shown) {
 
 // ---- Notifications
 
-let worker = null, notify = kept.get("notify", { on: false, quiet: matchMedia("(pointer: coarse)").matches });
+let worker = null, notify = { canWait: true, ...kept.get("notify", { on: false, quiet: matchMedia("(pointer: coarse)").matches }) };
 let notifyError = null;
-// The machines that have this page's subscription as it is.
-const registered = new Set(), registerErrors = new Map();
+// The machines that have this page's subscription as it is, each with the crook
+// it ran then; and those whose crook can't tell what can wait from the rest.
+const registered = new Map(), registerErrors = new Map(), unfiltered = new Set();
 let subscription = null;
 
 const browserId = () => {
@@ -778,6 +779,7 @@ async function setNotify(next) {
     }
     kept.set("notify", notify = next);
     registered.clear();
+    unfiltered.clear();
     await Promise.all(machines.map(register));
   } catch (error) {
     notifyError = error.message;
@@ -788,15 +790,27 @@ async function setNotify(next) {
 async function post(machine, path, body) {
   const answer = await fetch(`${urlOf(machine.name)}${path}`, { method: "POST", headers: { ...HEADERS, "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(READ_TIMEOUT_MS) });
   const reason = undoneReason(pressOutcome(answer.status, await answer.text()));
-  if (reason !== null) throw new Error(reason);
+  if (reason !== null) throw Object.assign(new Error(reason), { status: answer.status });
 }
 
-// Gives a machine this page's subscription, once for each visit.
+// Gives a machine this page's subscription, once for each visit, and again when
+// its crook is another one, which may take what the last did not.
 async function register(machine) {
-  if (!notify.on || !subscription || registered.has(machine.name)) return;
-  registered.add(machine.name);
+  const version = lists.get(machine.name)?.crookVersion ?? "", wanted = notify;
+  if (!notify.on || !subscription || registered.get(machine.name) === version) return;
+  registered.set(machine.name, version);
+  const give = async (skipKinds) => post(machine, "/v3/web/register", registration(browserId(), subscription.toJSON(), await signingKey(), wanted.quiet, skipKinds));
   try {
-    await post(machine, "/v3/web/register", registration(browserId(), subscription.toJSON(), await signingKey(), notify.quiet));
+    unfiltered.delete(machine.name);
+    try {
+      await give(wanted.canWait ? [] : CAN_WAIT);
+    } catch (error) {
+      if (wanted.canWait || error.status !== 400) throw error;
+      // The operator may have chosen again meanwhile.
+      if (notify !== wanted) return;
+      await give([]);
+      if (notify === wanted) unfiltered.add(machine.name);
+    }
     registerErrors.delete(machine.name);
   } catch (error) {
     if (!notify.on) return;
@@ -838,8 +852,10 @@ function drawSettings() {
   }), label);
   root.replaceChildren(
     check("Notify me when an agent needs me", "on"),
+    check("Also when it can wait: finished, ready to merge, or at its usage limit", "canWait"),
     check("Quiet while I'm at a computer: wait until I've been away 5 minutes or locked it", "quiet"),
     ...[notifyError, ...[...registerErrors].map(([name, why]) => `${machineLabel(name)}: ${why}`)].filter(Boolean).map((t) => el("p", { className: "error", role: "alert" }, t)),
+    ...[...unfiltered].map((name) => el("p", {}, `${machineLabel(name)}: notifies of everything until you run crook self-upgrade there`)),
   );
 }
 
