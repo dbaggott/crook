@@ -22,6 +22,10 @@ var KeyFile = filepath.Join("crook", "firebase-key.json")
 // directory.
 var PhonesFile = filepath.Join("crook", "phones.json")
 
+// BrowsersFile is the path of the browsers that the web app notifies under the
+// user's state directory.
+var BrowsersFile = filepath.Join("crook", "browsers.json")
+
 // IdentityFile is the path of this machine's identity under the user's state
 // directory.
 var IdentityFile = filepath.Join("crook", "identity.json")
@@ -92,6 +96,11 @@ func KeyPath(getenv func(string) string, home string) string {
 // home's .local/state when that is unset.
 func PhonesPath(getenv func(string) string, home string) string {
 	return filepath.Join(base(getenv, StateHome, home, ".local", "state"), PhonesFile)
+}
+
+// BrowsersPath returns the registered browsers' path, beside the phones'.
+func BrowsersPath(getenv func(string) string, home string) string {
+	return filepath.Join(base(getenv, StateHome, home, ".local", "state"), BrowsersFile)
 }
 
 // IdentityPath returns this machine's identity's path, beside the phones'.

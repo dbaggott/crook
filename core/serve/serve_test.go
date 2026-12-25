@@ -30,6 +30,7 @@ import (
 	"github.com/dbaggott/crook/core/process"
 	"github.com/dbaggott/crook/core/push"
 	"github.com/dbaggott/crook/core/store"
+	"github.com/dbaggott/crook/core/webpush"
 )
 
 // fakeHC is agent t1, whose report has two asks, a and b, and agent t2, whose
@@ -232,7 +233,11 @@ func newServerWith(t *testing.T, hc *fakeHC, read presence.Reader, network http.
 		t.Fatal(err)
 	}
 	relay := peer.NewRelay(peers, id.ID, signer, &http.Client{Transport: network}, 443, log)
-	s, err := New(in, config.Server{Login: login, Host: host}, id, peers, push.NewPusher(phones, nil, host, relay.Held, log), read, relay, testVersion, time.Now, log)
+	browsers, err := webpush.Open(filepath.Join(state, "browsers.json"), host, &http.Client{Transport: network}, relay.Held, peers.Has, time.Now, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(in, config.Server{Login: login, Host: host}, id, peers, push.NewPusher(phones, nil, host, relay.Held, log), browsers, read, relay, testVersion, time.Now, log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -936,7 +941,7 @@ func TestPreflightIsGrantedNothing(t *testing.T) {
 				t.Errorf("%s: the preflight got %s", path, name)
 			}
 		}
-		wantFailure(t, w, http.StatusForbidden, ClientHeader)
+		wantFailure(t, w, http.StatusForbidden, "not a peer")
 	}
 }
 
@@ -964,7 +969,7 @@ func TestBadRequestsFailInTheActResultForm(t *testing.T) {
 
 func TestNeedsALoginAndAHost(t *testing.T) {
 	for _, access := range []config.Server{{}, {Login: login}, {Host: host}} {
-		if _, err := New(nil, access, nil, nil, nil, nil, nil, testVersion, time.Now, nil); err == nil || !strings.Contains(err.Error(), "crook setup --phone") {
+		if _, err := New(nil, access, nil, nil, nil, nil, nil, nil, testVersion, time.Now, nil); err == nil || !strings.Contains(err.Error(), "crook setup --phone") {
 			t.Errorf("%+v: err = %v, want one naming the installer", access, err)
 		}
 	}

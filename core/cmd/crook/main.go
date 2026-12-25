@@ -35,6 +35,7 @@ import (
 	"github.com/dbaggott/crook/core/serve"
 	"github.com/dbaggott/crook/core/setup"
 	"github.com/dbaggott/crook/core/store"
+	"github.com/dbaggott/crook/core/webpush"
 	"github.com/dbaggott/crook/core/writer"
 	herdrmod "github.com/dbaggott/crook/surfaces/herdr-mod"
 	"github.com/tink-crypto/tink-go/v2/tink"
@@ -488,9 +489,13 @@ func serveCards(ctx context.Context, in *inbox.Inbox, args []string, stderr io.W
 		return failed(err)
 	}
 	peers := peerStore(home)
-	relay := peer.NewRelay(peers, id.ID, signer, &http.Client{Timeout: 10 * time.Second}, setup.HTTPSPort, log)
+	relay := peer.NewRelay(peers, id.ID, signer, &http.Client{Timeout: 10 * time.Second}, serve.HTTPSPort, log)
 	pusher := newPusher(config.PhonesPath(os.Getenv, home), config.KeyPath(os.Getenv, home), c.Server.Host, relay.Held, log)
-	srv, err := serve.New(in, c.Server, id, peers, pusher, presence.IOReg(), relay, version, time.Now, log)
+	browsers, err := webpush.Open(config.BrowsersPath(os.Getenv, home), c.Server.Host, &http.Client{}, relay.Held, peers.Has, time.Now, log)
+	if err != nil {
+		log.Warn("could not read the registered browsers; each registers again when its page is opened", "error", err)
+	}
+	srv, err := serve.New(in, c.Server, id, peers, pusher, browsers, presence.IOReg(), relay, version, time.Now, log)
 	if err != nil {
 		return failed(err)
 	}
@@ -663,7 +668,7 @@ func peers(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return inbox.PeerIdentity{ID: id.ID, PublicKey: id.PublicKey}, signer, err
 		},
 		Host:   c.Server.Host,
-		Port:   setup.HTTPSPort,
+		Port:   serve.HTTPSPort,
 		Client: &http.Client{Timeout: 10 * time.Second},
 		Retry:  peer.DefaultRetry,
 		Now:    time.Now,

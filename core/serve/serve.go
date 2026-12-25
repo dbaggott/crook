@@ -26,6 +26,7 @@ import (
 	"github.com/dbaggott/crook/core/presence"
 	"github.com/dbaggott/crook/core/push"
 	"github.com/dbaggott/crook/core/store"
+	"github.com/dbaggott/crook/core/webpush"
 )
 
 // Port is the localhost port the server listens on. `crook setup --phone`
@@ -77,6 +78,8 @@ type Server struct {
 	log     *slog.Logger
 	// pusher publishes each change of the cards to the registered phones.
 	pusher *push.Pusher
+	// browsers notifies the browsers that run the web app.
+	browsers *webpush.Pusher
 	// presence reads whether someone is at the machine, and is nil on a
 	// machine that can't tell.
 	presence presence.Reader
@@ -116,15 +119,15 @@ type press struct {
 
 // New returns the server for in, which answers only the requests access allows,
 // as crook version on the machine id names, which keeps its peers in peers. It
-// refuses an access with a part missing. Run runs pusher and relay too, and has
+// refuses an access with a part missing. Run runs pusher, browsers and relay too, and has
 // each report that read gives of whether someone is at the machine published to
 // the phones and shared with the peers, unless read is nil.
-func New(in *inbox.Inbox, access config.Server, id *identity.Identity, peers *peer.Store, pusher *push.Pusher, read presence.Reader, relay *peer.Relay, version string, now func() time.Time, log *slog.Logger) (*Server, error) {
+func New(in *inbox.Inbox, access config.Server, id *identity.Identity, peers *peer.Store, pusher *push.Pusher, browsers *webpush.Pusher, read presence.Reader, relay *peer.Relay, version string, now func() time.Time, log *slog.Logger) (*Server, error) {
 	if access.Login == "" || access.Host == "" {
 		return nil, errors.New("no operator's Tailscale login and machine name are recorded; run crook setup --phone")
 	}
 	return &Server{
-		inbox: in, access: access, identity: id, peers: peers, pusher: pusher, presence: read, relay: relay, version: version, now: now, log: log,
+		inbox: in, access: access, identity: id, peers: peers, pusher: pusher, browsers: browsers, presence: read, relay: relay, version: version, now: now, log: log,
 		wake:     make(chan struct{}, 1),
 		read:     make(chan struct{}, 1),
 		readings: map[inbox.SubjectRef]inbox.Reading{},
@@ -158,6 +161,7 @@ func (s *Server) Run(ctx context.Context, l net.Listener) error {
 	}
 	wg.Go(func() { s.watchEnds(work) })
 	wg.Go(func() { s.pusher.Run(work) })
+	wg.Go(func() { s.browsers.Run(work) })
 	wg.Go(func() { s.relay.Run(work) })
 	if s.presence != nil {
 		wg.Go(func() { presence.Watch(work, s.presence, s.present, s.log) })
@@ -199,6 +203,7 @@ func (s *Server) keepList(ctx context.Context) {
 func (s *Server) present(r presence.Report) {
 	e := r.Entry()
 	s.pusher.Present(e)
+	s.browsers.Present(e)
 	s.relay.Share(e)
 }
 
@@ -468,15 +473,17 @@ func (s *Server) stamp() int64 {
 // caller holds mu.
 func (s *Server) publish(time int64) {
 	if s.listErr == nil {
-		s.pusher.Listed(push.Cards{
+		c := push.Cards{
 			Items: inbox.WithReadings(s.items, s.readings), Whole: s.listing.Whole(),
 			MayBe: func(it inbox.Item) bool { return s.inbox.MayBe(it, s.listing.Unreadable) },
-		}, time)
+		}
+		s.pusher.Listed(c, time)
+		s.browsers.Listed(c)
 	}
 }
 
-// ServeHTTP answers a request from the operator's own app, the steps of
-// another machine's introduction, and a peer's presence report, and refuses
+// ServeHTTP answers a request from the operator's own app or browser, the steps
+// of another machine's introduction, and a peer's presence report, and refuses
 // any other.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Server", ServerName(s.version))
@@ -496,12 +503,24 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := s.allowed(r); err != nil {
+	from, err := s.allowed(r)
+	if err != nil {
 		s.log.Info("refused a request", "method", r.Method, "path", r.URL.Path, "error", err)
 		fail(w, http.StatusForbidden, err)
 		return
 	}
 	s.log.Debug("request", "method", r.Method, "path", r.URL.Path)
+	if !strings.HasPrefix(r.URL.Path, apiPrefix) {
+		s.page(w, r)
+		return
+	}
+	if from != "" {
+		s.grant(w, r)
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+	}
 	switch r.Method + " " + r.URL.Path {
 	case "GET /v3/cards":
 		// The answer is what is known now. The client's next request has what
@@ -518,29 +537,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.register(w, r)
 	case "POST /v3/unregister":
 		s.unregister(w, r)
+	case "GET /v3/machines":
+		s.machines(w)
+	case "POST /v3/web/register":
+		s.webRegister(w, r, from)
+	case "POST /v3/web/unregister":
+		s.webUnregister(w, r)
 	default:
 		fail(w, http.StatusNotFound, fmt.Errorf("no request %s %s", r.Method, r.URL.Path))
 	}
-}
-
-// allowed reports why r may not be answered, if it may not. A web page in the
-// operator's browser carries their login too; it cannot add ClientHeader
-// without a permission this server never gives, and a page that points its own
-// name at this machine has the wrong Host.
-func (s *Server) allowed(r *http.Request) error {
-	host := r.Host
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		host = h
-	}
-	switch {
-	case r.Header.Get(LoginHeader) != s.access.Login:
-		return errors.New("refused: not the operator's Tailscale login")
-	case !strings.EqualFold(host, s.access.Host):
-		return errors.New("refused: not this machine's tailnet name")
-	case len(r.Header.Values(ClientHeader)) == 0:
-		return errors.New("refused: no " + ClientHeader + " header")
-	}
-	return nil
 }
 
 func (s *Server) cards(w http.ResponseWriter) {

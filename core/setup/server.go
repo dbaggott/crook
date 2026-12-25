@@ -20,9 +20,6 @@ import (
 	"github.com/dbaggott/crook/core/serve"
 )
 
-// HTTPSPort is the tailnet port Tailscale publishes the server at.
-const HTTPSPort = 8738
-
 const (
 	// serverExitTimeout is how long the service manager gives the server to
 	// finish a running press before it kills it: far longer than a merge
@@ -225,7 +222,7 @@ func (s *run) takeDownServer(ctx context.Context, mgr serviceManager, installed 
 		s.todo("could not read this machine's tailscale serve entries: %v; run %s", err, s.rerun())
 		return
 	}
-	port := "--https=" + strconv.Itoa(HTTPSPort)
+	port := "--https=" + strconv.Itoa(serve.HTTPSPort)
 	var res Result
 	switch held {
 	case free, heldByOther:
@@ -327,10 +324,10 @@ func (s *run) publish(ctx context.Context, ts string, self tailnetSelf) {
 	}
 	switch held {
 	case heldByOther:
-		s.todo("another tailscale serve entry has port %d; remove it and run %s", HTTPSPort, s.rerun())
+		s.todo("another tailscale serve entry has port %d; remove it and run %s", serve.HTTPSPort, s.rerun())
 		return
 	case free, heldUnderOtherName:
-		res, err := s.Runner.Run(ctx, ts, "serve", "--bg", "--https="+strconv.Itoa(HTTPSPort), serverTarget)
+		res, err := s.Runner.Run(ctx, ts, "serve", "--bg", "--https="+strconv.Itoa(serve.HTTPSPort), serverTarget)
 		if err == nil && s.refusedNonOperator(res) {
 			s.todo("Tailscale lets only root and its operator publish; run sudo tailscale set --operator=$USER, then %s", s.rerun())
 			return
@@ -340,7 +337,7 @@ func (s *run) publish(ctx context.Context, ts string, self tailnetSelf) {
 			return
 		}
 	}
-	s.say("the server is published at https://%s:%d", self.host, HTTPSPort)
+	s.say("the server is published at https://%s:%d; open that on an iPhone or in a browser for the web app", self.host, serve.HTTPSPort)
 }
 
 // refusedNonOperator says whether Tailscale refused a change because the
@@ -364,7 +361,7 @@ const (
 	heldByOther
 )
 
-// portHolder reads who holds HTTPSPort on this machine, whose tailnet name is
+// portHolder reads who holds serve.HTTPSPort on this machine, whose tailnet name is
 // host.
 func (s *run) portHolder(ctx context.Context, ts, host string) (portHolder, error) {
 	res, err := s.Runner.Run(ctx, ts, "serve", "status", "--json")
@@ -374,7 +371,7 @@ func (s *run) portHolder(ctx context.Context, ts, host string) (portHolder, erro
 	return portHeld(res.Stdout, host, serverTarget)
 }
 
-// portHeld says who holds HTTPSPort in `tailscale serve status --json`.
+// portHeld says who holds serve.HTTPSPort in `tailscale serve status --json`.
 func portHeld(statusJSON, host, target string) (portHolder, error) {
 	type tcp map[string]json.RawMessage
 	var status struct {
@@ -387,7 +384,7 @@ func portHeld(statusJSON, host, target string) (portHolder, error) {
 	if err := json.Unmarshal([]byte(statusJSON), &status); err != nil {
 		return 0, err
 	}
-	port := strconv.Itoa(HTTPSPort)
+	port := strconv.Itoa(serve.HTTPSPort)
 	has := func(t tcp) bool {
 		v, ok := t[port]
 		return ok && string(v) != "null"

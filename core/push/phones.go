@@ -1,16 +1,13 @@
 package push
 
 import (
-	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
-	"os"
-	"path/filepath"
 	"slices"
 	"sync"
 
 	"github.com/dbaggott/crook/core/inbox"
+	"github.com/dbaggott/crook/core/statefile"
 )
 
 // Check reports why r can't be registered, if it can't.
@@ -42,16 +39,9 @@ type phonesFile struct {
 // again when it is next opened.
 func OpenPhones(path string) (*Phones, error) {
 	p := &Phones{path: path}
-	data, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return p, nil
-	}
-	if err != nil {
-		return p, err
-	}
 	var f phonesFile
-	if err := json.Unmarshal(data, &f); err != nil {
-		return p, fmt.Errorf("%s: %w", path, err)
+	if err := statefile.Read(path, &f); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return p, err
 	}
 	p.all = f.Phones
 	return p, nil
@@ -103,34 +93,9 @@ func (p *Phones) list() []inbox.RegisterRequest {
 // replace saves next as the phones, and keeps them once that worked. The
 // caller holds mu.
 func (p *Phones) replace(next []inbox.RegisterRequest) error {
-	if err := p.save(next); err != nil {
+	if err := statefile.Write(p.path, phonesFile{next}); err != nil {
 		return err
 	}
 	p.all = next
 	return nil
-}
-
-// save replaces the file whole with all.
-func (p *Phones) save(all []inbox.RegisterRequest) error {
-	data, err := json.Marshal(phonesFile{all})
-	if err != nil {
-		return err
-	}
-	dir := filepath.Dir(p.path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	// CreateTemp's file is readable by this user only.
-	next, err := os.CreateTemp(dir, filepath.Base(p.path)+".*")
-	if err != nil {
-		return err
-	}
-	_, err = next.Write(data)
-	if err = errors.Join(err, next.Close()); err == nil {
-		err = os.Rename(next.Name(), p.path)
-	}
-	if err != nil {
-		os.Remove(next.Name())
-	}
-	return err
 }
