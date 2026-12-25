@@ -550,7 +550,7 @@ function drawMachines() {
     };
   });
   redraw("machines", doing.map(({ label, mark, state }) => [label, mark, state]), () => doing.map(({ label, mark, state }) =>
-    el("span", { title: state }, el("span", { "aria-hidden": "true" }, `${mark} `), label, el("span", { className: "spoken" }, ` ${state}. `))));
+    el("span", { title: state }, markOf(mark), label, el("span", { className: "spoken" }, ` ${state}. `))));
   const focused = document.activeElement?.dataset.machine;
   redraw("machine-list", doing, () => doing.map(drawMachine));
   if (focused && !document.activeElement?.dataset.machine) [...document.querySelectorAll("[data-machine]")].find((b) => b.dataset.machine === focused)?.focus({ preventScroll: true });
@@ -567,10 +567,13 @@ const timeText = (at) => new Date(at).toLocaleString([], {
   hour: "numeric", minute: "2-digit", ...(new Date(at).toDateString() !== new Date().toDateString() && { month: "short", day: "numeric" }),
 });
 
+// All as wide, so that a machine that goes or comes back moves no card.
+const markOf = (mark) => el("span", { className: "mark", "aria-hidden": "true" }, mark);
+
 function drawMachine({ name, label, mark, state, at, version, trying: again, wrong }) {
   return el("li", {},
     el("div", { className: "machine" },
-      el("div", {}, el("strong", {}, el("span", { "aria-hidden": "true" }, `${mark} `), label),
+      el("div", {}, el("strong", {}, markOf(mark), label),
         el("p", { className: "where" }, [state, at && `last answered ${at}`, version && `crook ${version}`].filter(Boolean).join(" · "))),
       button(again ? "Trying…" : "Try now", () => {
         const machine = machines.find((m) => m.name === name);

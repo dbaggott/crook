@@ -73,7 +73,7 @@ const settle = () => sleep(600);
 async function open(...items) {
   machines[0].items = items;
   page = await chrome.open(machines[0].url);
-  await page.until(`document.querySelectorAll(".card").length === ${machines.reduce((n, m) => n + m.items.length, 0)} && !document.querySelector("#machines").innerText.includes("…")`);
+  await page.until(`document.querySelectorAll(".card").length === ${machines.reduce((n, m) => n + m.items.length, 0)} && /^[^…]+$/.test(document.querySelector("#machines").innerText)`);
 }
 
 if (!skip) {
