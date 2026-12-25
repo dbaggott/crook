@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 7.11.0 — 2026-12-25
+
+- Web app: press the machines at the top to see how each is doing, what is likely wrong with one that fails and what to do about it, and how to add or remove one.
+
 ## 7.10.2 — 2026-12-25
 
 - Android app: opening the app clears the notifications of the cards it shows,
