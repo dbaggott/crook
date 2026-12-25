@@ -6,7 +6,7 @@
 
 ## Setting up
 
-1. Set up the server on each machine and join your phone or computer to the tailnet, as [the README](../README.md#2-connect-your-phone-or-browser-optional) says. The Android app is not needed.
+1. Install [Tailscale](https://tailscale.com) on each machine and on your phone or computer, all in one tailnet. Then run `crook setup --phone` on each machine and follow any `TODO` it prints. On Linux, see also the [server notes](android-app.md#linux-server-notes). The Android app is not needed.
 2. With several machines, introduce the one whose page you will open to each of the others with [`crook peer`](android-app.md#peering). The page shows its own machine and that machine's peers. Pick one that is usually awake: the page opens from a copy while it sleeps, but finds new peers only from it.
 3. Open `https://<machine-tailnet-name>:8738`, which `crook setup --phone` prints.
 4. **On an iPhone or iPad** (iOS 16.4 or later), open it in Safari, tap **Share**, then **Add to Home Screen**, and open Crook from there. Safari gives notifications to Home Screen apps alone.

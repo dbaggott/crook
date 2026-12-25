@@ -46,7 +46,7 @@ func (s *run) hookHosts() []hookHost {
 	places := map[string]hookHost{
 		"claude": {title: "Claude Code", home: claude, file: filepath.Join(claude, "settings.json"), key: "hooks"},
 		"codex": {title: "Codex", home: codex, file: filepath.Join(codex, "hooks.json"), key: "hooks",
-			note: "Codex runs them once you trust them: its next session asks, or run /hooks in it"},
+			note: "Codex runs them once you trust them: its next session asks, or run /hooks in it. Start it with codex --no-daemon, as crook can't tell its sessions apart otherwise"},
 		// Antigravity's file is keyed by a name for each set of hooks.
 		"agy": {title: "Antigravity CLI", home: filepath.Join(gemini, "antigravity-cli"),
 			file: filepath.Join(gemini, "config", "hooks.json"), key: "crook", flat: true},
