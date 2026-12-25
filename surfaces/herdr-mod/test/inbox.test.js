@@ -663,16 +663,20 @@ test("a copy's part is its props' button or panel, and whole otherwise", () => {
   assert.equal(part(undefined), "whole");
 });
 
-test("a press settles once a fetch after its refresh request is published", () => {
+test("a press settles once a fetch of its card's machine after its refresh request is published", () => {
   const marks = new Map([
     ["waiting", { settling: 3 }],
     ["settled", { settling: 2 }],
     ["gone", { settling: 3 }],
     ["running", { pressing: true }],
+    ["vps/waiting", { settling: 2 }],
+    ["mac/waiting", { settling: 2 }],
   ]);
-  pruneMarks(marks, new Set(["waiting", "settled"]), 2);
+  pruneMarks(marks, new Set(["waiting", "settled", "vps/waiting", "mac/waiting"]), { "": 2, vps: 1 });
   assert.deepEqual(Object.fromEntries(marks), {
     waiting: { settling: 3 },
+    "vps/waiting": { settling: 2 },
+    "mac/waiting": { settling: 2 },
     running: { pressing: true },
   });
 });

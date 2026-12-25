@@ -787,12 +787,13 @@ export function part(props) {
 }
 
 // Brings a drawing copy's marks in line with a newly published inbox: a
-// mark's settling, the refresh request its press made, ends once a fetch
-// that started after that request is published (asked), and a mark goes once
+// mark's settling, the refresh request its press made, ends once a fetch of its
+// card's machine that started after that request is published (asked, by
+// machineKey), and a mark goes once
 // its key is gone or it has settled, unless its press is still running.
 export function pruneMarks(marks, live, asked) {
   for (const [key, m] of marks) {
-    if (m.settling !== undefined && m.settling <= asked) delete m.settling;
+    if (m.settling !== undefined && m.settling <= (asked[machineKey(machineOf(key))] ?? 0)) delete m.settling;
     if (!m.pressing && (!live.has(key) || m.settling === undefined)) marks.delete(key);
   }
 }
