@@ -111,7 +111,7 @@ async function readMachines() {
     // The browser lets a page reach only the machines it was loaded with.
     loadAgain = newPeer(loadedWith, now);
     machines = now;
-    for (const m of before) if (!now.some((n) => n.name === m.name)) { lists.delete(m.name); reads.delete(m.name); clearTimeout(timers.get(m.name)); }
+    for (const m of before) if (!now.some((n) => n.name === m.name)) { lists.delete(m.name); reads.delete(m.name); registerErrors.delete(m.name); clearTimeout(timers.get(m.name)); }
     for (const m of now) if (!before.some((b) => b.name === m.name)) read(m, true);
     update();
   } catch { /* the reads of the cards say how the machine is doing */ }
@@ -242,7 +242,9 @@ function refocus(element, active) {
 
 // ---- Drawing
 
-function render() {
+// `chosen` is the key of the card that the operator just changed something on,
+// whose own buttons may move under their finger.
+function render(chosen = null) {
   const now = Date.now();
   const shown = awake(unsettled(cards, settled, readTimes()), snoozes);
   slots = placeCards(slots, shown, null);
@@ -274,7 +276,7 @@ function render() {
   drawSaid();
   const after = places(), until = performance.now() + SETTLE_MS;
   for (const name of [...restless.keys()]) if (!after.has(name)) restless.delete(name);
-  for (const [name, place] of after) if (before.get(name) !== place) restless.set(name, until);
+  for (const [name, place] of after) if (before.get(name) !== place && JSON.parse(name)[0] !== chosen) restless.set(name, until);
   document.title = shown.length > 0 ? `(${shown.length}) Crook` : "Crook";
   (shown.length > 0 ? navigator.setAppBadge?.(shown.length) : navigator.clearAppBadge?.())?.catch(() => {});
   tidyNotifications();
@@ -312,7 +314,7 @@ function typed(card, ask, action) {
   if (!action && boxes.get(key).value.trim() !== "") {
     if (!ask.multiSelect) choices.delete(key);
     if (tickOf(card, ask)) unticked.add(key);
-    render();
+    render(card.key);
   }
   drawSend(card);
 }
@@ -366,7 +368,7 @@ function drawCorner(card, { corner }, off) {
   const draw = {
     react: () => reactions.length > 0 && pick("React", reactions.map((r) => [r.id, `${reactionsTo(reacted, card).includes(r.id) ? "✓ " : ""}${r.label}`]),
       (id) => react(card, id, !reactionsTo(reacted, card).includes(id)), pressName(card, null, "react"), unreached(card)),
-    info: () => button("Info", () => { infoOpen.has(card.key) ? infoOpen.delete(card.key) : infoOpen.add(card.key); render(); }, { "aria-expanded": infoOpen.has(card.key), dataset: { press: pressName(card, null, "info") } }),
+    info: () => button("Info", () => { infoOpen.has(card.key) ? infoOpen.delete(card.key) : infoOpen.add(card.key); render(card.key); }, { "aria-expanded": infoOpen.has(card.key), dataset: { press: pressName(card, null, "info") } }),
     snooze: () => pick("Snooze", Object.keys(SNOOZE_LENGTHS).map((l) => [l, l]), (length) => snooze(card, length), pressName(card, null, "snooze")),
     dismiss: () => actionButton(card, undefined, item.actions.find((a) => a.id === "dismiss"), off),
   };
@@ -394,7 +396,7 @@ function drawAsk(card, ask, layout, off) {
         choices.set(key, chooseOption(ask, choices.get(key) ?? [], o.label));
         emptyBox(card, ask);
         if (tickOf(card, ask)) unticked.add(key);
-        render();
+        render(card.key);
       }), { "aria-pressed": chosen.includes(o.label), disabled: off, dataset: { press: pressName(card, ask, `option ${o.label}`) } }))),
     options: () => el("ul", {}, ask.options.map((o) => el("li", {}, o.label, o.description && el("span", { className: "description" }, o.description)))),
     command: () => el("div", {}, el("pre", {}, ask.command), copyButton(ask.command, pressName(card, ask, "copy"))),
@@ -407,7 +409,7 @@ function drawAsk(card, ask, layout, off) {
           choices.delete(key);
           emptyBox(card, ask);
         } else unticked.add(key);
-        render();
+        render(card.key);
       },
     }), tickOf(card, ask).label),
     buttons: () => el("div", { className: "row" }, layout.buttons.map((id) => actionButton(card, ask, ask.actions.find((a) => a.id === id), off))),
