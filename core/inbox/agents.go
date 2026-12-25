@@ -350,8 +350,8 @@ type Told struct {
 	// Said is what the operator started the turn with, and Final what the
 	// agent ended it on, for the log of decisions. Either may be empty.
 	Said, Final string
-	// Context is Final when it says more than what it asks, and otherwise
-	// empty.
+	// Context is what the agent said as it ended the turn, when that says more
+	// than what it asks, and otherwise empty.
 	Context string
 	// ByAgent is whether the agent's own work started the turn.
 	ByAgent bool
@@ -494,10 +494,6 @@ func contextAfter(last, now store.Record, said string) store.Context {
 	}
 	if state == reportStarted {
 		return on
-	}
-	// An agent asked for its closing line may answer with that alone.
-	if earlier := last.Final; earlier != "" && !strings.Contains(said, earlier) {
-		said = strings.TrimSpace(earlier + "\n\n" + said)
 	}
 	switch said = cutContext(said); {
 	case said == "":

@@ -91,7 +91,16 @@ func TestAnAgentAskedForItsClosingLineKeepsWhatItSaidBefore(t *testing.T) {
 	f.run(t, d.name, d.start)
 	f.run(t, d.name, d.end(t, "Red is louder. Which one?"))
 	f.run(t, d.name, goneOn(t, d.end(t, asked)))
-	f.wantContext(t, "Red is louder. Which one?")
+	f.wantContext(t, "Red is louder. Which one?\n\n"+asked)
+}
+
+func TestAQuestionAskedAgainWithItsClosingLineExplainsNothing(t *testing.T) {
+	d := drivers(t)[0]
+	f := newPlain(t)
+	f.run(t, d.name, d.start)
+	f.run(t, d.name, d.end(t, "Which colour?"))
+	f.run(t, d.name, goneOn(t, d.end(t, "**Your move:** Which colour?")))
+	f.wantContext(t, "")
 }
 
 func TestTheFallbackCardHasTheMessageItCutShort(t *testing.T) {

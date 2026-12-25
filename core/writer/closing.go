@@ -123,6 +123,15 @@ func (l line) startsItem(indent int) bool {
 	return !l.fenced && l.indent() == indent && listItem.MatchString(l.text)
 }
 
+// whole is what an agent said as it ended a turn on final, earlier being what
+// it had ended it on before it was asked for its closing line, or empty.
+func whole(earlier, final string) string {
+	if strings.Contains(final, earlier) {
+		return final
+	}
+	return earlier + "\n\n" + final
+}
+
 // explained is message when it says anything that asks, those of its closing
 // line, leave out, and otherwise empty.
 func explained(message string, asks []inbox.ReportAsk) string {
