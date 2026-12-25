@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 7.12.0 — 2026-12-25
+
+- Web app: a machine that is asleep when you open the page shows the cards it last had, with the time they are from and their buttons off until it answers.
+
 ## 7.11.0 — 2026-12-25
 
 - Web app: press the machines at the top to see how each is doing, what is likely wrong with one that fails and what to do about it, and how to add or remove one.

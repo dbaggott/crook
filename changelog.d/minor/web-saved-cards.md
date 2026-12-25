@@ -1,1 +1,0 @@
-- Web app: a machine that is asleep when you open the page shows the cards it last had, with the time they are from and their buttons off until it answers.
