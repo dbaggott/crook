@@ -46,6 +46,11 @@
     "quiet": {
       "description": "Whether its notifications wait while someone is at a computer.",
       "type": "boolean"
+    },
+    "skipKinds": {
+      "description": "The kinds of ask, as in an item list, that it wants no notification of. A card with an ask of any other kind still sends one. Without it, every card does. An older crook 7 refuses a request with it.",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
     }
   }
 }

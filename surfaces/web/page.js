@@ -1,7 +1,7 @@
 // What the web app makes of the servers' answers, kept free of the DOM so that
 // `node --test` can load it. What it shares with the Herdr mod is in inbox.js.
 
-import { PROTOCOL_VERSION, actOutcome, parseItemList } from "./inbox.js";
+import { KIND_CATEGORY, PROTOCOL_VERSION, actOutcome, parseItemList } from "./inbox.js";
 
 // How long the page waits between its reads of a machine, while it is in view
 // and while it is not.
@@ -125,11 +125,15 @@ export const fromBase64url = (text) => Uint8Array.from(atob(text.replaceAll("-",
 export const toBase64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
 
 // The body of POST /v3/web/register, for a push subscription's JSON and the
-// JWK it was made for.
-export function registration(browser, subscription, jwk, quiet) {
+// JWK it was made for, and the kinds of ask to send no notification of.
+export function registration(browser, subscription, jwk, quiet, skipKinds) {
   const bytes = (text) => toBase64(fromBase64url(text));
   return {
     browser, endpoint: subscription.endpoint, publicKey: bytes(subscription.keys.p256dh), auth: bytes(subscription.keys.auth),
-    signingKey: bytes(jwk.d), quiet,
+    signingKey: bytes(jwk.d), quiet, ...(skipKinds.length > 0 && { skipKinds }),
   };
 }
+
+// The kinds of ask that can wait: the agent is finished, or at a limit that
+// ends by itself.
+export const CAN_WAIT = Object.keys(KIND_CATEGORY).filter((kind) => ["limited", "done"].includes(KIND_CATEGORY[kind]));

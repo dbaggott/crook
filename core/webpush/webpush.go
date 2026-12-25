@@ -108,6 +108,11 @@ type browser struct {
 	pause   time.Duration
 }
 
+// skips reports whether b wants no notification of it.
+func (b *browser) skips(it inbox.Item) bool {
+	return !slices.ContainsFunc(it.Asks, func(a inbox.Ask) bool { return !slices.Contains(b.SkipKinds, a.Kind) })
+}
+
 // browsersFile is the file's form.
 type browsersFile struct {
 	Browsers []*browser `json:"browsers"`
@@ -175,14 +180,21 @@ func Check(r inbox.WebRegisterRequest) error {
 
 // Register adds or replaces a browser, whose page is that of the peer at
 // address from, or this machine's own when that is empty. A new one is told of
-// no card there is already, since its operator is looking at them.
+// no card there is already, since its operator is looking at them, and one that
+// skips fewer kinds than it did, of none it skipped until now.
 func (p *Pusher) Register(r inbox.WebRegisterRequest, from string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	next := &browser{WebRegisterRequest: r, Peer: from, Told: map[string]told{}}
 	i := slices.IndexFunc(p.browsers, func(b *browser) bool { return b.Browser == r.Browser })
 	if i >= 0 {
-		next.Told = p.browsers[i].Told
+		was := p.browsers[i]
+		next.Told = was.Told
+		for _, it := range p.cards {
+			if was.skips(it) && !next.skips(it) {
+				next.Told[it.Agent.Name] = next.Told[it.Agent.Name].with(it, p.now())
+			}
+		}
 	} else {
 		for _, it := range p.cards {
 			next.Told[it.Agent.Name] = told{}.with(it, p.now())
@@ -329,7 +341,7 @@ func (p *Pusher) due() (now []send, later bool) {
 		wait := b.Quiet && quiet || p.now().Before(b.retryAt)
 		for _, it := range p.cards {
 			switch {
-			case b.Told[it.Agent.Name].of(it):
+			case b.Told[it.Agent.Name].of(it), b.skips(it):
 			case wait:
 				later = true
 			default:

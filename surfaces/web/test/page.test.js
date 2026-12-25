@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 
 import { PROTOCOL_VERSION, filledIn, sendOf, toCards } from "../inbox.js";
-import { actBody, allAnswered, diagnose, health, listToSave, nextMorning, pressOutcome, readList, registration, savedList, settledSince } from "../page.js";
+import { CAN_WAIT, actBody, allAnswered, diagnose, health, listToSave, nextMorning, pressOutcome, readList, registration, savedList, settledSince } from "../page.js";
 
 const examples = new URL("../../../protocol/examples/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, examples), "utf8");
@@ -94,8 +94,9 @@ test("only a read since a notification was shown can say that its card left", ()
 });
 
 test("a registration carries the bytes in plain base64", () => {
-  const got = registration("b", { endpoint: "e", keys: { p256dh: "-_8", auth: "AAA" } }, { d: "_-4" }, true);
+  const got = registration("b", { endpoint: "e", keys: { p256dh: "-_8", auth: "AAA" } }, { d: "_-4" }, true, []);
   assert.deepEqual(got, { browser: "b", endpoint: "e", publicKey: "+/8=", auth: "AAA=", signingKey: "/+4=", quiet: true });
+  assert.deepEqual(registration("b", { endpoint: "e", keys: { p256dh: "-_8", auth: "AAA" } }, { d: "_-4" }, true, CAN_WAIT).skipKinds.toSorted(), ["done", "limited", "merge"]);
 });
 
 test("a snooze until the morning ends when the clock next shows 9, also where it changes overnight", () => {

@@ -540,7 +540,8 @@ export function messageColor(theme, result) {
 // needs, at the account's usage limit, and work to wrap up.
 export const CATEGORIES = ["waiting", "unknown", "limited", "done"];
 
-const KIND_CATEGORY = { stopped: "unknown", limited: "limited", merge: "done", done: "done" };
+// The category of each kind of ask but those that wait on the operator.
+export const KIND_CATEGORY = { stopped: "unknown", limited: "limited", merge: "done", done: "done" };
 
 // A card's category: the most urgent of its asks'. A kind the mod does not
 // know waits on the operator.

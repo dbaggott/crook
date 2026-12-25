@@ -195,6 +195,56 @@ func TestARequestAlertsOnce(t *testing.T) {
 	})
 }
 
+func TestSkippedKindsSendNothing(t *testing.T) {
+	of := func(request string, kinds ...string) inbox.Item {
+		it := item("1-1", request+":turn", "1-1:"+request)
+		it.Asks = nil
+		for _, k := range kinds {
+			it.Asks = append(it.Asks, inbox.Ask{Kind: k, Text: "Which?"})
+		}
+		return it
+	}
+	in(t, func(t *testing.T, w *world) {
+		r := registration(t, "phone", false)
+		r.SkipKinds = []string{inbox.KindDone, inbox.KindMerge}
+		register := func() {
+			t.Helper()
+			if err := w.Register(r, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		register()
+		w.Listed(list(of("w1", inbox.KindDone, inbox.KindMerge)))
+		w.want(t, 0, "only skipped kinds")
+		w.Listed(list(of("w1", inbox.KindDone, inbox.KindQuestion)))
+		w.want(t, 1, "the same request, now with a question")
+		w.Listed(list(of("w2", "new-kind")))
+		w.want(t, 2, "a kind it did not name")
+		w.Listed(list(of("w3", inbox.KindDone)))
+		w.open(t)
+		w.Listed(list(of("w3", inbox.KindDone)))
+		if now, later := w.due(); len(now) != 0 || later {
+			t.Errorf("after a restart, due %v, later %v", now, later)
+		}
+	})
+	in(t, func(t *testing.T, w *world) {
+		r := registration(t, "phone", false)
+		r.SkipKinds = []string{inbox.KindDone}
+		if err := w.Register(r, ""); err != nil {
+			t.Fatal(err)
+		}
+		w.Listed(list(of("w1", inbox.KindDone)))
+		r.SkipKinds = nil
+		if err := w.Register(r, ""); err != nil {
+			t.Fatal(err)
+		}
+		w.Listed(list(of("w1", inbox.KindDone)))
+		w.want(t, 0, "a card skipped before it wanted every kind")
+		w.Listed(list(of("w2", inbox.KindDone)))
+		w.want(t, 1, "the next")
+	})
+}
+
 func TestARestartAlertsForNothingAgain(t *testing.T) {
 	in(t, func(t *testing.T, w *world) {
 		w.register(t, false, "")
