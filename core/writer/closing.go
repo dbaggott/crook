@@ -45,6 +45,7 @@ var (
 	closed  = regexp.MustCompile(`(?i)^nothing is running; this session can be closed` + wordEnd)
 
 	fence    = regexp.MustCompile("^[ \t]*(```|~~~)")
+	codeSpan = regexp.MustCompile("^[ \t]*```+[^`].*```")
 	listItem = regexp.MustCompile(`^` + space + `*([-*+]|[0-9]+[.)])` + space + `+`)
 	gap      = regexp.MustCompile(`\n{3,}`)
 
@@ -211,7 +212,7 @@ func split(message string) []line {
 	open := ""
 	for text := range strings.SplitSeq(message, "\n") {
 		l := line{text: text, fenced: open != ""}
-		if m := fence.FindStringSubmatch(text); m != nil && (open == "" || open == m[1]) {
+		if m := fence.FindStringSubmatch(text); m != nil && !codeSpan.MatchString(text) && (open == "" || open == m[1]) {
 			l.fenced, l.delimiter = true, true
 			if open == "" {
 				open = m[1]

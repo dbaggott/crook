@@ -23,7 +23,9 @@ is. The writer makes no report, so the turn stays as its start left it.
 
 A **fenced block** opens on a line that starts, after any spaces and tabs, with
 three backticks or three tildes, and closes on the next line that starts with
-the same three. The other delimiter inside it is text.
+the same three. The other delimiter inside it is text. A line that starts with
+three backticks or more, and has three again after other text, starts with a
+code span: it neither opens a block nor closes one.
 
 ## `**Done:**`
 
