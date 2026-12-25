@@ -5,7 +5,11 @@
 const FILES = "crook";
 const PAGE = ["/", "/style.css", "/app.js", "/page.js", "/inbox.js", "/crook.webmanifest", "/icon-192.png"];
 // How long a file may take before the kept one is used.
-const FILE_MS = 4000;
+const FILE_MS = 2500;
+// Until when the kept files are used at once, since the machine just failed to
+// answer: a page is loaded in several steps, and would wait at each.
+const ASLEEP_MS = 15000;
+let asleepUntil = 0;
 
 self.addEventListener("install", (e) => {
   self.skipWaiting();
@@ -22,6 +26,10 @@ self.addEventListener("fetch", (e) => {
 
 async function file(request, path) {
   const kept = await caches.open(FILES);
+  if (Date.now() < asleepUntil) {
+    const was = await kept.match(path);
+    if (was) return was;
+  }
   try {
     const got = await fetch(request, { signal: AbortSignal.timeout(FILE_MS) });
     if (got.ok) {
@@ -31,6 +39,7 @@ async function file(request, path) {
     // Tailscale answers so when crook serve is not running.
     return (await kept.match(path)) ?? got;
   } catch (error) {
+    asleepUntil = Date.now() + ASLEEP_MS;
     const was = await kept.match(path);
     if (was) return was;
     throw error;
@@ -53,7 +62,7 @@ async function show(data) {
   for (const n of await self.registration.getNotifications()) if (n.data?.agent === agent) n.close();
   const machine = notice.machine.split(".")[0];
   await self.registration.showNotification(notice.title, {
-    body: machine ? `${notice.body}\n${machine}` : notice.body, tag: agent, icon: "/icon-192.png", data: { agent, card: `${notice.machine}/${notice.card}` },
+    body: machine ? `${notice.body}\n${machine}` : notice.body, tag: agent, icon: "/icon-192.png", data: { agent, machine: notice.machine, card: `${notice.machine}/${notice.card}`, at: Date.now() },
   });
   const waiting = await self.registration.getNotifications();
   await self.navigator.setAppBadge?.(waiting.length).catch(() => {});

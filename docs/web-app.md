@@ -17,7 +17,7 @@
 The page reads the cards every few seconds while you look at it. Buttons, answers, merges, reactions and snoozes work as in [Using crook](usage.md). **Jump** is missing, since a browser can't show a terminal. Snoozes and reactions shown stay in that browser.
 
 * **Notifications** come once for each new request, from each machine itself, through your browser maker's push service (Apple's on an iPhone), which can see when but not what. They have no buttons: tap one to open its card. A notification whose card was settled elsewhere stays until you open the page.
-* **Quiet while I'm at a computer** holds notifications until the Mac you use has been idle for 5 minutes or is locked, and sends only those whose cards still wait. It starts on for a phone and off for a computer. Linux machines don't report whether you are at them.
+* **Quiet while I'm at a computer** holds notifications until every Mac you use has been idle for 5 minutes or is locked, and sends only those whose cards still wait. It starts on for a phone and off for a computer. Linux machines don't report whether you are at them.
 * **Removing it:** turn notifications off before you delete the app or unpair a machine. A machine that finds the app gone stops sending to it.
 
 ## Compared with the Android app

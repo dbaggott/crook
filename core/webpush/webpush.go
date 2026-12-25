@@ -14,6 +14,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -32,6 +33,8 @@ const (
 	AwayAfter = 5 * time.Minute
 	// holdPoll is how often what is held back or failed is looked at again.
 	holdPoll = 5 * time.Second
+	// presencePoll is how often the peers' presence reports are kept otherwise.
+	presencePoll = time.Minute
 	// firstPause and maxPause bound the waits between the tries to reach a
 	// browser that failed.
 	firstPause = 5 * time.Second
@@ -64,13 +67,31 @@ type Notice struct {
 	Body  string `json:"body"`
 }
 
-// told is what a browser was last told of an agent.
+// told is what a browser was last told of an agent: its last request, and the
+// card it has now that belongs to none.
 type told struct {
-	// Key is the request of the agent's card, or the card's id without one.
-	Key string    `json:"key"`
-	At  time.Time `json:"at"`
-	// Request is whether Key is one.
-	Request bool `json:"request,omitempty"`
+	Request string    `json:"request,omitempty"`
+	Card    string    `json:"card,omitempty"`
+	At      time.Time `json:"at"`
+}
+
+// of reports whether t is of it.
+func (t told) of(it inbox.Item) bool {
+	if it.Request != "" {
+		return t.Request == it.Request
+	}
+	return t.Card == it.ID
+}
+
+// with returns t once told of it.
+func (t told) with(it inbox.Item, now time.Time) told {
+	t.At = now
+	if it.Request != "" {
+		t.Request = it.Request
+	} else {
+		t.Card = it.ID
+	}
+	return t
 }
 
 // browser is one registered browser.
@@ -87,8 +108,12 @@ type browser struct {
 	pause   time.Duration
 }
 
+// browsersFile is the file's form.
 type browsersFile struct {
 	Browsers []*browser `json:"browsers"`
+	// Presence are the last reports by machine, this one's under the empty
+	// name: after a restart, the peers' next ones can be minutes away.
+	Presence map[string]inbox.PresenceEntry `json:"presence,omitempty"`
 }
 
 // Pusher keeps the registered browsers and notifies them.
@@ -109,19 +134,21 @@ type Pusher struct {
 	browsers []*browser
 	// cards are the last list's, nil before the first.
 	cards []inbox.Item
-	own   *inbox.PresenceEntry
+	// presence are the last reports, as the file has them.
+	presence map[string]inbox.PresenceEntry
 }
 
 // Open returns the pusher of machine, which keeps its browsers in the file at
 // path. With an error it has none, and each registers again when its page is
 // opened.
 func Open(path, machine string, client *http.Client, held func() []inbox.PresenceEntry, peer func(string) bool, now func() time.Time, log *slog.Logger) (*Pusher, error) {
-	p := &Pusher{path: path, machine: machine, client: client, held: held, peer: peer, now: now, log: log, wake: make(chan struct{}, 1)}
+	p := &Pusher{path: path, machine: machine, client: client, held: held, peer: peer, now: now, log: log, wake: make(chan struct{}, 1), presence: map[string]inbox.PresenceEntry{}}
 	var f browsersFile
 	if err := statefile.Read(path, &f); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return p, err
 	}
 	p.browsers = f.Browsers
+	maps.Copy(p.presence, f.Presence)
 	return p, nil
 }
 
@@ -158,7 +185,7 @@ func (p *Pusher) Register(r inbox.WebRegisterRequest, from string) error {
 		next.Told = p.browsers[i].Told
 	} else {
 		for _, it := range p.cards {
-			next.Told[it.Agent.Name] = p.tell(it)
+			next.Told[it.Agent.Name] = told{}.with(it, p.now())
 		}
 	}
 	all := slices.Clone(p.browsers)
@@ -188,7 +215,7 @@ func (p *Pusher) drop(which func(*browser) bool) error {
 // replace saves all as the browsers, and keeps them once that worked. The
 // caller holds mu.
 func (p *Pusher) replace(all []*browser) error {
-	if err := statefile.Write(p.path, browsersFile{all}); err != nil {
+	if err := statefile.Write(p.path, browsersFile{all, p.presence}); err != nil {
 		return err
 	}
 	p.browsers = all
@@ -196,35 +223,35 @@ func (p *Pusher) replace(all []*browser) error {
 }
 
 func (p *Pusher) save() {
-	if err := statefile.Write(p.path, browsersFile{p.browsers}); err != nil {
+	if err := statefile.Write(p.path, browsersFile{p.browsers, p.presence}); err != nil {
 		p.log.Warn("could not save what the browsers were told", "error", err)
 	}
-}
-
-func (p *Pusher) tell(it inbox.Item) told {
-	if it.Request != "" {
-		return told{Key: it.Request, At: p.now(), Request: true}
-	}
-	return told{Key: it.ID, At: p.now()}
 }
 
 // Listed has the browsers told of each card of c that they were not told of.
 func (p *Pusher) Listed(c push.Cards) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	listed := map[string]bool{}
+	listed := map[string]string{}
 	for _, it := range c.Items {
-		listed[it.Agent.Name] = true
+		listed[it.Agent.Name] = it.ID
 	}
 	// A card that could not be read may still be there.
 	if c.Whole {
 		changed := false
 		for _, b := range p.browsers {
 			for agent, t := range b.Told {
-				if !listed[agent] && (!t.Request || p.now().Sub(t.At) > forget) {
+				id, there := listed[agent]
+				switch {
+				case !there && (t.Request == "" || p.now().Sub(t.At) > forget):
 					delete(b.Told, agent)
-					changed = true
+				case t.Card != "" && t.Card != id:
+					t.Card = ""
+					b.Told[agent] = t
+				default:
+					continue
 				}
+				changed = true
 			}
 		}
 		if changed {
@@ -242,7 +269,7 @@ func (p *Pusher) Listed(c push.Cards) {
 func (p *Pusher) Present(own inbox.PresenceEntry) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.own = &own
+	p.keepPresence(own)
 	p.look()
 }
 
@@ -253,22 +280,34 @@ func (p *Pusher) look() {
 	}
 }
 
+// keepPresence keeps each report that is newer than the one kept of its
+// machine. The caller holds mu.
+func (p *Pusher) keepPresence(reports ...inbox.PresenceEntry) {
+	changed := false
+	for _, e := range reports {
+		if was, ok := p.presence[e.Machine]; !ok || e.ObservedAtMs > was.ObservedAtMs {
+			p.presence[e.Machine] = e
+			changed = true
+		}
+	}
+	if changed && len(p.browsers) > 0 {
+		p.save()
+	}
+}
+
 // quiet reports whether someone is at a computer. The caller holds mu.
 func (p *Pusher) quiet() bool {
-	reports := p.held()
-	if p.own != nil {
-		reports = append(reports, *p.own)
-	}
+	p.keepPresence(p.held()...)
 	now := p.now().UnixMilli()
-	return slices.ContainsFunc(reports, func(e inbox.PresenceEntry) bool {
+	for machine, e := range p.presence {
 		switch {
-		case e.Present:
-			return e.PresentUntilMs > now
-		case e.Locked:
-			return false
+		case machine != "" && !p.peer(e.Address):
+		case e.Present && e.PresentUntilMs > now,
+			!e.Present && !e.Locked && e.LastInputAtMs+AwayAfter.Milliseconds() > now:
+			return true
 		}
-		return e.LastInputAtMs+AwayAfter.Milliseconds() > now
-	})
+	}
+	return false
 }
 
 // send is one notice for one browser.
@@ -290,7 +329,7 @@ func (p *Pusher) due() (now []send, later bool) {
 		wait := b.Quiet && quiet || p.now().Before(b.retryAt)
 		for _, it := range p.cards {
 			switch {
-			case b.Told[it.Agent.Name].Key == p.tell(it).Key:
+			case b.Told[it.Agent.Name].of(it):
 			case wait:
 				later = true
 			default:
@@ -311,15 +350,15 @@ func (p *Pusher) Run(ctx context.Context) {
 		}
 		wg.Wait()
 		// What was sent may have failed.
-		var again <-chan time.Time
+		wait := presencePoll
 		if later || len(sends) > 0 {
-			again = time.After(holdPoll)
+			wait = holdPoll
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-p.wake:
-		case <-again:
+		case <-time.After(wait):
 		}
 	}
 }
@@ -347,11 +386,14 @@ func (p *Pusher) deliver(ctx context.Context, s send) {
 		if s.to.pause == 0 {
 			p.log.Warn("could not notify a browser; trying again", "error", err)
 		}
-		s.to.pause = min(max(2*s.to.pause, firstPause), maxPause)
-		s.to.retryAt = p.now().Add(s.to.pause)
+		// The cards of one look fail together, as one failure.
+		if !p.now().Before(s.to.retryAt) {
+			s.to.pause = min(max(2*s.to.pause, firstPause), maxPause)
+			s.to.retryAt = p.now().Add(s.to.pause)
+		}
 		return
 	}
-	s.to.Told[s.item.Agent.Name] = p.tell(s.item)
+	s.to.Told[s.item.Agent.Name] = s.to.Told[s.item.Agent.Name].with(s.item, p.now())
 	p.save()
 }
 
@@ -426,7 +468,7 @@ func (p *Pusher) notice(it inbox.Item) Notice {
 	if n := len(it.Asks) - 1; n > 0 {
 		more = fmt.Sprintf(" (+%d more)", n)
 	}
-	return Notice{Machine: p.machine, Agent: a.Name, Card: it.ID, Title: cut(title, maxTitle), Body: cut(text, maxBody) + more}
+	return Notice{Machine: strings.ToLower(p.machine), Agent: a.Name, Card: it.ID, Title: cut(title, maxTitle), Body: cut(text, maxBody) + more}
 }
 
 func cut(s string, limit int) string {

@@ -61,6 +61,10 @@ export const allAnswered = (machines, reads) => machines.every((m) => health(rea
 // answers the browser then refuses until the page is loaded again.
 export const newPeer = (known, machines) => machines.some((m) => !known.some((k) => k.url === m.url));
 
+// Whether the card of a notification, by its data, has left: a read of its
+// machine that began after it was shown does not have it.
+export const settledSince = (data, reads, cards) => reads.get(data?.machine)?.at > data?.at && !cards.some((c) => c.key === data.card);
+
 // The bytes of a base64url text.
 export const fromBase64url = (text) => Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
 

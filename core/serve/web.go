@@ -126,6 +126,15 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// machineName returns the name of the machine at address, which its notifications
+// carry too, however the operator wrote it.
+func machineName(address string) string {
+	if h, _, err := net.SplitHostPort(address); err == nil {
+		address = h
+	}
+	return strings.ToLower(address)
+}
+
 // machines answers with the machines whose cards this one's web app shows.
 func (s *Server) machines(w http.ResponseWriter) {
 	peers, err := s.peers.List()
@@ -133,9 +142,9 @@ func (s *Server) machines(w http.ResponseWriter) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	list := inbox.MachineList{ProtocolVersion: inbox.ProtocolVersion, Machines: []inbox.Machine{{Name: s.access.Host, URL: s.url()}}}
+	list := inbox.MachineList{ProtocolVersion: inbox.ProtocolVersion, Machines: []inbox.Machine{{Name: machineName(s.access.Host), URL: s.url()}}}
 	for _, p := range peers {
-		list.Machines = append(list.Machines, inbox.Machine{Name: p.Address, URL: peer.BaseURL(p.Address, HTTPSPort)})
+		list.Machines = append(list.Machines, inbox.Machine{Name: machineName(p.Address), URL: peer.BaseURL(p.Address, HTTPSPort)})
 	}
 	answer(w, http.StatusOK, list)
 }

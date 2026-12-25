@@ -190,6 +190,8 @@ func TestARequestAlertsOnce(t *testing.T) {
 		w.want(t, 2, "no card")
 		w.Listed(list(item("1-1", "3:blocked-a", "")))
 		w.want(t, 3, "the prompt again")
+		w.Listed(list(item("1-1", "w4:turn", "1-1:w2")))
+		w.want(t, 3, "the request repeated after a prompt")
 	})
 }
 
@@ -218,9 +220,13 @@ func TestQuietWaitsUntilTheOperatorIsAway(t *testing.T) {
 		leave func(*world)
 		after time.Duration
 	}{
-		"at this machine, and locks it": {func(w *world) { w.Present(inbox.PresenceEntry{Locked: true, LastInputAtMs: time.Now().UnixMilli()}) }, 0},
-		"goes idle":                     {func(w *world) { w.Present(inbox.PresenceEntry{LastInputAtMs: time.Now().UnixMilli()}) }, AwayAfter},
-		"the machine stops reporting":   {func(*world) {}, 30 * time.Minute},
+		"at this machine, and locks it": {func(w *world) {
+			w.Present(inbox.PresenceEntry{ObservedAtMs: time.Now().UnixMilli() + 1, Locked: true, LastInputAtMs: time.Now().UnixMilli()})
+		}, 0},
+		"goes idle": {func(w *world) {
+			w.Present(inbox.PresenceEntry{ObservedAtMs: time.Now().UnixMilli() + 1, LastInputAtMs: time.Now().UnixMilli()})
+		}, AwayAfter},
+		"the machine stops reporting": {func(*world) {}, 30 * time.Minute},
 	} {
 		t.Run(name, func(t *testing.T) {
 			in(t, func(t *testing.T, w *world) {
@@ -241,7 +247,9 @@ func TestQuietWaitsUntilTheOperatorIsAway(t *testing.T) {
 	}
 	t.Run("at a peer", func(t *testing.T) {
 		in(t, func(t *testing.T, w *world) {
-			w.held = []inbox.PresenceEntry{present(0, time.Minute)}
+			e := present(0, time.Minute)
+			e.Machine, e.Address = "p", "laptop.example.ts.net"
+			w.held, w.peers[e.Address] = []inbox.PresenceEntry{e}, true
 			w.register(t, true, "")
 			w.Listed(list(item("1-1", "w1:turn", "1-1:w1")))
 			w.want(t, 0, "while at the peer")
@@ -268,6 +276,35 @@ func TestAFailedPushIsTriedAgain(t *testing.T) {
 		w.service.answer(201)
 		time.Sleep(time.Minute)
 		w.want(t, 2, "the second, which worked")
+	})
+}
+
+func TestManyCardsThatFailTogetherAreOneFailure(t *testing.T) {
+	in(t, func(t *testing.T, w *world) {
+		w.register(t, false, "")
+		w.service.answer(500)
+		w.Listed(list(item("1-1", "a", ""), item("2-1", "a", ""), item("3-1", "a", ""), item("4-1", "a", ""), item("5-1", "a", "")))
+		w.want(t, 5, "the first try")
+		w.service.answer(201)
+		time.Sleep(2 * holdPoll)
+		w.want(t, 10, "the second")
+	})
+}
+
+func TestQuietHoldsAcrossARestart(t *testing.T) {
+	in(t, func(t *testing.T, w *world) {
+		now := time.Now()
+		w.peers["laptop.example.ts.net"] = true
+		w.held = []inbox.PresenceEntry{{Machine: "p", Address: "laptop.example.ts.net", Present: true, PresentUntilMs: now.Add(30 * time.Minute).UnixMilli(), ObservedAtMs: now.UnixMilli()}}
+		w.register(t, true, "")
+		w.Listed(list(item("1-1", "w1:turn", "1-1:w1")))
+		w.want(t, 0, "while at the peer")
+		w.held = nil
+		w.open(t)
+		w.Listed(list(item("1-1", "w1:turn", "1-1:w1")))
+		if now, later := w.due(); len(now) != 0 || !later {
+			t.Errorf("after a restart, due %v, later %v", now, later)
+		}
 	})
 }
 

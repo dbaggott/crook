@@ -10,7 +10,7 @@ import {
   tickOf, toCards, undoneReason, unsentHeadline, unsentOn, unsettled, messageText,
 } from "./inbox.js";
 import {
-  HIDDEN_READ_MS, NO_ANSWER, READ_MS, actBody, allAnswered, fromBase64url, health, machineLabel, newPeer, pressOutcome, readList, registration,
+  HIDDEN_READ_MS, NO_ANSWER, READ_MS, actBody, allAnswered, fromBase64url, health, machineLabel, newPeer, pressOutcome, readList, registration, settledSince,
 } from "./page.js";
 
 const HEADERS = { "Crook-Client": "web" };
@@ -27,6 +27,9 @@ const kept = {
 
 // The machines, the one this page is from first.
 let machines = kept.get("machines", [{ name: location.hostname, url: location.origin }]);
+// The machines the browser lets this page reach: those it was loaded with.
+const loadedWith = machines;
+let loadAgain = false;
 // Each machine's last good list, and how its reads went, by name.
 const lists = new Map(), reads = new Map();
 // The cards of those lists, and their places on the page.
@@ -105,7 +108,7 @@ async function readMachines() {
     const now = (await answer.json()).machines, before = machines;
     kept.set("machines", now);
     // The browser lets a page reach only the machines it was loaded with.
-    if (newPeer(before, now) && !typing()) return location.reload();
+    loadAgain = newPeer(loadedWith, now);
     machines = now;
     for (const m of before) if (!now.some((n) => n.name === m.name)) { lists.delete(m.name); reads.delete(m.name); clearTimeout(timers.get(m.name)); }
     for (const m of now) if (!before.some((b) => b.name === m.name)) read(m, true);
@@ -123,6 +126,7 @@ function readAll() {
 // ---- What the lists change
 
 function update() {
+  if (loadAgain && !typing()) return location.reload();
   const now = Date.now();
   // What a running press sends is not left unsent.
   const drafts = cards.filter((c) => !running.has(c.key)).flatMap(draftsOf);
@@ -151,12 +155,15 @@ function draftsOf(card) {
   return out;
 }
 
-function forget(card) {
-  for (const ask of card.item.asks) {
-    choices.delete(askKey(card, ask));
-    unticked.delete(askKey(card, ask));
-    for (const key of [...boxes.keys()]) if (key.split("\n")[0] === askKey(card, ask)) boxes.delete(key);
+// Empties what a press sent. What else is filled in on its card stays, and is
+// shown as not sent once the card leaves.
+function forget(card, { ask, action, answers }) {
+  for (const { ask: key } of answers ?? []) {
+    choices.delete(askKey(card, { key }));
+    unticked.delete(askKey(card, { key }));
+    boxes.delete(askKey(card, { key }));
   }
+  if (action.input === "text") boxes.delete(boxKey(card, { key: ask }, action));
 }
 
 // ---- Pressing
@@ -178,7 +185,7 @@ async function press(card, what) {
   }
   running.delete(card.key);
   if (undoneReason(outcome) === null) {
-    forget(card);
+    forget(card, what);
     settled = [...settled.filter((s) => s.key !== card.key), settledBy(card, Date.now())];
     const layout = cardLayout(card.item);
     said = sayDone(said, card, outcome.message && messageText(layout, what.ask, outcome.message));
@@ -275,9 +282,26 @@ const boxKey = (card, ask, action) => `${askKey(card, ask)}${action ? `\n${actio
 function box(card, ask, action, label) {
   const key = boxKey(card, ask, action);
   if (!boxes.has(key)) {
-    boxes.set(key, el("textarea", { rows: 1, placeholder: label, "aria-label": label, oninput: () => drawSend(card) }));
+    boxes.set(key, el("textarea", { rows: 1, placeholder: label, "aria-label": label, oninput: () => typed(card, ask, action) }));
   }
   return boxes.get(key);
+}
+
+// An ask that takes one answer has the last one given: what is typed takes the
+// place of an option or a tick, and either of those empties the box.
+function typed(card, ask, action) {
+  const key = askKey(card, ask);
+  if (!action && boxes.get(key).value.trim() !== "") {
+    if (!ask.multiSelect) choices.delete(key);
+    if (tickOf(card, ask)) unticked.add(key);
+    render();
+  }
+  drawSend(card);
+}
+
+function emptyBox(card, ask) {
+  const box = boxes.get(askKey(card, ask));
+  if (box && !ask.multiSelect) box.value = "";
 }
 
 function drawCard(card) {
@@ -313,6 +337,7 @@ function drawCard(card) {
 function drawSend(card, root = drawn.get(card.key)?.element) {
   const send = root?.querySelector(".send");
   if (!send) return;
+  card = cards.find((c) => c.key === card.key) ?? card;
   const answers = answersOf(card);
   send.textContent = running.has(card.key) ? "Sending…" : sendLabel(answers);
   send.disabled = disabled(card) || !canSend(card, answers);
@@ -349,6 +374,8 @@ function drawAsk(card, ask, layout, off) {
     choices: () => el("div", { className: "row choices", role: "group", "aria-label": ask.multiSelect ? "Choose any" : "Choose one" }, ask.options.map((o) =>
       button([el("span", {}, o.label), o.description && el("span", { className: "description" }, o.description)], steady(card, () => {
         choices.set(key, chooseOption(ask, choices.get(key) ?? [], o.label));
+        emptyBox(card, ask);
+        if (tickOf(card, ask)) unticked.add(key);
         render();
       }), { "aria-pressed": chosen.includes(o.label), disabled: off }))),
     options: () => el("ul", {}, ask.options.map((o) => el("li", {}, o.label, o.description && el("span", { className: "description" }, o.description)))),
@@ -356,7 +383,14 @@ function drawAsk(card, ask, layout, off) {
     facts: () => el("dl", { className: "facts" }, shownFacts(ask.subject).flatMap((f) => [el("dt", {}, f.name), el("dd", {}, f.value)])),
     tick: () => el("label", { className: "check" }, el("input", {
       type: "checkbox", checked: !unticked.has(key), disabled: off,
-      onchange: (e) => { e.target.checked ? unticked.delete(key) : unticked.add(key); drawSend(card); },
+      onchange: (e) => {
+        if (e.target.checked) {
+          unticked.delete(key);
+          choices.delete(key);
+          emptyBox(card, ask);
+        } else unticked.add(key);
+        render();
+      },
     }), tickOf(card, ask).label),
     buttons: () => el("div", { className: "row" }, layout.buttons.map((id) => actionButton(card, ask, ask.actions.find((a) => a.id === id), off))),
     box: () => box(card, ask, null, ask.options?.length > 0 ? "Or type an answer" : "Type an answer"),
@@ -387,14 +421,20 @@ function actionButton(card, ask, action, off) {
 // reader, which can't hold it, once confirmed.
 function holdButton(card, label, run, off) {
   let timer = null, pointer = false;
-  const b = button([...label, el("span", { className: "description" }, "Hold")], steady(card, () => {
-    if (pointer) { pointer = false; return; }
+  const b = button([...label, el("span", { className: "description" }, "Hold")], steady(card, (e) => {
+    const tapped = pointer && e.detail !== 0;
+    pointer = false;
+    if (tapped) return;
     if (confirm("Close the terminal? This ends the agent, and can't be undone.")) run();
   }), { disabled: off });
   const stop = () => { clearTimeout(timer); b.classList.remove("holding"); };
-  b.onpointerdown = (e) => { pointer = true; steady(card, () => { b.classList.add("holding"); timer = setTimeout(() => { stop(); run(); }, PRESS_HOLD_MS); })(e); };
-  b.onpointerup = stop;
-  b.onpointerleave = b.onpointercancel = () => { stop(); pointer = false; };
+  b.onpointerdown = (e) => { pointer = true; steady(card, () => { b.classList.add("holding"); timer = setTimeout(() => {
+      stop();
+      // A card drawn anew meanwhile has another button, and this one no longer
+      // learns that it was let go.
+      if (b.isConnected) run();
+    }, PRESS_HOLD_MS); })(e); };
+  b.onpointerup = b.onpointerleave = b.onpointercancel = stop;
   b.oncontextmenu = (e) => e.preventDefault();
   return b;
 }
@@ -491,16 +531,25 @@ async function signingKey() {
 async function subscribe() {
   const jwk = await signingKey();
   const applicationServerKey = new Uint8Array([4, ...fromBase64url(jwk.x), ...fromBase64url(jwk.y)]);
-  const options = { userVisibleOnly: true, applicationServerKey };
-  try {
-    subscription = await worker.pushManager.subscribe(options);
-  } catch (error) {
-    // One made for a key this page no longer has is of no use.
-    const was = await worker.pushManager.getSubscription();
-    if (!was) throw error;
-    await was.unsubscribe();
-    subscription = await worker.pushManager.subscribe(options);
+  // One made for a key this page no longer has is of no use.
+  const was = await worker.pushManager.getSubscription();
+  if (was && String(new Uint8Array(was.options.applicationServerKey)) !== String(applicationServerKey)) await was.unsubscribe();
+  subscription = await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
+}
+
+// Has the browser's subscription ready while notifications are on. One that
+// can't be had now is tried again when the page is next looked at.
+async function resume() {
+  if (!worker || !notify.on || subscription) return;
+  notifyError = null;
+  if (Notification.permission !== "granted") {
+    notifyError = "notifications are no longer allowed; turn them on again";
+    kept.set("notify", notify = { ...notify, on: false });
+  } else {
+    try { await subscribe(); } catch (error) { notifyError = error.message; }
   }
+  drawSettings();
+  for (const m of machines) if (reads.get(m.name)?.at) register(m);
 }
 
 async function setNotify(next) {
@@ -549,30 +598,22 @@ async function startNotifications() {
   await navigator.serviceWorker.register("/sw.js");
   worker = await navigator.serviceWorker.ready;
   navigator.serviceWorker.onmessage = (e) => { wanted = e.data.agent; render(); };
-  if (notify.on) {
-    try {
-      if (Notification.permission !== "granted") throw new Error("notifications are no longer allowed; turn them on again");
-      await subscribe();
-    } catch (error) {
-      notifyError = error.message;
-      kept.set("notify", notify = { ...notify, on: false });
-    }
-  }
+  await resume();
   drawSettings();
-  for (const m of machines) if (reads.get(m.name)?.at) register(m);
 }
 
 // Whoever looks at the page has seen what its notifications say.
 async function tidyNotifications() {
   if (!worker || document.hidden) return;
-  const all = document.hasFocus(), listed = new Set(cards.map((c) => c.key));
-  for (const n of await worker.getNotifications()) if (all || !listed.has(n.data?.card)) n.close();
+  const all = document.hasFocus();
+  for (const n of await worker.getNotifications()) if (all || settledSince(n.data, reads, cards)) n.close();
 }
 
 function drawSettings() {
   const root = $("settings"), can = worker && "PushManager" in window && "Notification" in window;
   const apple = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  $("settings-button").textContent = notify.on ? "Notifications on" : "Notifications";
+  const failed = notifyError || registerErrors.size > 0;
+  $("settings-button").textContent = failed ? "Notifications: problem" : notify.on ? "Notifications on" : "Notifications";
   if (!can) {
     root.replaceChildren(el("p", {}, apple
       ? "To be notified, add this page to your Home Screen: tap Share, then Add to Home Screen. Open Crook from there and come back here."
@@ -597,7 +638,7 @@ $("settings-button").onclick = () => {
 
 // ---- Start
 
-document.addEventListener("visibilitychange", () => { if (!document.hidden) readAll(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) return; readAll(); resume(); });
 // Snoozes and what presses said end by time.
 setInterval(() => { if (!document.hidden) update(); }, 1000);
 drawSettings();
