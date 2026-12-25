@@ -4,7 +4,7 @@ crook's hooks write [the contract](../protocol/contract.md) from [the closing li
 
 ## How hooks behave across harnesses
 
-Hooks report for the agent whose session ran them — in Herdr, in any other terminal, or in Claude Code's VS Code extension (each VS Code session gets its own card). For subagents, hooks only record permissions for `crook decisions`. Outside Herdr, crook ignores scripted runs without an operator (`claude -p`, the Claude Agent SDK, `codex exec`, `codex review`, and `agy -p`), while scripted sessions with an operator (such as `codex exec --remote`) still get cards.
+Hooks report for the agent whose session ran them — in Herdr, in any other terminal, or in Claude Code's VS Code extension (each VS Code session gets its own card). For subagents, hooks report only prompts. Outside Herdr, crook ignores scripted runs without an operator (`claude -p`, the Claude Agent SDK, `codex exec`, `codex review`, and `agy -p`), while scripted sessions with an operator (such as `codex exec --remote`) still get cards.
 
 Outside Herdr, a permission or question that waits mid-turn for some seconds gets a card in every harness, and one answered at once gets none. These prompts get no card there:
 
