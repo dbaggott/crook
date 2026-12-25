@@ -411,7 +411,7 @@ test("the page in front closes the notifications of machines that answer, and th
   await page.on("Emulation.setFocusEmulationEnabled", { enabled: true });
   await page.allow("notifications");
   await page.until(`document.querySelector("#machines").innerText.includes("○birch")`);
-  await page.js(`navigator.serviceWorker.ready.then((w) => Promise.all(${JSON.stringify(machines.map((m) => m.name))}.map((machine) => w.showNotification(machine, { tag: machine, data: { machine, agent: machine + "/7-1", card: machine + "/x", at: Date.now() } }))))`);
+  await page.js(`navigator.serviceWorker.ready.then((w) => Promise.all(JSON.parse(localStorage.getItem("crook.machines")).map(({ name: machine }) => w.showNotification(machine, { tag: machine, data: { machine, agent: machine + "/7-1", card: machine + "/x", at: Date.now() } }))))`);
   const left = `navigator.serviceWorker.ready.then((w) => w.getNotifications()).then((all) => all.map((n) => n.title).join())`;
   await page.until(`${left}.then((t) => t === "birch.example.ts.net")`);
   await sleep(1200);
