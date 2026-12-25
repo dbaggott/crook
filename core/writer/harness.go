@@ -633,20 +633,22 @@ func codexEvent(in claudeInput) event {
 // when it asks for a permission. Only PermissionRequest has why the agent asks
 // and what for, and neither hook of one call names the other's.
 func codexPermission(in claudeInput) (call toolCall, text string, cut bool) {
-	call = toolCall{tool: in.Tool, does: string(in.ToolInput)}
-	var fields map[string]any
+	call = toolCall{tool: in.Tool, does: in.Tool + " " + string(in.ToolInput)}
+	var fields map[string]json.RawMessage
 	if json.Unmarshal(in.ToolInput, &fields) != nil {
 		text, cut = permissionInput(in)
 		return call, in.Tool + ": " + text, cut
 	}
-	why, _ := fields["description"].(string)
+	var why, command string
+	_ = json.Unmarshal(fields["description"], &why)
+	_ = json.Unmarshal(fields["command"], &command)
 	delete(fields, "description")
 	delete(fields, "sandbox_permissions")
-	in.ToolInput, _ = json.Marshal(fields)
-	call.does = string(in.ToolInput)
-	if command, ok := fields["command"].(string); ok {
-		call.does = command
+	var rest bytes.Buffer
+	if inbox.WriteJSON(&rest, fields) == nil {
+		in.ToolInput = bytes.TrimSpace(rest.Bytes())
 	}
+	call.does = cmp.Or(command, in.Tool+" "+string(in.ToolInput))
 	text, cut = permissionInput(in)
 	text = in.Tool + ": " + text
 	if why != "" {
@@ -662,11 +664,20 @@ func codexSettled(env Env, pid int, w watched) bool {
 	return runs(env, pid, w) || w.Subagent != "" && codexAborted(w.transcript, w.at)
 }
 
-// runs reports whether the harness runs the command that w is for: it is an
-// argument of a process that the harness started (observed with Codex 0.180.0 and
-// Antigravity CLI 1.6.4).
+// runs reports whether the harness runs the command that w is for, and did not
+// before w showed.
 func runs(env Env, pid int, w watched) bool {
-	return w.Call != "" && slices.ContainsFunc(env.Children(pid), func(child int) bool { return slices.Contains(env.Args(child), w.Call) })
+	return slices.ContainsFunc(running(env, pid, w.Call), func(p int) bool { return !slices.Contains(w.ran, p) })
+}
+
+// running are the processes that run command for the harness with pid, which has
+// it as an argument of one that it starts (observed with Codex 0.180.0 and
+// Antigravity CLI 1.6.4).
+func running(env Env, pid int, command string) []int {
+	if command == "" {
+		return nil
+	}
+	return slices.DeleteFunc(env.Children(pid), func(child int) bool { return !slices.Contains(env.Args(child), command) })
 }
 
 // codexAborted reports whether the transcript at path ends the turn with id as
@@ -727,13 +738,13 @@ var agyTools = strings.Join(append([]string{agyAskTool, agyRunTool}, agyQuickToo
 
 // agyPermission is the tool call that the call of the tool name with args is, and
 // what the operator is told of the permission for it.
-func agyPermission(name string, args json.RawMessage) (call toolCall, text string, cut bool) {
+func agyPermission(id, name string, args json.RawMessage) (call toolCall, text string, cut bool) {
 	var in struct {
 		Command string `json:"CommandLine"`
 		Path    string `json:"Path"`
 	}
 	_ = json.Unmarshal(args, &in)
-	call = toolCall{tool: name, does: cmp.Or(in.Command, string(args))}
+	call = toolCall{tool: name, id: id, does: cmp.Or(in.Command, name+" "+string(args))}
 	text, cut = shortened(cmp.Or(in.Command, in.Path, string(args)))
 	return call, name + ": " + text, cut
 }
@@ -807,16 +818,12 @@ var antigravity = Harness{
 			}
 			if in.Call.Name == agyRunTool || slices.Contains(agyQuickTools, in.Call.Name) {
 				e := event{moment: promptAsked, session: session, unsure: true, at: strconv.Itoa(in.Step)}
-				e.call, e.permission, e.cut = agyPermission(in.Call.Name, in.Call.Args)
+				e.call, e.permission, e.cut = agyPermission(in.Call.ID, in.Call.Name, in.Call.Args)
 				return e, nil
 			}
 		case "PostToolUse":
 			// It runs also for questions the operator skipped.
-			e := event{moment: promptsOver, session: session}
-			if in.Call.Name != agyAskTool {
-				e.call, _, _ = agyPermission(in.Call.Name, in.Call.Args)
-			}
-			return e, nil
+			return event{moment: promptsOver, session: session, call: toolCall{tool: in.Call.Name, id: in.Call.ID}}, nil
 		case "Stop":
 			message, err := lastResponse(in.Transcript)
 			e := event{moment: turnStopped}

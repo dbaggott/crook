@@ -6,6 +6,7 @@ package writer
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -313,7 +314,7 @@ func (s session) report(ctx context.Context, r inbox.Reporter) error {
 	}
 	if e.moment == promptShown {
 		if s.harness.silent && s.plain(r, r.Record()) {
-			if err := s.waits(r, store.Waiting{ID: s.promptID(), Prompt: e.prompt.ID, Text: question}, false); err != nil {
+			if err := s.waits(r, store.Waiting{ID: e.prompt.ID, Prompt: e.prompt.ID, Text: question}, false); err != nil {
 				return err
 			}
 		}
@@ -343,7 +344,7 @@ func (s session) over(w store.Waiting) bool {
 	case sessionStarted, sessionEnded:
 		return true
 	}
-	return w.Subagent == s.event.subagent && (s.event.call.does == "" || w.Call == s.event.call.does)
+	return w.Subagent == s.event.subagent && (s.event.call.id == "" || w.ID == s.event.call.id) && (s.event.call.does == "" || w.Call == s.event.call.does)
 }
 
 // question is what the card of a prompt of questions says when it can't show
@@ -367,7 +368,7 @@ func (s session) waits(r inbox.Reporter, w store.Waiting, listens bool) error {
 // and where that shows it meanwhile, listens for the operator's answer.
 func (s session) prompt(ctx context.Context, r inbox.Reporter) error {
 	e, in := s.event, s.env.Inbox
-	w := store.Waiting{ID: s.promptID(), Subagent: e.subagent, Text: question, Call: e.call.does}
+	w := store.Waiting{ID: cmp.Or(e.call.id, s.promptID()), Subagent: e.subagent, Text: question, Call: e.call.does}
 	if e.permission != "" {
 		w.Text = e.permission
 		if !e.unsure {

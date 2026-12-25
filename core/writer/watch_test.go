@@ -82,8 +82,8 @@ func TestASilentHarnesssPromptThatWaitsHasACard(t *testing.T) {
 				t.Errorf("the card %+v must have no button and say where to answer", card)
 			}
 			// Another call beside it says nothing of the prompt.
-			if strings.Contains(c.over, "rm x") {
-				f.run(t, c.harness, strings.Replace(c.over, "rm x", "ls", 1))
+			if strings.Contains(c.over, "PostToolUse") {
+				f.run(t, c.harness, strings.NewReplacer("rm x", "ls", "call_1", "call_9").Replace(c.over))
 				f.wantCard(t, inbox.KindBlocked, c.text)
 			}
 			f.run(t, c.harness, c.over)
@@ -150,6 +150,37 @@ func TestAnAntigravityRefusalIsReadFromTheTranscript(t *testing.T) {
 	}
 	f.watch(t, "", 0, forever)
 	f.wantNoCard(t)
+}
+
+func TestACommandThatRanBeforeThePromptDoesNotAnswerIt(t *testing.T) {
+	f := newPlain(t)
+	f.children, f.args = []int{child}, []string{"zsh", "-c", "rm x"}
+	f.run(t, "codex", codexPrompt(t, nil))
+	f.watch(t, "rm x", 0, looks(3))
+	f.wantCard(t, inbox.KindBlocked, "Bash: rm x")
+}
+
+func TestAnAntigravityCallSettlesItsOwnPromptAlone(t *testing.T) {
+	question := agyCall(t, "PreToolUse", "ask_question", map[string]any{"questions": []any{map[string]any{"question": "Which?", "options": []string{"A"}}}})
+	second := func(event string) string {
+		return with(t, agyAsk(t, map[string]any{"id": "call_2", "name": "run_command", "args": map[string]any{"CommandLine": "rm x"}}), map[string]any{"hookEventName": event})
+	}
+	f := newPlain(t)
+	f.run(t, "agy", question)
+	f.run(t, "agy", second("PreToolUse"))
+	f.watch(t, "", 0, looks(3))
+	f.run(t, "agy", with(t, question, map[string]any{"hookEventName": "PostToolUse"}))
+	f.wantCard(t, inbox.KindBlocked, "run_command: rm x")
+	f.run(t, "agy", second("PostToolUse"))
+	f.wantNoCard(t)
+}
+
+func TestACodexToolsInputIsShownAsItIs(t *testing.T) {
+	f := newPlain(t)
+	f.run(t, "codex", `{"hook_event_name":"PermissionRequest","session_id":"s1","tool_name":"mcp__db__query","tool_input":{"query":"a < b && c","id":12345678901234567890}}`)
+	f.watch(t, "", 0, looks(3))
+	f.wantCard(t, inbox.KindBlocked, `"a < b && c"`)
+	f.wantCard(t, inbox.KindBlocked, "12345678901234567890")
 }
 
 // Its status there makes the card.
