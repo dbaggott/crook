@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 7.15.0 — 2026-12-25
+
+- Web app: turn off **Also when it can wait** under **Notifications**, and that device is no longer notified of an agent that finished, has a pull request ready to merge, or is at its usage limit. It starts on. Each machine needs this version of crook for it, and the page names one that is older.
+
 ## 7.14.0 — 2026-12-25
 
 - Web app: snooze a card until 9 in the morning, and see under **Snoozed** when each card returns.
