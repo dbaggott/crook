@@ -33,13 +33,14 @@ SH
 
 @test "no command, or an unknown flag, is a usage error" {
   run "$TRY"; [ "$status" -eq 2 ]
-  run "$TRY" --herdr; [ "$status" -eq 2 ]
+  run "$TRY" --outside; [ "$status" -eq 2 ]
+  run "$TRY" --outside crook ls; [ "$status" -eq 2 ]
   run "$TRY" --bogus; [ "$status" -eq 2 ]
   run "$TRY" --stop now; [ "$status" -eq 2 ]
 }
 
-@test "a command runs the build, with state of the trial's own" {
-  run "$TRY" sh -c 'crook ls --json'
+@test "crook is the build, with state of the trial's own" {
+  run "$TRY" crook ls --json
   [ "$status" -eq 0 ]
   [[ "$output" == "built ls --json in $HOME/.cache/crook-try/"* ]]
 }
@@ -51,13 +52,42 @@ SH
   run ! grep -q '^HC_' "$D/hc"
 }
 
-@test "--herdr hands the program the trial's PATH and state folder" {
-  "$TRY" --herdr claude "a task"
-  grep -q "^run --bg env PATH=$HOME/.cache/crook-try/[0-9]*/bin:.* XDG_STATE_HOME=$HOME/.cache/crook-try/[0-9]* claude a task$" "$D/hc"
+@test "any other command starts in the trial's Herdr, with the trial's PATH and state folder" {
+  "$TRY" claude "a task"
+  trial=$(echo "$HOME"/.cache/crook-try/*)
+  grep -q "^run --bg env PATH=$trial/bin:.* XDG_STATE_HOME=$trial claude a task$" "$D/hc"
+  grep -qx "XDG_STATE_HOME=$trial" "$D/hc"
 }
 
-@test "commands that change the crook in use are refused" {
-  for c in setup self-upgrade serve; do
+@test "--outside starts it in a second Herdr, with the trial's state folder and no terminal" {
+  "$TRY" --outside claude
+  trial=$(echo "$HOME"/.cache/crook-try/*)
+  grep -q "^run --bg env -u HC_TERMINAL_ID .* XDG_STATE_HOME=$trial claude$" "$D/hc"
+  grep -qx "XDG_STATE_HOME=$trial/outside" "$D/hc"
+  "$TRY" --outside hc read t1
+  [ "$(tail -2 "$D/hc")" = "read t1"$'\n'"XDG_STATE_HOME=$trial/outside" ]
+}
+
+@test "in a Herdr terminal, what would show an agent's terminal there is refused" {
+  for c in "" attach run; do
+    run "$TRY" hc $c
+    [ "$status" -eq 2 ]
+  done
+  [ ! -e "$D/hc" ]
+  unset HC_TERMINAL_ID
+  "$TRY" hc attach t1
+  [ "$(sed -n 1p "$D/hc")" = "attach t1" ]
+}
+
+@test "without hc a command runs here" {
+  rm "$STUB/hc"
+  run "$TRY" sh -c 'crook ls'
+  [ "$status" -eq 0 ]
+  [[ "$output" == "built ls in "* ]]
+}
+
+@test "commands that reach past the trial are refused" {
+  for c in setup self-upgrade serve peer; do
     run "$TRY" crook "$c"
     [ "$status" -eq 2 ]
     [[ "$output" != *built* ]]
@@ -71,15 +101,16 @@ SH
   [[ "$output" != *installed* ]]
 }
 
-@test "--stop ends the trial's Herdr if there is one, and removes the trial" {
+@test "--stop ends the trial's Herdrs if there are any, and removes the trial" {
   "$TRY" crook ls
   run "$TRY" --stop
   [ "$status" -eq 0 ]
   [ ! -e "$D/hc" ]
   "$TRY" crook ls
-  trial=$(echo "$HOME"/.cache/crook-try/*); mkdir "$trial/herdr-core"
+  trial=$(echo "$HOME"/.cache/crook-try/*); mkdir -p "$trial/herdr-core" "$trial/outside/herdr-core"
   "$TRY" --stop
   [ "$(sed -n 1p "$D/hc")" = "server stop" ]
   grep -qx "XDG_STATE_HOME=$trial" "$D/hc"
+  grep -qx "XDG_STATE_HOME=$trial/outside" "$D/hc"
   [ ! -e "$trial" ]
 }
