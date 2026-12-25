@@ -2,6 +2,11 @@
 
 <!-- releases below -->
 
+## 7.17.0 — 2026-12-25
+
+- **In Herdr, the Crook panel is open in every new space.** Close it in one and
+  it stays closed there. The spaces you already have stay as they are.
+
 ## 7.16.0 — 2026-12-25
 
 - **Every card has a Context button, and in Claude Code it no longer misses the
