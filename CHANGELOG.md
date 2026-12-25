@@ -2,6 +2,11 @@
 
 <!-- releases below -->
 
+## 7.15.3 — 2026-12-25
+
+- In Herdr's inbox, a machine that is asleep or slow to answer no longer holds up
+  the cards, banners and badge of the others.
+
 ## 7.15.2 — 2026-12-25
 
 - A message with a line that starts with inline code in triple backticks no longer
