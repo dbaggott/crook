@@ -221,9 +221,7 @@ test("what is typed survives a restart, and shows as not sent when its card left
   await open(question(1, "First?"), question(2, "Second?"));
   await type(1, "a long answer");
   await type(2, "another");
-  machines[0].down = true;
-  await page.js("location.href = 'about:blank'").catch(() => {});
-  machines[0].down = false;
+  await page.on("Page.navigate", { url: "about:blank" });
   machines[0].items = [question(1, "First?")];
   await page.on("Page.navigate", { url: machines[0].url });
   await page.until(`${card(1)}`);
