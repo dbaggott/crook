@@ -2,6 +2,11 @@
 
 <!-- releases below -->
 
+## 7.15.2 — 2026-12-25
+
+- A message with a line that starts with inline code in triple backticks no longer
+  loses the card for its question.
+
 ## 7.15.1 — 2026-12-25
 
 - crook's icon in the Herdr panel, and in Android's notifications and themed launcher icon, looks like a shepherd's crook rather than a candy cane.
