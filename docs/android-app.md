@@ -38,7 +38,7 @@ For the server's authorization and press rules, see [`ARCHITECTURE.md`](../ARCHI
 
 ## Peering
 
-`crook peer` connects pairs of machines once over Tailscale so presence is shared directly between them (protocol details in [`protocol/peer-invite.md`](../protocol/peer-invite.md)):
+`crook peer` connects pairs of machines once over Tailscale so presence is shared directly between them, and so that the [web app](web-app.md) opened from either shows the cards of both and can answer them (protocol details in [`protocol/peer-invite.md`](../protocol/peer-invite.md)):
 
 ```bash
 crook peer invite [--address <address>]

@@ -667,7 +667,7 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.pusher.Register(req); err != nil {
-		s.failedSave(w, err)
+		s.failedSave(w, "phones", err)
 		return
 	}
 	answer(w, http.StatusOK, inbox.RegisterResult{ActResult: ok(), ID: s.identity.ID, PublicKey: s.identity.PublicKey})
@@ -680,7 +680,7 @@ func (s *Server) unregister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.pusher.Unregister(req.Phone); err != nil {
-		s.failedSave(w, err)
+		s.failedSave(w, "phones", err)
 		return
 	}
 	answer(w, http.StatusOK, ok())
@@ -766,10 +766,10 @@ func (s *Server) handshakeFailed(w http.ResponseWriter, step string, err error) 
 	return true
 }
 
-// failedSave answers a request whose change to the phones file could not be
-// saved.
-func (s *Server) failedSave(w http.ResponseWriter, err error) {
-	s.log.Warn("could not save the registered phones", "error", err)
+// failedSave answers a request whose change to the file of what registered
+// could not be saved.
+func (s *Server) failedSave(w http.ResponseWriter, registered string, err error) {
+	s.log.Warn("could not save what registered", "file", registered, "error", err)
 	fail(w, http.StatusInternalServerError, err)
 }
 

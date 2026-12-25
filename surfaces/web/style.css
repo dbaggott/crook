@@ -37,6 +37,7 @@ input[type="checkbox"] { width: 1.25rem; height: 1.25rem; accent-color: var(--ac
 .card.done { border-left-color: var(--accent); }
 .card.away { opacity: .6; }
 .card.found { outline: 2px solid var(--accent); }
+.card:focus { outline: none; }
 .card h2 { font-size: 1.05rem; margin: 0; }
 .where, .description, .facts, .number { color: var(--dim); font-size: .875rem; }
 .where { margin: 0; }

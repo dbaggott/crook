@@ -160,7 +160,7 @@ func (s *Server) webRegister(w http.ResponseWriter, r *http.Request, from string
 		return
 	}
 	if err := s.browsers.Register(req, from); err != nil {
-		s.failedSave(w, err)
+		s.failedSave(w, "browsers", err)
 		return
 	}
 	answer(w, http.StatusOK, ok())
@@ -173,7 +173,7 @@ func (s *Server) webUnregister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.browsers.Unregister(req.Browser); err != nil {
-		s.failedSave(w, err)
+		s.failedSave(w, "browsers", err)
 		return
 	}
 	answer(w, http.StatusOK, ok())

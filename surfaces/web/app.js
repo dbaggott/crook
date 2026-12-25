@@ -42,8 +42,9 @@ const running = new Set(), infoOpen = new Set(), reactFailed = new Map();
 // What is filled in: chosen labels, by askKey; the asks whose tick is off; and
 // the text boxes, by askKey, or by askKey and action for an action's own.
 const choices = new Map(), unticked = new Set(), boxes = new Map();
-// Each card's element, what it was drawn from, and until when it takes no press.
-const drawn = new Map();
+// Each card's element and what it was drawn from; and until when a button that
+// came or moved takes no press, by the name it has in data-press.
+const drawn = new Map(), restless = new Map();
 // The agent a tapped notification was of, until its card shows.
 let wanted = decodeURIComponent(location.hash.slice(1)) || null;
 
@@ -90,7 +91,7 @@ async function read(machine, fresh = false) {
     Object.assign(was, { at: began, failures: 0, error: null, unread: list.unread });
     register(machine);
   } catch (error) {
-    if (was.latest !== began) return;
+    if (was.latest !== began || !machines.some((m) => m.name === machine.name)) return;
     was.failures++;
     was.error = error instanceof TypeError || error.name === "TimeoutError"
       ? machine === machines[0] ? "it can't be reached; check that Tailscale is on here and that it is awake"
@@ -218,11 +219,26 @@ function snooze(card, length) {
   render();
 }
 
-// A press handler that does nothing just after its card was drawn or moved, so
+const pressName = (card, ask, id) => JSON.stringify([card.key, ask?.key ?? null, id]);
+
+// A press handler that does nothing just after its button came or moved, so
 // that a change of the list puts no other button under a finger.
-const steady = (card, run) => (e) => {
-  if (performance.now() >= (drawn.get(card.key)?.from ?? 0)) run(e);
+const steady = (run) => (e) => {
+  if (performance.now() >= (restless.get(e.currentTarget.dataset.press) ?? 0)) run(e);
 };
+
+// Where each named control is on the page, however far that is scrolled.
+const places = () => new Map([...$("cards").querySelectorAll("[data-press]")].map((b) => {
+  const { left, top } = b.getBoundingClientRect();
+  return [b.dataset.press, `${Math.round(left + scrollX)},${Math.round(top + scrollY)}`];
+}));
+
+// The control in `element`, a card drawn anew, that takes the focus of `active`,
+// which was in the card before; the card itself when that is gone or off.
+function refocus(element, active) {
+  const same = active.isConnected ? active : [...element.querySelectorAll("[data-press]")].find((b) => b.dataset.press === active.dataset.press);
+  (same && !same.disabled ? same : element).focus({ preventScroll: true });
+}
 
 // ---- Drawing
 
@@ -230,7 +246,7 @@ function render() {
   const now = Date.now();
   const shown = awake(unsettled(cards, settled, readTimes()), snoozes);
   slots = placeCards(slots, shown, null);
-  const list = $("cards"), before = new Map([...drawn].map(([key, d]) => [key, d.element.offsetTop]));
+  const list = $("cards"), before = places();
   const order = slots.map((s) => s.shown);
   const keys = new Set(order.map((c) => c.key));
   for (const [key, d] of [...drawn]) if (!keys.has(key)) { d.element.remove(); drawn.delete(key); }
@@ -239,24 +255,26 @@ function render() {
     const from = signature(card), was = drawn.get(card.key);
     let element = was?.element;
     if (was?.signature !== from) {
-      const active = document.activeElement;
+      const active = document.activeElement, held = was?.element.contains(active);
       element = drawCard(card);
       if (was) was.element.replaceWith(element);
-      if (active !== document.activeElement && active.isConnected) active.focus({ preventScroll: true });
-      drawn.set(card.key, { element, signature: from, from: was ? was.from : performance.now() + SETTLE_MS });
+      if (held) refocus(element, active);
+      drawn.set(card.key, { element, signature: from });
     }
     // Moving an element takes its focus, so only one out of place is moved.
     const place = last ? last.nextSibling : list.firstChild;
     if (place !== element) list.insertBefore(element, place);
     last = element;
   }
-  for (const [key, d] of drawn) if (before.has(key) && before.get(key) !== d.element.offsetTop) d.from = performance.now() + SETTLE_MS;
   drawMachines();
   drawEmpty(shown.length);
   drawUnsent();
   drawSnoozed();
   said = saidAt(said, () => !document.hidden, now);
   drawSaid();
+  const after = places(), until = performance.now() + SETTLE_MS;
+  for (const name of [...restless.keys()]) if (!after.has(name)) restless.delete(name);
+  for (const [name, place] of after) if (before.get(name) !== place) restless.set(name, until);
   document.title = shown.length > 0 ? `(${shown.length}) Crook` : "Crook";
   (shown.length > 0 ? navigator.setAppBadge?.(shown.length) : navigator.clearAppBadge?.())?.catch(() => {});
   tidyNotifications();
@@ -306,7 +324,7 @@ function emptyBox(card, ask) {
 
 function drawCard(card) {
   const { item } = card, layout = cardLayout(item), off = disabled(card);
-  const root = el("article", { className: `card ${CATEGORIES.includes(categoryOf(item.asks)) ? categoryOf(item.asks) : ""}${unreached(card) ? " away" : ""}`, dataset: { agent: card.agentKey } });
+  const root = el("article", { className: `card ${CATEGORIES.includes(categoryOf(item.asks)) ? categoryOf(item.asks) : ""}${unreached(card) ? " away" : ""}`, tabIndex: -1 });
   const place = placeLine(item.agent);
   root.append(
     el("h2", {}, agentTitle(item.agent)),
@@ -316,10 +334,10 @@ function drawCard(card) {
   const send = sendOf(card);
   const bottom = layout.bottom.map((id) => item.actions.find((a) => a.id === id));
   root.append(el("div", { className: "row" }, bottom.map((action) => action === send
-    ? button("", steady(card, () => {
+    ? button("", steady(() => {
       const answers = answersOf(card);
       if (canSend(card, answers)) press(card, { action, answers });
-    }), { className: "primary send" })
+    }), { className: "primary send", dataset: { press: pressName(card, null, action.id) } })
     : actionButton(card, undefined, action, off))));
   root.append(drawCorner(card, layout, off));
   for (const e of unsentOn(unsent, card)) if (e.reason) root.append(el("p", { className: "error", role: "alert" }, e.reason));
@@ -347,17 +365,17 @@ function drawCorner(card, { corner }, off) {
   const { item } = card, reactions = lists.get(card.machine).reactions;
   const draw = {
     react: () => reactions.length > 0 && pick("React", reactions.map((r) => [r.id, `${reactionsTo(reacted, card).includes(r.id) ? "✓ " : ""}${r.label}`]),
-      (id) => react(card, id, !reactionsTo(reacted, card).includes(id)), unreached(card)),
-    info: () => button("Info", () => { infoOpen.has(card.key) ? infoOpen.delete(card.key) : infoOpen.add(card.key); render(); }, { "aria-expanded": infoOpen.has(card.key) }),
-    snooze: () => pick("Snooze", Object.keys(SNOOZE_LENGTHS).map((l) => [l, l]), (length) => snooze(card, length)),
+      (id) => react(card, id, !reactionsTo(reacted, card).includes(id)), pressName(card, null, "react"), unreached(card)),
+    info: () => button("Info", () => { infoOpen.has(card.key) ? infoOpen.delete(card.key) : infoOpen.add(card.key); render(); }, { "aria-expanded": infoOpen.has(card.key), dataset: { press: pressName(card, null, "info") } }),
+    snooze: () => pick("Snooze", Object.keys(SNOOZE_LENGTHS).map((l) => [l, l]), (length) => snooze(card, length), pressName(card, null, "snooze")),
     dismiss: () => actionButton(card, undefined, item.actions.find((a) => a.id === "dismiss"), off),
   };
   return el("div", { className: "row corner" }, corner.map((id) => draw[id]?.()));
 }
 
 // A menu that runs what is chosen and shows its name again.
-function pick(label, options, run, off = false) {
-  const select = el("select", { "aria-label": label, disabled: off }, el("option", { value: "" }, label), options.map(([value, text]) => el("option", { value }, text)));
+function pick(label, options, run, name, off = false) {
+  const select = el("select", { "aria-label": label, disabled: off, dataset: { press: name } }, el("option", { value: "" }, label), options.map(([value, text]) => el("option", { value }, text)));
   select.onchange = () => { const { value } = select; select.value = ""; if (value) run(value); };
   return select;
 }
@@ -372,17 +390,17 @@ function drawAsk(card, ask, layout, off) {
     },
     text: () => el("p", { className: "text" }, layout.number !== undefined && el("span", { className: "number" }, `${layout.number} · `), ask.text),
     choices: () => el("div", { className: "row choices", role: "group", "aria-label": ask.multiSelect ? "Choose any" : "Choose one" }, ask.options.map((o) =>
-      button([el("span", {}, o.label), o.description && el("span", { className: "description" }, o.description)], steady(card, () => {
+      button([el("span", {}, o.label), o.description && el("span", { className: "description" }, o.description)], steady(() => {
         choices.set(key, chooseOption(ask, choices.get(key) ?? [], o.label));
         emptyBox(card, ask);
         if (tickOf(card, ask)) unticked.add(key);
         render();
-      }), { "aria-pressed": chosen.includes(o.label), disabled: off }))),
+      }), { "aria-pressed": chosen.includes(o.label), disabled: off, dataset: { press: pressName(card, ask, `option ${o.label}`) } }))),
     options: () => el("ul", {}, ask.options.map((o) => el("li", {}, o.label, o.description && el("span", { className: "description" }, o.description)))),
-    command: () => el("div", {}, el("pre", {}, ask.command), copyButton(ask.command)),
+    command: () => el("div", {}, el("pre", {}, ask.command), copyButton(ask.command, pressName(card, ask, "copy"))),
     facts: () => el("dl", { className: "facts" }, shownFacts(ask.subject).flatMap((f) => [el("dt", {}, f.name), el("dd", {}, f.value)])),
     tick: () => el("label", { className: "check" }, el("input", {
-      type: "checkbox", checked: !unticked.has(key), disabled: off,
+      type: "checkbox", checked: !unticked.has(key), disabled: off, dataset: { press: pressName(card, ask, "tick") },
       onchange: (e) => {
         if (e.target.checked) {
           unticked.delete(key);
@@ -406,29 +424,29 @@ function actionButton(card, ask, action, off) {
     return action.target.url && el("a", { className: "open", href: action.target.url, target: "_blank", rel: "noopener noreferrer" }, action.label);
   }
   const label = [el("span", {}, action.label), action.description && el("span", { className: "description" }, action.description)];
-  const run = () => press(card, { ...(ask && { ask: ask.key }), action });
+  const run = () => press(card, { ...(ask && { ask: ask.key }), action }), dataset = { press: pressName(card, ask, action.id) };
   if (action.input === "text") {
     const typed = box(card, ask, action, action.label);
-    return el("div", { className: "typed" }, typed, el("div", { className: "row" }, button(label, steady(card, () => {
+    return el("div", { className: "typed" }, typed, el("div", { className: "row" }, button(label, steady(() => {
       if (typed.value.trim() !== "") press(card, { ask: ask.key, action, text: typed.value });
-    }), { disabled: off })));
+    }), { disabled: off, dataset })));
   }
-  if (needsHold(action)) return holdButton(card, label, run, off);
-  return button(label, steady(card, run), { disabled: off, className: actionWeight(action) === "primary" ? "primary" : "" });
+  if (needsHold(action)) return holdButton(label, run, { disabled: off, dataset });
+  return button(label, steady(run), { disabled: off, dataset, className: actionWeight(action) === "primary" ? "primary" : "" });
 }
 
 // A button that runs only once held down, or, from a keyboard or a screen
 // reader, which can't hold it, once confirmed.
-function holdButton(card, label, run, off) {
+function holdButton(label, run, props) {
   let timer = null, pointer = false;
-  const b = button([...label, el("span", { className: "description" }, "Hold")], steady(card, (e) => {
+  const b = button([...label, el("span", { className: "description" }, "Hold")], steady((e) => {
     const tapped = pointer && e.detail !== 0;
     pointer = false;
     if (tapped) return;
     if (confirm("Close the terminal? This ends the agent, and can't be undone.")) run();
-  }), { disabled: off });
+  }), props);
   const stop = () => { clearTimeout(timer); b.classList.remove("holding"); };
-  b.onpointerdown = (e) => { pointer = true; steady(card, () => { b.classList.add("holding"); timer = setTimeout(() => {
+  b.onpointerdown = (e) => { pointer = true; steady(() => { b.classList.add("holding"); timer = setTimeout(() => {
       stop();
       // A card drawn anew meanwhile has another button, and this one no longer
       // learns that it was let go.
@@ -439,11 +457,11 @@ function holdButton(card, label, run, off) {
   return b;
 }
 
-function copyButton(text) {
+function copyButton(text, name) {
   const b = button("Copy", async () => {
     try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; } catch { b.textContent = "Could not copy"; }
     setTimeout(() => { b.textContent = "Copy"; }, 2000);
-  });
+  }, name ? { dataset: { press: name } } : {});
   return b;
 }
 
@@ -562,6 +580,7 @@ async function setNotify(next) {
     if (!next.on && notify.on) {
       await (await worker.pushManager.getSubscription())?.unsubscribe();
       subscription = null;
+      registerErrors.clear();
       for (const m of machines) post(m, "/v3/web/unregister", { browser: browserId() }).catch(() => {});
     }
     kept.set("notify", notify = next);
@@ -587,6 +606,7 @@ async function register(machine) {
     await post(machine, "/v3/web/register", registration(browserId(), subscription.toJSON(), await signingKey(), notify.quiet));
     registerErrors.delete(machine.name);
   } catch (error) {
+    if (!notify.on) return;
     registered.delete(machine.name);
     registerErrors.set(machine.name, error.message);
   }
