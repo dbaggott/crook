@@ -44,12 +44,11 @@ const NOT_STARTED_HINT = "If crook is not installed there, install it there with
 // --dev has none.
 const STAMP_FILE = "mods/crook/version";
 const HERDR_APP_MISSING = "Banners can't show their agent: herdr-app is not on the login-shell PATH.";
-// The running copy's last fetch, for the drawing copies: { cards, failures,
-// notices, asked, read, crook, reactions, machines, version }, or null before its first,
-// where asked is the refresh request the fetch started after, read is when the
-// last good one of each machine began, by machineKey, crook the version of the
-// crook that answered it, reactions those its core takes, both by machineKey
-// too, machines is { total,
+// What the running copy last fetched, for the drawing copies: { cards, failures,
+// notices, asked, read, crook, reactions, machines, version }, or null before the
+// first answer. By machineKey, asked is the refresh request that the machine's
+// last fetch started after, read when its last good one began, crook the version
+// of the crook that answered it, and reactions those its core takes. machines is { total,
 // unavailable }: how many machines were asked and how many could not be read
 // or not whole, and
 // version is the stamp the pane prints.
@@ -270,22 +269,26 @@ export default class Inbox extends View {
     // and listed what it was when the last good fetch of the machine began.
     this.outside = new Map();
     this.cards = [];
-    // The machines whose answers `cards` hold whole, as the last fetch left them.
+    // The machines whose last good answer was whole.
     this.cardsFrom = new Set();
     this.failures = [];
-    this.asked = 0;
+    // Why each machine's last answer could not be read, or not whole.
+    this.errors = new Map();
+    this.asked = {};
     this.read = {};
     this.crook = {};
     this.reactions = {};
-    // When the last fetch began.
+    // When the last refresh began.
     this.fetchedAt = 0;
     this.badge = undefined;
     // The snoozes and the settled cards that the badge and the banners last
     // went by, or null before the first fetch.
     this.away = null;
     this.seen = null;
-    this.fetching = false;
-    this.again = false;
+    // The machines the last refresh asked, and those with an answer still to
+    // come, each { again }: whether to ask it once more after.
+    this.wanted = new Set();
+    this.fetching = new Map();
     // Banners: the inbox's showing, read on the first fetch
     // and kept as they are posted and removed; the card keys accounted for;
     // the one queue every notifier run goes through, so a remove never
@@ -379,66 +382,88 @@ export default class Inbox extends View {
     this.banners(cx, cards, seeding, window()?.active ?? false);
   }
 
+  // Asks each machine that may have something new.
   refresh(cx) {
     if (checking()) return;
-    if (this.fetching) { this.again = true; return; }
-    this.fetching = true;
-    const asked = shared(REFRESH_KEY) ?? 0;
-    const began = this.fetchedAt = Date.now();
-    const known = knownMachines(herdrMachines(), terminals());
-    const marks = new Map([...this.outside].map(([machine, at]) => [machine, at.mark]));
-    const due = [...marks.keys()].filter((m) => marks.get(m) !== null && marks.get(m) !== this.outside.get(m).listed);
-    const machines = machinesToAsk(terminals(), this.answered, known, bannerMachines(this.delivered ?? []), due);
+    this.fetchedAt = Date.now();
+    const due = [...this.outside].filter(([, at]) => at.mark !== null && at.mark !== at.listed).map(([machine]) => machine);
+    this.wanted = new Set(machinesToAsk(terminals(), this.answered, knownMachines(herdrMachines(), terminals()), bannerMachines(this.delivered ?? []), due));
+    for (const machine of this.wanted) this.fetchFrom(cx, machine);
+  }
+
+  // Asks one machine for its cards and shows its answer, waiting for no other
+  // machine. One still being asked is asked once more after.
+  fetchFrom(cx, machine) {
+    const running = this.fetching.get(machine);
+    if (running) { running.again = true; return; }
+    const call = { again: false };
+    this.fetching.set(machine, call);
+    const asked = shared(REFRESH_KEY) ?? 0, began = Date.now();
+    const at = this.outside.get(machine), mark = at?.mark;
     cx.spawn(async (cx) => {
       try {
         // An upgrade under a running mod shows at the next list of this computer.
-        const version = machines.includes(null) ? this.versionHere() : null;
-        const answers = await Promise.all(machines.map(async (machine) => {
-          let r;
-          try {
-            r = await exec("crook", ["ls", "--json"], { on: machine });
-          } catch (e) {
-            return this.failed(machine, `${e?.message ?? e}. ${NOT_STARTED_HINT}`);
-          }
-          try {
-            if (r.code !== 0) throw new Error(r.stderr.trim() || `exited ${r.code}`);
-            const list = parseItemList(r.stdout);
-            const answer = { ...list, machine, first: !this.answered.has(machine) || (!list.unread && !this.wholeOnce.has(machine)) };
-            if (!list.unread) this.wholeOnce.add(machine);
-            this.answered.set(machine, answer.items);
-            if (marks.get(machine)) this.outside.get(machine).listed = marks.get(machine);
-            return answer;
-          } catch (e) {
-            return this.failed(machine, String(e?.message ?? e));
-          }
-        }));
+        const version = machine === null ? this.versionHere() : null;
+        const { list, error } = await this.readCards(machine);
         if (version) this.crookHere = await version;
-        // One that Herdr has again later starts anew.
-        for (const kept of [this.answered, this.wholeOnce, this.outside]) for (const m of kept.keys()) if (m !== null && !known.includes(m)) kept.delete(m);
-        // In the order they arrived, which a pane opened later starts from.
-        this.cards = placeCards(this.cards.map((card) => ({ key: card.agentKey, shown: card, least: 0 })), toCards(answers), null).map((s) => s.shown);
-        const unread = new Set(answers.filter((a) => a.unread).map((a) => a.machine));
-        this.cardsFrom = new Set([...this.answered.keys()].filter((m) => !unread.has(m)));
-        const failed = answers.filter((a) => a.error || a.unread);
-        this.failures = failed.map(({ machine, error, unread }) => ({ machine, error: error ?? unread }));
-        this.takeFormer();
-        this.machines = { total: answers.length, unavailable: failed.length };
-        this.asked = asked;
-        for (const a of answers) {
-          if (a.error) continue;
-          this.read[machineKey(a.machine)] = began;
-          this.crook[machineKey(a.machine)] = a.crookVersion;
-          this.reactions[machineKey(a.machine)] = a.reactions;
+        const key = machineKey(machine);
+        let first = false;
+        if (list) {
+          first = !this.answered.has(machine) || (!list.unread && !this.wholeOnce.has(machine));
+          this.answered.set(machine, list.items);
+          if (list.unread) this.cardsFrom.delete(machine);
+          else { this.cardsFrom.add(machine); this.wholeOnce.add(machine); }
+          if (mark) at.listed = mark;
+          this.read[key] = began;
+          this.crook[key] = list.crookVersion;
+          this.reactions[key] = list.reactions;
         }
-        this.publish();
-        this.endAway();
-        this.announce(cx, new Set(answers.filter((a) => a.first).map((a) => a.machine)));
+        const failure = error ?? list.unread;
+        if (failure) this.errors.set(machine, failure);
+        else this.errors.delete(machine);
+        this.asked[key] = asked;
+        this.showAnswers(cx, new Set(first ? [machine] : []));
       } finally {
-        this.fetching = false;
+        this.fetching.delete(machine);
         cx.notify();
-        if (this.again) { this.again = false; this.refresh(cx); }
+        if (call.again) this.fetchFrom(cx, machine);
       }
     });
+  }
+
+  // What `crook ls` printed on a machine, { list }, or why it can't be read, { error }.
+  async readCards(machine) {
+    let r;
+    try {
+      r = await exec("crook", ["ls", "--json"], { on: machine });
+    } catch (e) {
+      return { error: `${e?.message ?? e}. ${NOT_STARTED_HINT}` };
+    }
+    try {
+      if (r.code !== 0) throw new Error(r.stderr.trim() || `exited ${r.code}`);
+      return { list: parseItemList(r.stdout) };
+    } catch (e) {
+      return { error: String(e?.message ?? e) };
+    }
+  }
+
+  // Shows every machine's last good answer, those of `seeding` being its first.
+  // A machine that fails keeps its cards, under its error, for as long as Herdr
+  // has it.
+  showAnswers(cx, seeding) {
+    const known = knownMachines(herdrMachines(), terminals());
+    // One that Herdr has again later starts anew.
+    for (const kept of [this.answered, this.cardsFrom, this.wholeOnce, this.outside]) for (const m of kept.keys()) if (m !== null && !known.includes(m)) kept.delete(m);
+    for (const m of this.errors.keys()) if (!this.wanted.has(m)) this.errors.delete(m);
+    // In the order they arrived, which a pane opened later starts from.
+    const answers = [...this.answered].map(([machine, items]) => ({ machine, items }));
+    this.cards = placeCards(this.cards.map((card) => ({ key: card.agentKey, shown: card, least: 0 })), toCards(answers), null).map((s) => s.shown);
+    this.failures = [...this.errors].map(([machine, error]) => ({ machine, error }));
+    this.machines = { total: this.wanted.size, unavailable: this.errors.size };
+    this.takeFormer();
+    this.publish();
+    this.endAway();
+    this.announce(cx, seeding);
   }
 
   // Brings the inbox's banners in line with the cards shown, through the
@@ -446,7 +471,9 @@ export default class Inbox extends View {
   banners(cx, cards, seeding, active) {
     const byKey = new Map(cards.map((c) => [c.key, c]));
     const seed = new Set(cards.filter((c) => seeding.has(c.machine)).map((c) => c.key));
-    const answered = this.cardsFrom, known = knownMachines(herdrMachines(), terminals());
+    // As they are now: a machine that answers while this waits its turn has its
+    // cards in a later one.
+    const answered = new Set(this.cardsFrom), known = knownMachines(herdrMachines(), terminals());
     this.notifierQueue = this.notifierQueue.then(async () => {
       try {
         if (this.delivered === null) {
@@ -480,7 +507,7 @@ export default class Inbox extends View {
       cards: this.cards,
       failures: this.failures,
       notices,
-      asked: this.asked,
+      asked: { ...this.asked },
       read: { ...this.read },
       crook: { ...this.crook },
       reactions: { ...this.reactions },
@@ -534,12 +561,6 @@ export default class Inbox extends View {
     if (!this.herdrApp || !jump) return null;
     const { terminal } = navigation(card.machine, jump);
     return showShellCommand(this.herdrApp, showCommand(terminal, panes()), terminal);
-  }
-
-  // A machine whose fetch failed keeps its last good items, under its error,
-  // and is asked again for as long as it has them and Herdr has the machine.
-  failed(machine, error) {
-    return { machine, items: this.answered.get(machine) ?? [], error };
   }
 
   // Presses a button of a card, or of its ask `ask`.
@@ -1217,7 +1238,7 @@ export default class Inbox extends View {
   // yet published changes none of them.
   sync(cx) {
     const published = shared(STATE_KEY);
-    const state = published ?? { cards: [], failures: [], notices: [], asked: 0, read: {}, crook: {}, machines: { total: 0, unavailable: 0 }, version: null };
+    const state = published ?? { cards: [], failures: [], notices: [], asked: {}, read: {}, crook: {}, machines: { total: 0, unavailable: 0 }, version: null };
     const json = JSON.stringify(published);
     if (json !== this.synced) {
       this.synced = json;

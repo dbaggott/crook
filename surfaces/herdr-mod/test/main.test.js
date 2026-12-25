@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { readFileSync } from "node:fs";
-import { cardLayout, parseItemList, toCards } from "../inbox.js";
+import { bannerGroup, cardLayout, parseItemList, toCards } from "../inbox.js";
 
 // What main.js imports from Herdr, for plain Node: an element keeps what it is
 // given to draw and its event handlers, and ignores its styling.
@@ -90,7 +90,7 @@ test("a card outside Herdr on a machine with no agent in it shows once it comes,
   waits[1].says("a");
   await turn();
   await turn();
-  assert.deepEqual([asked, seeds], [[null, "vps"], [[0, [null, "vps"]]]]);
+  assert.deepEqual([asked, new Set(seeds.map(String))], [[null, "vps"], new Set(["0,", "0,vps"])]);
   view.refresh(cx);
   await turn();
   assert.deepEqual(asked.slice(2), [null]);
@@ -115,6 +115,82 @@ test("a card outside Herdr on a machine with no agent in it shows once it comes,
   await turn();
   await turn();
   assert.equal(seeds.at(-1)[0], outside.length);
+});
+
+// A running inbox on this computer and on "vps", both with an agent. Each `crook
+// ls` waits in `asked` until it is given its cards' names, by `says`, or fails.
+const twoMachines = (delivered = []) => {
+  const asked = [], posted = [], removed = [];
+  globalThis.host = {
+    live: false, shared: new Map(), machines: [{ name: null }, { name: "vps" }], window: { active: false },
+    terminals: [{ address: "t1", status: { app: "x" } }, { address: "vps/t1", status: { app: "x" } }],
+    exec: (_command, _args, { on }) => new Promise((resolve, reject) => asked.push({ on, reject, says: (...names) => resolve({ code: 0, stderr: "", stdout: JSON.stringify({ protocolVersion: 7, items: names.map((name) => ({
+      ...card.item, id: `${name}:w1:turn`, request: `${name}:w1`, agent: { ...card.item.agent, name } })) }) }) })),
+  };
+  const cx = { notify() {}, spawn: (run) => run(cx) };
+  const view = new Inbox();
+  view.startRunning(cx);
+  Object.assign(view, {
+    versionHere: async () => null, clickCommand: async () => null, runNotifier: async (run) => run(),
+    notifier: { list: () => ({ stdout: "" }), post: (c) => () => { posted.push(c.key); return true; }, remove: (group) => () => { removed.push(group); return true; } },
+    delivered: new Set(delivered.map(bannerGroup)),
+  });
+  globalThis.host.live = true;
+  const refresh = async () => { view.refresh(cx); await settle(); };
+  const says = async (fetch, ...names) => { fetch.says(...names); await settle(); };
+  return { view, asked, posted, removed, refresh, says, shown: () => globalThis.host.shared.get("crook.state").cards.map((c) => c.key) };
+};
+
+test("a machine that never answers holds up no card of another, nor the one after, and keeps its own", async () => {
+  const { view, asked, posted, removed, refresh, says, shown } = twoMachines();
+  await refresh();
+  await says(asked[0]);
+  await says(asked[1], "far");
+  await refresh();
+  const silent = asked[3];
+  await says(asked[2], "a");
+  assert.deepEqual(shown(), ["vps/far:w1:turn", "a:w1:turn"]);
+  await refresh();
+  await says(asked[4], "a", "b");
+  assert.deepEqual(shown(), ["vps/far:w1:turn", "a:w1:turn", "b:w1:turn"]);
+  assert.deepEqual([posted, removed], [["a:w1:turn", "b:w1:turn"], []]);
+  assert.deepEqual(asked.map((a) => a.on), [null, "vps", null, "vps", null]);
+  assert.deepEqual(view.failures, []);
+  silent.reject(new Error("no answer"));
+  await settle();
+  assert.equal(shown().length, 3);
+  assert.deepEqual([view.failures.map((f) => f.machine), view.machines], [["vps"], { total: 2, unavailable: 1 }]);
+  // It was wanted again meanwhile, so it alone is asked once more.
+  assert.deepEqual(asked.slice(5).map((a) => a.on), ["vps"]);
+  await says(asked[5]);
+  assert.deepEqual([shown(), view.failures], [["a:w1:turn", "b:w1:turn"], []]);
+});
+
+test("a machine whose first answer is late posts no banner for the cards waiting there, and keeps those an earlier run posted", async () => {
+  const { view, asked, posted, removed, refresh, says, shown } = twoMachines(["vps/far:w1:turn", "vps/old:w1:turn"]);
+  // Both answer before the banners of the first are planned.
+  let plan;
+  view.notifierQueue = new Promise((resolve) => { plan = resolve; });
+  await refresh();
+  await says(asked[0], "a");
+  await says(asked[1], "far", "new");
+  plan();
+  await settle();
+  assert.deepEqual(shown().length, 3);
+  assert.deepEqual([posted, removed], [[], [bannerGroup("vps/old:w1:turn")]]);
+});
+
+test("a machine that Herdr drops takes its cards along, also when it answers after that", async () => {
+  const { view, asked, refresh, says, shown } = twoMachines();
+  await refresh();
+  await says(asked[1], "far");
+  await refresh();
+  globalThis.host.machines = [{ name: null }];
+  globalThis.host.terminals = globalThis.host.terminals.slice(0, 1);
+  await says(asked[0], "a");
+  assert.deepEqual(shown(), ["a:w1:turn"]);
+  await says(asked[2], "far");
+  assert.deepEqual([shown(), view.answered.has("vps")], [["a:w1:turn"], false]);
 });
 
 const inbox = () => Object.assign(new Inbox(), { marks: new Map(), choices: new Map() });
@@ -272,7 +348,7 @@ test("a held button that moves, scrolls away, is no longer drawn or is out of si
 
 // The panel, drawn with `state` published, and a way to draw it again.
 const panel = (state) => {
-  const published = (more) => ({ cards: [], failures: [], notices: [], asked: 0, read: {}, crook: {}, machines: { total: 1, unavailable: 0 }, version: null, ...more });
+  const published = (more) => ({ cards: [], failures: [], notices: [], asked: {}, read: {}, crook: {}, machines: { total: 1, unavailable: 0 }, version: null, ...more });
   globalThis.host = { window: { active: true }, shared: new Map([["crook.state", published(state)]]) };
   const cx = { notify() {} };
   const view = new Inbox();

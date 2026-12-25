@@ -7,7 +7,7 @@
 * **One card per agent:** Shows **Jump**, **Snooze**, and **Dismiss** beside the agent's name, each ask with its buttons and answer box, **Exit agent** / **Close terminal** when offered, and **Send**. Cards have a category-colored stripe matching the Android app.
 * **Jump and Snooze:** **Jump** focuses the agent's pane (or peeks at a subagent with no pane, where **Keep** gives it a tab). **Snooze** hides the card on this machine until its timer expires or the agent asks something new.
 * **Agents in and outside Herdr:** Runs `crook ls --json` across this machine and any machine added to Herdr that has agents or open cards (each machine reports only its own agents). Also shows cards for agents running outside Herdr (without **Jump**), watched via `crook outside` so a machine with no changes isn't polled unnecessarily.
-* **Stability and sorting:** Hovering over the pane keeps card positions stable as cards come and go ([`ARCHITECTURE.md`](../ARCHITECTURE.md#parts)). Newly discovered cards sort local-first, then by machine and agent.
+* **Stability and sorting:** Hovering over the pane keeps card positions stable as cards come and go ([`ARCHITECTURE.md`](../ARCHITECTURE.md#parts)). New cards go at the end, those of one machine that arrive together by agent.
 * **Badge and empty state:** Shows the unread count on Herdr's Dock icon (`9+` past nine) and the mod's version at the bottom right of the pane. When empty, displays `Baa-ram-ewe, baa-ram-ewe` / `There are no messages for you` and notes any unreachable machines.
 
 ## Desktop banners

@@ -130,12 +130,14 @@ agents whose end no integration reports. The mod watches Herdr's terminals, on
 which crook sets the label `crook.changed` to another number whenever the record
 of the agent there changes, and runs `ls` on this computer, and on each machine
 that has an agent, or still has cards in its list and is among Herdr's machines,
-when they change, and once a minute for GitHub's facts. No terminal tells of an
+when they change, and once a minute for GitHub's facts. It asks each machine by
+itself and shows its answer as it comes, so one that is slow or asleep holds up
+no other's cards. No terminal tells of an
 agent outside Herdr, so the mod also keeps `crook outside` running on this
 computer and on each of Herdr's machines. It reads the records alone, and ends
 once the cards that no change in Herdr announces are others than at its last
 run, or after a minute; only then does the mod run `ls` for them, so a machine
-where nothing changed is not asked, and can't hold up the cards of the others.
+where nothing changed is not asked.
 Where it can't run, as on a machine that is offline or has an older crook, the
 mod tries it again a minute later, and shows no failure. So a card leaves its
 list only when its own machine's answer no longer has it or Herdr no longer has
