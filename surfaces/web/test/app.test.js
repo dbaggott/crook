@@ -372,6 +372,24 @@ test("a card answered or snoozed just before its machine slept is not shown agai
   assert.equal(await page.js(`document.querySelectorAll(".card").length`), 1);
 });
 
+test("the snoozed cards say when each returns, the soonest first, and one snoozed until the morning returns then", { skip }, async () => {
+  await open(question(1, "First?"), question(2, "Second?"));
+  const snooze = (n, option) => page.js(`(() => { const s = ${card(n)}.querySelector("select[aria-label=Snooze]"); s.value = ${option}; s.dispatchEvent(new Event("change")); })()`);
+  // Noon, so that an hour ends today and the morning is tomorrow's.
+  await page.js(`(() => { const now = Date.now, noon = new Date().setHours(12, 0, 0, 0) - now(); Date.now = () => now() + noon + (window.ahead ?? 0); })()`);
+  await snooze(1, `[...s.options].find((o) => o.value.startsWith("Until")).value`);
+  await snooze(2, `"1h"`);
+  const rows = await page.js(`[...document.querySelectorAll("#snoozed-cards li")].map((li) => li.textContent)`);
+  assert.equal(rows.length, 2);
+  assert.match(rows[0], /^Agent 2.*Until 1:00/);
+  assert.match(rows[1], /^Agent 1.*Until .*9:00/);
+  await page.js(`window.ahead = 20 * 3600000`);
+  await page.until(`${card(2)}`);
+  assert.equal(await page.js(`Boolean(${card(1)})`), false);
+  await page.js(`window.ahead = 22 * 3600000`);
+  await page.until(`${card(1)} && document.querySelector("#snoozed").hidden`);
+});
+
 test("a machine that is no longer a peer leaves no saved cards", { skip }, async () => {
   await reopen(() => {});
   assert.equal(await page.js(`Object.keys(localStorage).filter((k) => k.startsWith("crook.list.")).length`), 2);

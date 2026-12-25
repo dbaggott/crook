@@ -18,6 +18,7 @@ The page reads the cards every few seconds while you look at it. Buttons, answer
 
 * **Notifications** come once for each new request, from each machine itself, through your browser maker's push service (Apple's on an iPhone), which can see when but not what. They have no buttons: tap one to open its card. A notification whose card was settled elsewhere stays until you open the page.
 * **A machine that is asleep** when you open the page has the cards it had when the page last read it, within a few seconds. They are dimmed, with that time and their buttons off, until it answers. A card that came after that time is not among them. The browser keeps each machine's last cards for this, until the machine is removed.
+* **Snooze** puts a card away for a while or until 9 in the morning. **Snoozed**, beneath the cards, says when each returns and can wake it now. A card that returns sends no notification: with the page closed, you see it when you next open the page.
 * **Quiet while I'm at a computer** holds notifications until every Mac you use has been idle for 5 minutes or is locked, and sends only those whose cards still wait. It starts on for a phone and off for a computer. Linux machines don't report whether you are at them.
 * **Removing it:** turn notifications off before you delete the app or unpair a machine. A machine that finds the app gone stops sending to it.
 
@@ -33,7 +34,7 @@ The machines at the top of the page each have a mark: ✓ answered, … connecti
 
 ## Compared with the Android app
 
-It can't tell as exactly why a machine fails, or whether you are at one. It has no answers from the notification, swipes, sound for each category, or setting for how long counts as away.
+It can't tell as exactly why a machine fails, or whether you are at one. It has no answers from the notification, no notification when a snooze ends, swipes, sound for each category, or setting for how long counts as away.
 
 ## Who can use it
 

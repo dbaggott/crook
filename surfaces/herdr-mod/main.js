@@ -568,7 +568,7 @@ export default class Inbox extends View {
   snooze(cx, card, length) {
     this.cancel();
     setShared(AWARE_KEY, unaware(aware(), card));
-    setShared(SNOOZES_KEY, [...snoozes().filter((s) => s.agentKey !== card.agentKey), snoozeFor(card, length, Date.now())]);
+    setShared(SNOOZES_KEY, [...snoozes().filter((s) => s.agentKey !== card.agentKey), snoozeFor(card, Date.now() + SNOOZE_LENGTHS[length])]);
     cx.notify();
   }
 

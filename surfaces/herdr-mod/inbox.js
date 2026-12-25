@@ -166,10 +166,10 @@ const isBlocked = (card) => card.item.asks[0].kind === "blocked";
 
 export const SNOOZE_LENGTHS = { "15m": 15 * 60000, "1h": 60 * 60000, "4h": 240 * 60000 };
 
-// A card's snooze, for length, one of SNOOZE_LENGTHS. A snooze of a card made
+// A card's snooze until a time in Unix milliseconds. A snooze of a card made
 // from a turn's asks is of their request, and holds over its repeats.
-export function snoozeFor(card, length, now) {
-  return { key: card.key, agentKey: card.agentKey, request: card.request, blocked: isBlocked(card), until: now + SNOOZE_LENGTHS[length] };
+export function snoozeFor(card, until) {
+  return { key: card.key, agentKey: card.agentKey, request: card.request, blocked: isBlocked(card), until };
 }
 
 // Whether a snooze keeps a card away: a card of its request, or its own card,
@@ -190,9 +190,12 @@ export function liveSnoozes(snoozes, cards, now) {
   return snoozes.filter((s) => s.until > now && !cards.some((c) => ends(s, c)));
 }
 
+// The snooze that keeps a card away, or undefined.
+export const snoozeOf = (card, snoozes) => snoozes.find((s) => covers(s, card));
+
 // The cards no snooze keeps away.
 export function awake(cards, snoozes) {
-  return cards.filter((c) => !snoozes.some((s) => covers(s, c)));
+  return cards.filter((c) => !snoozeOf(c, snoozes));
 }
 
 // How long after a press the agent may take to start its turn, the server's
