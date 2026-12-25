@@ -180,21 +180,14 @@ func Check(r inbox.WebRegisterRequest) error {
 
 // Register adds or replaces a browser, whose page is that of the peer at
 // address from, or this machine's own when that is empty. A new one is told of
-// no card there is already, since its operator is looking at them, and one that
-// skips fewer kinds than it did, of none it skipped until now.
+// no card there is already, since its operator is looking at them.
 func (p *Pusher) Register(r inbox.WebRegisterRequest, from string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	next := &browser{WebRegisterRequest: r, Peer: from, Told: map[string]told{}}
 	i := slices.IndexFunc(p.browsers, func(b *browser) bool { return b.Browser == r.Browser })
 	if i >= 0 {
-		was := p.browsers[i]
-		next.Told = was.Told
-		for _, it := range p.cards {
-			if was.skips(it) && !next.skips(it) {
-				next.Told[it.Agent.Name] = next.Told[it.Agent.Name].with(it, p.now())
-			}
-		}
+		next.Told = p.browsers[i].Told
 	} else {
 		for _, it := range p.cards {
 			next.Told[it.Agent.Name] = told{}.with(it, p.now())
@@ -240,7 +233,9 @@ func (p *Pusher) save() {
 	}
 }
 
-// Listed has the browsers told of each card of c that they were not told of.
+// Listed has the browsers told of each card of c that they were not told of. One
+// that a browser skips counts as told, so that it sends nothing later either,
+// when the browser no longer skips it.
 func (p *Pusher) Listed(c push.Cards) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -248,9 +243,9 @@ func (p *Pusher) Listed(c push.Cards) {
 	for _, it := range c.Items {
 		listed[it.Agent.Name] = it.ID
 	}
+	changed := false
 	// A card that could not be read may still be there.
 	if c.Whole {
-		changed := false
 		for _, b := range p.browsers {
 			for agent, t := range b.Told {
 				id, there := listed[agent]
@@ -266,9 +261,17 @@ func (p *Pusher) Listed(c push.Cards) {
 				changed = true
 			}
 		}
-		if changed {
-			p.save()
+	}
+	for _, b := range p.browsers {
+		for _, it := range c.Items {
+			if t := b.Told[it.Agent.Name]; b.skips(it) && !t.of(it) {
+				b.Told[it.Agent.Name] = t.with(it, p.now())
+				changed = true
+			}
 		}
+	}
+	if changed {
+		p.save()
 	}
 	p.cards = c.Items
 	if p.cards == nil {
@@ -410,7 +413,7 @@ func (p *Pusher) deliver(ctx context.Context, s send) {
 }
 
 func (p *Pusher) post(ctx context.Context, s send) error {
-	plain, err := json.Marshal(p.notice(s.item))
+	plain, err := json.Marshal(p.notice(s.item, s.to))
 	if err != nil {
 		return err
 	}
@@ -467,8 +470,9 @@ func (p *Pusher) post(ctx context.Context, s send) error {
 	}
 }
 
-// notice is what the notification of it says.
-func (p *Pusher) notice(it inbox.Item) Notice {
+// notice is what b's notification of it says: the first ask that b wants to know
+// of, and how many more there are.
+func (p *Pusher) notice(it inbox.Item, b *browser) Notice {
 	a := it.Agent
 	title := a.Title
 	for _, or := range []string{a.Where, a.Folder, a.Harness, "An agent"} {
@@ -476,7 +480,8 @@ func (p *Pusher) notice(it inbox.Item) Notice {
 			title = or
 		}
 	}
-	text, more := strings.TrimSpace(it.Asks[0].Text), ""
+	first := max(0, slices.IndexFunc(it.Asks, func(a inbox.Ask) bool { return !slices.Contains(b.SkipKinds, a.Kind) }))
+	text, more := strings.TrimSpace(it.Asks[first].Text), ""
 	if n := len(it.Asks) - 1; n > 0 {
 		more = fmt.Sprintf(" (+%d more)", n)
 	}

@@ -216,15 +216,22 @@ func TestSkippedKindsSendNothing(t *testing.T) {
 		register()
 		w.Listed(list(of("w1", inbox.KindDone, inbox.KindMerge)))
 		w.want(t, 0, "only skipped kinds")
-		w.Listed(list(of("w1", inbox.KindDone, inbox.KindQuestion)))
-		w.want(t, 1, "the same request, now with a question")
-		w.Listed(list(of("w2", "new-kind")))
+		both := of("w2", inbox.KindDone, inbox.KindQuestion)
+		both.Asks[1].Text = "Which database?"
+		w.Listed(list(both))
+		w.want(t, 1, "a question beside a skipped kind")
+		if got := w.notice(both, w.browsers[0]).Body; got != "Which database? (+1 more)" {
+			t.Errorf("it says %q", got)
+		}
+		w.Listed(list(of("w3", "new-kind")))
 		w.want(t, 2, "a kind it did not name")
-		w.Listed(list(of("w3", inbox.KindDone)))
+		w.Listed(list(of("w4", inbox.KindDone)))
 		w.open(t)
-		w.Listed(list(of("w3", inbox.KindDone)))
+		r.SkipKinds = nil
+		register()
+		w.Listed(list(of("w4", inbox.KindDone)))
 		if now, later := w.due(); len(now) != 0 || later {
-			t.Errorf("after a restart, due %v, later %v", now, later)
+			t.Errorf("no longer skipped, after a restart: due %v, later %v", now, later)
 		}
 	})
 	in(t, func(t *testing.T, w *world) {
@@ -415,7 +422,7 @@ func TestALongCardFitsAPush(t *testing.T) {
 	p := &Pusher{machine: "mac.example.ts.net"}
 	it := item("1-1", "w1:turn", "")
 	it.Agent.Title, it.Asks[0].Text = strings.Repeat("\u0001", 5000), strings.Repeat("\u0001", 5000)
-	plain, err := json.Marshal(p.notice(it))
+	plain, err := json.Marshal(p.notice(it, &browser{}))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -809,7 +809,7 @@ async function register(machine) {
       // The operator may have chosen again meanwhile.
       if (notify !== wanted) return;
       await give([]);
-      unfiltered.add(machine.name);
+      if (notify === wanted) unfiltered.add(machine.name);
     }
     registerErrors.delete(machine.name);
   } catch (error) {
