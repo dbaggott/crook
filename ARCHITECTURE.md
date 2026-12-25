@@ -869,8 +869,9 @@ crook serve
   to Tailscale as the operator, as any program on it can send such a request. The
   web app's own files need no header, which a browser can't send when it opens a
   page. They hold nothing of the operator's, may not be framed, and let the
-  browser run no script but theirs and reach no server but this one and its
-  peers. A program on the agents' own machine can reach the localhost port and
+  browser run no script but theirs. They may send requests to any https address,
+  so that a peer added while the page is open can be read; which pages may read a
+  machine is that machine's own decision, as above. A program on the agents' own machine can reach the localhost port and
   forge all three, so every local user and process is trusted. Three requests
   are the exception. `POST /v3/peer/presence` comes from a peer's server,
   which has neither the login nor this machine's name: it is taken only when
