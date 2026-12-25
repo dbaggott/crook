@@ -644,10 +644,10 @@ const tree = (hidden, active) => ({ id: "root", children: [{ id: "panel", hidden
   { id: "panel-body", active, children: [{ id: "files" }, { id: "changes" }, { id: "inbox" }] }] }] });
 
 test("the inbox panel is open only when its column is shown with it active", () => {
-  assert.deepEqual(panelState(tree(false, "inbox")), { present: true, open: true });
-  assert.deepEqual(panelState(tree(true, "inbox")), { present: true, open: false });
-  assert.deepEqual(panelState(tree(false, "files")), { present: true, open: false });
-  assert.deepEqual(panelState({ id: "root", children: [] }), { present: false, open: false });
+  assert.deepEqual(panelState(tree(false, "inbox")), { present: true, open: true, shown: true });
+  assert.deepEqual(panelState(tree(true, "inbox")), { present: true, open: false, shown: false });
+  assert.deepEqual(panelState(tree(false, "files")), { present: true, open: false, shown: true });
+  assert.deepEqual(panelState({ id: "root", children: [] }), { present: false, open: false, shown: false });
 });
 
 test("the inbox joins the shared panels once, after Herdr's defaults when unset", () => {

@@ -1210,24 +1210,27 @@ export default class Inbox extends View {
     run("layout.show", { id: "panel" });
   }
 
-  // Opens the panel in a space shown for the first time. From then on Herdr's
-  // tab row keeps whether it is open there.
+  // Opens the panel in a space shown for the first time, unless Herdr's tab row
+  // restored another there, chosen in another layout. From then on the tab row
+  // keeps whether it is open there.
   openInNewSpace(cx) {
     if (checking() || !panelState(layout()).present) return;
     const look = () => newSpace(shared(SPACES_KEY), herdrMachines(), spaces());
     const { known, fresh } = look();
     if (JSON.stringify(known) !== JSON.stringify(shared(SPACES_KEY))) setShared(SPACES_KEY, known);
-    if (fresh === null || fresh === this.opening) return;
-    this.opening = fresh;
-    cx.timer.after(NEW_SPACE_MS, () => {
-      if (this.opening !== fresh) return;
+    if (fresh === (this.opening?.space ?? null)) return;
+    this.opening?.timer.cancel();
+    this.opening = null;
+    if (fresh === null) return;
+    const timer = cx.timer.after(NEW_SPACE_MS, () => {
       this.opening = null;
       const now = look();
       if (now.fresh !== fresh) return;
       const key = machineKey(spaces().find((s) => s.id === fresh).machine);
       setShared(SPACES_KEY, { ...now.known, [key]: [...now.known[key], fresh] });
-      this.openPanel();
+      if (!panelState(layout()).shown) this.openPanel();
     });
+    this.opening = { space: fresh, timer };
   }
 
   // The tab-row button, styled as Herdr's Files and Changes buttons are, with

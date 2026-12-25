@@ -769,12 +769,13 @@ function findNode(node, id) {
   return null;
 }
 
-// Whether the layout has the inbox in its panel stack, and whether that panel
-// is the one shown.
+// Whether the layout has the inbox in its panel stack, whether that panel is
+// the one shown, and whether any is.
 export function panelState(layout) {
   const panel = findNode(layout, "panel"), body = findNode(layout, "panel-body");
   const present = Boolean(body?.children?.some((c) => c.id === PANEL_ID));
-  return { present, open: present && Boolean(panel) && !panel.hidden && body.active === PANEL_ID };
+  const shown = Boolean(panel) && !panel.hidden;
+  return { present, open: present && shown && body.active === PANEL_ID, shown };
 }
 
 // A copy's part, from its props: "button", the tab-row button; "panel", the

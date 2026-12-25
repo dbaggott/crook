@@ -49,12 +49,12 @@ test("an ask's options that nothing can answer are text, with no control", () =>
   assert.equal(clicks(el), 0);
 });
 
-test("the panel opens once in each new space, after the tab row had its turn, and not in one already left", () => {
+test("the panel opens once in each new space, after the tab row had its turn, and not in one already left or with a panel restored", () => {
   const ran = [], timers = [];
   const layout = { id: "root", children: [{ id: "panel", hidden: true, children: [{ id: "panel-body", active: "files", children: [{ id: "inbox" }] }] }] };
   globalThis.host = { live: true, shared: new Map(), machines: [{ name: null, layout: "ready" }], layout, run: (name) => ran.push(name) };
   const view = new Inbox();
-  const cx = { timer: { after: (_ms, fire) => timers.push(fire) } };
+  const cx = { timer: { after: (_ms, fire) => { timers.push(fire); return { cancel: () => timers.splice(timers.indexOf(fire), 1) }; } } };
   const show = (active, ...ids) => {
     globalThis.host.spaces = ids.map((id) => ({ id, machine: null, active: id === active }));
     view.openInNewSpace(cx);
@@ -70,11 +70,15 @@ test("the panel opens once in each new space, after the tab row had its turn, an
   show("b", "a", "b");
   show("c", "a", "b", "c");
   show("a", "a", "b", "c");
-  fire();
-  assert.equal(ran.length, 2);
+  assert.equal(timers.length, 0, "leaving the space ends its wait");
   show("c", "a", "b", "c");
   fire();
   assert.equal(ran.length, 4);
+  layout.children[0].hidden = false;
+  show("d", "a", "b", "c", "d");
+  fire();
+  show("d", "a", "b", "c", "d");
+  assert.deepEqual([ran.length, timers.length], [4, 0]);
 });
 
 test("the cards already waiting at the first whole list post no banner, and a later one does", async () => {
