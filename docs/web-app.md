@@ -20,9 +20,19 @@ The page reads the cards every few seconds while you look at it. Buttons, answer
 * **Quiet while I'm at a computer** holds notifications until every Mac you use has been idle for 5 minutes or is locked, and sends only those whose cards still wait. It starts on for a phone and off for a computer. Linux machines don't report whether you are at them.
 * **Removing it:** turn notifications off before you delete the app or unpair a machine. A machine that finds the app gone stops sending to it.
 
+## Your machines
+
+The machines at the top of the page each have a mark: ✓ answered, … connecting, ! up but not giving all its cards, or none, ○ not reached. Press them for **Machines**, which shows when each last answered and its crook's version, and has a button to try it at once. For one that fails it says what is likely wrong and what to do:
+
+* **It is up, but its crook does not answer this page:** something answers there. Its crook may be too old for the web app, its server stopped, or the two machines not paired on both sides. A browser can't tell which.
+* **Nothing answers there:** it is asleep, off Tailscale, or its server was never set up.
+* **No machine answers:** the trouble is likely on the device you are holding.
+
+**Machines** also has the commands to add a machine or remove one.
+
 ## Compared with the Android app
 
-It has no answers from the notification, swipes, sound for each category, saved cards while a machine is asleep, or setting for how long counts as away.
+It can't tell as exactly why a machine fails, or whether you are at one. It has no answers from the notification, swipes, sound for each category, saved cards while a machine is asleep, or setting for how long counts as away.
 
 ## Who can use it
 

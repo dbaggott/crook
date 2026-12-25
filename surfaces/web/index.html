@@ -14,10 +14,14 @@
 </head>
 <body>
 <header>
-  <ul id="machines" aria-label="Machines"></ul>
+  <button id="machines" type="button" title="Machines" aria-expanded="false" aria-controls="machine-panel"></button>
   <button id="settings-button" type="button" aria-expanded="false" aria-controls="settings">Notifications</button>
 </header>
-<section id="settings" aria-label="Notifications" hidden></section>
+<section id="machine-panel" class="panel" aria-label="Machines" hidden>
+  <ul id="machine-list"></ul>
+  <div id="pairing"></div>
+</section>
+<section id="settings" class="panel" aria-label="Notifications" hidden></section>
 <main>
   <div id="cards"></div>
   <div id="empty" hidden></div>
