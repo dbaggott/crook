@@ -387,13 +387,14 @@ function actionButton(card, ask, action, off) {
 // reader, which can't hold it, once confirmed.
 function holdButton(card, label, run, off) {
   let timer = null, pointer = false;
-  const b = button([...label, el("span", { className: "description" }, "Hold")], (e) => {
+  const b = button([...label, el("span", { className: "description" }, "Hold")], steady(card, () => {
     if (pointer) { pointer = false; return; }
-    if (confirm("Close the terminal? This ends the agent, and can't be undone.")) run(e);
-  }, { disabled: off });
-  const stop = () => { clearTimeout(timer); timer = null; b.classList.remove("holding"); };
-  b.onpointerdown = steady(card, () => { pointer = true; b.classList.add("holding"); timer = setTimeout(() => { stop(); run(); }, PRESS_HOLD_MS); });
-  b.onpointerup = b.onpointerleave = b.onpointercancel = stop;
+    if (confirm("Close the terminal? This ends the agent, and can't be undone.")) run();
+  }), { disabled: off });
+  const stop = () => { clearTimeout(timer); b.classList.remove("holding"); };
+  b.onpointerdown = (e) => { pointer = true; steady(card, () => { b.classList.add("holding"); timer = setTimeout(() => { stop(); run(); }, PRESS_HOLD_MS); })(e); };
+  b.onpointerup = stop;
+  b.onpointerleave = b.onpointercancel = () => { stop(); pointer = false; };
   b.oncontextmenu = (e) => e.preventDefault();
   return b;
 }
