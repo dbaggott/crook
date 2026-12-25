@@ -2,6 +2,11 @@
 
 <!-- releases below -->
 
+## 7.15.4 — 2026-12-25
+
+- Homebrew describes crook as one place to make the decisions your coding agents
+  need from you, no longer as an inbox for agents running under Herdr.
+
 ## 7.15.3 — 2026-12-25
 
 - In Herdr's inbox, a machine that is asleep or slow to answer no longer holds up
