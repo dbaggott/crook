@@ -34,7 +34,7 @@ The machines at the top of the page each have a mark: ✓ answered, … connecti
 
 ## Compared with the Android app
 
-It can't tell as exactly why a machine fails, or whether you are at one. It has no answers from the notification, no notification when a snooze ends, swipes, sound for each category, or setting for how long counts as away.
+It can't tell as exactly why a machine fails, or whether you are at one. It has no answers from the notification, no notification when a snooze ends, no snooze until a time you pick, swipes, sound for each category, or setting for how long counts as away.
 
 ## Who can use it
 
