@@ -19,13 +19,19 @@ const READ_TIMEOUT_MS = 15000;
 const REACH_TIMEOUT_MS = 5000;
 const $ = (id) => document.getElementById(id);
 
-// What the page keeps across visits, as far as the browser lets it.
+// What the page keeps across visits, as far as the browser lets it. Each
+// machine's last list, which can be large, gives way to all else.
+const LIST = "list.";
 const kept = {
   get(key, or) {
     try { return JSON.parse(localStorage.getItem(`crook.${key}`)) ?? or; } catch { return or; }
   },
   set(key, value) {
-    try { localStorage.setItem(`crook.${key}`, JSON.stringify(value)); return true; } catch { return false; /* it holds until the page ends */ }
+    const write = () => { try { localStorage.setItem(`crook.${key}`, JSON.stringify(value)); return true; } catch { return false; /* it holds until the page ends */ } };
+    if (write()) return true;
+    if (key.startsWith(LIST)) return false;
+    try { for (const k of Object.keys(localStorage)) if (k.startsWith(`crook.${LIST}`)) localStorage.removeItem(k); } catch { return false; }
+    return write();
   },
   remove(key) {
     try { localStorage.removeItem(`crook.${key}`); } catch { /* nothing was kept */ }
@@ -39,7 +45,7 @@ let machines = kept.get("machines", [{ name: location.hostname, url: location.or
 const lists = new Map(), reads = new Map(), trying = new Set();
 // Each machine's list as it is saved for the next visit, by name. Until the
 // machine answers, it is the one of the last visit.
-const savedKey = (name) => `list.${name}`;
+const savedKey = (name) => `${LIST}${name}`;
 const saved = new Map(machines.map((m) => [m.name, savedList(kept.get(savedKey(m.name), null))]).filter(([, list]) => list));
 const savedCards = toCards([...saved].map(([machine, { items }]) => ({ machine, items })));
 const savedKeys = new Set(savedCards.map((c) => c.key));
@@ -196,11 +202,7 @@ function keepFilled() {
   }));
   for (const [key, value] of Object.entries({ unsent, filled: { cards: some, choices: [...choices], unticked: [...unticked], texts: [...texts] } })) {
     const now = JSON.stringify(value);
-    // What the operator wrote goes before the saved lists where both don't fit.
-    if (keepFilled[key] !== now && !kept.set(key, value)) {
-      for (const m of machines) kept.remove(savedKey(m.name));
-      kept.set(key, value);
-    }
+    if (keepFilled[key] !== now) kept.set(key, value);
     keepFilled[key] = now;
   }
 }

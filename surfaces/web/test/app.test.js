@@ -364,7 +364,7 @@ test("a machine that is no longer a peer leaves no saved cards", { skip }, async
   peer.server.close();
 });
 
-test("what is typed is kept before the saved cards where storage is short", { skip }, async () => {
+test("what is typed, and a snooze, are kept before the saved cards where storage is short", { skip }, async () => {
   await open(question(1, "x".repeat(2000)));
   await page.js(`(() => {
     const set = Storage.prototype.setItem;
@@ -377,6 +377,9 @@ test("what is typed is kept before the saved cards where storage is short", { sk
   await type(1, "keep me");
   assert.match(await page.js(`localStorage.getItem("crook.filled")`), /keep me/);
   assert.equal(await page.js(`localStorage.getItem("crook.list.alder.example.ts.net")`), null);
+  await page.js(`localStorage.setItem("crook.filled", "{}"); localStorage.setItem("crook.list.alder.example.ts.net", "x".repeat(3900 - Object.values(localStorage).join("").length))`);
+  await page.js(`(() => { const s = ${card(1)}.querySelector("select[aria-label=Snooze]"); s.value = "1h"; s.dispatchEvent(new Event("change")); })()`);
+  assert.match(await page.js(`localStorage.getItem("crook.snoozes")`), /until/);
 });
 
 test("an empty inbox says that nothing waits only once every machine has answered", { skip }, async () => {
