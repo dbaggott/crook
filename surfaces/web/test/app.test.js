@@ -46,8 +46,8 @@ function machine(name) {
     if (file === "sw.js" || !readdirSync(root).includes(file)) return res.writeHead(404).end();
     let data = readFileSync(new URL(file, root));
     if (file === "page.js") {
-      data = data.toString().replace(/READ_MS = 3000/, `READ_MS = ${READ_MS}`);
-      assert.ok(data.includes(`READ_MS = ${READ_MS}`));
+      data = data.toString().replace(/\bREAD_MS = 3000/, `READ_MS = ${READ_MS}`).replace("MACHINES_READ_MS = 30000", `MACHINES_READ_MS = ${READ_MS}`);
+      assert.equal(data.split(`READ_MS = ${READ_MS}`).length, 3);
     }
     res.writeHead(200, { "Content-Type": TYPES[file.split(".").pop()] }).end(data);
   });
@@ -221,17 +221,37 @@ test("a press that failed says why on its card, after a restart too", { skip }, 
   assert.equal(await page.js(`document.querySelector("#unsent").innerText`), "");
 });
 
+test("a peer that comes while the page is open shows, and what is typed stays", { skip }, async () => {
+  await open(question(1, "Mine?"));
+  await type(1, "half an ans");
+  await page.js("window.same = true");
+  const peer = await machine("birch.example.ts.net");
+  peer.items = [question(2, "Theirs?")];
+  machines.push(peer);
+  await page.until(`${card(2)}`);
+  assert.equal(await page.js("window.same"), true);
+  assert.equal(await page.js(`${card(1)}.querySelector("textarea").value`), "half an ans");
+  machines.pop();
+  await page.until(`!${card(2)}`);
+  peer.server.closeAllConnections();
+  peer.server.close();
+});
+
 test("a browser that refuses storage still shows cards and takes presses", { skip }, async () => {
+  machines.push(await machine("birch.example.ts.net"));
+  machines[1].items = [question(3, "Theirs?")];
   await open(question(1, "First?"));
   await page.on("Page.addScriptToEvaluateOnNewDocument", { source: `Storage.prototype.setItem = Storage.prototype.getItem = () => { throw new Error("refused"); }` });
   await page.on("Page.navigate", { url: `${machines[0].url}/?again` });
-  await page.until(`${card(1)}`);
+  await page.until(`${card(1)} && ${card(3)}`);
+  await page.js("window.same = true");
   machines[0].items.push(question(2, "Second?"));
   await page.until(`${card(2)}`);
   await settle();
   await click(1, "Dismiss");
   await page.until(`!${card(1)}`);
   assert.equal(machines[0].presses.length, 1);
+  assert.equal(await page.js("window.same"), true);
 });
 
 test("a press leaves what was typed for another ask as not sent", { skip }, async () => {

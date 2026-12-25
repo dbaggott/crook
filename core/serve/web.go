@@ -99,16 +99,10 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, fmt.Errorf("no request %s %s", r.Method, r.URL.Path))
 		return
 	}
-	connect := "'self'"
-	peers, err := s.peers.List()
-	if err != nil {
-		s.log.Warn("could not read this machine's peers, so the web app shows this machine alone", "error", err)
-	}
-	for _, p := range peers {
-		connect += " " + peer.BaseURL(p.Address, HTTPSPort)
-	}
 	h := w.Header()
-	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src "+connect+"; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+	// Any https address, since a peer can come while the page is open; each
+	// machine decides itself which pages may read it.
+	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "no-referrer")
 	// The files change with the crook that serves them.

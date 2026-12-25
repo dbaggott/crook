@@ -39,7 +39,7 @@ func TestThePageIsForTheOperatorAlone(t *testing.T) {
 			t.Errorf("%s: %d", path, w.Code)
 		}
 		csp := w.Header().Get("Content-Security-Policy")
-		for _, has := range []string{"default-src 'none'", "script-src 'self';", "frame-ancestors 'none'", "connect-src 'self' https://" + laptop + ":8738;"} {
+		for _, has := range []string{"default-src 'none'", "script-src 'self';", "frame-ancestors 'none'", "connect-src 'self' https:;"} {
 			if !strings.Contains(csp, has) {
 				t.Errorf("%s: policy %q lacks %q", path, csp, has)
 			}

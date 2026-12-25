@@ -10,7 +10,7 @@ import {
   tickOf, toCards, undoneReason, unsentHeadline, unsentOn, unsettled, messageText,
 } from "./inbox.js";
 import {
-  HIDDEN_READ_MS, NO_ANSWER, READ_MS, actBody, allAnswered, fromBase64url, health, machineLabel, newPeer, pressOutcome, readList, registration, settledSince,
+  HIDDEN_READ_MS, MACHINES_READ_MS, NO_ANSWER, READ_MS, actBody, allAnswered, fromBase64url, health, machineLabel, pressOutcome, readList, registration, settledSince,
 } from "./page.js";
 
 const HEADERS = { "Crook-Client": "web" };
@@ -29,9 +29,6 @@ const kept = {
 
 // The machines, the one this page is from first.
 let machines = kept.get("machines", [{ name: location.hostname, url: location.origin }]);
-// The machines the browser lets this page reach: those it was loaded with.
-const loadedWith = machines;
-let loadAgain = false;
 // Each machine's last good list, and how its reads went, by name.
 const lists = new Map(), reads = new Map();
 // The cards of those lists, and their places on the page.
@@ -102,7 +99,7 @@ async function read(machine, fresh = false) {
     if (was.latest !== began || !machines.some((m) => m.name === machine.name)) return;
     was.failures++;
     was.error = error instanceof TypeError || error.name === "TimeoutError"
-      ? machine === machines[0] ? "it can't be reached; check that Tailscale is on here and that it is awake"
+      ? machine.name === machines[0].name ? "it can't be reached; check that Tailscale is on here and that it is awake"
         : "it can't be reached, or won't answer this page; check that it is awake, that its crook is up to date, and that crook peer ls lists each machine on the other"
       : error.message;
   }
@@ -117,8 +114,6 @@ async function readMachines() {
     if (!answer.ok) return;
     const now = (await answer.json()).machines, before = machines;
     kept.set("machines", now);
-    // The browser lets a page reach only the machines it was loaded with.
-    loadAgain = newPeer(loadedWith, now);
     machines = now;
     for (const m of before) if (!now.some((n) => n.name === m.name)) { lists.delete(m.name); reads.delete(m.name); returning.delete(m.name); registerErrors.delete(m.name); clearTimeout(timers.get(m.name)); }
     for (const m of now) if (!before.some((b) => b.name === m.name)) read(m, true);
@@ -126,7 +121,6 @@ async function readMachines() {
   } catch { /* the reads of the cards say how the machine is doing */ }
 }
 
-const typing = () => running.size > 0 || [...texts.values()].some((text) => text.trim() !== "");
 
 function readAll() {
   for (const m of machines) returning.add(m.name);
@@ -137,7 +131,6 @@ function readAll() {
 // ---- What the lists change
 
 function update() {
-  if (loadAgain && !typing()) return location.reload();
   const now = Date.now();
   // What a running press sends is not left unsent.
   const drafts = cards.filter((c) => !running.has(c.key)).flatMap(draftsOf);
@@ -728,6 +721,8 @@ $("settings-button").onclick = () => {
 document.addEventListener("visibilitychange", () => { if (document.hidden) return; readAll(); resume(); });
 // Dragging the list moves it under the finger anyway.
 for (const drag of ["wheel", "touchmove"]) addEventListener(drag, closeSpaces, { passive: true });
+// A peer can come or go while the page is open.
+setInterval(() => { if (!document.hidden) readMachines(); }, MACHINES_READ_MS);
 // Snoozes and what presses said end by time.
 setInterval(() => { if (!document.hidden) update(); }, 1000);
 drawSettings();

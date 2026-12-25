@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 
 import { PROTOCOL_VERSION, filledIn, sendOf, toCards } from "../inbox.js";
-import { actBody, allAnswered, health, newPeer, pressOutcome, readList, registration, settledSince } from "../page.js";
+import { actBody, allAnswered, health, pressOutcome, readList, registration, settledSince } from "../page.js";
 
 const examples = new URL("../../../protocol/examples/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, examples), "utf8");
@@ -45,11 +45,6 @@ test("nothing waits only once every machine has answered with all it has", () =>
   assert.equal(allAnswered(machines, new Map([["a", good], ["b", { ...good, failures: 1 }]])), true);
   assert.equal(allAnswered(machines, new Map([["a", good], ["b", { ...good, failures: 2 }]])), false);
   assert.equal(health({ failures: 1 }).state, "connecting");
-});
-
-test("only a machine that is new needs the page loaded again", () => {
-  assert.equal(newPeer([{ url: "a" }, { url: "b" }], [{ url: "a" }]), false);
-  assert.equal(newPeer([{ url: "a" }], [{ url: "a" }, { url: "b" }]), true);
 });
 
 test("only a read since a notification was shown can say that its card left", () => {

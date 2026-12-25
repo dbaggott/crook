@@ -7,6 +7,8 @@ import { PROTOCOL_VERSION, actOutcome, parseItemList } from "./inbox.js";
 // and while it is not.
 export const READ_MS = 3000;
 export const HIDDEN_READ_MS = 20000;
+// How often it asks which machines there are.
+export const MACHINES_READ_MS = 30000;
 
 // A machine as the page names it: the first part of its tailnet name.
 export const machineLabel = (name) => name.split(".")[0];
@@ -56,10 +58,6 @@ export function health(read) {
 // Whether every machine has answered with all it has, so that no card means
 // that none waits.
 export const allAnswered = (machines, reads) => machines.every((m) => health(reads.get(m.name)).state === "answered");
-
-// Whether the page's own machine has a peer the page was not loaded with, whose
-// answers the browser then refuses until the page is loaded again.
-export const newPeer = (known, machines) => machines.some((m) => !known.some((k) => k.url === m.url));
 
 // Whether the card of a notification, by its data, has left: a read of its
 // machine that began after it was shown does not have it.
