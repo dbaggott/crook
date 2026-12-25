@@ -318,7 +318,7 @@ test("Machines says how each machine is doing, and what to do about one that fai
   await open();
   await page.js(`document.querySelector("#machines").click()`);
   const row = (n) => `document.querySelectorAll("#machine-list > li")[${n}]`;
-  const says = (n, text) => page.until(`${row(n)}.innerText.includes("${text}")`);
+  const says = (n, text) => page.until(`${row(n)}.textContent.includes("${text}")`);
   await says(1, "crook 1.2.3");
   assert.match(await page.js(`${row(1)}.innerText`), /birch[^]*answered · last answered/);
   assert.equal(await page.js(`${row(1)}.querySelector(".error")`), null);
