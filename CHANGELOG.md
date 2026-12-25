@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 7.13.0 — 2026-12-25
+
+- **Context on a card.** When an agent's last message says more than what the card asks, **Context** in the card's corner opens the whole message on the card, in Herdr, the web app and the Android app, so you can read why it asks before you answer. It starts with cards of turns that end after this update.
+
 ## 7.12.0 — 2026-12-25
 
 - Web app: a machine that is asleep when you open the page shows the cards it last had, with the time they are from and their buttons off until it answers.

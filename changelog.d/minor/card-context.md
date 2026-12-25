@@ -1,1 +1,0 @@
-- **Context on a card.** When an agent's last message says more than what the card asks, **Context** in the card's corner opens the whole message on the card, in Herdr, the web app and the Android app, so you can read why it asks before you answer. It starts with cards of turns that end after this update.
