@@ -3,7 +3,7 @@
     "item": "51234-1766246000000000:22:blocked-82893dd6",
     "layout": {
       "header": ["title", "where", "machine"],
-      "corner": ["react", "jump", "snooze"],
+      "corner": ["react", "context", "jump", "snooze"],
       "asks": [
         {
           "key": "blocked-82893dd6",
@@ -12,7 +12,7 @@
         }
       ],
       "bottom": [],
-      "footer": ["message"]
+      "footer": ["context", "message"]
     }
   }
 ]

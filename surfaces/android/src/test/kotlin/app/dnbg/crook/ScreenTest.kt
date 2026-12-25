@@ -428,7 +428,7 @@ class ScreenTest {
         show("item-list.json", "turn") { it.copy(list = it.list!!.copy(reactions = offered)) }
         fun dismiss() = screen.onNodeWithContentDescription("Dismiss").fetchSemanticsNode().boundsInRoot
         val before = dismiss()
-        screen.onNodeWithContentDescription("React").performClick()
+        screen.onNodeWithContentDescription("More").performClick()
         click("Didn't need me")
         click("Needed more context")
         screen.onNodeWithText("Didn't need me").assertIsOn()
@@ -454,17 +454,32 @@ class ScreenTest {
         list(item.copy(id = item.id.replace(":turn", "9:turn"), context = "Still louder."))
         settle()
         screen.onNodeWithText("Still louder.").assertIsDisplayed()
-        icon("Hide the agent's message")
+        icon("Hide the context")
         screen.onNodeWithText("Still louder.").assertDoesNotExist()
         assertTrue(presses.isEmpty())
         list(item.copy(context = null))
-        screen.onNodeWithContentDescription("Context").assertDoesNotExist()
+        settle()
+        icon("Context: nothing to read")
+        screen.onNodeWithText("can't tell", substring = true).assertIsDisplayed()
+        list(item.copy(context = null, contextRead = true))
+        screen.onNodeWithText("nothing more", substring = true).assertIsDisplayed()
     }
 
     @Test
-    fun `a card of a machine that takes no reactions offers none`() {
-        show("item-list.json", "turn")
-        screen.onNodeWithContentDescription("React").assertDoesNotExist()
+    fun `the menu has what crook read, also for a machine that takes no reactions`() {
+        show("item-list.json", "turn") { m -> m.copy(list = m.list!!.copy(items = m.items.map { it.copy(report = Report("{}", state = "ended")) })) }
+        icon("More")
+        click("What crook read")
+        screen.onNodeWithText("Agent's report").assertExists()
+        icon("More")
+        click("Hide what crook read")
+        screen.onNodeWithText("Agent's report").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a card with no reactions to give and nothing that crook read has no menu`() {
+        show("item-list.json", "turn") { m -> m.copy(list = m.list!!.copy(items = m.items.map { it.copy(report = null) })) }
+        screen.onNodeWithContentDescription("More").assertDoesNotExist()
     }
 
     @Test

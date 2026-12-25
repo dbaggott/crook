@@ -3,7 +3,7 @@
     "item": "48810-1766246000000000:w6:turn",
     "layout": {
       "header": ["title", "machine"],
-      "corner": ["react", "snooze", "dismiss"],
+      "corner": ["react", "context", "snooze", "dismiss"],
       "asks": [
         {
           "key": "old-flag",
@@ -11,7 +11,7 @@
         }
       ],
       "bottom": [],
-      "footer": ["message"]
+      "footer": ["context", "message"]
     }
   }
 ]

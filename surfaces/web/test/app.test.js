@@ -134,7 +134,13 @@ test("an agent's text is never markup", { skip }, async () => {
 test("Context shows the agent's whole message as text, beneath the buttons, and is open again when it repeats its asks", { skip }, async () => {
   const said = "<b>Red</b> is louder.\n\nWhich?";
   await open({ ...question(1, "Which?", options), context: said }, question(2, "Second?"));
-  assert.equal(await page.js(`Boolean(${named(2, "Context")})`), false);
+  const unread = `${card(2)}.querySelector(".context")?.innerText`, quiet = (n) => page.js(`${named(n, "Context")}.classList.contains("quiet")`);
+  assert.deepEqual([await quiet(1), await quiet(2)], [false, true]);
+  await click(2, "Context");
+  assert.match(await page.js(unread), /can't tell/);
+  machines[0].items = [machines[0].items[0], { ...question(2, "Second?"), contextRead: true }];
+  await page.until(`${unread}.includes("nothing more")`);
+  await click(2, "Context");
   const text = `${card(1)}.querySelector(".context")?.innerText`, red = `${named(1, "Red")}.getBoundingClientRect().top`;
   const was = await page.js(red);
   await click(1, "Context");

@@ -34,14 +34,14 @@ It records turn-end questions, checks, and merges, question prompts, `crook ask`
 
 History is local to each machine (`ssh <machine> crook decisions` checks another) and is stored in `~/.local/state/crook/decisions.jsonl`, readable only by you and safe to delete. A permission's command or tool input prefix is stored as-is, including any secrets in it.
 
-To flag a noisy or awkward card without telling the agent, press **React** (the face icon in the card corner in Herdr or the Android app) and pick any of `"Didn't need me"`, `"Needed more context"`, or `"Card format could be improved"`. The card stays open. `crook decisions --reacted` lists reacted decisions and counts each reaction.
+To flag a noisy or awkward card without telling the agent, press **React** (the face icon in the card corner in Herdr, or in the **⋮** menu in the Android app) and pick any of `"Didn't need me"`, `"Needed more context"`, or `"Card format could be improved"`. The card stays open. `crook decisions --reacted` lists reacted decisions and counts each reaction.
 
 ## How cards work
 
 ### Replies and prompts
 
 * **Multiple asks:** Answering several asks on one card sends the agent a single message quoting the full text of each answered ask above your answer.
-* **Context:** A card shows only what the agent asks. When its message said more, **Context** (the speech bubble in the card's corner in Herdr and the Android app) opens the whole message beneath the card's buttons, as plain text. If the agent asks the same again after its background work, you see the message that first asked, then the latest one. Prompts, permissions and `crook ask` cards have none.
+* **Context:** A card shows only what the agent asks. **Context** (the speech bubble in the card's corner in Herdr and the Android app) opens what it said before that, beneath the card's buttons, as plain text. The button is dim, and its bubble empty, when there is nothing to read, and then says which it is: the agent said nothing more, or crook can't tell. In Claude Code you see everything the agent wrote since you last sent it a message or answered its questions, also before a question prompt or a permission. Other harnesses give crook only a turn's last message, so there it never says that nothing is missing. `crook ask` cards and the prompts of subagents always say that crook can't tell. If the agent asks the same again after its background work, you see what it said as it first asked, then the latest.
 * **Choices:** A question ending in `?` with a bulleted list beneath it renders those options on the card alongside a free-text box.
 * **Multi-question prompts (Claude Code and Antigravity CLI):** A card for a prompt with several questions (or a single multi-select question) shows all questions, option descriptions, and custom text boxes; one **Send** fills in the whole prompt in the agent's terminal from whichever question is active. If someone moved the prompt at the terminal, Send stops, reports which questions it filled, and does not submit. In Claude Code, multi-select prompt filling needs 2.1.355 or a version drawing prompts the same way; older versions show the prompt text for you to answer in the terminal.
 * **Single pickers:** Pressing a picker option a second time before the agent redraws its screen types that option's number into the agent's input.

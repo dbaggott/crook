@@ -72,6 +72,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -1383,10 +1384,10 @@ private class Filling(start: List<Answer>, unticked: List<String>, typing: Strin
 
 /**
  * An agent's card, as [cardLayout] lays it out: a stripe in the color of how
- * much it needs; the agent's title and place beside the corner row, whose info
- * shows what crook read of the agent; each ask; the bottom row, with Send for
- * all the answers given; and its footer, what crook read and what its press
- * said.
+ * much it needs; the agent's title and place beside the corner row, whose menu
+ * holds the reactions and the info, to leave the title room; each ask; the
+ * bottom row, with Send for all the answers given; and its footer: what the
+ * agent said, what crook read, and what the card's press said.
  */
 @Composable
 private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers, showContext: Boolean, onContext: () -> Unit) {
@@ -1400,8 +1401,7 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers, 
         if (send != null) add(sendId(item, send))
         add("snooze")
         add("context")
-        add("info")
-        add("react")
+        add("more")
         item.asks.forEach { ask ->
             ask.actions.forEach { add(buttonId(ask, it)) }
             if (ask.command != null) add(copyId(ask))
@@ -1442,21 +1442,19 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers, 
                     PlaceLine(host, item.agent, machine, layout.header)
                 }
                 val reactions = machine.list?.reactions.orEmpty()
-                for (entry in layout.corner.filter { it != "react" || reactions.isNotEmpty() }) {
+                for (entry in layout.corner.filter { it != "info" && (it != "react" || reactions.isNotEmpty() || item.report != null) }) {
                     key(entry) {
                         val action = item.actions.find { it.id == entry }
                         when {
-                            entry == "react" -> ReactButton(reactions, machine.reactions(item), buttons.button("react")) { on.react(host, item, it) }
+                            entry == "react" -> MoreButton(
+                                reactions, machine.reactions(item), { on.react(host, item, it) },
+                                showInfo.takeIf { item.report != null }, { showInfo = !showInfo }, buttons.button("more"),
+                            )
                             entry == "context" -> {
-                                val label = if (showContext) "Hide the agent's message" else "Context"
+                                val label = if (showContext) "Hide the context" else if (item.context != null) "Context" else "Context: nothing to read"
+                                val color = if (showContext) MaterialTheme.colorScheme.primary else if (item.context != null) LocalContentColor.current else MaterialTheme.colorScheme.outline
                                 CloseIconButton(onContext, buttons.button("context")) {
-                                    Icon(painterResource(R.drawable.context), label, Modifier.size(ICON), tint = if (showContext) MaterialTheme.colorScheme.primary else LocalContentColor.current)
-                                }
-                            }
-                            entry == "info" -> {
-                                val label = if (showInfo) "Hide what crook read" else "What crook read"
-                                CloseIconButton({ showInfo = !showInfo }, buttons.button("info")) {
-                                    Icon(painterResource(R.drawable.info), label, Modifier.size(18.dp), tint = if (showInfo) LocalContentColor.current else MaterialTheme.colorScheme.outline)
+                                    Icon(painterResource(if (item.context != null) R.drawable.context else R.drawable.context_empty), label, Modifier.size(ICON), tint = color)
                                 }
                             }
                             entry == "snooze" -> Box {
@@ -1524,7 +1522,7 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers, 
                 }
                 for (part in layout.footer) {
                     when (part) {
-                        FooterPart.CONTEXT -> if (showContext) Inset { SelectionContainer { Text(item.context.orEmpty(), style = MaterialTheme.typography.bodyMedium) } }
+                        FooterPart.CONTEXT -> if (showContext) Inset { SelectionContainer { Text(contextText(item), style = MaterialTheme.typography.bodyMedium) } }
                         FooterPart.INFO -> if (showInfo) debugInfo(item, machine.readAt, machine.list?.crookVersion, System.currentTimeMillis())?.let { DebugBlock(it) }
                         FooterPart.MESSAGE -> {
                             if (card.drafts.any { it.mayHaveArrived }) {
@@ -1802,22 +1800,36 @@ private fun HerdrIcon(description: String, enabled: Boolean) {
     }
 }
 
-/** A card's React, lit while the card has a reaction, and its [choices] as a menu under it, which stays open for more than one. */
+/**
+ * A card's menu of what concerns crook and not the agent, lit while the card has
+ * a reaction: the reactions in [choices], which keep it open for more than one,
+ * and what crook read, unless [showInfo], whether that shows, is null.
+ */
 @Composable
-private fun ReactButton(choices: List<Reaction>, set: Set<String>, modifier: Modifier, onReact: (Reaction) -> Unit) {
+private fun MoreButton(choices: List<Reaction>, set: Set<String>, onReact: (Reaction) -> Unit, showInfo: Boolean?, onInfo: () -> Unit, modifier: Modifier) {
     var open by remember { mutableStateOf(false) }
     Box {
         CloseIconButton({ open = true }, modifier) {
-            Icon(painterResource(R.drawable.react), "React", Modifier.size(ICON), tint = if (set.isEmpty()) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary)
+            Icon(painterResource(R.drawable.more), "More", Modifier.size(ICON), tint = if (set.isEmpty()) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary)
         }
         DropdownMenu(open, { open = false }) {
-            Text("Only crook sees it", Modifier.padding(horizontal = 12.dp, vertical = 8.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+            if (choices.isNotEmpty()) Text("React: only crook sees it", Modifier.padding(horizontal = 12.dp, vertical = 8.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
             for (choice in choices) {
                 DropdownMenuItem(
                     text = { Text(choice.label) },
                     leadingIcon = { Checkbox(choice.id in set, onCheckedChange = null) },
                     onClick = { onReact(choice) },
                     modifier = Modifier.semantics { toggleableState = ToggleableState(choice.id in set) },
+                )
+            }
+            if (showInfo != null) {
+                if (choices.isNotEmpty()) HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text(if (showInfo) "Hide what crook read" else "What crook read") },
+                    onClick = {
+                        open = false
+                        onInfo()
+                    },
                 )
             }
         }

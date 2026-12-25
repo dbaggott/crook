@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -236,12 +237,43 @@ func (in *Inbox) PromptsOver(r Reporter, over func(store.Waiting) bool) error {
 	})
 }
 
+// PromptShows keeps that the harness of r is about to show the prompt with id,
+// subagent's unless that is empty, and that what the agent said before it is not
+// read yet.
+func (in *Inbox) PromptShows(r Reporter, id, subagent string) error {
+	return in.Store.Update(r.name, func(rec *store.Record, exists bool) error {
+		if !exists {
+			*rec = r.first()
+		}
+		rec.Preludes = slices.DeleteFunc(rec.Preludes, func(p store.Prelude) bool { return p.Subagent == subagent })
+		rec.Preludes = append(rec.Preludes, store.Prelude{Prompt: id, Subagent: subagent})
+		return nil
+	})
+}
+
+// PromptExplained keeps said, all that the agent r said before the prompt with
+// id, unless another of its own has followed or that one is over.
+func (in *Inbox) PromptExplained(ctx context.Context, r Reporter, id, said string) error {
+	kept := false
+	err := in.Store.Update(r.name, func(rec *store.Record, _ bool) error {
+		p, _ := rec.Prelude()
+		if kept = p != nil && p.Prompt == id; kept {
+			p.Said, p.Read = cutContext(said), true
+		}
+		return nil
+	})
+	if err == nil && kept {
+		in.changed(ctx, r.agent)
+	}
+	return err
+}
+
 // Waits reports whether a prompt may wait in the process with pid, by its
 // record alone.
 func (in *Inbox) Waits(pid int) bool {
 	records, _ := in.Store.All()
 	for a, r := range records {
-		if a.Pid == pid && len(r.Waiting) > 0 {
+		if a.Pid == pid && (len(r.Waiting) > 0 || len(r.Preludes) > 0) {
 			return true
 		}
 	}

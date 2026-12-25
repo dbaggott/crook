@@ -3,7 +3,7 @@
     "item": "0-1766490000000:0:decision",
     "layout": {
       "header": ["title", "where", "machine"],
-      "corner": ["react", "snooze", "dismiss"],
+      "corner": ["react", "context", "snooze", "dismiss"],
       "asks": [
         {
           "key": "decision",
@@ -11,7 +11,7 @@
         }
       ],
       "bottom": ["reply"],
-      "footer": ["message"]
+      "footer": ["context", "message"]
     }
   }
 ]

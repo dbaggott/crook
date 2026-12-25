@@ -250,8 +250,10 @@ type card struct {
 	// turn's asks, and digest a digest of them; a status card has neither.
 	request uint64
 	digest  string
-	// context is what the agent said beyond what the card's asks show.
-	context string
+	// context is what the agent said beyond what the card's asks show, and
+	// contextRead whether crook read all that it said.
+	context     string
+	contextRead bool
 }
 
 // AgentItem is the card decision in ARCHITECTURE.md, "The card decision", for
@@ -277,12 +279,16 @@ func (in *Inbox) AgentItem(ctx context.Context, a agent) (Item, bool) {
 	}
 	turnCard := func() card {
 		c := askCard(r)
-		c.context = quotable(contextText(a.record.Context))
+		c.context, c.contextRead = quotable(contextText(a.record.Context)), a.record.Context.Read
 		return c
 	}
 	switch s, message := a.status(); {
 	case s == StateBlocked:
-		return made(in.blockedCard(ctx, a, r.Prompt))
+		c := in.blockedCard(ctx, a, r.Prompt)
+		if p := preludeOf(a, r.Prompt, c); p != nil {
+			c.context, c.contextRead = quotable(p.Said), p.Read
+		}
+		return made(c)
 	case s == StateError && state == reportEnded && hasAsk(r.Asks, KindLimited):
 		// Only the writer knows the failure was the usage limit.
 		return made(turnCard())
@@ -525,6 +531,23 @@ func waitingCard(r store.Record, prompt *Prompt) card {
 	return c
 }
 
+// preludeOf is what a said before the prompt of its blocked card c, or nil when
+// the prompt is a subagent's or may be. prompt is the one in a's report.
+func preludeOf(a agent, prompt *Prompt, c card) *store.Prelude {
+	own, others := a.record.Prelude()
+	switch {
+	case own == nil:
+		return nil
+	case a.in == nil:
+		if !slices.ContainsFunc(a.record.Shown(), func(w store.Waiting) bool { return w.Subagent == "" }) {
+			return nil
+		}
+	case others && (prompt == nil || c.key != promptKey(*prompt)):
+		return nil
+	}
+	return own
+}
+
 // The options of a permission, which the ids of their actions start with.
 const (
 	optionAllow = optionPrefix + "1-"
@@ -593,9 +616,9 @@ func (in *Inbox) item(a agent, turn string, c card) Item {
 		Actions: own,
 		Source:  c.source,
 		Unread:  c.unread,
-		Context: c.context,
-		picker:  c.picker,
-		prompt:  c.prompt,
+		Context: c.context, ContextRead: c.contextRead,
+		picker: c.picker,
+		prompt: c.prompt,
 
 		listener: c.listener, promptID: c.promptID,
 	}

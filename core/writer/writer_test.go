@@ -65,6 +65,8 @@ type fakeHC struct {
 	hang string
 	// labelled holds each label call's terminal and label.
 	labelled []string
+	// started holds the arguments of each crook that a hook started.
+	started [][]string
 }
 
 // agent is the agent's name.
@@ -157,7 +159,8 @@ func (f *fakeHC) runIn(t *testing.T, group int, harness, input string) string {
 	Main(context.Background(), Env{
 		In: strings.NewReader(input), Out: &out, Err: io.Discard,
 		Inbox: in, Agent: func(int) int { return group }, Detached: func(int) bool { return f.detached }, Settle: f.settle, Hosted: !f.unhosted, Limited: f.limited, Getenv: func(k string) string { return f.env[k] }, Args: func(int) []string { return f.args }, Now: func() time.Time { return time.UnixMilli(written) },
-		Lives: func(int) func() bool { return func() bool { return true } },
+		Lives:  func(int) func() bool { return func() bool { return true } },
+		Detach: func(args ...string) error { f.started = append(f.started, args); return nil },
 	}, []string{harness, "1"})
 	return out.String()
 }

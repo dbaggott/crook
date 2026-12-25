@@ -45,8 +45,10 @@ data class Item(
     val source: String,
     /** A blocked card whose screen could not be read, which may be any prompt of its agent. */
     val unread: Boolean = false,
-    /** What the agent said as it ended its turn, when that says more than [asks]. */
+    /** What the agent said before it asked, when that says more than [asks]. */
     val context: String? = null,
+    /** Whether crook read all that the agent said, so that without a [context] it said nothing more. */
+    val contextRead: Boolean = false,
     /** What the core made of the agent's report to decide the card, from a crook that sends it. */
     val report: Report? = null,
     /** On a card of a turn's asks, the request they belong to, which their repeats keep, and a digest of them. */

@@ -41,6 +41,11 @@ type Harness struct {
 	// input shows. It is nil in a harness that shows a prompt only once its
 	// hooks have ended, or takes no answer from them.
 	answer func(w io.Writer, input json.RawMessage, v inbox.Verdict) error
+	// said is what the agent has said since the operator last sent a message or
+	// answered a picker, by the session's transcript: before call, or up to now for none. It is false when
+	// the transcript doesn't show all of that, or not yet. It is nil in a harness
+	// whose transcript crook doesn't read.
+	said func(transcript string, before *toolCall) (string, bool, error)
 	// sharedFix, in a harness that can run every session's hooks in one
 	// process shared between them and in no terminal, is how to start a
 	// session that runs its own; it is empty in any other.
@@ -126,6 +131,8 @@ type event struct {
 	permission string
 	cut        bool
 	input      json.RawMessage
+	// call is the tool call that shows the prompt.
+	call toolCall
 	// subagent is the id of the subagent whose prompt it is, or empty, and
 	// stopped the ids of those that a turn's start tells have stopped.
 	subagent string
@@ -304,6 +311,7 @@ var claudeCode = Harness{
 	output: plainText,
 	// It is cli in an interactive session, sdk-cli under claude -p, and sdk-ts
 	// or sdk-py under the Agent SDK (observed with Claude Code 2.1.356).
+	said:       claudeSaid,
 	unattended: func(s session) bool { return strings.HasPrefix(s.env.Getenv("CLAUDE_CODE_ENTRYPOINT"), "sdk-") },
 	read: func(input []byte) (event, error) {
 		var in claudeInput
@@ -374,7 +382,7 @@ func claudeEvent(in claudeInput) (event, error) {
 			return claudeAnswers(in)
 		}
 	case "PermissionRequest":
-		e := event{moment: promptAsked, subagent: in.AgentID, input: in.ToolInput}
+		e := event{moment: promptAsked, subagent: in.AgentID, input: in.ToolInput, call: toolCall{tool: in.Tool}}
 		if in.Tool != askTool {
 			e.permission, e.cut = claudePermission(in)
 			return e, nil
@@ -472,7 +480,7 @@ func claudePrompt(in claudeInput) (event, error) {
 		}
 		p.Questions = append(p.Questions, out)
 	}
-	return event{moment: promptShown, prompt: p}, nil
+	return event{moment: promptShown, prompt: p, call: toolCall{tool: in.Tool, id: in.ToolUseID}}, nil
 }
 
 var codex = Harness{

@@ -60,6 +60,8 @@ type Env struct {
 	Now     func() time.Time
 	// Lives returns what reports whether the process with a pid still runs.
 	Lives func(pid int) func() bool
+	// Detach starts crook with args in a process that outlives the hook.
+	Detach func(args ...string) error
 }
 
 // OffVariable is the environment variable that, set to anything, turns crook
@@ -270,6 +272,7 @@ func (s session) report(ctx context.Context, r inbox.Reporter) error {
 	case promptsOver:
 		return s.env.Inbox.PromptsOver(r, s.over)
 	}
+	said, read, unread := s.said()
 	asked := false
 	err := s.env.Inbox.Take(ctx, r, func(last store.Record) (inbox.Told, error) {
 		// The end of a session can be told long after the agent has moved on to
@@ -277,7 +280,7 @@ func (s session) report(ctx context.Context, r inbox.Reporter) error {
 		if e.moment == sessionEnded && (e.session == nil || e.session.ID != last.Session.ID) {
 			return inbox.Told{Keep: true}, nil
 		}
-		told := inbox.Told{Turn: e.turn(), Message: e.failure, Said: e.message, Final: e.final, Context: explained(whole(last.Final, e.final), e.asks), ByAgent: e.byAgent, Undeclared: e.moment == turnStopped, Over: s.over}
+		told := inbox.Told{Turn: e.turn(), Message: e.failure, Said: e.message, Final: e.final, Context: explained(whole(last.Final, said), e.asks), ContextRead: read, ByAgent: e.byAgent, Undeclared: e.moment == turnStopped, Over: s.over}
 		if asked = told.Undeclared && s.harness.ask != nil && !e.unaskable; asked {
 			// The turn goes on.
 			told.Keep, told.Turn = true, ""
@@ -298,8 +301,14 @@ func (s session) report(ctx context.Context, r inbox.Reporter) error {
 		told.Report, err = encode(now)
 		return told, err
 	})
-	if err != nil || !asked {
+	if err = errors.Join(err, unread); err != nil {
 		return err
+	}
+	if e.moment == promptShown {
+		return s.readPrelude(r, e.prompt.ID)
+	}
+	if !asked {
+		return nil
 	}
 	return s.harness.ask(s.env.Out, undeclared)
 }
@@ -337,6 +346,11 @@ func (s session) prompt(ctx context.Context, r inbox.Reporter) error {
 	}
 	if w.Subagent != "" {
 		w.Text = "For a subagent, " + w.Text
+	}
+	if e.permission != "" {
+		if err := s.readPrelude(r, w.ID); err != nil {
+			fmt.Fprintf(s.env.Err, "crook hook: what the agent said before the prompt: %v\n", err)
+		}
 	}
 	if !s.plain(r, r.Record()) {
 		return nil

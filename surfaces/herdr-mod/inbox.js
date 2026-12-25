@@ -870,6 +870,12 @@ export function messageText(layout, ask, text) {
   return number === undefined ? text : `${number} · ${text}`;
 }
 
+// What an item's Context shows: what the agent said, or that it said nothing
+// more, or, also for an older crook's card, that crook can't tell.
+export const contextText = (item) => item.context ?? (item.contextRead
+  ? "The agent said nothing more than this card shows."
+  : "crook can't tell whether the agent said more. Its terminal shows it.");
+
 // What an item's card shows and in what order, by id and kind, which each
 // renderer draws in its own look: the header's lines; the corner row's
 // entries, React first, furthest from Dismiss, and the card's navigate actions between info and Snooze; each ask's
@@ -899,7 +905,7 @@ export function cardLayout(item) {
     header: ["title", placeLine(item.agent) && "where", "machine"].filter(Boolean),
     corner: [
       "react",
-      item.context && "context",
+      "context",
       item.report && "info",
       ...item.actions.filter((a) => a.kind === "navigate").map((a) => a.id),
       "snooze",
@@ -907,7 +913,7 @@ export function cardLayout(item) {
     ].filter(Boolean),
     asks: item.asks.map(ask),
     bottom: [...["exit", "close"].filter((id) => item.actions.some((a) => a.id === id)), send?.id].filter(Boolean),
-    footer: [item.context && "context", item.report && "info", "message"].filter(Boolean),
+    footer: ["context", item.report && "info", "message"].filter(Boolean),
   };
 }
 

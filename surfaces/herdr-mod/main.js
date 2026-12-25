@@ -10,7 +10,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Popover, ScrollHandle, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, debugInfo, dismissSaid, dismissUnsent, filledIn, hasChoices, HOLD_MS, leftUnsent, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, reactArgs, reactFailure, reactionsTo, requestKey, saidAt, sayDone, ScrollArea, sendLabel, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, setReaction, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, tickOf, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, contextText, debugInfo, dismissSaid, dismissUnsent, filledIn, hasChoices, HOLD_MS, leftUnsent, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, reactArgs, reactFailure, reactionsTo, requestKey, saidAt, sayDone, ScrollArea, sendLabel, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, setReaction, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, tickOf, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -953,10 +953,10 @@ export default class Inbox extends View {
       if (id === "react") return this.reactButton(card, reactions);
       if (id === "context") {
         const key = requestKey(card), reading = this.context.has(key);
-        return icon("context", reading ? "Hide the agent's message" : "Context: the agent's whole message", false, (cx) => {
+        return icon("context", reading ? "Hide the context" : card.item.context ? "Context: what the agent said" : "Context: nothing to read", false, (cx) => {
           if (reading) this.context.delete(key); else this.context.add(key);
           cx.notify();
-        }, "context", reading ? t.accent : t.foreground);
+        }, card.item.context ? "context" : "context-empty", reading ? t.accent : card.item.context ? t.foreground : t.muted);
       }
       if (id === "info") {
         return icon("info", open ? "Hide what crook read" : "What crook read", false, (cx) => {
@@ -1000,11 +1000,11 @@ export default class Inbox extends View {
     return Input.new(input).flex_1().h(26).px(8).rounded(6).border_1().border_color(t.input).bg(t.background).text_size(12).text_color(t.foreground);
   }
 
-  // What a card's footer shows: the agent's message and what crook read, each when it is open, and why the
+  // What a card's footer shows: what the agent said and what crook read, each when it is open, and why the
   // last presses on the card did nothing.
   footer(card, layout) {
     return {
-      context: layout.footer.includes("context") && this.context.has(requestKey(card)),
+      context: this.context.has(requestKey(card)),
       info: layout.footer.includes("info") && this.info.has(card.key),
       messages: this.unsent.filter((e) => e.on === card.key && e.reason !== null).map((e) => messageText(layout, e.ask, e.reason)),
     };
@@ -1177,10 +1177,10 @@ export default class Inbox extends View {
       .child(body);
   }
 
-  // The message that the agent's turn ended on, as it wrote it.
+  // What the agent said before it asked, as it wrote it.
   contextBlock(card) {
     const t = theme();
-    return v_flex().px(8).py(6).rounded(5).bg(t.canvas).text_size(12).text_color(t.foreground).children(textLines(card.item.context));
+    return v_flex().px(8).py(6).rounded(5).bg(t.canvas).text_size(12).text_color(t.foreground).children(textLines(contextText(card.item)));
   }
 
   // What the core read of a card's agent, as debugInfo gives it: its lines,
