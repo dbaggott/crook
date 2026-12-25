@@ -348,7 +348,7 @@ Any other workflow that writes the contract gets the same cards.
   what its page really draws to the same files, so a new part fails it until the
   page draws it. A surface owns how each part looks, but the same thing has the
   same place and the same icon on each, since the operator switches between them
-  ([operator's request](PRURL)): the corner row is beside the title, what ends an
+  ([operator's request](https://github.com/dbaggott/crook/pull/234)): the corner row is beside the title, what ends an
   ask is at the bottom right, and the first list of cards is by machine and then
   by the agent's address. The web app is laid out as the Android app in a window
   of any device, and only one 64rem wide or more has more: the tabs at its left,
