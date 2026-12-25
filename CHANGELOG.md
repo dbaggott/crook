@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 7.10.1 — 2026-12-25
+
+- `crook setup` now says that enabling HTTPS certificates makes your machine names public, what to enter in the Android app, and, when it installs Codex's hooks, to start Codex with `--no-daemon`. The README is much shorter and leaves the details to setup.
+
 ## 7.10.0 — 2026-12-25
 
 - crook now works on an iPhone, and in any browser: `crook serve` serves a web app with the cards of a machine and its peers in one queue, and notifications without an app store, an Apple account or Firebase. Open `https://<machine-tailnet-name>:8738`, and on an iPhone add it to the Home Screen. It is experimental on iPhone. A machine now takes requests from the web app of each of its peers. See [The web app](docs/web-app.md).
