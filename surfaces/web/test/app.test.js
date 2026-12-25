@@ -24,7 +24,7 @@ let chrome, page, machines;
 // A stand-in for a machine's server: its cards, the presses it got, and whether
 // it answers, or refuses the page as one that does not know its machine does.
 function machine(name) {
-  const m = { name, items: [], reactions: [{ id: "unneeded", label: "Didn't need me" }], pressed: [], presses: [], registrations: [], old: false, version: "1.2.3", result: { result: "ok" }, delay: 0, down: false, refuses: false };
+  const m = { name, items: [], reactions: [{ id: "unneeded", label: "Didn't need me" }], pressed: [], presses: [], registrations: [], old: false, version: "1.2.3", result: { result: "ok" }, delay: 0, down: false, refuses: false, worker: false };
   m.server = createServer(async (req, res) => {
     if (m.down) return req.socket.destroy();
     if (m.refuses) return res.writeHead(403).end();
@@ -50,9 +50,9 @@ function machine(name) {
       if (m.result.result === "ok") m.items = m.items.filter((i) => i.id !== m.presses.at(-1).item);
       return answer(m.result);
     }
-    // Without its worker, so that no test meets files kept by another.
+    // Without its worker, but for a test of what needs one.
     const file = pathname === "/" ? "index.html" : pathname.slice(1);
-    if (file === "sw.js" || !readdirSync(root).includes(file)) return res.writeHead(404).end();
+    if ((file === "sw.js" && !m.worker) || !readdirSync(root).includes(file)) return res.writeHead(404).end();
     let data = readFileSync(new URL(file, root));
     if (file === "page.js") {
       data = data.toString().replace(/\bREAD_MS = 3000/, `READ_MS = ${READ_MS}`).replace("MACHINES_READ_MS = 30000", `MACHINES_READ_MS = ${READ_MS}`);
@@ -362,6 +362,48 @@ test("a saved card that its machine no longer has goes once that answers", { ski
   machines[1].items = [];
   machines[1].down = false;
   await page.until(`!${card(2)}`);
+});
+
+test("a tapped notification of a machine that sleeps leaves a note, on a later visit too, until it answers with the card", { skip }, async () => {
+  machines.push(await machine("birch.example.ts.net"));
+  machines[1].down = true;
+  const note = `document.querySelector("#said").innerText.includes("birch sent the notification you tapped")`;
+  page = await chrome.open(`${machines[0].url}/#${encodeURIComponent("birch.example.ts.net/7-1")}`);
+  await page.until(note);
+  await page.on("Page.navigate", { url: `${machines[0].url}/?again` });
+  await page.until(`location.search === "?again" && ${note}`);
+  machines[1].items = [question(7, "Which?")];
+  machines[1].down = false;
+  await page.until(`${card(7)} && !${note}`);
+  assert.equal(await page.js(`localStorage.getItem("crook.tapped")`), "{}");
+});
+
+test("the note of a tapped notification can be dismissed", { skip }, async () => {
+  machines.push(await machine("birch.example.ts.net"));
+  machines[1].down = true;
+  page = await chrome.open(`${machines[0].url}/#${encodeURIComponent("birch.example.ts.net/7-1")}`);
+  await page.until(`document.querySelector("#said .note")`);
+  await page.js(`document.querySelector("#said button").click()`);
+  assert.equal(await page.js(`document.querySelector("#said").innerText`), "");
+});
+
+test("the page in front closes the notifications of machines that answer, and that of one that sleeps once it does", { skip }, async () => {
+  machines[0].worker = true;
+  machines.push(await machine("birch.example.ts.net"));
+  await open();
+  machines[1].down = true;
+  await page.on("Emulation.setFocusEmulationEnabled", { enabled: true });
+  await page.allow("notifications");
+  await page.until(`document.querySelector("#machines").innerText.includes("○birch")`);
+  await page.js(`navigator.serviceWorker.ready.then((w) => Promise.all(${JSON.stringify(machines.map((m) => m.name))}.map((machine) => w.showNotification(machine, { tag: machine, data: { machine, agent: machine + "/7-1", card: machine + "/x", at: Date.now() } }))))`);
+  const left = `navigator.serviceWorker.ready.then((w) => w.getNotifications()).then((all) => all.map((n) => n.title).join())`;
+  await page.until(`${left}.then((t) => t === "birch.example.ts.net")`);
+  await sleep(1200);
+  assert.equal(await page.js(left), "birch.example.ts.net");
+  machines[1].items = [question(7, "Which?")];
+  machines[1].down = false;
+  await page.until(`${left}.then((t) => t === "")`);
+  assert.ok(await page.js(`!!${card(7)}`));
 });
 
 test("a card answered or snoozed just before its machine slept is not shown again", { skip }, async () => {

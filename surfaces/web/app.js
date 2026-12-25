@@ -10,7 +10,7 @@ import {
   tickOf, toCards, undoneReason, unsentHeadline, unsentOn, unsettled, messageText,
 } from "./inbox.js";
 import {
-  CAN_WAIT, HIDDEN_READ_MS, MACHINES_READ_MS, NO_ANSWER, READ_MS, SAVED_CARDS_MS, actBody, allAnswered, diagnose, fromBase64url, health, listToSave, machineLabel, nextMorning, pressOutcome, readList, registration, savedList, settledSince,
+  CAN_WAIT, HIDDEN_READ_MS, MACHINES_READ_MS, NO_ANSWER, READ_MS, SAVED_CARDS_MS, actBody, allAnswered, diagnose, fromBase64url, health, listToSave, machineLabel, nextMorning, pressOutcome, readList, registration, savedList, seenSince, settledSince,
 } from "./page.js";
 
 const HEADERS = { "Crook-Client": "web" };
@@ -74,6 +74,11 @@ const boxes = new Map();
 const drawn = new Map(), spaces = new Map(), restless = new Map();
 // The agent a tapped notification was of, until its card shows.
 let wanted = decodeURIComponent(location.hash.slice(1)) || null;
+// When a notification of each machine was last tapped, by the machine's name,
+// until a later read of it, or the operator, puts that away.
+let tapped = kept.get("tapped", {});
+// When the operator last came to the page, by a tap or otherwise.
+let cameAt = Date.now();
 
 function el(tag, props = {}, ...children) {
   const { className, dataset, ...rest } = props;
@@ -148,7 +153,7 @@ async function readMachines() {
     const now = (await answer.json()).machines, before = machines;
     kept.set("machines", now);
     machines = now;
-    for (const m of before) if (!now.some((n) => n.name === m.name)) { lists.delete(m.name); reads.delete(m.name); returning.delete(m.name); trying.delete(m.name); registerErrors.delete(m.name); registered.delete(m.name); unfiltered.delete(m.name); forgetList(m.name); clearTimeout(timers.get(m.name)); }
+    for (const m of before) if (!now.some((n) => n.name === m.name)) { lists.delete(m.name); reads.delete(m.name); returning.delete(m.name); trying.delete(m.name); registerErrors.delete(m.name); registered.delete(m.name); unfiltered.delete(m.name); forgetList(m.name); forgetTap(m.name); clearTimeout(timers.get(m.name)); }
     for (const m of now) if (!before.some((b) => b.name === m.name)) read(m, true);
     update();
   } catch { /* the reads of the cards say how the machine is doing */ }
@@ -188,6 +193,7 @@ function update() {
   const live = liveSnoozes(snoozes, listedNow, now);
   if (live.length !== snoozes.length) kept.set("snoozes", snoozes = live);
   settled = liveSettled(settled, readTimes());
+  for (const [name, at] of Object.entries(tapped)) if (reads.get(name)?.at > at) forgetTap(name);
   const asks = new Set(cards.flatMap((c) => c.item.asks.map((a) => askKey(c, a))));
   const listed = (key) => asks.has(key.split("\n")[0]);
   for (const map of [choices, unticked, texts, boxes]) for (const key of [...map.keys()]) if (!listed(key)) map.delete(key);
@@ -701,8 +707,30 @@ function drawSnoozed() {
     button("Wake", () => { kept.set("snoozes", snoozes = snoozes.filter((s) => s.agentKey !== c.agentKey)); render(); }))));
 }
 
+// What presses said, and the machines whose tapped notification has no answer
+// yet. One that is awake answers sooner than its note shows.
 function drawSaid() {
-  redraw("said", said.map((e) => e.number), () => said.map((e) => el("div", { className: "note" }, `${e.agent}: ${e.text}`, button("Dismiss", () => { said = dismissSaid(said, e.number); render(); }))));
+  const silent = Date.now() - cameAt < SAVED_CARDS_MS ? [] : machines.map((m) => m.name).filter((name) => tapped[name]);
+  const note = (text, dismiss) => el("div", { className: "note" }, text, button("Dismiss", () => { dismiss(); render(); }));
+  redraw("said", [silent, said.map((e) => e.number)], () => [
+    ...silent.map((name) => note(`${machineLabel(name)} sent the notification you tapped, but gives no answer now. Once it answers, its request shows here if it still waits.`, () => forgetTap(name))),
+    ...said.map((e) => note(`${e.agent}: ${e.text}`, () => { said = dismissSaid(said, e.number); })),
+  ]);
+}
+
+// Takes the page to the agent whose notification was tapped, its machine's name
+// and its own with a slash between.
+function tap(agent) {
+  wanted = agent;
+  cameAt = Date.now();
+  const [machine] = agent.split("/");
+  if (machine) kept.set("tapped", tapped = { ...tapped, [machine]: cameAt });
+}
+
+function forgetTap(name) {
+  if (!(name in tapped)) return;
+  const { [name]: _, ...rest } = tapped;
+  kept.set("tapped", tapped = rest);
 }
 
 // Scrolls to the card of the agent whose notification was tapped. A saved card
@@ -824,16 +852,17 @@ async function startNotifications() {
   if (!("serviceWorker" in navigator)) return;
   await navigator.serviceWorker.register("/sw.js");
   worker = await navigator.serviceWorker.ready;
-  navigator.serviceWorker.onmessage = (e) => { wanted = e.data.agent; render(); };
+  navigator.serviceWorker.onmessage = (e) => { tap(e.data.agent); render(); };
   await resume();
   drawSettings();
 }
 
-// Whoever looks at the page has seen what its notifications say.
+// Whoever looks at the page has seen what its notifications say, once their
+// machines answered.
 async function tidyNotifications() {
   if (!worker || document.hidden) return;
-  const all = document.hasFocus();
-  for (const n of await worker.getNotifications()) if (all || settledSince(n.data, reads, cards)) n.close();
+  const looking = document.hasFocus();
+  for (const n of await worker.getNotifications()) if (looking ? seenSince(n.data, machines, reads) : settledSince(n.data, reads, cards)) n.close();
 }
 
 function drawSettings() {
@@ -868,7 +897,7 @@ for (const [name, panel] of [["machines", "machine-panel"], ["settings-button", 
 
 // ---- Start
 
-document.addEventListener("visibilitychange", () => { if (document.hidden) return; readAll(); resume(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) return; cameAt = Date.now(); readAll(); resume(); });
 // Dragging the list moves it under the finger anyway.
 for (const drag of ["wheel", "touchmove"]) addEventListener(drag, closeSpaces, { passive: true });
 // A peer can come or go while the page is open.
@@ -878,5 +907,6 @@ setInterval(() => { if (!document.hidden) update(); }, 1000);
 drawSettings();
 startNotifications().catch((error) => { notifyError = error.message; drawSettings(); });
 setTimeout(() => { overdue = true; render(); }, SAVED_CARDS_MS);
+if (wanted) tap(wanted);
 render();
 readAll();
