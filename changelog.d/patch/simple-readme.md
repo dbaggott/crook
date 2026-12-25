@@ -1,1 +1,1 @@
-- `crook setup` now says that enabling HTTPS certificates makes your machine names public, what to enter in the Android app, and to start Codex with `--no-daemon`. The README is much shorter and leaves the details to setup.
+- `crook setup` now says that enabling HTTPS certificates makes your machine names public, what to enter in the Android app, and, when it installs Codex's hooks, to start Codex with `--no-daemon`. The README is much shorter and leaves the details to setup.

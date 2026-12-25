@@ -32,8 +32,6 @@ crook/scripts/dev-install.sh
 
 This builds `crook` into `~/.local/bin` (or `$CROOK_BIN`) and runs `crook setup --dev <checkout>`, symlinking the checkout's `surfaces/herdr-mod` directly (without a version stamp) so edits show up on reload. By default it links from the repo's main checkout even when run from a worktree so removing a worktree won't break the mod; pass `--here` to link the current worktree instead. `--layout <name>` and `--phone` pass through to `crook setup`. Re-run after pulling.
 
-To install the latest release's source without a checkout, as a `dev` build, run `GOBIN=<dir> go install github.com/dbaggott/crook/core/cmd/crook@latest`.
-
 ## Tests and checks
 
 ```bash

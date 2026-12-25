@@ -40,7 +40,7 @@ crook setup
 
 `crook setup` asks what you want and prints a `TODO` for anything that is missing. Run it again after fixing one. Cards about pull requests need [`gh`](https://cli.github.com), signed in.
 
-**Phone or browser:** With [Tailscale](https://tailscale.com) on the machine and the device, say yes when setup asks, then open the address it prints, or install [the Android app](docs/android-app.md). On an iPhone, [add it to the Home Screen](docs/web-app.md) (experimental). The Android app gets notifications only if you [build it with your own Firebase project](docs/android-app.md#firebase-setup-for-push-notifications).
+**Phone or browser:** With [Tailscale](https://tailscale.com) on the machine and the device, say yes when setup asks (or run `crook setup --phone` later), then open the address it prints, or install [the Android app](docs/android-app.md). On an iPhone, [add it to the Home Screen](docs/web-app.md) (experimental). The Android app gets notifications only if you [build it with your own Firebase project](docs/android-app.md#firebase-setup-for-push-notifications).
 
 **Several machines:** Once each has phone access, run `crook peer invite` on one to pair it with another. The web app then shows the cards of both, and your phone stays quiet while you are at either Mac.
 
