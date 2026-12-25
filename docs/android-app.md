@@ -51,11 +51,11 @@ Invites expire after 10 minutes. `--address` defaults to the tailnet host record
 
 ## Notifications
 
-Each agent has at most one active notification showing its place, ask, up to three action buttons (requiring device unlock), and an inline reply box when there is one question. Repeat asks after background work notify silently unless you acted on the prior card or a press failed. Opening a card in the app or settling it anywhere clears its notification.
+Each agent has at most one active notification showing its place, ask, up to three action buttons (requiring device unlock), and an inline reply box when there is one question. Repeat asks after background work notify silently unless you acted on the prior card or a press failed. Opening the app clears the notifications of every card it then shows, once their machine answers, so the shade holds what is new since you last looked; one whose press is still running stays. Settling a card anywhere clears its notification too, and one you answered from the notification says so for half a minute. If something you pressed in the app does not go through after you left it, a notification says why.
 
 * **Settings:** Configure per-category alert level (sound, silent, or off) and sound, per-machine alert/sound overrides, swipe actions, snooze duration, and theme (dark by default).
 * **"Quiet while I'm at my computer":** Enabled by default; silences card alerts while a paired or listed Mac is unlocked with keyboard/mouse input within **Away after** (default 5 minutes; options 2, 5, 10, 15). Locking the screen or going idle replays the newest silenced alert once and resumes normal sound. Sleeping a Mac without locking or Android Doze can delay the away transition up to 30 minutes. A laptop running no agents still reports presence as long as `crook setup --phone` / `crook serve` runs on it.
-* **Caveats:** Because little state is persisted, a server restart can resurface a swiped notification once, and late messages can briefly leave stale alerts until you open the app. If Google drops queued messages after long offline periods, a notification warns that cards may have been missed.
+* **Caveats:** Because little state is persisted, a server restart can resurface once a notification you swiped away without opening the app. A card settled elsewhere can keep its notification until the phone next wakes or you open the app, because Android holds back the message that clears it while the phone sleeps. If Google drops queued messages after long offline periods, a notification warns that cards may have been missed.
 
 ### Firebase setup (for push notifications)
 

@@ -508,6 +508,13 @@ interface Pushes {
     /** [list] was read from [host]. */
     fun listed(host: String, list: ItemList)
 
+    /**
+     * A press of [action] on [card] of [host], as of [time], made in the app,
+     * did not go through, as [outcome] says, and the app is no longer in front
+     * to show it.
+     */
+    fun undone(host: String, card: Item, time: Long, action: Action, outcome: Outcome)
+
     /** The operator removed [host]. */
     fun removed(host: String)
 }
@@ -781,6 +788,11 @@ class Inbox(
         scope.launch {
             val outcome = connection.server.press(actRequest(item, ask, action, input))
             change(host) { it.end(press, outcome) }
+            val list = machine(host)?.list
+            // A card that an event took away meanwhile asks for nothing more.
+            if (outcome !is Outcome.Done && !inFront(host) && list != null && list.items.any { it.id == item.id }) {
+                pushes?.undone(host, item, list.observedAtMs, action, outcome)
+            }
             connection.pressed = true
             connection.wake.trySend(Unit)
         }

@@ -63,6 +63,9 @@ class InboxApp : Application(), CoroutineScope by MainScope() {
 
         override fun listed(host: String, list: ItemList) = notifications.listed(host, list)
 
+        override fun undone(host: String, card: Item, time: Long, action: Action, outcome: Outcome) =
+            notifications.undone(host, card, time, action.label, outcome)
+
         override fun removed(host: String) = notifications.forget(host)
     }
 
@@ -115,7 +118,9 @@ class InboxApp : Application(), CoroutineScope by MainScope() {
  * Applies [event] to the machine it names, and ignores one from a machine the
  * app does not have. With the app in front, an event about the cards makes it
  * read that machine's list at once, in [scope], and a card notifies only if
- * that read fails. A card's presence, its machine's and its peers', is applied
+ * that read fails. A card the machine's last list has does not notify: the
+ * operator saw it in the app, and a server that starts again sends every card
+ * again. A card's presence, its machine's and its peers', is applied
  * before its notification is decided, and when it changed any machine's, the
  * quiet is settled after.
  */
@@ -131,12 +136,13 @@ fun receive(event: Event, inbox: Inbox, notifications: Notifications, scope: Cor
     val snoozed = { machine()?.snoozes?.find { it.agent == event.about } }
     // Settling after the card's own notification plays one sound, not two: a card that sounds clears the quiet marks.
     val settle = { if (moved) notifications.settleQuiet() }
+    val seen = { event.card != null && machine()?.items.orEmpty().any { it.id == event.card.id } }
     if (!inbox.inFront(host)) {
-        notifications.apply(host, event, snoozed())
+        if (!seen()) notifications.apply(host, event, snoozed())
         return settle()
     }
     scope.launch {
-        if (!inbox.readNow(host) && event.kind == Event.CARD) notifications.apply(host, event, snoozed())
+        if (!inbox.readNow(host) && event.kind == Event.CARD && !seen()) notifications.apply(host, event, snoozed())
         settle()
     }
 }
