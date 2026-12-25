@@ -10,11 +10,13 @@ import {
   tickOf, toCards, undoneReason, unsentHeadline, unsentOn, unsettled, messageText,
 } from "./inbox.js";
 import {
-  HIDDEN_READ_MS, MACHINES_READ_MS, NO_ANSWER, READ_MS, actBody, allAnswered, fromBase64url, health, machineLabel, pressOutcome, readList, registration, settledSince,
+  HIDDEN_READ_MS, MACHINES_READ_MS, NO_ANSWER, READ_MS, actBody, allAnswered, diagnose, fromBase64url, health, machineLabel, pressOutcome, readList, registration, settledSince,
 } from "./page.js";
 
 const HEADERS = { "Crook-Client": "web" };
 const READ_TIMEOUT_MS = 15000;
+// How long a machine may take to show that anything answers there.
+const REACH_TIMEOUT_MS = 5000;
 const $ = (id) => document.getElementById(id);
 
 // What the page keeps across visits, as far as the browser lets it.
@@ -29,8 +31,9 @@ const kept = {
 
 // The machines, the one this page is from first.
 let machines = kept.get("machines", [{ name: location.hostname, url: location.origin }]);
-// Each machine's last good list, and how its reads went, by name.
-const lists = new Map(), reads = new Map();
+// Each machine's last good list, and how its reads went, by name; and the
+// machines that the operator asked to try again, until that read ends.
+const lists = new Map(), reads = new Map(), trying = new Set();
 // The cards of those lists, and their places on the page.
 // Those of a machine that has not answered yet are the ones that something kept
 // refers to, which wait for its answer.
@@ -82,6 +85,10 @@ function schedule(machine, wait) {
   timers.set(machine.name, setTimeout(() => read(machine), wait));
 }
 
+// Whether anything answers at a machine. The page may not read what, but the
+// request fails only when nothing does.
+const reaches = (machine) => fetch(machine.url, { mode: "no-cors", cache: "no-store", signal: AbortSignal.timeout(REACH_TIMEOUT_MS) }).then(() => true, () => false);
+
 async function read(machine, fresh = false) {
   clearTimeout(timers.get(machine.name));
   const began = Date.now(), was = reads.get(machine.name) ?? { failures: 0 };
@@ -93,16 +100,17 @@ async function read(machine, fresh = false) {
     const list = readList(answer.status, await answer.text());
     if (was.latest !== began || !machines.some((m) => m.name === machine.name)) return;
     lists.set(machine.name, list);
-    Object.assign(was, { at: began, failures: 0, error: null, unread: list.unread });
+    Object.assign(was, { at: began, failures: 0, error: null, answers: true, unread: list.unread });
     register(machine);
   } catch (error) {
+    const hidden = error instanceof TypeError || error.name === "TimeoutError";
+    // The page may read any answer of its own machine.
+    const answers = !hidden || (machine.name !== machines[0].name && await reaches(machine));
     if (was.latest !== began || !machines.some((m) => m.name === machine.name)) return;
     was.failures++;
-    was.error = error instanceof TypeError || error.name === "TimeoutError"
-      ? machine.name === machines[0].name ? "it can't be reached; check that Tailscale is on here and that it is awake"
-        : "it can't be reached, or won't answer this page; check that it is awake, that its crook is up to date, and that crook peer ls lists each machine on the other"
-      : error.message;
+    Object.assign(was, { error: hidden ? null : error.message, answers });
   }
+  trying.delete(machine.name);
   if (returning.delete(machine.name) && returning.size === 0) closeSpaces();
   update();
   schedule(machine, document.hidden ? HIDDEN_READ_MS : READ_MS);
@@ -115,7 +123,7 @@ async function readMachines() {
     const now = (await answer.json()).machines, before = machines;
     kept.set("machines", now);
     machines = now;
-    for (const m of before) if (!now.some((n) => n.name === m.name)) { lists.delete(m.name); reads.delete(m.name); returning.delete(m.name); registerErrors.delete(m.name); clearTimeout(timers.get(m.name)); }
+    for (const m of before) if (!now.some((n) => n.name === m.name)) { lists.delete(m.name); reads.delete(m.name); returning.delete(m.name); trying.delete(m.name); registerErrors.delete(m.name); clearTimeout(timers.get(m.name)); }
     for (const m of now) if (!before.some((b) => b.name === m.name)) read(m, true);
     update();
   } catch { /* the reads of the cards say how the machine is doing */ }
@@ -314,6 +322,7 @@ function render(chosen = null) {
     last = element;
   }
   drawMachines();
+  drawPairing();
   drawEmpty(shown.length);
   drawUnsent();
   drawSnoozed();
@@ -392,7 +401,7 @@ function drawCard(card) {
     : actionButton(card, undefined, action, off)))));
   root.append(drawCorner(card, layout, off));
   for (const e of unsentOn(unsent, card)) if (e.reason) root.append(el("p", { className: "error", role: "alert" }, e.reason));
-  if (unreached(card)) root.append(el("p", { className: "where" }, `${machineLabel(card.machine)} can't be reached now.`));
+  if (unreached(card)) root.append(el("p", { className: "where" }, `${machineLabel(card.machine)} gives no answer to this page now.`));
   if (reactFailed.has(card.key)) root.append(el("p", { className: "error" }, `Reaction: ${reactFailed.get(card.key)}`));
   if (infoOpen.has(card.key)) {
     const info = debugInfo(item, { fetched: reads.get(card.machine).at, crookVersion: lists.get(card.machine).crookVersion }, Date.now());
@@ -533,15 +542,66 @@ function redraw(id, from, make) {
 }
 
 function drawMachines() {
-  const doing = machines.map((m) => ({ label: machineLabel(m.name), ...health(reads.get(m.name)) }));
-  redraw("machines", doing, () => doing.map(({ label, mark, state }) =>
-    el("li", { title: state }, el("span", { "aria-hidden": "true" }, `${mark} `), label, el("span", { className: "spoken" }, ` ${state}`))));
+  const doing = machines.map((m) => {
+    const read = reads.get(m.name);
+    return {
+      name: m.name, label: machineLabel(m.name), ...health(read), at: read?.at ? timeText(read.at) : null, version: lists.get(m.name)?.crookVersion ?? null,
+      trying: trying.has(m.name), wrong: diagnose(m.name, machines, reads),
+    };
+  });
+  redraw("machines", doing.map(({ label, mark, state }) => [label, mark, state]), () => doing.map(({ label, mark, state }) =>
+    el("span", { title: state }, el("span", { "aria-hidden": "true" }, `${mark} `), label, el("span", { className: "spoken" }, ` ${state}. `))));
+  const focused = document.activeElement?.dataset.machine;
+  redraw("machine-list", doing, () => doing.map(drawMachine));
+  if (focused && !document.activeElement?.dataset.machine) [...document.querySelectorAll("[data-machine]")].find((b) => b.dataset.machine === focused)?.focus({ preventScroll: true });
   // Beneath the cards, so that it moves none.
   const trouble = machines.flatMap((m) => {
-    const r = reads.get(m.name), why = r?.failures > 1 ? r.error : r?.unread;
-    return why ? [`${machineLabel(m.name)}: ${why}`] : [];
+    const wrong = diagnose(m.name, machines, reads);
+    return wrong ? [`${machineLabel(m.name)}: ${wrong.text}`] : [];
   });
   redraw("trouble", trouble, () => trouble.map((text) => el("p", { className: "error" }, text)));
+}
+
+// A time today as the clock shows it, and another with its date.
+const timeText = (at) => new Date(at).toLocaleString([], {
+  hour: "numeric", minute: "2-digit", ...(new Date(at).toDateString() !== new Date().toDateString() && { month: "short", day: "numeric" }),
+});
+
+function drawMachine({ name, label, mark, state, at, version, trying: again, wrong }) {
+  return el("li", {},
+    el("div", { className: "machine" },
+      el("div", {}, el("strong", {}, el("span", { "aria-hidden": "true" }, `${mark} `), label),
+        el("p", { className: "where" }, [state, at && `last answered ${at}`, version && `crook ${version}`].filter(Boolean).join(" · "))),
+      button(again ? "Trying…" : "Try now", () => {
+        const machine = machines.find((m) => m.name === name);
+        if (!machine || trying.has(name)) return;
+        trying.add(name);
+        read(machine, true);
+        drawMachines();
+      }, { dataset: { machine: name }, "aria-label": `${again ? "Trying" : "Try"} ${label} ${again ? "" : "now"}`.trim() })),
+    wrong && el("p", { className: "error" }, wrong.text),
+    wrong && drawSteps("ul", wrong.steps));
+}
+
+const drawSteps = (list, steps) => steps.length > 0 && el(list, { className: "steps" }, steps.map(({ text, command }) =>
+  el("li", {}, text, command && el("div", { className: "command" }, el("pre", {}, command), copyButton(command)))));
+
+// How to pair a machine with the one the page is from, whose name is all that
+// changes of it.
+function drawPairing() {
+  const here = machineLabel(machines[0].name);
+  redraw("pairing", here, () => [
+    el("details", {}, el("summary", {}, "Add a machine"), drawSteps("ol", [
+      { text: "Install crook and Tailscale on it. Then, on it, run:", command: "crook setup --phone" },
+      { text: `On ${here}, run:`, command: "crook peer invite" },
+      { text: "On the new machine, run this with the invite that printed:", command: "crook peer add '<invite>'" },
+    ])),
+    el("details", {}, el("summary", {}, "Remove a machine"), drawSteps("ol", [
+      { text: `On ${here}, find its id:`, command: "crook peer ls" },
+      { text: `On ${here}, run this with that id:`, command: "crook peer remove <id>" },
+      { text: `On the other machine, do the same for ${here}.` },
+    ])),
+  ]);
 }
 
 function drawEmpty(count) {
@@ -710,11 +770,12 @@ function drawSettings() {
   );
 }
 
-$("settings-button").onclick = () => {
-  const root = $("settings");
-  root.hidden = !root.hidden;
-  $("settings-button").setAttribute("aria-expanded", String(!root.hidden));
-};
+for (const [name, panel] of [["machines", "machine-panel"], ["settings-button", "settings"]]) {
+  $(name).onclick = () => {
+    $(panel).hidden = !$(panel).hidden;
+    $(name).setAttribute("aria-expanded", String(!$(panel).hidden));
+  };
+}
 
 // ---- Start
 

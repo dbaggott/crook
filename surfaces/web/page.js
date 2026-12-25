@@ -20,7 +20,7 @@ export function readList(status, text) {
   try {
     body = JSON.parse(text);
   } catch {
-    throw new Error(status === 502 ? "crook serve is not running there" : `it answered HTTP ${status}`);
+    throw new Error(status === 502 ? "crook serve is not running there; run crook setup --phone on it" : `it answered HTTP ${status}`);
   }
   if (status !== 200) throw new Error(body?.message ?? `it answered HTTP ${status}`);
   if (Number.isInteger(body?.protocolVersion) && body.protocolVersion !== PROTOCOL_VERSION) {
@@ -48,11 +48,36 @@ export const pressOutcome = (status, text) => actOutcome({ code: status, stdout:
 export const NO_ANSWER = { result: "error", refetch: true, message: "no answer came, so this may or may not have gone through; look at the agent before you send it again" };
 
 // How a machine is doing: { mark, state }, `read` being its last reads as
-// { at, error, failures, unread }. One failed read may only be a blip.
+// { at, error, answers, failures, unread }. One failed read may only be a blip.
 export function health(read) {
-  if (read?.failures > 1) return { mark: "○", state: "not reached" };
+  if (read?.failures > 1) return read.answers ? { mark: "!", state: "up, but gives no cards" } : { mark: "○", state: "not reached" };
   if (!read?.at) return { mark: "…", state: "connecting" };
   return read.unread ? { mark: "!", state: "some cards may be missing" } : { mark: "✓", state: "answered" };
+}
+
+// What is wrong with the machine called `name`, or null: { text, steps }, each
+// step { text, command }. `machines` starts with the one the page is from. A
+// read's `error` is null when the browser hid it, and its `answers` says whether
+// anything answered at the machine's address.
+export function diagnose(name, machines, reads) {
+  const read = reads.get(name);
+  if (!(read?.failures > 1)) return read?.unread ? { text: read.unread, steps: [] } : null;
+  if (read.error) return { text: read.error, steps: [] };
+  const setup = { text: "If it is awake and connected, set up its server again. On it, run:", command: "crook setup --phone" };
+  if (read.answers) {
+    return { text: "it is up, but its crook does not answer this page", steps: [
+      { text: "Its crook may be older than the web app. On it, run:", command: "crook self-upgrade" },
+      { text: "Its server may have stopped. On it, run:", command: "crook setup --phone" },
+      { text: `It and ${machineLabel(machines[0].name)} may not be paired. Each must list the other; on both, run:`, command: "crook peer ls" },
+    ] };
+  }
+  if (machines.some((m) => reads.get(m.name)?.answers)) {
+    return { text: "nothing answers there", steps: [{ text: "Check that it is awake and connected to Tailscale." }, setup] };
+  }
+  const here = { text: "Check that Tailscale is connected on this device." };
+  return machines.length > 1
+    ? { text: "no machine answers, so the trouble is likely on this device", steps: [here] }
+    : { text: "nothing answers there, or this device is offline", steps: [here, { text: "Check that the machine is awake and connected to Tailscale." }, setup] };
 }
 
 // Whether every machine has answered with all it has, so that no card means

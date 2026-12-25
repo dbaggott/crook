@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 
 import { PROTOCOL_VERSION, filledIn, sendOf, toCards } from "../inbox.js";
-import { actBody, allAnswered, health, pressOutcome, readList, registration, settledSince } from "../page.js";
+import { actBody, allAnswered, diagnose, health, pressOutcome, readList, registration, settledSince } from "../page.js";
 
 const examples = new URL("../../../protocol/examples/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, examples), "utf8");
@@ -45,6 +45,25 @@ test("nothing waits only once every machine has answered with all it has", () =>
   assert.equal(allAnswered(machines, new Map([["a", good], ["b", { ...good, failures: 1 }]])), true);
   assert.equal(allAnswered(machines, new Map([["a", good], ["b", { ...good, failures: 2 }]])), false);
   assert.equal(health({ failures: 1 }).state, "connecting");
+  assert.equal(health({ failures: 2, answers: false }).mark, "○");
+  assert.equal(health({ failures: 2, answers: true }).mark, "!");
+});
+
+test("a machine that fails is told by what answered, here and elsewhere", () => {
+  const two = [{ name: "a.ts.net" }, { name: "b.ts.net" }], up = { at: 1, failures: 0, error: null, answers: true, unread: null };
+  const down = { failures: 2, error: null, answers: false }, of = (machines, a, b) => diagnose(machines.at(-1).name, machines, new Map([["a.ts.net", a], ["b.ts.net", b]]));
+  const commands = (wrong) => wrong.steps.map((s) => s.command).filter(Boolean);
+  assert.equal(of(two, up, up), null);
+  assert.equal(of(two, up, { ...down, failures: 1 }), null);
+  assert.equal(of(two, up, undefined), null);
+  assert.equal(of(two, up, { ...up, unread: "could not read Herdr" }).text, "could not read Herdr");
+  assert.equal(of(two, up, { failures: 2, error: "its crook is older", answers: true }).text, "its crook is older");
+  const refuses = of(two, up, { ...down, answers: true });
+  assert.match(refuses.text, /is up/);
+  assert.deepEqual(commands(refuses), ["crook self-upgrade", "crook setup --phone", "crook peer ls"]);
+  assert.match(of(two, up, down).text, /nothing answers there/);
+  assert.match(of(two, down, down).text, /likely on this device/);
+  assert.match(of(two.slice(0, 1), down).text, /or this device/);
 });
 
 test("only a read since a notification was shown can say that its card left", () => {

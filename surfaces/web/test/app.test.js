@@ -22,11 +22,12 @@ const skip = !chromePath() && "no Chrome here; set CHROME to one";
 let chrome, page, machines;
 
 // A stand-in for a machine's server: its cards, the presses it got, and whether
-// it answers.
+// it answers, or refuses the page as one that does not know its machine does.
 function machine(name) {
-  const m = { name, items: [], reactions: [{ id: "unneeded", label: "Didn't need me" }], pressed: [], presses: [], result: { result: "ok" }, delay: 0, down: false };
+  const m = { name, items: [], reactions: [{ id: "unneeded", label: "Didn't need me" }], pressed: [], presses: [], result: { result: "ok" }, delay: 0, down: false, refuses: false };
   m.server = createServer(async (req, res) => {
     if (m.down) return req.socket.destroy();
+    if (m.refuses) return res.writeHead(403).end();
     const { pathname } = new URL(req.url, "http://x");
     const headers = { "Access-Control-Allow-Origin": req.headers.origin ?? "*", "Access-Control-Allow-Headers": "Crook-Client, Content-Type" };
     const answer = (body) => res.writeHead(200, { ...headers, "Content-Type": "application/json" }).end(JSON.stringify({ protocolVersion: 7, ...body }));
@@ -310,4 +311,39 @@ test("an empty inbox says that nothing waits only once every machine has answere
   await page.until(`document.querySelector("#empty").innerText.includes("There are no messages for you")`);
   machines[1].down = true;
   await page.until(`document.querySelector("#empty").innerText.includes("Cards may be missing: 1 of 2")`);
+});
+
+test("Machines says how each machine is doing, and what to do about one that fails", { skip }, async () => {
+  machines.push(await machine("birch.example.ts.net"));
+  await open();
+  await page.js(`document.querySelector("#machines").click()`);
+  const row = (n) => `document.querySelectorAll("#machine-list > li")[${n}]`;
+  const says = (n, text) => page.until(`${row(n)}.innerText.includes("${text}")`);
+  await says(1, "crook 1.2.3");
+  assert.match(await page.js(`${row(1)}.innerText`), /birch[^]*answered · last answered/);
+  assert.equal(await page.js(`${row(1)}.querySelector(".error")`), null);
+  machines[1].refuses = true;
+  await says(1, "it is up, but its crook does not answer this page");
+  await says(1, "crook self-upgrade");
+  assert.match(await page.js(`document.querySelector("#trouble").innerText`), /birch: it is up/);
+  machines[1].refuses = false;
+  machines[1].down = true;
+  await says(1, "nothing answers there");
+  machines[0].down = true;
+  await says(1, "likely on this device");
+  machines[0].down = machines[1].down = false;
+  await page.until(`!document.querySelector("#machine-list .error")`);
+});
+
+test("Try now reads a machine at once, and keeps the focus", { skip }, async () => {
+  await open();
+  await page.js(`document.querySelector("#machines").click()`);
+  const again = `document.querySelector("#machine-list button")`;
+  await page.until(`${again}?.innerText === "Try now" && document.querySelector("#machine-list").innerText.includes("last answered")`);
+  machines[0].delay = 400;
+  await page.js(`${again}.focus(); ${again}.click()`);
+  assert.equal(await page.js(`${again}.innerText`), "Trying…");
+  assert.equal(await page.js(`document.activeElement === ${again}`), true);
+  await page.until(`${again}.innerText === "Try now"`);
+  assert.equal(await page.js(`document.activeElement === ${again}`), true);
 });

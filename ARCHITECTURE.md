@@ -111,7 +111,13 @@ both with each machine. A browser must show whatever is pushed to it, so here
 the server, and not the surface, decides what alerts (`core/webpush/`): a request
 once, a prompt each time it comes, and for a browser that asked for quiet, only
 once every machine's presence says the operator is away, and only for cards that
-still wait then. The page closes what was settled when it is opened.
+still wait then. The page closes what was settled when it is opened. A browser
+hides from the page why a request to another machine failed, and that it was
+refused. So after a failed read the page asks, with a request whose answer it may
+not read, whether anything answers there at all. From that and from how the
+other machines are doing, its Machines panel says whether the machine is up and
+does not answer this page, is not there, or the trouble is likely on this device,
+and what to do (`diagnose` in `surfaces/web/page.js`).
 
 **How each part learns of a change.** The server watches the folder of crook's
 records, and follows each integration, as `hc events` for Herdr, and lists again
@@ -184,7 +190,7 @@ be missing.
 | Core → GitHub | `gh` reads of a pull request's facts, its merge state, and the merge settings and rules of its repo and base branch; the merge | A fact says what could not be read; Merge's result says why nothing merged |
 | Server → app | The item list and a press's result, over Tailscale | The app keeps the last list, less the cards an event says are gone, its buttons off, marks its cards as from a machine it can't reach, and on the Machines tab says where the read most likely broke, and why; the line above the inbox marks the machine, and so does an empty inbox |
 | Server → server | Each presence report a server makes, signed with its key, to each of its peers, over Tailscale (`protocol/peer-presence-request.schema.json`) | A peer that is unreachable, or answers with a server error, is tried again with growing pauses until it takes the report or a newer one replaces it. One that refuses it, not knowing the sender or its signature, or runs a crook without the request, is not tried again until the next report, and is logged once. Either way the receiver keeps the last report it took, and the phone ends that report's quiet as it would its own: a failure ends in the card sounding within the 30-minute lease |
-| Server → web app | The item list, a press's result and the list of peers, over Tailscale, from the page's own machine or, by the browser's leave, a peer | As for the app, but that it saves no list: a machine that did not answer since the page was opened has no cards on it, and the line above them says so |
+| Server → web app | The item list, a press's result and the list of peers, over Tailscale, from the page's own machine or, by the browser's leave, a peer | As for the app, but that it saves no list: a machine that did not answer since the page was opened has no cards on it, and the line above them says so. The Machines panel says what is likely wrong, less exactly than the app |
 | Server → a browser maker's push service → web app | A notice of one card, encrypted for that browser | Tried again with growing pauses, as long as the card waits. A browser that the service no longer knows is dropped, and one it refuses for another reason is logged and not tried again for that card |
 | Server → Google → app | Sealed events, each card event carrying the server's latest report of whether someone is at it, and the latest it holds from each peer, and the phone's registration with each server | No key on the machine: no events, though it still shares its presence with its peers. An idle phone holds back `presence` events, which go at normal priority, but not card events, which go at high, so a card's sound is decided from the reports it carries. A card that does not fit with every peer's report goes without the oldest, rather than not at all. Google keeps an event until the phone can take it, and if it discards some, the app says that cards may have been missed, and keeps the cards a lost event would have taken away until the next read |
 | Mod → core | `ls`, `act`, `tell` and `outside` run on each machine | The mod says which machine failed, or could not read Herdr, beneath its cards. Without `outside`, the cards of agents outside Herdr come and go within a minute on this computer and on a machine that has an agent in Herdr or a card in the list, and don't show from any other |
