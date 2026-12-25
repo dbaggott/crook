@@ -41,6 +41,7 @@ To flag a noisy or awkward card without telling the agent, press **React** (the 
 ### Replies and prompts
 
 * **Multiple asks:** Answering several asks on one card sends the agent a single message quoting the full text of each answered ask above your answer.
+* **Context:** A card shows only what the agent asks. When its message said more, **Context** (the speech bubble in the card's corner in Herdr and the Android app) opens the whole message beneath the card's buttons, as plain text. If the agent asks the same again after its background work, you see the message that first asked, then the latest one. Prompts, permissions and `crook ask` cards have none.
 * **Choices:** A question ending in `?` with a bulleted list beneath it renders those options on the card alongside a free-text box.
 * **Multi-question prompts (Claude Code and Antigravity CLI):** A card for a prompt with several questions (or a single multi-select question) shows all questions, option descriptions, and custom text boxes; one **Send** fills in the whole prompt in the agent's terminal from whichever question is active. If someone moved the prompt at the terminal, Send stops, reports which questions it filled, and does not submit. In Claude Code, multi-select prompt filling needs 2.1.355 or a version drawing prompts the same way; older versions show the prompt text for you to answer in the terminal.
 * **Single pickers:** Pressing a picker option a second time before the agent redraws its screen types that option's number into the agent's input.

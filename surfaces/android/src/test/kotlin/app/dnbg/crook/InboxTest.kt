@@ -134,7 +134,7 @@ class InboxTest {
         val lost = sent.reacted(on, Outcome.Lost("no route")).reacted(off, Outcome.Lost("no route"))
         assertEquals(setOf("format"), lost.reactions(item))
         assertTrue(lost.said.last().text.contains("may not have been taken back"))
-        assertEquals(mapOf(item.agent.key to Reacted(item.reactKey, setOf("format"))), lost.reacted(other, Outcome.Done(null)).reacted)
+        assertEquals(mapOf(item.agent.key to Reacted(item.requestKey, setOf("format"))), lost.reacted(other, Outcome.Done(null)).reacted)
     }
 
     @Test

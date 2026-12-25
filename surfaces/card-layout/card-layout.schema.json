@@ -24,7 +24,7 @@
           "items": { "enum": ["title", "where", "machine"] }
         },
         "corner": {
-          "description": "The corner row's entries, left to right: `react`, which a surface leaves out for a machine that takes no reactions, `info` when the item has debug, each card-level navigate action by id, `snooze`, and `dismiss` when the card has one. A surface draws Jump and the fixed entries as icons, and a navigate action to a URL as a text button.",
+          "description": "The corner row's entries, left to right: `react`, which a surface leaves out for a machine that takes no reactions, `context` when the item has one, `info` when the item has debug, each card-level navigate action by id, `snooze`, and `dismiss` when the card has one. A surface draws Jump and the fixed entries as icons, and a navigate action to a URL as a text button.",
           "type": "array",
           "items": { "type": "string", "minLength": 1 }
         },
@@ -39,9 +39,9 @@
           "items": { "type": "string", "minLength": 1 }
         },
         "footer": {
-          "description": "What follows the bottom row, under every button: `info`, where what crook read shows when it is open, when the item has debug; then `message`, what the card's presses said, each led by its ask's number when the card numbers its asks.",
+          "description": "What follows the bottom row, under every button: `context`, where the agent's message shows when it is open, when the item has one; then `info`, where what crook read shows when it is open, when the item has debug; then `message`, what the card's presses said, each led by its ask's number when the card numbers its asks.",
           "type": "array",
-          "items": { "enum": ["info", "message"] }
+          "items": { "enum": ["context", "info", "message"] }
         }
       }
     },

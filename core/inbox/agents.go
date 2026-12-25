@@ -350,6 +350,9 @@ type Told struct {
 	// Said is what the operator started the turn with, and Final what the
 	// agent ended it on, for the log of decisions. Either may be empty.
 	Said, Final string
+	// Context is what the agent said as it ended the turn, when that says more
+	// than what it asks, and otherwise empty.
+	Context string
 	// ByAgent is whether the agent's own work started the turn.
 	ByAgent bool
 	// Undeclared is whether Final said nothing of what the agent needs, and
@@ -384,6 +387,7 @@ func (in *Inbox) Take(ctx context.Context, r Reporter, write func(last store.Rec
 		rec.Off = false
 		if !told.Keep {
 			refused = take(rec, told.Report)
+			rec.Context = contextAfter(last, *rec, told.Context)
 		}
 		if told.Turn != "" {
 			rec.Turn, rec.Message = told.Turn, told.Message
@@ -474,6 +478,50 @@ func take(r *store.Record, report string) error {
 		r.Session = *now.Session
 	}
 	return nil
+}
+
+// contextAfter is the context of the asks in now, the record after last, whose
+// turn ended on said, or on nothing that explains them.
+func contextAfter(last, now store.Record, said string) store.Context {
+	_, was, wasErr := readReport(last)
+	state, is, _ := readReport(now)
+	if _, asks := is.unanswered(); state == reportRefused || state == reportEnded && !asks {
+		return store.Context{}
+	}
+	on := last.Context
+	if wasErr != nil || !goesOn(was, is) {
+		on = store.Context{}
+	}
+	if state == reportStarted {
+		return on
+	}
+	switch said = cutContext(said); {
+	case said == "":
+		return on
+	case on.First == "" || said == on.First:
+		return store.Context{First: said}
+	}
+	return store.Context{First: on.First, Latest: said}
+}
+
+// contextLength is how many characters of a message a card's context keeps:
+// every list a surface reads carries it.
+const contextLength = 16000
+
+func cutContext(text string) string {
+	text = strings.TrimSpace(text)
+	if r := []rune(text); len(r) > contextLength {
+		return string(r[:contextLength]) + "…\n\n(The rest is in the agent's terminal.)"
+	}
+	return text
+}
+
+// contextText is c as a card shows it.
+func contextText(c store.Context) string {
+	if c.Latest == "" {
+		return c.First
+	}
+	return c.First + "\n\n— Since then —\n\n" + c.Latest
 }
 
 // goesOn reports whether now, the report after last, has the request that last

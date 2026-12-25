@@ -45,6 +45,8 @@ data class Item(
     val source: String,
     /** A blocked card whose screen could not be read, which may be any prompt of its agent. */
     val unread: Boolean = false,
+    /** What the agent said as it ended its turn, when that says more than [asks]. */
+    val context: String? = null,
     /** What the core made of the agent's report to decide the card, from a crook that sends it. */
     val report: Report? = null,
     /** On a card of a turn's asks, the request they belong to, which their repeats keep, and a digest of them. */
@@ -271,8 +273,8 @@ fun reactRequest(item: Item, reaction: String, on: Boolean) = ReactRequest(
     ),
 )
 
-/** What a reaction to the card is of: its request, which the repeats of its asks keep, or else the card. */
-val Item.reactKey: String get() = request ?: id
+/** What a reaction to the card is of, and whether its context is open is kept by: its request, which the repeats of its asks keep, or else the card. */
+val Item.requestKey: String get() = request ?: id
 
 fun parseEvent(json: String): Event = parseVersioned(json)
 

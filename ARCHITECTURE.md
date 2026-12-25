@@ -197,7 +197,7 @@ be missing.
 
 | Part | What it stores |
 | --- | --- |
-| crook's records (`core/store/`) | A file for each agent, in a folder beside the server's files, which only the user can read: its last report as written, the harness, title and session that its reports gave, whether crook is off for it, whether its turn runs, stopped or failed, how many reports it made, the prompts that wait, the integration it was last seen in, what names the dismissed card, the id of the turn's card a press was last refused on as stale, and what crook 6 called it, while a surface may still know that. Each write is made under the agent's lock and replaces the file whole. A record goes once its process has ended. In the same folder, for each decision, a file with what was asked, and once it is settled, one with how ("Decisions") |
+| crook's records (`core/store/`) | A file for each agent, in a folder beside the server's files, which only the user can read: its last report as written, the harness, title and session that its reports gave, what the agent said around the asks it waits on, whether crook is off for it, whether its turn runs, stopped or failed, how many reports it made, the prompts that wait, the integration it was last seen in, what names the dismissed card, the id of the turn's card a press was last refused on as stale, and what crook 6 called it, while a surface may still know that. Each write is made under the agent's lock and replaces the file whole. A record goes once its process has ended. In the same folder, for each decision, a file with what was asked, and once it is settled, one with how ("Decisions") |
 | The log of decisions (`core/store/log.go`) | One file beside the records' folder, readable by its user only, with a line for each thing crook saw of a decision that reached the operator ("Looking back"). Nothing drops a line of it |
 | Server | Its identity, an id and a signing key pair, in a file of its own, made at its first start. Its peers, each with its id, public key, address and when it was added, in a file of their own, and its open invite, the SHA-256 of its secret, the address it gave, when it expires, and the machine it is bound to once one introduced itself, in another. The registered phones, in a file of their own. The browsers registered for notifications, each with its subscription, the key that signs its pushes, the peer whose page it was, and what it was last told of each agent, in another, with the last presence report of this machine and of each peer, so that a restart sends no browser what quiet holds back. Each file is readable by its user only. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, the refused reports it last logged, what its last read said of the Mac, and the latest presence report each peer sent it as cards carry it, all of it a copy it can lose |
 | Herdr mod | Its snoozes, the request of each agent's card the operator knows waits on them, the requests a press of runs, and the reactions kept to the last card reacted to of each agent, in values Herdr keeps for it |
@@ -442,6 +442,14 @@ A card holds one ask or more. The cards, with the ask kind each carries:
 - **A turn's card** holds the turn's asks, in the report's order, each
   `question`, `check`, `merge`, `done` or `limited` as it says. A subject a
   provider claims, such as a GitHub PR, adds its facts to its ask.
+  Its **context** is the message the turn ended on, whole, when that says more
+  than the asks do. The writer hands it to the core beside the report, and the
+  record keeps it, so it is no part of what names the card or its asks. While an
+  agent repeats its asks, whose later messages often say only what changed, the
+  context is the message that first raised the request, with the latest beneath
+  it. A surface shows it once the operator opens it, beneath the card's buttons,
+  and no pushed event carries it. A prompt's card and a decision's have none: no
+  turn ended there, and crook follows no transcript.
 - **The blocked card**, `blocked`, has one ask, which shows the status's
   message. When the harness has a picker reader and the screen shows a picker,
   it carries the picker's question and one button per option that answers it. An
@@ -484,7 +492,7 @@ A card holds one ask or more. The cards, with the ask kind each carries:
   and has reported no next steps, which holds also for one that has run no turn
   yet. When the report was started or invalid, it says the agent stopped without
   declaring its next steps, with the end of what it last said when the record
-  has that, plus, for an invalid one, which side to update when
+  has that, and all of it as the context when that is longer, plus, for an invalid one, which side to update when
   it is of another version, older or newer than the core's, or its validation
   error otherwise. It shows no screen text.
 

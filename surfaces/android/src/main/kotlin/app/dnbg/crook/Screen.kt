@@ -840,6 +840,8 @@ private fun QueueList(
     val unsent = machines.flatMap { machine -> machine.left.map { machine.host to it } }
     val cards = slots.mapNotNull { (it as? Slot.Showing)?.card }
     var asleepOpen by rememberSaveable { mutableStateOf(false) }
+    // The requests whose context is open, so that it is open again when an agent repeats its asks.
+    var contexts by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val empty = cards.isEmpty() && unsent.isEmpty()
     // Every item's key, in the list's order.
     val keys = listOf(NOTIFYING).filter { !notifying } + listOf(NOTHING).filter { empty } +
@@ -895,7 +897,10 @@ private fun QueueList(
                     when (slot) {
                         is Slot.Showing -> Box(Modifier.heightIn(min = least).onSizeChanged { places.measured(slot.card.key, it.height) }) {
                             Swiped(slot.card, moves, settings, onSwipe) {
-                                AgentCard(slot.card, machines.first { it.host == slot.card.key.host }, moves, on)
+                                val request = "${slot.card.key.host} ${slot.card.item.requestKey}"
+                                AgentCard(slot.card, machines.first { it.host == slot.card.key.host }, moves, on, showContext = request in contexts) {
+                                    contexts = if (request in contexts) contexts - request else contexts + request
+                                }
                             }
                         }
                         is Slot.Empty -> Spacer(Modifier.fillMaxWidth().height(least).testTag(SPACE))
@@ -1384,7 +1389,7 @@ private class Filling(start: List<Answer>, unticked: List<String>, typing: Strin
  * said.
  */
 @Composable
-private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) {
+private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers, showContext: Boolean, onContext: () -> Unit) {
     val item = card.item
     val host = card.key.host
     val context = LocalContext.current
@@ -1394,6 +1399,7 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
         item.actions.forEach { add(it.id) }
         if (send != null) add(sendId(item, send))
         add("snooze")
+        add("context")
         add("info")
         add("react")
         item.asks.forEach { ask ->
@@ -1441,6 +1447,12 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
                         val action = item.actions.find { it.id == entry }
                         when {
                             entry == "react" -> ReactButton(reactions, machine.reactions(item), buttons.button("react")) { on.react(host, item, it) }
+                            entry == "context" -> {
+                                val label = if (showContext) "Hide the agent's message" else "Context"
+                                CloseIconButton(onContext, buttons.button("context")) {
+                                    Icon(painterResource(R.drawable.context), label, Modifier.size(ICON), tint = if (showContext) MaterialTheme.colorScheme.primary else LocalContentColor.current)
+                                }
+                            }
                             entry == "info" -> {
                                 val label = if (showInfo) "Hide what crook read" else "What crook read"
                                 CloseIconButton({ showInfo = !showInfo }, buttons.button("info")) {
@@ -1512,6 +1524,7 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers) 
                 }
                 for (part in layout.footer) {
                     when (part) {
+                        FooterPart.CONTEXT -> if (showContext) Inset { SelectionContainer { Text(item.context.orEmpty(), style = MaterialTheme.typography.bodyMedium) } }
                         FooterPart.INFO -> if (showInfo) debugInfo(item, machine.readAt, machine.list?.crookVersion, System.currentTimeMillis())?.let { DebugBlock(it) }
                         FooterPart.MESSAGE -> {
                             if (card.drafts.any { it.mayHaveArrived }) {

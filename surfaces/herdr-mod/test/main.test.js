@@ -123,6 +123,23 @@ const [card] = toCards([{
   items: parseItemList(readFileSync(new URL("../../../protocol/examples/item-list.several-answers.json", import.meta.url), "utf8")).items,
 }]);
 
+test("a card's Context opens the agent's message, by the request, so that a repeat of its asks shows it open", () => {
+  const view = Object.assign(inbox(), { context: new Set(), info: new Set(), unsent: [], movedAt: new Map() });
+  const said = { ...card, request: "a request", item: { ...card.item, context: "Red is louder." } };
+  const footer = (c) => view.footer(c, cardLayout(c.item)).context;
+  const press = (c) => {
+    const find = (el) => (typeof el === "string" ? undefined : el.name === `${c.key}-context` ? el : el.drawn.map(find).find(Boolean));
+    find(view.corner(c, cardLayout(c.item).corner, [])).on.on_click({}, { stop_propagation() {}, notify() {} });
+  };
+  assert.equal(footer(said), false);
+  press(said);
+  assert.equal(footer(said), true);
+  assert.equal(footer({ ...said, key: "a later turn's card" }), true);
+  assert.equal(footer(card), false);
+  press(said);
+  assert.equal(footer(said), false);
+});
+
 test("an option to choose shows its description beneath its label, and one without a description its label alone", () => {
   for (const multiSelect of [true, false]) {
     const ask = { ...card.item.asks[0], multiSelect, options: [{ label: "Cheese", description: "Melted" }, { label: "Olives" }] };

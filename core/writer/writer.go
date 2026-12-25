@@ -277,7 +277,7 @@ func (s session) report(ctx context.Context, r inbox.Reporter) error {
 		if e.moment == sessionEnded && (e.session == nil || e.session.ID != last.Session.ID) {
 			return inbox.Told{Keep: true}, nil
 		}
-		told := inbox.Told{Turn: e.turn(), Message: e.failure, Said: e.message, Final: e.final, ByAgent: e.byAgent, Undeclared: e.moment == turnStopped, Over: s.over}
+		told := inbox.Told{Turn: e.turn(), Message: e.failure, Said: e.message, Final: e.final, Context: explained(whole(last.Final, e.final), e.asks), ByAgent: e.byAgent, Undeclared: e.moment == turnStopped, Over: s.over}
 		if asked = told.Undeclared && s.harness.ask != nil && !e.unaskable; asked {
 			// The turn goes on.
 			told.Keep, told.Turn = true, ""

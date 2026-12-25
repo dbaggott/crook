@@ -6,7 +6,7 @@ import {
   CATEGORIES, PRESS_HOLD_MS, SETTLE_MS, SNOOZE_LENGTHS, PRESS_TIMEOUT_MS, TURN_DELAY_MS,
   agentTitle, answerText, askKey, awake, canSend, cardLayout, cardsLeft, categoryOf, chooseOption, debugInfo, dismissSaid, dismissUnsent,
   filledIn, leftUnsent, liveSettled, liveSnoozes, needsHold, actionWeight, openAction, placeCards, placeLine, pressEnded, pressStarted,
-  reactArgs, reactionsTo, reactFailure, saidAt, sayDone, sendLabel, sendOf, setReaction, settledBy, shownFacts, snoozeFor, subjectLine,
+  reactArgs, reactionsTo, reactFailure, requestKey, saidAt, sayDone, sendLabel, sendOf, setReaction, settledBy, shownFacts, snoozeFor, subjectLine,
   tickOf, toCards, undoneReason, unsentHeadline, unsentOn, unsettled, messageText,
 } from "./inbox.js";
 import {
@@ -60,8 +60,9 @@ const returning = new Set();
 let snoozes = kept.get("snoozes", []), reacted = kept.get("reacted", {});
 let settled = [], unsent = kept.get("unsent", []), said = [];
 // The cards with a press running, the cards whose info is open, and what a
-// reaction that failed said, by card key.
-const running = new Set(), infoOpen = new Set(), reactFailed = new Map();
+// reaction that failed said, by card key; and by requestKey, the cards whose
+// context is open, so that it is open again when the agent repeats its asks.
+const running = new Set(), infoOpen = new Set(), contextOpen = new Set(), reactFailed = new Map();
 // What is filled in, which outlives the page: chosen labels, by askKey; the asks
 // whose tick is off; and what is typed, by askKey, or by askKey and action for
 // an action's own box. And those boxes.
@@ -381,7 +382,7 @@ function render(chosen = null) {
 // Everything a card is drawn from but what is typed.
 function signature(card) {
   return JSON.stringify([
-    card.item, listOf(card).reactions, disabled(card), unreached(card) && timeText(lastRead(card.machine)), running.has(card.key), infoOpen.has(card.key), reactFailed.get(card.key) ?? null,
+    card.item, listOf(card).reactions, disabled(card), unreached(card) && timeText(lastRead(card.machine)), running.has(card.key), infoOpen.has(card.key), contextOpen.has(requestKey(card)), reactFailed.get(card.key) ?? null,
     card.item.asks.map((a) => [choices.get(askKey(card, a)) ?? [], unticked.has(askKey(card, a))]),
     unsent.filter((e) => e.on === card.key).map((e) => [e.ask, e.reason]), reactionsTo(reacted, card),
   ]);
@@ -442,6 +443,7 @@ function drawCard(card) {
   for (const e of unsentOn(unsent, card)) if (e.reason) root.append(el("p", { className: "error", role: "alert" }, e.reason));
   if (unreached(card)) root.append(el("p", { className: "where" }, `${machineLabel(card.machine)} gives no answer to this page now, so this may have changed. Its buttons work again once it answers.`));
   if (reactFailed.has(card.key)) root.append(el("p", { className: "error" }, `Reaction: ${reactFailed.get(card.key)}`));
+  if (item.context && contextOpen.has(requestKey(card))) root.append(el("p", { className: "text context" }, item.context));
   if (infoOpen.has(card.key)) {
     const info = debugInfo(item, { fetched: lastRead(card.machine), crookVersion: listOf(card).crookVersion }, Date.now());
     root.append(el("p", { className: "where text" }, info.lines.join("\n")), info.report && el("pre", {}, info.report), el("pre", {}, info.card));
@@ -472,6 +474,10 @@ function drawCorner(card, { corner }, off) {
   const draw = {
     react: () => reactions.length > 0 && pick("React", reactions.map((r) => [r.id, `${reactionsTo(reacted, card).includes(r.id) ? "✓ " : ""}${r.label}`]),
       (id) => react(card, id, !reactionsTo(reacted, card).includes(id)), pressName(card, null, "react"), unreached(card)),
+    context: () => {
+      const key = requestKey(card);
+      return button("Context", () => { contextOpen.has(key) ? contextOpen.delete(key) : contextOpen.add(key); render(card.key); }, { "aria-expanded": contextOpen.has(key), dataset: { press: pressName(card, null, "context") } });
+    },
     info: () => button("Info", () => { infoOpen.has(card.key) ? infoOpen.delete(card.key) : infoOpen.add(card.key); render(card.key); }, { "aria-expanded": infoOpen.has(card.key), dataset: { press: pressName(card, null, "info") } }),
     snooze: () => pick("Snooze", Object.keys(SNOOZE_LENGTHS).map((l) => [l, l]), (length) => snooze(card, length), pressName(card, null, "snooze")),
     dismiss: () => actionButton(card, undefined, item.actions.find((a) => a.id === "dismiss"), off),

@@ -5,6 +5,7 @@
     {
       "id": "48810-1766246000000000:w9:turn",
       "agent": { "name": "48810-1766246000000000", "integration": "herdr", "address": "t12", "where": "api / 1", "title": "api", "harness": "codex", "status": "done", "pid": 48810, "turn": 31 },
+      "context": "The new login page is up on staging, and the review found nothing.\n\n**What might surprise you**\n- Signing in now ends every other session.\n\n**Your move:**\n- Try the new login page\n- Merge it",
       "asks": [
         {
           "key": "463d3892",

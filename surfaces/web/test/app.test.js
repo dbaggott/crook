@@ -122,6 +122,23 @@ test("an agent's text is never markup", { skip }, async () => {
   assert.match(await page.js(`${card(1)}.innerText`), /<b>bold<\/b>/);
 });
 
+test("Context shows the agent's whole message as text, beneath the buttons, and is open again when it repeats its asks", { skip }, async () => {
+  const said = "<b>Red</b> is louder.\n\nWhich?";
+  await open({ ...question(1, "Which?", options), context: said }, question(2, "Second?"));
+  assert.equal(await page.js(`Boolean(${named(2, "Context")})`), false);
+  const text = `${card(1)}.querySelector(".context")?.innerText`, red = `${named(1, "Red")}.getBoundingClientRect().top`;
+  const was = await page.js(red);
+  await click(1, "Context");
+  assert.equal(await page.js(text), said);
+  assert.equal(await page.js(red), was);
+  machines[0].items = [question(2, "Second?")];
+  await page.until(`!${card(1)}`);
+  machines[0].items = [{ ...question(1, "Which?", options), id: "1-1:w3:turn", context: `${said} Still.` }, question(2, "Second?")];
+  await page.until(`${text} === ${JSON.stringify(`${said} Still.`)}`);
+  await click(1, "Context");
+  assert.equal(await page.js(`Boolean(${card(1)}.querySelector(".context"))`), false);
+});
+
 test("the last answer given to a question is the one sent", { skip }, async () => {
   await open(question(1, "Which?", options));
   await settle();
