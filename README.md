@@ -17,6 +17,40 @@ One queue of cards across your machines whenever your coding agents need you —
 2. **See what needs you in one queue:** Whenever an agent needs input, blocks on a prompt, or finishes with next steps, a card appears in [Herdr](https://herdr.dev), on your phone or in a browser over Tailscale, or in the CLI.
 3. **Answer from anywhere:** Reply, pick prompt choices, or merge pull requests from the card — or just keep typing in the agent's terminal as usual.
 
+```mermaid
+flowchart TB
+    Agents["Agents anywhere<br/>(terminals, IDEs, Herdr)"]
+
+    subgraph Core["1+ machines — crook core & local records (no central server)"]
+        direction LR
+        CA["Machine A"] ~~~ CB["Machine B"]
+    end
+
+    subgraph Serve["crook serve (over Tailscale)"]
+        direction LR
+        SA["Machine A"] <-- "crook peer<br/>(presence & web peers)" --> SB["Machine B"]
+    end
+
+    Agents -- "hooks / report / ask" --> Core
+    Core -. "optional" .-> Serve
+
+    CLI["Terminal / CLI<br/>(crook ls / act)"]
+    H["Herdr desktop app<br/>(mod via Herdr exec)"]
+    W["Web app<br/>(iPhone, Android,<br/>desktop browser)"]
+    AN["Android native app"]
+    BP["Browser push<br/>(optional; Apple, Google, etc.)"]
+    FCM["Firebase / FCM<br/>(optional)"]
+
+    Core --> CLI
+    Core --> H
+    Serve -- "Tailscale HTTPS" --> W
+    Serve -- "Tailscale HTTPS" --> AN
+    Serve -. "encrypted" .-> BP -.-> W
+    Serve -. "encrypted" .-> FCM -.-> AN
+```
+
+Each machine serves only its own agents, and the Herdr mod talks to `crook` directly over Herdr's exec without `crook serve`. See [Architecture](ARCHITECTURE.md) for flows, authentication, and design details.
+
 ## Install
 
 Every part works on its own: install **the core** (`crook`) on any machine running agents, and optionally use **the Herdr mod** or **the web app** for iPhones and browsers (both carried inside the core), or **the Android app** (the last two with `crook serve` on each machine they reach).
