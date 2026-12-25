@@ -7,12 +7,13 @@
   * `report.schema.json`: Agent turn/prompt reports piped to `crook report`.
   * `item-list.schema.json`, `act-request.schema.json`, `act-result.schema.json`, `react-request.schema.json`: Card list, button presses, and reactions across CLI and `crook serve`.
   * `register-request.schema.json`, `register-result.schema.json`, `unregister-request.schema.json`, `event.schema.json`: Phone registration and sealed push events.
+  * `machine-list.schema.json`, `web-register-request.schema.json`, `web-unregister-request.schema.json`: The web app's machines and browser registration.
   * `peer-introduce-request.schema.json`, `peer-introduce-result.schema.json`, `peer-confirm-request.schema.json`, `peer-presence-request.schema.json`: Peer handshake and signed presence sharing.
-* `surfaces/`: [`herdr-mod/`](herdr-mod.md), [`android/`](android-app.md), and shared `card-layout/` golden files.
+* `surfaces/`: [`herdr-mod/`](herdr-mod.md), [`web/`](web-app.md), [`android/`](android-app.md), and shared `card-layout/` golden files.
 
 ## Versions
 
-crook uses one semver version (`X.Y.Z`) across the core binary, the embedded Herdr mod, and the Android app, all built from one tagged commit (`vX.Y.Z`).
+crook uses one semver version (`X.Y.Z`) across the core binary, the Herdr mod and web app it embeds, and the Android app, all built from one tagged commit (`vX.Y.Z`).
 
 * `crook version` prints the core version (`dev` for local builds).
 * The Android app's **Settings** tab shows its version.
@@ -36,6 +37,7 @@ This builds `crook` into `~/.local/bin` (or `$CROOK_BIN`) and runs `crook setup 
 ```bash
 go vet ./... && go test ./...
 (cd surfaces/herdr-mod && node --test && herdr-app check .)
+(cd surfaces/web && node --test)
 (cd core/setup/opencode && node --test test/plugin.test.js)
 surfaces/android/gradlew -p surfaces/android testDebugUnitTest lintDebug
 scripts/android-dev.sh
@@ -43,6 +45,7 @@ scripts/android-dev.sh
 
 * **Core tests** use fake `hc` and `gh` runners and validate example payloads and `ls` output against `protocol/` schemas; `crook setup` tests run in a temporary home against fake commands.
 * **Herdr mod tests** validate item handling and rendering against the shared `protocol/examples/` and `surfaces/card-layout/` golden fixtures.
+* **Web app tests** cover what its page makes of the servers' answers; the page itself has no automated test.
 * **Android tests** run on the JVM without an emulator against the same examples. The Android build needs a JDK and the Android SDK (`ANDROID_HOME` or `sdk.dir` in `surfaces/android/local.properties`). [`mise.toml`](../mise.toml) pins both: run `mise install`, then `android sdk install platform-tools` once for `adb`.
 * **`scripts/android-dev.sh [<serial>]`** builds the debug app (**Crook Dev**), installs it alongside a release build on a USB/wireless-debugging device, and launches it.
 

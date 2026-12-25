@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dbaggott/crook/protocol/web-register-request.schema.json",
+  "title": "crook web register request",
+  "description": "The body of POST /v3/web/register on `crook serve`: a browser that runs the web app asks for notifications of this machine's cards. It replaces the browser's earlier registration. The answer is an act result, ok or error.",
+  "type": "object",
+  "required": [
+    "browser",
+    "endpoint",
+    "publicKey",
+    "auth",
+    "signingKey",
+    "quiet"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "browser": {
+      "description": "The id the page made for itself at its first use.",
+      "type": "string",
+      "minLength": 1
+    },
+    "endpoint": {
+      "description": "Where the browser's push service takes its pushes, from its subscription. The server refuses one of a push service it does not know.",
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^https://"
+    },
+    "publicKey": {
+      "description": "The subscription's p256dh key, in base64.",
+      "type": "string",
+      "minLength": 1,
+      "contentEncoding": "base64"
+    },
+    "auth": {
+      "description": "The subscription's auth secret, in base64.",
+      "type": "string",
+      "minLength": 1,
+      "contentEncoding": "base64"
+    },
+    "signingKey": {
+      "description": "The private key the subscription was made for, a raw P-256 scalar, in base64. The page makes it and gives it to each machine, since a browser takes pushes signed by one key.",
+      "type": "string",
+      "minLength": 1,
+      "contentEncoding": "base64"
+    },
+    "quiet": {
+      "description": "Whether its notifications wait while someone is at a computer.",
+      "type": "boolean"
+    }
+  }
+}

@@ -1,0 +1,29 @@
+# The web app
+
+`crook serve` also serves a web page that shows the cards of all your machines in one queue: on an iPhone, as an app on the Home Screen, and on a computer in any current browser, with Herdr or without. It costs nothing and needs no Apple account, app store or Firebase project.
+
+> **Experimental on iPhone:** it has been tested in Chrome on a Mac, not yet on a real iPhone. Please [report](https://github.com/dbaggott/crook/issues) how it goes, above all whether notifications keep coming after days on the Home Screen.
+
+## Setting up
+
+1. Set up the server on each machine and join your phone or computer to the tailnet, as [the README](../README.md#2-connect-your-phone-or-browser-optional) says. The Android app is not needed.
+2. With several machines, introduce the one whose page you will open to each of the others with [`crook peer`](android-app.md#peering). The page shows its own machine and that machine's peers. Pick one that is usually awake: the page opens from a copy while it sleeps, but finds new peers only from it.
+3. Open `https://<machine-tailnet-name>:8738`, which `crook setup --phone` prints.
+4. **On an iPhone or iPad** (iOS 16.4 or later), open it in Safari, tap **Share**, then **Add to Home Screen**, and open Crook from there. Safari gives notifications to Home Screen apps alone.
+5. Tap **Notifications** and turn on **Notify me when an agent needs me**.
+
+## Using it
+
+The page reads the cards every few seconds while you look at it. Buttons, answers, merges, reactions and snoozes work as in [Using crook](usage.md). **Jump** is missing, since a browser can't show a terminal. Snoozes and reactions shown stay in that browser.
+
+* **Notifications** come once for each new request, from each machine itself, through your browser maker's push service (Apple's on an iPhone), which can see when but not what. They have no buttons: tap one to open its card. A notification whose card was settled elsewhere stays until you open the page.
+* **Quiet while I'm at a computer** holds notifications until the Mac you use has been idle for 5 minutes or is locked, and sends only those whose cards still wait. It starts on for a phone and off for a computer. Linux machines don't report whether you are at them.
+* **Removing it:** turn notifications off before you delete the app or unpair a machine. A machine that finds the app gone stops sending to it.
+
+## Compared with the Android app
+
+It has no answers from the notification, swipes, sound for each category, saved cards while a machine is asleep, or setting for how long counts as away.
+
+## Who can use it
+
+Only your own Tailscale login gets the page or its cards. Another machine takes requests from the page only when the page's machine is its peer. Pairing machines therefore lets a page from either act on both, which any program on a machine signed in to Tailscale as you could do before. The rules are in [`ARCHITECTURE.md`](../ARCHITECTURE.md), "The press model".

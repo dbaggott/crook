@@ -1,0 +1,13 @@
+{
+  "protocolVersion": 7,
+  "machines": [
+    {
+      "name": "mac.tail1234.ts.net",
+      "url": "https://mac.tail1234.ts.net:8738"
+    },
+    {
+      "name": "linux.tail1234.ts.net",
+      "url": "https://linux.tail1234.ts.net:8738"
+    }
+  ]
+}
