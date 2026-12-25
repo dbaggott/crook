@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/dbaggott/crook/core/inbox"
+	"github.com/dbaggott/crook/core/statefile"
 	"github.com/tink-crypto/tink-go/v2/keyset"
 	"github.com/tink-crypto/tink-go/v2/signature"
 )
@@ -97,6 +98,13 @@ func (s *Store) List() ([]Peer, error) {
 	return peers, err
 }
 
+// Has reports whether a machine at address is a peer. When the peers can't be
+// read, none is.
+func (s *Store) Has(address string) bool {
+	peers, err := s.List()
+	return err == nil && slices.ContainsFunc(peers, func(p Peer) bool { return p.Address == address })
+}
+
 // Get returns the peer with this id, and whether there is one.
 func (s *Store) Get(id string) (Peer, bool, error) {
 	var p Peer
@@ -153,7 +161,7 @@ func (s *Store) Invite(self inbox.PeerIdentity, now time.Time) (string, error) {
 	secret := base64.RawURLEncoding.EncodeToString(raw)
 	sum := sha256.Sum256([]byte(secret))
 	inv := openInvite{SecretSHA256: sum[:], Address: self.Address, Expires: now.Add(InviteLife)}
-	err := s.locked(func() error { return writeJSON(s.invite, inv) })
+	err := s.locked(func() error { return statefile.Write(s.invite, inv) })
 	if err != nil {
 		return "", err
 	}
@@ -218,7 +226,7 @@ func (s *Store) Pending(now time.Time) (*inbox.PeerIdentity, time.Time, error) {
 	var expires time.Time
 	err := s.locked(func() error {
 		var inv openInvite
-		switch err := readJSON(s.invite, &inv); {
+		switch err := statefile.Read(s.invite, &inv); {
 		case errors.Is(err, fs.ErrNotExist):
 			return nil
 		case err != nil:
@@ -238,7 +246,7 @@ func (s *Store) Pending(now time.Time) (*inbox.PeerIdentity, time.Time, error) {
 func (s *Store) withInvite(secret string, now time.Time, f func(*openInvite) (bool, error)) error {
 	return s.locked(func() error {
 		var inv openInvite
-		switch err := readJSON(s.invite, &inv); {
+		switch err := statefile.Read(s.invite, &inv); {
 		case errors.Is(err, fs.ErrNotExist):
 			return ErrNoInvite
 		case err != nil:
@@ -258,7 +266,7 @@ func (s *Store) withInvite(secret string, now time.Time, f func(*openInvite) (bo
 		if err != nil || !changed {
 			return err
 		}
-		return writeJSON(s.invite, inv)
+		return statefile.Write(s.invite, inv)
 	})
 }
 
@@ -301,14 +309,14 @@ func (s *Store) add(p Peer) error {
 // holds the lock.
 func (s *Store) read() ([]Peer, error) {
 	var f peersFile
-	if err := readJSON(s.peers, &f); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := statefile.Read(s.peers, &f); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
 	return f.Peers, nil
 }
 
 // write replaces the peers file whole with peers. The caller holds the lock.
-func (s *Store) write(peers []Peer) error { return writeJSON(s.peers, peersFile{peers}) }
+func (s *Store) write(peers []Peer) error { return statefile.Write(s.peers, peersFile{peers}) }
 
 // locked runs f while holding the lock beside the peers file, which every
 // process that reads or changes the peers or the invite takes.
@@ -327,43 +335,6 @@ func (s *Store) locked(f func() error) error {
 	}
 	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
 	return f()
-}
-
-func readJSON(path string, v any) error {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	if err := json.Unmarshal(data, v); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	return nil
-}
-
-// writeJSON replaces the file at path whole with v, readable by this user
-// only.
-func writeJSON(path string, v any) error {
-	data, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return err
-	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	// CreateTemp's file is readable by this user only.
-	next, err := os.CreateTemp(dir, filepath.Base(path)+".*")
-	if err != nil {
-		return err
-	}
-	_, err = next.Write(append(data, '\n'))
-	if err = errors.Join(err, next.Close()); err == nil {
-		err = os.Rename(next.Name(), path)
-	}
-	if err != nil {
-		os.Remove(next.Name())
-	}
-	return err
 }
 
 // tokenPrefix starts every invite token, so that one pasted whole is told

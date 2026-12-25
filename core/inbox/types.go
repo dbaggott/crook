@@ -442,6 +442,43 @@ type UnregisterRequest struct {
 	Phone string `json:"phone"`
 }
 
+// WebRegisterRequest is a browser that runs the web app asking for
+// notifications of this machine's cards.
+type WebRegisterRequest struct {
+	// Browser is the id the page made for itself.
+	Browser string `json:"browser"`
+	// Endpoint is where its browser's push service takes its pushes.
+	Endpoint string `json:"endpoint"`
+	// PublicKey and Auth are what they are encrypted with, the subscription's
+	// p256dh and auth.
+	PublicKey []byte `json:"publicKey"`
+	Auth      []byte `json:"auth"`
+	// SigningKey is the private key the subscription was made for, a raw P-256
+	// scalar. The page makes one and gives it to each machine, since a browser
+	// has one subscription, for one key.
+	SigningKey []byte `json:"signingKey"`
+	// Quiet holds its notifications while someone is at a computer.
+	Quiet bool `json:"quiet"`
+}
+
+// WebUnregisterRequest is a browser that no longer wants notifications.
+type WebUnregisterRequest struct {
+	Browser string `json:"browser"`
+}
+
+// MachineList is the machines whose cards the web app of one shows.
+type MachineList struct {
+	ProtocolVersion int `json:"protocolVersion"`
+	// Machines are the server's own first, then its peers.
+	Machines []Machine `json:"machines"`
+}
+
+// Machine is one machine's server.
+type Machine struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
+
 // Event kinds.
 const (
 	// EventCard is an agent's card that is another one than before.

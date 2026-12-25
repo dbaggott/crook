@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dbaggott/crook/protocol/web-unregister-request.schema.json",
+  "title": "crook web unregister request",
+  "description": "The body of POST /v3/web/unregister on `crook serve`: a browser no longer wants notifications of this machine's cards. The answer is an act result, ok or error.",
+  "type": "object",
+  "required": [
+    "browser"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "browser": {
+      "description": "The id the browser registered with.",
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

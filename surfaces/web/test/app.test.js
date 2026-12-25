@@ -1,0 +1,313 @@
+// The page itself in a headless Chrome, against stand-ins for two machines'
+// servers that answer with the protocol's examples. It holds the page to the
+// layouts that the other surfaces follow, and to what ARCHITECTURE.md asks of
+// every surface.
+
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { createServer } from "node:http";
+import { after, afterEach, before, beforeEach, test } from "node:test";
+
+import { chromePath, openChrome, sleep } from "./chrome.js";
+
+const root = new URL("../", import.meta.url);
+const json = (path) => JSON.parse(readFileSync(new URL(path, root), "utf8"));
+const TYPES = { html: "text/html", css: "text/css", js: "text/javascript", png: "image/png", webmanifest: "application/manifest+json" };
+// How often the page under test reads its machines.
+const READ_MS = 100;
+
+if (!chromePath() && process.env.CI) throw new Error("no Chrome to test the page in");
+const skip = !chromePath() && "no Chrome here; set CHROME to one";
+
+let chrome, page, machines;
+
+// A stand-in for a machine's server: its cards, the presses it got, and whether
+// it answers.
+function machine(name) {
+  const m = { name, items: [], reactions: [{ id: "unneeded", label: "Didn't need me" }], pressed: [], presses: [], result: { result: "ok" }, delay: 0, down: false };
+  m.server = createServer(async (req, res) => {
+    if (m.down) return req.socket.destroy();
+    const { pathname } = new URL(req.url, "http://x");
+    const headers = { "Access-Control-Allow-Origin": req.headers.origin ?? "*", "Access-Control-Allow-Headers": "Crook-Client, Content-Type" };
+    const answer = (body) => res.writeHead(200, { ...headers, "Content-Type": "application/json" }).end(JSON.stringify({ protocolVersion: 7, ...body }));
+    if (req.method === "OPTIONS") return res.writeHead(204, headers).end();
+    if (pathname === "/v3/cards") await sleep(m.delay);
+    if (pathname === "/v3/cards") return answer({ crookVersion: "1.2.3", items: m.items, pressed: m.pressed, reactions: m.reactions });
+    if (pathname === "/v3/machines") return answer({ machines: machines.map((o) => ({ name: o.name, url: o.url })) });
+    if (pathname === "/v3/act") {
+      let body = "";
+      for await (const part of req) body += part;
+      m.presses.push(JSON.parse(body));
+      if (m.result.result === "ok") m.items = m.items.filter((i) => i.id !== m.presses.at(-1).item);
+      return answer(m.result);
+    }
+    // Without its worker, so that no test meets files kept by another.
+    const file = pathname === "/" ? "index.html" : pathname.slice(1);
+    if (file === "sw.js" || !readdirSync(root).includes(file)) return res.writeHead(404).end();
+    let data = readFileSync(new URL(file, root));
+    if (file === "page.js") {
+      data = data.toString().replace(/\bREAD_MS = 3000/, `READ_MS = ${READ_MS}`).replace("MACHINES_READ_MS = 30000", `MACHINES_READ_MS = ${READ_MS}`);
+      assert.equal(data.split(`READ_MS = ${READ_MS}`).length, 3);
+    }
+    res.writeHead(200, { "Content-Type": TYPES[file.split(".").pop()] }).end(data);
+  });
+  return new Promise((r) => m.server.listen(0, "127.0.0.1", () => { m.url = `http://127.0.0.1:${m.server.address().port}`; r(m); }));
+}
+
+const question = (pid, text, more = {}) => ({
+  id: `${pid}-1:w1:turn`, agent: { name: `${pid}-1`, title: `Agent ${pid}`, harness: "claude-code", status: "idle", pid, turn: 1 }, source: "report", request: `${pid}-1:w1`, digest: "d",
+  asks: [{ key: "a", kind: "question", text, actions: [], ...more }],
+  actions: [{ id: "reply", label: "Reply", kind: "effect", input: "answers" }, { id: "dismiss", label: "Dismiss", kind: "effect" }],
+});
+const options = { options: [{ label: "Red" }, { label: "Blue" }] };
+
+const card = (n) => `[...document.querySelectorAll(".card")].find((c) => c.querySelector("h2").innerText === "Agent ${n}")`;
+const named = (n, label) => `[...${card(n)}.querySelectorAll("button")].find((b) => b.innerText.startsWith("${label}"))`;
+const click = (n, label) => page.js(`${named(n, label)}.click()`);
+const type = (n, text) => page.js(`(() => { const t = ${card(n)}.querySelector("textarea"); t.focus(); t.value = "${text}"; t.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+const chosen = (n) => page.js(`[...${card(n)}.querySelectorAll("[aria-pressed=true]")].map((b) => b.innerText).join()`);
+const top = (n) => page.js(`${card(n)}.getBoundingClientRect().top`);
+const settle = () => sleep(600);
+
+async function open(...items) {
+  machines[0].items = items;
+  page = await chrome.open(machines[0].url);
+  await page.until(`document.querySelectorAll(".card").length === ${machines.reduce((n, m) => n + m.items.length, 0)} && !document.querySelector("#machines").innerText.includes("…")`);
+}
+
+if (!skip) {
+  before(async () => { chrome = await openChrome(); });
+  after(() => chrome.close());
+  beforeEach(async () => { machines = [await machine("alder.example.ts.net")]; });
+  afterEach(async () => {
+    await page.close();
+    for (const m of machines) { m.server.closeAllConnections(); m.server.close(); }
+    assert.deepEqual(chrome.thrown.splice(0), []);
+  });
+}
+
+test("every example card has each part of its golden layout, in order, but Jump", { skip }, async () => {
+  const lists = readdirSync(new URL("../../protocol/examples/", root)).filter((n) => n.startsWith("item-list"));
+  for (const name of lists) {
+    const { items } = json(`../../protocol/examples/${name}`);
+    await open(...items);
+    for (const { item, layout } of json(`../card-layout/${name.replace("item-list", "card-layout")}`)) {
+      const at = items.findIndex((i) => i.id === item);
+      const got = await page.js(`(() => {
+        const c = [...document.querySelectorAll(".card")].find((c) => c.querySelector(".corner").innerHTML.includes("${item}"));
+        const parts = (e) => [...e.querySelectorAll("[data-part]")].map((p) => p.dataset.part);
+        return { corner: parts(c.querySelector(".corner")), asks: [...c.querySelectorAll(".ask")].map(parts), bottom: parts(c.querySelector(".row:not(.corner):has(> [data-part])") ?? document.createElement("i")) };
+      })()`);
+      assert.ok(at >= 0);
+      assert.deepEqual(got.corner, layout.corner.filter((id) => id !== "jump"), `${name} ${item}`);
+      assert.deepEqual(got.asks, layout.asks.map((a) => a.parts), `${name} ${item}`);
+      if (layout.bottom.length > 0) assert.deepEqual(got.bottom, layout.bottom, `${name} ${item}`);
+    }
+    await page.close();
+  }
+  await open();
+});
+
+test("a card's own link shows in its corner", { skip }, async () => {
+  const item = question(1, "Which?");
+  item.actions.unshift({ id: "docs", label: "Docs", kind: "navigate", target: { url: "https://example.com/docs" } });
+  await open(item);
+  assert.equal(await page.js(`${card(1)}.querySelector(".corner a").href`), "https://example.com/docs");
+});
+
+test("an agent's text is never markup", { skip }, async () => {
+  await open(question(1, "<img src=x onerror=alert(1)><b>bold</b>"));
+  assert.equal(await page.js(`${card(1)}.querySelectorAll("img, b").length`), 0);
+  assert.match(await page.js(`${card(1)}.innerText`), /<b>bold<\/b>/);
+});
+
+test("the last answer given to a question is the one sent", { skip }, async () => {
+  await open(question(1, "Which?", options));
+  await settle();
+  await click(1, "Red");
+  await type(1, "neither");
+  assert.equal(await chosen(1), "");
+  await click(1, "Blue");
+  assert.equal(await page.js(`${card(1)}.querySelector("textarea").value`), "");
+  await settle();
+  await click(1, "Send");
+  await page.until(`document.querySelectorAll(".card").length === 0`);
+  assert.deepEqual(machines[0].presses, [{ item: "1-1:w1:turn", action: "reply", answers: [{ ask: "a", options: ["Blue"] }] }]);
+});
+
+test("typing in a merge's box takes its tick off, and ticking it again empties the box", { skip }, async () => {
+  const item = question(1, "Merge it", { kind: "merge", actions: [{ id: "merge", label: "Merge", kind: "effect", tick: true }] });
+  await open(item);
+  await type(1, "not yet");
+  assert.equal(await page.js(`${card(1)}.querySelector("input").checked`), false);
+  await page.js(`${card(1)}.querySelector("input").click()`);
+  assert.equal(await page.js(`${card(1)}.querySelector("textarea").value`), "");
+  assert.equal(await page.js(`${card(1)}.querySelector(".send").innerText`), "Merge 1");
+});
+
+test("a button that a change of its card moved ignores a press at first", { skip }, async () => {
+  await open(question(1, "Which?", options));
+  await settle();
+  await page.js(`new MutationObserver(() => { if (!window.early && ${card(1)}?.innerText.includes("more")) { window.early = true; setTimeout(() => ${named(1, "Red")}.click(), 50); } }).observe(document.querySelector("#cards"), { childList: true, subtree: true })`);
+  machines[0].items = [question(1, "Which?\nmore\nmore", options)];
+  await page.until("window.early");
+  await settle();
+  assert.equal(await chosen(1), "");
+  await click(1, "Red");
+  assert.equal(await chosen(1), "Red");
+  assert.equal(await page.js("document.activeElement.tagName"), "BODY");
+});
+
+test("a control keeps the focus when its card is drawn again", { skip }, async () => {
+  await open(question(1, "Which?", options));
+  await settle();
+  await page.js(`${named(1, "Blue")}.focus()`);
+  await click(1, "Blue");
+  assert.equal(await page.js("document.activeElement.innerText"), "Blue");
+});
+
+test("the cards beneath one that left by itself do not move until the list is dragged", { skip }, async () => {
+  await open(question(1, "First?"), question(2, "Second?"));
+  const was = await top(2);
+  machines[0].items = [question(2, "Second?")];
+  await page.until(`!${card(1)}`);
+  assert.equal(await top(2), was);
+  machines[0].items = [question(1, "Again?"), question(2, "Second?"), question(3, "Third?")];
+  await page.until(`${card(3)}`);
+  assert.equal(await top(2), was);
+  assert.ok(await top(1) < was && await top(3) > was);
+  machines[0].items = [question(2, "Second?")];
+  await page.until(`!${card(1)}`);
+  await page.js(`dispatchEvent(new Event("wheel"))`);
+  assert.ok(await top(2) < was);
+});
+
+test("a card the operator puts away leaves no space", { skip }, async () => {
+  await open(question(1, "First?"), question(2, "Second?"));
+  const first = await top(1);
+  await settle();
+  await click(1, "Dismiss");
+  await page.until(`!${card(1)}`);
+  assert.equal(await top(2), first);
+});
+
+test("what is typed survives a restart, and shows as not sent when its card left meanwhile", { skip }, async () => {
+  await open(question(1, "First?"), question(2, "Second?"));
+  await type(1, "a long answer");
+  await type(2, "another");
+  machines[0].down = true;
+  await page.js("location.href = 'about:blank'").catch(() => {});
+  machines[0].down = false;
+  machines[0].items = [question(1, "First?")];
+  await page.on("Page.navigate", { url: machines[0].url });
+  await page.until(`${card(1)}`);
+  assert.equal(await page.js(`${card(1)}.querySelector("textarea").value`), "a long answer");
+  assert.equal(await page.js(`${card(1)}.querySelector(".send").disabled`), false);
+  assert.match(await page.js(`document.querySelector("#unsent").innerText`), /Agent 2[^]*not sent[^]*another/);
+});
+
+test("a press that failed says why on its card, after a restart too", { skip }, async () => {
+  await open(question(1, "First?"));
+  machines[0].result = { result: "failed", message: "the terminal is busy" };
+  await settle();
+  await click(1, "Dismiss");
+  await page.until(`${card(1)}.innerText.includes("the terminal is busy")`);
+  // Long enough that the page draws itself before its machine answers.
+  machines[0].delay = 1500;
+  await page.on("Page.navigate", { url: `${machines[0].url}/?again` });
+  await sleep(1200);
+  assert.equal(await page.js("document.querySelectorAll('.card').length"), 0);
+  await page.until(`${card(1)}?.innerText.includes("the terminal is busy")`);
+  assert.equal(await page.js(`document.querySelector("#unsent").innerText`), "");
+});
+
+test("a peer that comes while the page is open shows, and what is typed stays", { skip }, async () => {
+  await open(question(1, "Mine?"));
+  await type(1, "half an ans");
+  await page.js("window.same = true");
+  const peer = await machine("birch.example.ts.net");
+  peer.items = [question(2, "Theirs?")];
+  machines.push(peer);
+  await page.until(`${card(2)}`);
+  assert.equal(await page.js("window.same"), true);
+  assert.equal(await page.js(`${card(1)}.querySelector("textarea").value`), "half an ans");
+  machines.pop();
+  await page.until(`!${card(2)}`);
+  peer.server.closeAllConnections();
+  peer.server.close();
+});
+
+test("a browser that refuses storage still shows cards and takes presses", { skip }, async () => {
+  machines.push(await machine("birch.example.ts.net"));
+  machines[1].items = [question(3, "Theirs?")];
+  await open(question(1, "First?"));
+  await page.on("Page.addScriptToEvaluateOnNewDocument", { source: `Storage.prototype.setItem = Storage.prototype.getItem = () => { throw new Error("refused"); }` });
+  await page.on("Page.navigate", { url: `${machines[0].url}/?again` });
+  await page.until(`${card(1)} && ${card(3)}`);
+  await page.js("window.same = true");
+  machines[0].items.push(question(2, "Second?"));
+  await page.until(`${card(2)}`);
+  await settle();
+  await click(1, "Dismiss");
+  await page.until(`!${card(1)}`);
+  assert.equal(machines[0].presses.length, 1);
+  assert.equal(await page.js("window.same"), true);
+});
+
+test("a press leaves what was typed for another ask as not sent", { skip }, async () => {
+  await open(question(1, "First?"));
+  await type(1, "keep me");
+  await settle();
+  await click(1, "Dismiss");
+  await page.until(`document.querySelector("#unsent").innerText.includes("keep me")`);
+});
+
+test("Close terminal runs only once held, and not when its card is drawn again meanwhile", { skip }, async () => {
+  const closing = (text) => {
+    const item = question(1, text);
+    item.actions.push({ id: "close", label: "Close terminal", kind: "effect" });
+    return item;
+  };
+  await open(closing("Done"));
+  await settle();
+  const at = () => page.js(`(() => { ${named(1, "Close")}.scrollIntoView({ block: "center" }); const r = ${named(1, "Close")}.getBoundingClientRect(); return [r.x + 20, r.y + 10]; })()`);
+  await page.mouse("mousePressed", ...await at());
+  await sleep(100);
+  await page.mouse("mouseReleased", ...await at());
+  await page.mouse("mousePressed", ...await at());
+  machines[0].items = [closing("Done, again")];
+  await page.until(`${card(1)}.innerText.includes("again")`);
+  await page.mouse("mouseReleased", ...await at());
+  await sleep(800);
+  assert.deepEqual(machines[0].presses, []);
+  await page.mouse("mousePressed", ...await at());
+  await page.until(`!${card(1)}`);
+  assert.equal(machines[0].presses[0].action, "close");
+});
+
+test("two machines are one queue, and one that is down keeps its cards with their buttons off", { skip }, async () => {
+  machines.push(await machine("birch.example.ts.net"));
+  machines[1].items = [question(1, "Theirs?", options)];
+  machines[1].items[0].agent.title = "Agent 2";
+  // The first load learns of the peer.
+  await open(question(1, "Mine?"));
+  await settle();
+  machines[1].down = true;
+  await page.until(`${named(2, "Red")}.disabled`);
+  assert.equal(await page.js(`${named(1, "Dismiss")}.disabled`), false);
+  machines[1].down = false;
+  await page.until(`!${named(2, "Red")}.disabled`);
+  await click(2, "Red");
+  await click(2, "Send");
+  await page.until(`!${card(2)}`);
+  assert.equal(machines[1].presses.length, 1);
+  assert.equal(machines[0].presses.length, 0);
+});
+
+test("an empty inbox says that nothing waits only once every machine has answered", { skip }, async () => {
+  machines.push(await machine("birch.example.ts.net"));
+  await open();
+  await page.until(`document.querySelector("#empty").innerText.includes("There are no messages for you")`);
+  machines[1].down = true;
+  await page.until(`document.querySelector("#empty").innerText.includes("Cards may be missing: 1 of 2")`);
+});

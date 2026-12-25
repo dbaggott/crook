@@ -29,6 +29,7 @@ import (
 	"github.com/dbaggott/crook/core/push"
 	"github.com/dbaggott/crook/core/serve"
 	"github.com/dbaggott/crook/core/store"
+	"github.com/dbaggott/crook/core/webpush"
 	"github.com/dbaggott/crook/core/writer"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
@@ -609,7 +610,11 @@ func TestServeAnswersWhatTheCommandsPrint(t *testing.T) {
 	hc := &stubHC{report: prReport}
 	in := hc.keep(t, &stubGH{})
 	log := slog.New(slog.DiscardHandler)
-	srv, err := serve.New(in, config.Server{Login: "me@example.com", Host: "mac.example.ts.net"}, nil, nil, push.NewPusher(&push.Phones{}, nil, "mac.example.ts.net", nil, log), nil, peer.NewRelay(nil, "", nil, nil, 0, log), version, time.Now, log)
+	browsers, err := webpush.Open(filepath.Join(t.TempDir(), "browsers.json"), "mac.example.ts.net", http.DefaultClient, func() []inbox.PresenceEntry { return nil }, nil, time.Now, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := serve.New(in, config.Server{Login: "me@example.com", Host: "mac.example.ts.net"}, nil, nil, push.NewPusher(&push.Phones{}, nil, "mac.example.ts.net", nil, log), browsers, nil, peer.NewRelay(nil, "", nil, nil, 0, log), version, time.Now, log)
 	if err != nil {
 		t.Fatal(err)
 	}

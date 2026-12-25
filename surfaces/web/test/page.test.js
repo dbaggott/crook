@@ -1,0 +1,62 @@
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { test } from "node:test";
+
+import { PROTOCOL_VERSION, filledIn, sendOf, toCards } from "../inbox.js";
+import { actBody, allAnswered, health, pressOutcome, readList, registration, settledSince } from "../page.js";
+
+const examples = new URL("../../../protocol/examples/", import.meta.url);
+const read = (name) => readFileSync(new URL(name, examples), "utf8");
+
+test("every example list reads", () => {
+  for (const name of readdirSync(examples).filter((n) => n.startsWith("item-list"))) {
+    assert.ok(readList(200, read(name)).items.length > 0, name);
+  }
+  assert.ok(readList(200, read("item-list.pressed.json")).pressed.length > 0);
+});
+
+test("an answer without a list says why", () => {
+  assert.throws(() => readList(502, "Bad Gateway"), /not running/);
+  assert.throws(() => readList(503, '{"result":"error","message":"the first list is not ready yet"}'), /not ready/);
+  assert.throws(() => readList(200, JSON.stringify({ protocolVersion: PROTOCOL_VERSION + 1, items: [] })), /newer than this page/);
+  assert.throws(() => readList(200, JSON.stringify({ protocolVersion: PROTOCOL_VERSION - 1, items: [] })), /older than this page/);
+});
+
+test("a press is the body that the server takes", () => {
+  const expected = JSON.parse(read("act-request.several-merges.json"));
+  const [card] = toCards([{ machine: "m", items: JSON.parse(read("item-list.several-merges.json")).items }]);
+  const answers = filledIn(card, new Map(), new Map(), new Set());
+  const body = actBody(card.item.id, { action: sendOf(card), answers });
+  assert.deepEqual(Object.keys(body).sort(), Object.keys(expected).sort());
+  assert.ok(body.answers.length > 0 && body.answers.every((a) => a.action && !("tick" in a)));
+  assert.deepEqual(actBody("i", { ask: "a", action: { id: "x" }, text: "t" }), { item: "i", action: "x", ask: "a", text: "t" });
+});
+
+test("a press's answer is its outcome", () => {
+  assert.equal(pressOutcome(200, read("act-result.json")).result, "ok");
+  assert.equal(pressOutcome(200, read("act-result.stale.json")).result, "stale");
+  assert.match(pressOutcome(502, "").message, /502/);
+});
+
+test("nothing waits only once every machine has answered with all it has", () => {
+  const machines = [{ name: "a" }, { name: "b" }], good = { at: 1, failures: 0, unread: null };
+  assert.equal(allAnswered(machines, new Map([["a", good]])), false);
+  assert.equal(allAnswered(machines, new Map([["a", good], ["b", { ...good, unread: "Herdr" }]])), false);
+  assert.equal(allAnswered(machines, new Map([["a", good], ["b", { ...good, failures: 1 }]])), true);
+  assert.equal(allAnswered(machines, new Map([["a", good], ["b", { ...good, failures: 2 }]])), false);
+  assert.equal(health({ failures: 1 }).state, "connecting");
+});
+
+test("only a read since a notification was shown can say that its card left", () => {
+  const data = { machine: "m", card: "m/a", at: 10 }, reads = (at) => new Map([["m", { at }]]);
+  assert.equal(settledSince(data, reads(9), []), false);
+  assert.equal(settledSince(data, new Map(), []), false);
+  assert.equal(settledSince(data, reads(11), [{ key: "m/a" }]), false);
+  assert.equal(settledSince(data, reads(11), []), true);
+  assert.equal(settledSince(undefined, reads(11), []), false);
+});
+
+test("a registration carries the bytes in plain base64", () => {
+  const got = registration("b", { endpoint: "e", keys: { p256dh: "-_8", auth: "AAA" } }, { d: "_-4" }, true);
+  assert.deepEqual(got, { browser: "b", endpoint: "e", publicKey: "+/8=", auth: "AAA=", signingKey: "/+4=", quiet: true });
+});

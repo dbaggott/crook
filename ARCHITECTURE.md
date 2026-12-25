@@ -54,8 +54,10 @@ server has an identity of its own, an id and a signing key pair, and knows its
 peers: the operator's other machines, introduced to it once with `crook peer`.
 The operator's laptop runs Herdr's app with the Herdr mod, which shows the cards
 of every machine its Herdr has added. The phone runs the Android app, which
-shows the cards of every machine whose server it was given. Neither surface
-needs the other, and the mod does not need the server, so a laptop needs a
+shows the cards of every machine whose server it was given. A browser, or an
+iPhone's Home Screen, runs the web app, a page that any machine's server hands
+out, which shows the cards of that machine and its peers. No surface
+needs another, and the mod does not need the server, so a laptop needs a
 server for its own agents to show on the phone, and to tell the phone whether
 someone is at it, which keeps the phone quiet while they are. Each server also
 sends that report, signed, to each of its peers, and keeps the latest each peer
@@ -98,6 +100,18 @@ sequenceDiagram
     C->>H: recompute that card, then hc send to the agent
     C-->>D: result
 ```
+
+**How the web app differs.** Its page asks each machine's server itself, so the
+cards of the others stay while the machine it came from sleeps, and the browser
+keeps a copy of the page for that. It reads the lists every few seconds while it
+is looked at, as it gets no event. A notification reaches it through the browser
+maker's push service, which takes one from any machine that holds the browser's
+subscription and the key it was made for: the page makes that key and registers
+both with each machine. A browser must show whatever is pushed to it, so here
+the server, and not the surface, decides what alerts (`core/webpush/`): a request
+once, a prompt each time it comes, and for a browser that asked for quiet, only
+once every machine's presence says the operator is away, and only for cards that
+still wait then. The page closes what was settled when it is opened.
 
 **How each part learns of a change.** The server watches the folder of crook's
 records, and follows each integration, as `hc events` for Herdr, and lists again
@@ -170,6 +184,8 @@ be missing.
 | Core → GitHub | `gh` reads of a pull request's facts, its merge state, and the merge settings and rules of its repo and base branch; the merge | A fact says what could not be read; Merge's result says why nothing merged |
 | Server → app | The item list and a press's result, over Tailscale | The app keeps the last list, less the cards an event says are gone, its buttons off, marks its cards as from a machine it can't reach, and on the Machines tab says where the read most likely broke, and why; the line above the inbox marks the machine, and so does an empty inbox |
 | Server → server | Each presence report a server makes, signed with its key, to each of its peers, over Tailscale (`protocol/peer-presence-request.schema.json`) | A peer that is unreachable, or answers with a server error, is tried again with growing pauses until it takes the report or a newer one replaces it. One that refuses it, not knowing the sender or its signature, or runs a crook without the request, is not tried again until the next report, and is logged once. Either way the receiver keeps the last report it took, and the phone ends that report's quiet as it would its own: a failure ends in the card sounding within the 30-minute lease |
+| Server → web app | The item list, a press's result and the list of peers, over Tailscale, from the page's own machine or, by the browser's leave, a peer | As for the app, but that it saves no list: a machine that did not answer since the page was opened has no cards on it, and the line above them says so |
+| Server → a browser maker's push service → web app | A notice of one card, encrypted for that browser | Tried again with growing pauses, as long as the card waits. A browser that the service no longer knows is dropped, and one it refuses for another reason is logged and not tried again for that card |
 | Server → Google → app | Sealed events, each card event carrying the server's latest report of whether someone is at it, and the latest it holds from each peer, and the phone's registration with each server | No key on the machine: no events, though it still shares its presence with its peers. An idle phone holds back `presence` events, which go at normal priority, but not card events, which go at high, so a card's sound is decided from the reports it carries. A card that does not fit with every peer's report goes without the oldest, rather than not at all. Google keeps an event until the phone can take it, and if it discards some, the app says that cards may have been missed, and keeps the cards a lost event would have taken away until the next read |
 | Mod → core | `ls`, `act`, `tell` and `outside` run on each machine | The mod says which machine failed, or could not read Herdr, beneath its cards. Without `outside`, the cards of agents outside Herdr come and go within a minute on this computer and on a machine that has an agent in Herdr or a card in the list, and don't show from any other |
 
@@ -177,9 +193,10 @@ be missing.
 | --- | --- |
 | crook's records (`core/store/`) | A file for each agent, in a folder beside the server's files, which only the user can read: its last report as written, the harness, title and session that its reports gave, whether crook is off for it, whether its turn runs, stopped or failed, how many reports it made, the prompts that wait, the integration it was last seen in, what names the dismissed card, the id of the turn's card a press was last refused on as stale, and what crook 6 called it, while a surface may still know that. Each write is made under the agent's lock and replaces the file whole. A record goes once its process has ended. In the same folder, for each decision, a file with what was asked, and once it is settled, one with how ("Decisions") |
 | The log of decisions (`core/store/log.go`) | One file beside the records' folder, readable by its user only, with a line for each thing crook saw of a decision that reached the operator ("Looking back"). Nothing drops a line of it |
-| Server | Its identity, an id and a signing key pair, in a file of its own, made at its first start. Its peers, each with its id, public key, address and when it was added, in a file of their own, and its open invite, the SHA-256 of its secret, the address it gave, when it expires, and the machine it is bound to once one introduced itself, in another. The registered phones, in a file of their own. Each file is readable by its user only. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, the refused reports it last logged, what its last read said of the Mac, and the latest presence report each peer sent it, all of it a copy it can lose |
+| Server | Its identity, an id and a signing key pair, in a file of its own, made at its first start. Its peers, each with its id, public key, address and when it was added, in a file of their own, and its open invite, the SHA-256 of its secret, the address it gave, when it expires, and the machine it is bound to once one introduced itself, in another. The registered phones, in a file of their own. The browsers registered for notifications, each with its subscription, the key that signs its pushes, the peer whose page it was, and what it was last told of each agent, in another, with the last presence report of this machine and of each peer, so that a restart sends no browser what quiet holds back. Each file is readable by its user only. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, the refused reports it last logged, what its last read said of the Mac, and the latest presence report each peer sent it as cards carry it, all of it a copy it can lose |
 | Herdr mod | Its snoozes, the request of each agent's card the operator knows waits on them, the requests a press of runs, and the reactions kept to the last card reacted to of each agent, in values Herdr keeps for it |
 | `crook notify`, on Linux | `$XDG_RUNTIME_DIR/crook/notify/`: a file for each banner posted and not yet closed, an expired one included, named for its group (escaped), holding the notification's id and the pid and bus name of the `crook` process that waits on it, the one process the notification service lets close it. Cleared at logout, with the notifications |
+| Web app | In the browser's storage for its page: its machines, its snoozes, the reactions kept, what is filled in, with its cards, and what was not sent, its id, the key its subscription was made for, and whether to notify and be quiet |
 | Android app | Its machines, their last lists, its snoozes, each with its card, the request of each agent's card the operator knows waits on them, what the operator did not get through, what their presses said and has yet to be seen, the reactions kept to the last card reacted to of each agent, each machine's last presence, the latest presence a machine's card carried of a peer the app has no machine with that id for, with that peer's address, the time of each machine's newest card event newer than its list, each machine's identity as its registration answered, and the machines removed that have yet to drop the phone, in its saved file; its settings (theme, how each category of card notifies and with which sound, each machine's own of those, what a swipe each way does, how long a swiped or notification snooze lasts, and whether to keep quiet while someone is at a Mac, and after how long without input they count as away), in a file of their own; its key pair and id; each notification keeps its own card, the time of its event, and whether it was posted quietly |
 
 **What the agents are given**, by crook's own writer, in each harness whose
@@ -203,7 +220,7 @@ Any other workflow that writes the contract gets the same cards.
 
 ```
  Agent + contract writer                crook core                                 Surfaces
- (crook hook = reference writer)                                                   (Herdr mod, Android app)
+ (crook hook = reference writer)                                                   (Herdr mod, web and Android apps)
  ─────────────────────────              ───────────────                            ──────────────────────
  turn start: ended=false  ──▶ record    one decision:                       ──▶    draw cards, badge;
  turn end:   ended=true,      of the ──▶  status × report → cards or none          Jump / Open;
@@ -294,8 +311,13 @@ Any other workflow that writes the contract gets the same cards.
   lose. While an agent cannot be read, it keeps the agent's last card and
   publishes nothing for it. While an integration can't be read at all, its list
   has the cards that the records make, and says so.
-- **The surfaces** draw the cards: `surfaces/herdr-mod/` in Herdr, and
-  `surfaces/android/` on a phone, from the server of each machine. A surface
+- **The surfaces** draw the cards: `surfaces/herdr-mod/` in Herdr,
+  `surfaces/web/` in a browser and `surfaces/android/` on a phone, both from the
+  server of each machine. The web app takes its card logic, `cardLayout`
+  included, from the mod's `inbox.js`, and what is said of the mod's cards and presses
+  below holds for it where it follows from that file. It holds the spaces of cards
+  that left as the app does, until the list is dragged or the page comes to the
+  front and has read every machine. A surface
   owns the drawing, the badge, which notifications show and which sound (on the
   phone, from the machines' presence), when to list again, the navigate actions,
   such as Jump and Open, and snoozes, which reach no core. It decides no card
@@ -307,8 +329,9 @@ Any other workflow that writes the contract gets the same cards.
   what order, is each surface's `cardLayout` (`surfaces/herdr-mod/inbox.js`, the
   app's `CardLayout.kt`), held to the golden files in `surfaces/card-layout/`,
   one per item-list example: a change to the structure changes the golden files,
-  and fails the other surface's tests until it follows. A surface owns how each
-  part looks. When no card is waiting, both surfaces show the same empty screen:
+  and fails the other surface's tests until it follows. The web app's test holds
+  what its page really draws to the same files, so a new part fails it until the
+  page draws it. A surface owns how each part looks. When no card is waiting, both surfaces show the same empty screen:
   the app's icon, `Baa-ram-ewe, baa-ram-ewe` over `There are no messages for
   you`, and how many machines did not answer. The Herdr mod prints its version
   at the bottom right of its pane. For half a second after a button appears or
@@ -835,13 +858,20 @@ crook serve
 - **A press on `serve` runs to its end**, whether or not its client is still
   there, unless it hangs for minutes. Told to stop, the server takes no new press and finishes the running
   ones first.
-- **`serve` answers only the operator's own app.** It listens on localhost, and
+- **`serve` answers only the operator's own apps.** It listens on localhost, and
   `tailscale serve` publishes it on the tailnet. A request needs all of: the
   operator's login in `Tailscale-User-Login`, which Tailscale sets and strips
   from what a caller on the tailnet sent; this machine's tailnet name as its `Host`; and a `Crook-Client`
   header, with any value. A web page in the operator's browser carries their
-  login too, but cannot add the header without a permission the server never
-  gives. A program on the agents' own machine can reach the localhost port and
+  login too, but cannot add the header without a permission the server gives
+  only to the page of a peer, by the address this machine keeps it at: its web
+  app reads and presses here. That gives a peer nothing new when it is signed in
+  to Tailscale as the operator, as any program on it can send such a request. The
+  web app's own files need no header, which a browser can't send when it opens a
+  page. They hold nothing of the operator's, may not be framed, and let the
+  browser run no script but theirs. They may send requests to any https address,
+  so that a peer added while the page is open can be read; which pages may read a
+  machine is that machine's own decision, as above. A program on the agents' own machine can reach the localhost port and
   forge all three, so every local user and process is trusted. Three requests
   are the exception. `POST /v3/peer/presence` comes from a peer's server,
   which has neither the login nor this machine's name: it is taken only when
@@ -857,7 +887,9 @@ What `ls` prints and `act` returns are `protocol/item-list.schema.json` and
 `protocol/act-result.schema.json`. `serve` answers in the same two forms, a
 request it refuses or fails included, and takes a press as
 `protocol/act-request.schema.json`. It answers a registration it took as
-`protocol/register-result.schema.json`. A reaction is
+`protocol/register-result.schema.json`. A browser's registration is
+`protocol/web-register-request.schema.json`, and the web app's machines are
+`protocol/machine-list.schema.json`. A reaction is
 `protocol/react-request.schema.json`. An introduction is
 `protocol/peer-introduce-request.schema.json`, answered as
 `protocol/peer-introduce-result.schema.json`, and its confirm

@@ -197,7 +197,7 @@ func (r *report) server(ctx context.Context) {
 	case err != nil:
 		r.problem("", "could not read this machine's tailscale serve entries: %v", err)
 	case held == heldByUs:
-		r.line("", "published at https://%s:%d", c.Server.Host, HTTPSPort)
+		r.line("", "published at https://%s:%d", c.Server.Host, serve.HTTPSPort)
 	default:
 		r.problem("", "not published on your tailnet; run crook setup --phone")
 	}

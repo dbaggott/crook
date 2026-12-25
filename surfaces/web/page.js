@@ -1,0 +1,79 @@
+// What the web app makes of the servers' answers, kept free of the DOM so that
+// `node --test` can load it. What it shares with the Herdr mod is in inbox.js.
+
+import { PROTOCOL_VERSION, actOutcome, parseItemList } from "./inbox.js";
+
+// How long the page waits between its reads of a machine, while it is in view
+// and while it is not.
+export const READ_MS = 3000;
+export const HIDDEN_READ_MS = 20000;
+// How often it asks which machines there are.
+export const MACHINES_READ_MS = 30000;
+
+// A machine as the page names it: the first part of its tailnet name.
+export const machineLabel = (name) => name.split(".")[0];
+
+// A server's answer to a request for its cards. An answer of another protocol
+// version, and a refusal, is an error that says so.
+export function readList(status, text) {
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    throw new Error(status === 502 ? "crook serve is not running there" : `it answered HTTP ${status}`);
+  }
+  if (status !== 200) throw new Error(body?.message ?? `it answered HTTP ${status}`);
+  if (Number.isInteger(body?.protocolVersion) && body.protocolVersion !== PROTOCOL_VERSION) {
+    throw new Error(`its crook is ${body.protocolVersion < PROTOCOL_VERSION ? "older" : "newer"} than this page's; run crook self-upgrade on ${body.protocolVersion < PROTOCOL_VERSION ? "it" : "the machine this page is from"}`);
+  }
+  return { ...parseItemList(text), pressed: body.pressed ?? [] };
+}
+
+// The body of POST /v3/act for a press as inbox.js has them.
+export function actBody(itemId, { ask, action, text, answers }) {
+  return {
+    item: itemId, action: action.id,
+    ...(ask !== undefined && { ask }),
+    ...(text !== undefined && { text }),
+    ...(answers && { answers: answers.map(({ ask: key, text: answer, options, tick }) => ({
+      ask: key, ...(answer !== undefined && { text: answer }), ...(options && { options }), ...(tick !== undefined && { action: tick }),
+    })) }),
+  };
+}
+
+// What came of a press the server answered.
+export const pressOutcome = (status, text) => actOutcome({ code: status, stdout: text, stderr: `the machine answered HTTP ${status}` });
+
+// A press without an answer: it may have gone through.
+export const NO_ANSWER = { result: "error", refetch: true, message: "no answer came, so this may or may not have gone through; look at the agent before you send it again" };
+
+// How a machine is doing: { mark, state }, `read` being its last reads as
+// { at, error, failures, unread }. One failed read may only be a blip.
+export function health(read) {
+  if (read?.failures > 1) return { mark: "○", state: "not reached" };
+  if (!read?.at) return { mark: "…", state: "connecting" };
+  return read.unread ? { mark: "!", state: "some cards may be missing" } : { mark: "✓", state: "answered" };
+}
+
+// Whether every machine has answered with all it has, so that no card means
+// that none waits.
+export const allAnswered = (machines, reads) => machines.every((m) => health(reads.get(m.name)).state === "answered");
+
+// Whether the card of a notification, by its data, has left: a read of its
+// machine that began after it was shown does not have it.
+export const settledSince = (data, reads, cards) => reads.get(data?.machine)?.at > data?.at && !cards.some((c) => c.key === data.card);
+
+// The bytes of a base64url text.
+export const fromBase64url = (text) => Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
+
+export const toBase64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
+
+// The body of POST /v3/web/register, for a push subscription's JSON and the
+// JWK it was made for.
+export function registration(browser, subscription, jwk, quiet) {
+  const bytes = (text) => toBase64(fromBase64url(text));
+  return {
+    browser, endpoint: subscription.endpoint, publicKey: bytes(subscription.keys.p256dh), auth: bytes(subscription.keys.auth),
+    signingKey: bytes(jwk.d), quiet,
+  };
+}
