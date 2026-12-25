@@ -59,6 +59,10 @@ enum class AskPart {
 /** The facts of [subject] laid out as label and value: all but its title, its headline, and the issues it closes, which follow its reference. */
 fun shownFacts(subject: Subject?): List<Fact> = subject?.facts.orEmpty().filter { it.name != "title" && it.name != "closes" }
 
+/** What [item]'s Context shows: what the agent said, or that it said nothing more, or, also for an older crook's card, that crook can't tell. */
+fun contextText(item: Item): String = item.context
+    ?: if (item.contextRead) "The agent said nothing more than this card shows." else "crook can't tell whether the agent said more. Its terminal shows it."
+
 fun cardLayout(item: Item): CardLayout {
     val send = sendOf(item)
     val several = item.asks.size > 1
@@ -68,7 +72,7 @@ fun cardLayout(item: Item): CardLayout {
             HeaderPart.WHERE.takeIf { whereLine(item.agent).isNotEmpty() },
             HeaderPart.MACHINE,
         ),
-        corner = listOfNotNull("react", "context".takeIf { item.context != null }, "info".takeIf { item.report != null }) +
+        corner = listOfNotNull("react", "context", "info".takeIf { item.report != null }) +
             item.actions.filter { it.kind == "navigate" }.map { it.id } +
             listOfNotNull("snooze", "dismiss".takeIf { item.actions.any { it.id == "dismiss" } }),
         asks = item.asks.mapIndexed { i, ask ->
@@ -91,6 +95,6 @@ fun cardLayout(item: Item): CardLayout {
             )
         },
         bottom = listOf("exit", "close").filter { id -> item.actions.any { it.id == id } } + listOfNotNull(send?.id),
-        footer = listOfNotNull(FooterPart.CONTEXT.takeIf { item.context != null }, FooterPart.INFO.takeIf { item.report != null }, FooterPart.MESSAGE),
+        footer = listOfNotNull(FooterPart.CONTEXT, FooterPart.INFO.takeIf { item.report != null }, FooterPart.MESSAGE),
     )
 }

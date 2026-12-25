@@ -3,7 +3,7 @@
     "item": "48810-1766246000000000:w12:turn",
     "layout": {
       "header": ["title", "where", "machine"],
-      "corner": ["react", "jump", "snooze", "dismiss"],
+      "corner": ["react", "context", "jump", "snooze", "dismiss"],
       "asks": [
         {
           "key": "fb92ce12",
@@ -11,14 +11,14 @@
         }
       ],
       "bottom": ["exit", "close", "reply"],
-      "footer": ["message"]
+      "footer": ["context", "message"]
     }
   },
   {
     "item": "50112-1766246000000000:w13:turn",
     "layout": {
       "header": ["title", "where", "machine"],
-      "corner": ["react", "jump", "snooze", "dismiss"],
+      "corner": ["react", "context", "jump", "snooze", "dismiss"],
       "asks": [
         {
           "key": "bd2fbd02",
@@ -26,7 +26,7 @@
         }
       ],
       "bottom": ["reply"],
-      "footer": ["message"]
+      "footer": ["context", "message"]
     }
   }
 ]

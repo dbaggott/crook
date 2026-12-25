@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  sendLabel, tickOf, aboveKey, actArgs, actionWeight, actOutcome, agentMachines, agentTitle, answerText, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, chooseOption, debugInfo, categoryColor, categoryOf, needsHold, outside, dismissSaid, dismissUnsent, filledIn, inView, leftUnsent, listPlaces, messageText, needsAll, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, moveFormer, navigation, nextAsk,
+  sendLabel, tickOf, aboveKey, actArgs, actionWeight, actOutcome, agentMachines, agentTitle, answerText, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, chooseOption, contextText, debugInfo, categoryColor, categoryOf, needsHold, outside, dismissSaid, dismissUnsent, filledIn, inView, leftUnsent, listPlaces, messageText, needsAll, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, moveFormer, navigation, nextAsk,
   notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, placeSlots, pressEnded, pressStarted, pruneMarks, reactArgs, reactionsTo, setReaction, SAID_MS, saidAt, sayDone, ScrollArea, subjectLine, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, tellArgs, textMarkdown, toCards, toldOutcome, TURN_DELAY_MS, unaware, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
 } from "../inbox.js";
 
@@ -52,7 +52,7 @@ for (const file of itemLists) {
 test("a card-level link is in the corner row, in the card's order among its navigate actions", () => {
   const [item] = parseItemList(read("item-list.json")).items;
   const link = { id: "docs", label: "Docs", kind: "navigate", target: { url: "https://example.com/docs" } };
-  assert.deepEqual(cardLayout({ ...item, actions: [link, ...item.actions] }).corner, ["react", "info", "docs", "jump", "snooze"]);
+  assert.deepEqual(cardLayout({ ...item, actions: [link, ...item.actions] }).corner, ["react", "context", "info", "docs", "jump", "snooze"]);
 });
 
 test("a press's message is led by its ask's number only on a card that numbers its asks", () => {
@@ -1262,4 +1262,10 @@ test("a reaction says what its card was, under the id its own core gave it", () 
   assert.deepEqual([sent.item, sent.request, sent.reaction, sent.on], [card.item.id, card.item.request, "context", true]);
   assert.deepEqual(sent.card.asks.map((a) => a.key), card.item.asks.map((a) => a.key));
   assert.ok(sent.card.asks.some((a) => a.options?.every((o) => typeof o === "string")));
+});
+
+test("Context says what the agent said, and tells nothing more from what crook can't tell", () => {
+  assert.equal(contextText({ context: "Red is louder.", contextRead: true }), "Red is louder.");
+  assert.match(contextText({ contextRead: true }), /nothing more/);
+  assert.match(contextText({}), /can't tell/);
 });

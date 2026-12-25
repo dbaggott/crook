@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"runtime"
 	"slices"
@@ -201,6 +202,12 @@ func run(ctx context.Context, in *inbox.Inbox, args []string, stdin io.Reader, s
 		defer stop()
 		writer.Main(ctx, hookEnv(in, stdin, stdout, stderr), args[1:])
 		return 0
+	case writer.PreludeCommand:
+		if err := writer.ReadPrelude(ctx, hookEnv(in, stdin, stdout, stderr), args[1:]); err != nil {
+			fmt.Fprintf(stderr, "crook %s: %v\n", args[0], err)
+			return 1
+		}
+		return 0
 	case "await-reply":
 		ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, syscall.SIGHUP, os.Interrupt)
 		defer stop()
@@ -242,8 +249,23 @@ func hookEnv(in *inbox.Inbox, stdin io.Reader, stdout, stderr io.Writer) writer.
 		Inbox: in, Agent: writer.AgentProcess, Detached: writer.Detached,
 		Getenv: os.Getenv, Args: process.Args,
 		Settle: writer.Settle(hosted), Hosted: hosted, Limited: c.Limited(), Now: time.Now,
-		Lives: process.Lives,
+		Lives: process.Lives, Detach: detach,
 	}
+}
+
+// detach starts this crook with args in a session of its own, so that the
+// harness neither waits for it nor stops it with the hook.
+func detach(args ...string) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	c := exec.Command(exe, args...)
+	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := c.Start(); err != nil {
+		return err
+	}
+	return c.Process.Release()
 }
 
 func ls(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr io.Writer) int {

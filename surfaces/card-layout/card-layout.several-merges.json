@@ -3,7 +3,7 @@
     "item": "7610-1766246000000000:w5:turn",
     "layout": {
       "header": ["title", "where", "machine"],
-      "corner": ["react", "jump", "snooze", "dismiss"],
+      "corner": ["react", "context", "jump", "snooze", "dismiss"],
       "asks": [
         {
           "key": "merge-infra",
@@ -22,7 +22,7 @@
         }
       ],
       "bottom": ["reply"],
-      "footer": ["message"]
+      "footer": ["context", "message"]
     }
   }
 ]

@@ -236,12 +236,41 @@ func (in *Inbox) PromptsOver(r Reporter, over func(store.Waiting) bool) error {
 	})
 }
 
+// PromptShows keeps that the harness of r is about to show the prompt with id,
+// subagent's unless that is empty, and that what the agent said before it is not
+// read yet.
+func (in *Inbox) PromptShows(r Reporter, id, subagent string) error {
+	return in.Store.Update(r.name, func(rec *store.Record, exists bool) error {
+		if !exists {
+			*rec = r.first()
+		}
+		rec.Prelude = &store.Prelude{Prompt: id, Subagent: subagent}
+		return nil
+	})
+}
+
+// PromptExplained keeps said, all that the agent r said before the prompt with
+// id, unless another prompt has followed or that one is over.
+func (in *Inbox) PromptExplained(ctx context.Context, r Reporter, id, said string) error {
+	kept := false
+	err := in.Store.Update(r.name, func(rec *store.Record, _ bool) error {
+		if kept = rec.Prelude != nil && rec.Prelude.Prompt == id; kept {
+			rec.Prelude.Said, rec.Prelude.Read = cutContext(said), true
+		}
+		return nil
+	})
+	if err == nil && kept {
+		in.changed(ctx, r.agent)
+	}
+	return err
+}
+
 // Waits reports whether a prompt may wait in the process with pid, by its
 // record alone.
 func (in *Inbox) Waits(pid int) bool {
 	records, _ := in.Store.All()
 	for a, r := range records {
-		if a.Pid == pid && len(r.Waiting) > 0 {
+		if a.Pid == pid && (len(r.Waiting) > 0 || r.Prelude != nil) {
 			return true
 		}
 	}

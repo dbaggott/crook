@@ -350,9 +350,11 @@ type Told struct {
 	// Said is what the operator started the turn with, and Final what the
 	// agent ended it on, for the log of decisions. Either may be empty.
 	Said, Final string
-	// Context is what the agent said as it ended the turn, when that says more
-	// than what it asks, and otherwise empty.
-	Context string
+	// Context is what the agent said in the turn that ended, when that says more
+	// than what it asks, and otherwise empty. ContextRead is whether that is
+	// known to be all it said.
+	Context     string
+	ContextRead bool
 	// ByAgent is whether the agent's own work started the turn.
 	ByAgent bool
 	// Undeclared is whether Final said nothing of what the agent needs, and
@@ -387,7 +389,7 @@ func (in *Inbox) Take(ctx context.Context, r Reporter, write func(last store.Rec
 		rec.Off = false
 		if !told.Keep {
 			refused = take(rec, told.Report)
-			rec.Context = contextAfter(last, *rec, told.Context)
+			rec.Context = contextAfter(last, *rec, told.Context, told.ContextRead)
 		}
 		if told.Turn != "" {
 			rec.Turn, rec.Message = told.Turn, told.Message
@@ -472,7 +474,7 @@ func take(r *store.Record, report string) error {
 	}
 	if now.Session != nil {
 		if r.Session.ID != "" && now.Session.ID != r.Session.ID {
-			r.Waiting, r.Listening, r.Dismissed, r.Refused = nil, nil, "", ""
+			r.Waiting, r.Listening, r.Prelude, r.Dismissed, r.Refused = nil, nil, nil, "", ""
 			r.Title = now.Title
 		}
 		r.Session = *now.Session
@@ -481,8 +483,8 @@ func take(r *store.Record, report string) error {
 }
 
 // contextAfter is the context of the asks in now, the record after last, whose
-// turn ended on said, or on nothing that explains them.
-func contextAfter(last, now store.Record, said string) store.Context {
+// turn said said, or nothing that explains them, which read says is all of it.
+func contextAfter(last, now store.Record, said string, read bool) store.Context {
 	_, was, wasErr := readReport(last)
 	state, is, _ := readReport(now)
 	if _, asks := is.unanswered(); state == reportRefused || state == reportEnded && !asks {
@@ -495,23 +497,27 @@ func contextAfter(last, now store.Record, said string) store.Context {
 	if state == reportStarted {
 		return on
 	}
+	if _, repeats := was.unanswered(); repeats && goesOn(was, is) {
+		read = read && on.Read
+	}
 	switch said = cutContext(said); {
 	case said == "":
-		return on
+		return store.Context{First: on.First, Latest: on.Latest, Read: read}
 	case on.First == "" || said == on.First:
-		return store.Context{First: said}
+		return store.Context{First: said, Read: read}
 	}
-	return store.Context{First: on.First, Latest: said}
+	return store.Context{First: on.First, Latest: said, Read: read}
 }
 
-// contextLength is how many characters of a message a card's context keeps:
+// contextLength is how many characters of what an agent said a card's context
+// keeps, the last ones, which are the nearest to what it asks:
 // every list a surface reads carries it.
 const contextLength = 16000
 
 func cutContext(text string) string {
 	text = strings.TrimSpace(text)
 	if r := []rune(text); len(r) > contextLength {
-		return string(r[:contextLength]) + "…\n\n(The rest is in the agent's terminal.)"
+		return "(The start is in the agent's terminal.)\n\n…" + string(r[len(r)-contextLength:])
 	}
 	return text
 }

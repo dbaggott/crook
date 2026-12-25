@@ -38,7 +38,9 @@ What a change keeps true, beyond the [principles](#principles):
 
 crook doesn't start or direct agents, and doesn't follow transcripts to notice
 decisions: hooks say when something happened, and Claude Code writes a reply to
-its transcript only after the hook for the turn's end.
+its transcript only after the hook for the turn's end. It reads Claude Code's
+transcript for one thing alone, what the agent said before it asked, which no
+card waits for.
 
 What is left to do is in the [open
 issues](https://github.com/dbaggott/crook/issues). The label `parked` marks what
@@ -205,7 +207,7 @@ be missing.
 
 | Part | What it stores |
 | --- | --- |
-| crook's records (`core/store/`) | A file for each agent, in a folder beside the server's files, which only the user can read: its last report as written, the harness, title and session that its reports gave, what the agent said around the asks it waits on, whether crook is off for it, whether its turn runs, stopped or failed, how many reports it made, the prompts that wait, the integration it was last seen in, what names the dismissed card, the id of the turn's card a press was last refused on as stale, and what crook 6 called it, while a surface may still know that. Each write is made under the agent's lock and replaces the file whole. A record goes once its process has ended. In the same folder, for each decision, a file with what was asked, and once it is settled, one with how ("Decisions") |
+| crook's records (`core/store/`) | A file for each agent, in a folder beside the server's files, which only the user can read: its last report as written, the harness, title and session that its reports gave, what the agent said around the asks it waits on and before the prompt it shows, whether crook is off for it, whether its turn runs, stopped or failed, how many reports it made, the prompts that wait, the integration it was last seen in, what names the dismissed card, the id of the turn's card a press was last refused on as stale, and what crook 6 called it, while a surface may still know that. Each write is made under the agent's lock and replaces the file whole. A record goes once its process has ended. In the same folder, for each decision, a file with what was asked, and once it is settled, one with how ("Decisions") |
 | The log of decisions (`core/store/log.go`) | One file beside the records' folder, readable by its user only, with a line for each thing crook saw of a decision that reached the operator ("Looking back"). Nothing drops a line of it |
 | Server | Its identity, an id and a signing key pair, in a file of its own, made at its first start. Its peers, each with its id, public key, address and when it was added, in a file of their own, and its open invite, the SHA-256 of its secret, the address it gave, when it expires, and the machine it is bound to once one introduced itself, in another. The registered phones, in a file of their own. The browsers registered for notifications, each with its subscription, the key that signs its pushes, the peer whose page it was, and what it was last told of each agent, in another, with the last presence report of this machine and of each peer, so that a restart sends no browser what quiet holds back. Each file is readable by its user only. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, the refused reports it last logged, what its last read said of the Mac, and the latest presence report each peer sent it as cards carry it, all of it a copy it can lose |
 | Herdr mod | Its snoozes, the request of each agent's card the operator knows waits on them, the requests a press of runs, and the reactions kept to the last card reacted to of each agent, in values Herdr keeps for it |
@@ -450,14 +452,26 @@ A card holds one ask or more. The cards, with the ask kind each carries:
 - **A turn's card** holds the turn's asks, in the report's order, each
   `question`, `check`, `merge`, `done` or `limited` as it says. A subject a
   provider claims, such as a GitHub PR, adds its facts to its ask.
-  Its **context** is the message the turn ended on, whole, when that says more
-  than the asks do. The writer hands it to the core beside the report, and the
-  record keeps it, so it is no part of what names the card or its asks. While an
-  agent repeats its asks, whose later messages often say only what changed, the
-  context is the message that first raised the request, with the latest beneath
-  it. A surface shows it once the operator opens it, beneath the card's buttons,
-  and no pushed event carries it. A prompt's card and a decision's have none: no
-  turn ended there, and crook follows no transcript.
+  Its **context** is what the agent said, whole, when that says more than the
+  asks do: in Claude Code everything since the operator last spoke or answered a
+  picker, short notes included, and elsewhere the message the turn ended on. The
+  writer hands it to the core beside the report, and the record keeps it, so it
+  is no part of what names the card or its asks. While an agent repeats its
+  asks, whose later messages often say only what changed, the context is what it
+  said as it first raised the request, with the latest beneath it.
+  Every card has a Context button, which opens it beneath the card's buttons,
+  and no pushed event carries it. With no context, `contextRead` tells an agent
+  that said nothing more from one whose words crook couldn't read, and only the
+  transcript can set it. A card made from neither a turn's asks nor a prompt in
+  Claude Code says that crook can't tell: a decision's, an error's, a
+  subagent's prompt's.
+- **The context of a prompt in Claude Code** reaches its card a moment after the
+  card shows, since Claude Code writes what came before the prompt to its
+  transcript only once the prompt's hooks run. The hook keeps that the prompt
+  shows, and starts `crook read-prelude`, which outlives it, waits a few seconds
+  at most for the transcript to have the tool call that shows the prompt, and
+  then adds what came before that to the agent's record. Until then, and when it
+  never comes, the card says that crook can't tell.
 - **The blocked card**, `blocked`, has one ask, which shows the status's
   message. When the harness has a picker reader and the screen shows a picker,
   it carries the picker's question and one button per option that answers it. An
@@ -1055,8 +1069,9 @@ the definition by the app that the agent's status names.
 - **A writer's definition** (`core/writer/harness.go`) holds the harness's
   command, the hooks that run `crook hook`, how to read what each sends (which
   moment of a turn or session it is, and whether it is a subagent's), how it
-  tells a session with no operator, how a hook has the agent go on with its turn
-  and answers a prompt, where it can, the form
+  tells a session with no operator, how to read from its transcript what the
+  agent said, where crook does, how a hook has the agent go on with its turn and
+  answers a prompt, where it can, the form
   in which a session-start hook hands the agent the instruction and the operator
   a notice, and, for a harness that can run every session's hooks in one process
   shared between them and in no terminal, how to start a session that runs its

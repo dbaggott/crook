@@ -114,6 +114,21 @@ type Listener struct {
 type Context struct {
 	First  string `json:"first,omitempty"`
 	Latest string `json:"latest,omitempty"`
+	// Read is whether crook read all that the agent said, so that an empty First
+	// means that it said nothing more.
+	Read bool `json:"read,omitempty"`
+}
+
+// Prelude is what an agent said before the prompt it last showed.
+type Prelude struct {
+	// Prompt is the prompt's id, and Subagent that of the subagent whose prompt
+	// it is, or empty.
+	Prompt   string `json:"prompt"`
+	Subagent string `json:"subagent,omitempty"`
+	Said     string `json:"said,omitempty"`
+	// Read is whether crook read all of it, so that an empty Said means that the
+	// agent said nothing.
+	Read bool `json:"read,omitempty"`
 }
 
 // Record is what crook keeps of one agent.
@@ -139,6 +154,9 @@ type Record struct {
 	// Context is what the agent said around the asks that its report has or
 	// carries over.
 	Context Context `json:"context,omitzero"`
+	// Prelude is of the prompt that the agent's harness last showed, until that
+	// waits no longer, and nil where crook was told of none.
+	Prelude *Prelude `json:"prelude,omitempty"`
 	// Waiting are the prompts that wait on the operator, and Listening the hooks
 	// that take an answer to one or to the turn that ended.
 	Waiting   []Waiting  `json:"waiting,omitempty"`
@@ -215,6 +233,9 @@ func (r *Record) StopListening(id string) {
 // Settle takes out the prompts that over holds for, and the hooks that listen
 // for their answers. One that took an answer stays, for who left it to see.
 func (r *Record) Settle(over func(Waiting) bool) {
+	if p := r.Prelude; p != nil && over(Waiting{ID: p.Prompt, Subagent: p.Subagent}) {
+		r.Prelude = nil
+	}
 	r.Waiting = slices.DeleteFunc(r.Waiting, func(w Waiting) bool {
 		if over(w) && r.Listens(w.ID) {
 			r.StopListening(w.ID)
