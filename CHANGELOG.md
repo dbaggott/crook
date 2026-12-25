@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 7.15.1 — 2026-12-25
+
+- crook's icon in the Herdr panel, and in Android's notifications and themed launcher icon, looks like a shepherd's crook rather than a candy cane.
+
 ## 7.15.0 — 2026-12-25
 
 - Web app: turn off **Also when it can wait** under **Notifications**, and that device is no longer notified of an agent that finished, has a pull request ready to merge, or is at its usage limit. It starts on. Each machine needs this version of crook for it, and the page names one that is older.
