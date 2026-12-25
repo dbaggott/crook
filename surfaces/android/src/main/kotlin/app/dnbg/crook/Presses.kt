@@ -13,6 +13,7 @@ import androidx.work.workDataOf
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -63,16 +64,16 @@ class NotificationPresses(private val folder: File, private val inbox: Inbox, pr
     fun waiting(): List<String> =
         folder.listFiles().orEmpty().map { it.name }.filter { it.endsWith(".ready") || it.endsWith(".sent") }.map { it.substringBeforeLast('.') }
 
-    /** Sends the press [id], unless an earlier run did, and shows what came of it. */
-    suspend fun run(id: String) {
+    /** Sends the press [id], unless an earlier run did, shows what came of it, and returns it if it went through. */
+    suspend fun run(id: String): NotificationPress? {
         val first = ready(id).renameTo(sent(id))
-        if (!sent(id).exists()) return
+        if (!sent(id).exists()) return null
         val press = try {
             wire.decodeFromString(NotificationPress.serializer(), sent(id).readText())
         } catch (_: SerializationException) {
             // Kept by an earlier version of the app, and sent or not: nothing can say which card it was on.
             sent(id).delete()
-            return
+            return null
         }
         val outcome = if (first) {
             inbox.send(press)
@@ -81,6 +82,7 @@ class NotificationPresses(private val folder: File, private val inbox: Inbox, pr
         }
         notifications.end(press.host, press.card, press.label, outcome)
         sent(id).delete()
+        return press.takeIf { outcome is Outcome.Done }
     }
 
     private fun ready(id: String) = File(folder, "$id.ready")
@@ -115,7 +117,7 @@ class PressReceiver : BroadcastReceiver() {
 /** Runs one press. It never asks to be run again, and [NotificationPresses] covers Android doing so by itself. */
 class PressWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
-        (applicationContext as InboxApp).presses.run(inputData.getString(ID)!!)
+        (applicationContext as InboxApp).presses.run(inputData.getString(ID)!!)?.let { DoneWorker.start(applicationContext, it.host, it.card.id) }
         return Result.success()
     }
 
@@ -130,6 +132,34 @@ class PressWorker(context: Context, parameters: WorkerParameters) : CoroutineWor
                 OneTimeWorkRequestBuilder<PressWorker>()
                     .setInputData(workDataOf(ID to id))
                     .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                    .build(),
+            )
+        }
+    }
+}
+
+/**
+ * Takes away a notification that has said for long enough that its press went
+ * through. It is not Android's own timeout, which on some versions outlives the
+ * notification and takes away the next one of the agent.
+ */
+class DoneWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+    override suspend fun doWork(): Result {
+        (applicationContext as InboxApp).notifications.doneSeen(inputData.getString(HOST)!!, inputData.getString(CARD)!!)
+        return Result.success()
+    }
+
+    companion object {
+        private const val HOST = "host"
+        private const val CARD = "card"
+        private const val SHOWN_SECONDS = 30L
+
+        /** Has the notification of [card] of [host] go in a while. */
+        fun start(context: Context, host: String, card: String) {
+            WorkManager.getInstance(context).enqueue(
+                OneTimeWorkRequestBuilder<DoneWorker>()
+                    .setInputData(workDataOf(HOST to host, CARD to card))
+                    .setInitialDelay(SHOWN_SECONDS, TimeUnit.SECONDS)
                     .build(),
             )
         }

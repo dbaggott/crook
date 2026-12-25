@@ -23,9 +23,6 @@ private const val SILENT_CHANNEL = "cards-silent"
 private const val SOUND_CHANNEL = "cards-sound-"
 private const val MAX_BUTTONS = 3
 
-/** How long a notification says that its press went through before it goes, in milliseconds. */
-private const val DONE_MILLIS = 30_000L
-
 /** Android keeps no more of a notification's text, in characters. */
 const val MAX_TEXT = 1024
 
@@ -388,27 +385,47 @@ class Notifications(
      */
     @Synchronized
     fun end(host: String, card: Item, label: String, outcome: Outcome) {
-        val showing = showing(host)[card.agent.key]
-        val current = showing?.takeIf { it.card.id == card.id }
-        val ended = current?.ended(label, outcome) ?: showing
-        val back = outcome !is Outcome.Done && ended != null && ended.card.request != null && ended.card.request == card.request && !knows(host, ended.card)
+        val shown = answered(host, card, label, outcome) ?: return
         when {
-            back -> sound(ended!!)
-            current != null -> post(ended!!)
+            outcome !is Outcome.Done && shown.card.request != null && !knows(host, shown.card) -> sound(shown)
+            shown.card.id == card.id -> post(shown)
         }
     }
 
     /**
-     * Posts [card] of [host], as of [time], with its alert and what came of a
-     * press of the button [label] in the app, which did not go through and
-     * ended with the app no longer in front. A card whose alert is Off posts
-     * none.
+     * Alerts for a press of the button [label] on [card], made in the app,
+     * which did not go through and ended with the app no longer in front: on
+     * the notification of a card of its request, or else on a new one of
+     * [listed], as of [time], the card that the last list read has of the
+     * request, if any. A card whose alert is Off posts none.
      */
     @Synchronized
-    fun undone(host: String, card: Item, time: Long, label: String, outcome: Outcome) {
+    fun undone(host: String, card: Item, listed: Item?, time: Long, label: String, outcome: Outcome) {
         val settings = settings()
-        if (settings.alertOf(host, card) == Alert.OFF) return
-        sound(Shown(host, card, time, now(), snooze = settings.snooze).ended(label, outcome))
+        val shown = answered(host, card, label, outcome)
+            ?: listed?.let { Shown(host, it, time, now(), snooze = settings.snooze).ended(label, outcome) }
+            ?: return
+        if (settings.alertOf(host, shown.card) != Alert.OFF) sound(shown)
+    }
+
+    /**
+     * What the notification of [card], or of another card of its request, is to
+     * show once a press of the button [label] on [card] ended, or null when
+     * none shows. Only [card]'s own says what came of the press.
+     */
+    private fun answered(host: String, card: Item, label: String, outcome: Outcome): Shown? {
+        val showing = showing(host)[card.agent.key] ?: return null
+        return when {
+            showing.card.id == card.id -> showing.ended(label, outcome)
+            card.request != null && showing.card.request == card.request -> showing
+            else -> null
+        }
+    }
+
+    /** Takes away the notification of the card [id] of [host] if it still says that its press went through. */
+    @Synchronized
+    fun doneSeen(host: String, id: String) {
+        showing(host).values.filter { it.card.id == id && it.press == Shown.State.DONE }.forEach(::cancel)
     }
 
     /** It with what came of a press of the button [label]. */
@@ -470,7 +487,6 @@ class Notifications(
             .setStyle(Notification.BigTextStyle().bigText(listOfNotNull(shown.result, text).joinToString("\n\n")))
             .setWhen(shown.posted)
             .addExtras(extras)
-        if (shown.press == Shown.State.DONE) built.setTimeoutAfter(DONE_MILLIS)
         shown.buttons.forEachIndexed { i, button -> built.addAction(action(shown, i, button)) }
         manager.notify(tag, 0, built.build())
     }

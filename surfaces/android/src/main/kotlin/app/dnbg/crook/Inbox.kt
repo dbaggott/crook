@@ -524,11 +524,12 @@ interface Pushes {
     fun listed(host: String, list: ItemList)
 
     /**
-     * A press of [action] on [card] of [host], as of [time], made in the app,
-     * did not go through, as [outcome] says, and the app is no longer in front
-     * to show it.
+     * A press of [action] on [card] of [host], made in the app, did not go
+     * through, as [outcome] says, and the app is no longer in front to show it.
+     * [listed] is the card, or a later one of its request, on the last list
+     * read, as of [time], or null when neither is.
      */
-    fun undone(host: String, card: Item, time: Long, action: Action, outcome: Outcome)
+    fun undone(host: String, card: Item, listed: Item?, time: Long, action: Action, outcome: Outcome)
 
     /** The operator removed [host]. */
     fun removed(host: String)
@@ -810,10 +811,10 @@ class Inbox(
             connection.wake.trySend(Unit)
             // The app counts as in front for a moment after the operator leaves it.
             if (outcome !is Outcome.Done && inFront(host)) delay(LEAVING)
-            val list = machine(host)?.list
-            // A card that left the list meanwhile asks for nothing more.
-            if (outcome !is Outcome.Done && !inFront(host) && list != null && list.items.any { it.id == item.id }) {
-                pushes?.undone(host, item, list.observedAtMs, action, outcome)
+            if (outcome !is Outcome.Done && !inFront(host)) {
+                val list = machine(host)?.list
+                val listed = list?.items?.let { all -> all.find { it.id == item.id } ?: all.find { it.request != null && it.request == item.request } }
+                pushes?.undone(host, item, listed, list?.observedAtMs ?: 0, action, outcome)
             }
         }
     }

@@ -416,7 +416,8 @@ class NotificationsTest {
         manager.cancelAll()
         val answer = CompletableDeferred<Unit>()
         val pressed = CompletableDeferred<Unit>()
-        val fake = FakeServer(outcome).apply { cards = { ItemList(PROTOCOL_VERSION, "dev", items = listOf(card("w1")), observedAtMs = 100) } }
+        val fake = FakeServer(outcome).apply { cards = { ItemList(PROTOCOL_VERSION, "dev", items = listOf(card("w1", request = "w1")), observedAtMs = 100) } }
+        val pressedCard = card("w1", request = "w1")
         val server = object : Server by fake {
             override suspend fun press(request: ActRequest): Outcome {
                 pressed.complete(Unit)
@@ -425,10 +426,10 @@ class NotificationsTest {
             }
         }
         Store(inboxFile).save(Saved(listOf(SavedMachine(HOST))))
-        process(server) { inbox, _ ->
+        wired(server) { inbox, _ ->
             val front = launch { inbox.follow() }
             withTimeout(5.seconds) { inbox.machines.first { it.single().link == Link.Reachable } }
-            inbox.press(HOST, card("w1"), card("w1").asks.single(), reply, Input(answers = listOf(Answer("q", "Drop it"))))
+            inbox.press(HOST, pressedCard, pressedCard.asks.single(), reply, Input(answers = listOf(Answer("q", "Drop it"))))
             pressed.await()
             if (early) {
                 answer.complete(Unit)
@@ -453,6 +454,12 @@ class NotificationsTest {
         assertTrue("the answer came as the operator left", sounds(showing().getValue("101-5")))
         pressedAndLeft(Outcome.Done(null))
         assertTrue(showing().isEmpty())
+        pressedAndLeft(Outcome.Failed("no Herdr")) {
+            take(it, event(Event.CARD, card("w2", request = "w1"), at = 200))
+            assertFalse("a repeat while the press runs", sounds(showing().getValue("101-5")))
+        }
+        assertEquals(card("w2").id, shown().card.id)
+        assertTrue("the repeat, once the press failed", sounds(showing().getValue("101-5")))
         pressedAndLeft(Outcome.Lost("timeout")) { take(it, event(Event.GONE, agent = "101-5", at = 200)) }
         assertTrue(showing().isEmpty())
         settings = Settings(alerts = Category.entries.associateWith { Alert.OFF })
@@ -514,9 +521,16 @@ class NotificationsTest {
         assertEquals(emptyList<String>(), labels(showing().getValue("101-5")))
         notifications.end(HOST, card("w1"), "Reply", Outcome.Done(null))
         assertTrue(shown().result!!.contains("done"))
-        assertTrue("it goes by itself", showing().getValue("101-5").timeoutAfter > 0)
         notifications.end(HOST, card("w1"), "Reply", Outcome.Failed("no Herdr"))
-        assertEquals("a failure stays", 0, showing().getValue("101-5").timeoutAfter)
+        notifications.doneSeen(HOST, card("w1").id)
+        assertTrue("a failure stays", shown().result!!.contains("no Herdr"))
+        notifications.end(HOST, card("w1"), "Reply", Outcome.Done(null))
+        cardEvent(card("w2"))
+        notifications.doneSeen(HOST, card("w1").id)
+        assertEquals("the agent's next card stays", card("w2").id, shown().card.id)
+        notifications.end(HOST, card("w2"), "Reply", Outcome.Done(null))
+        notifications.doneSeen(HOST, card("w2").id)
+        assertTrue(showing().isEmpty())
     }
 
     /** A machine that answers every press with [outcome], and each read with [cards]. */
@@ -540,7 +554,7 @@ class NotificationsTest {
         override val phone = "phone"
         override suspend fun registration() = null
         override fun listed(host: String, list: ItemList) = notifications.listed(host, list)
-        override fun undone(host: String, card: Item, time: Long, action: Action, outcome: Outcome) = notifications.undone(host, card, time, action.label, outcome)
+        override fun undone(host: String, card: Item, listed: Item?, time: Long, action: Action, outcome: Outcome) = notifications.undone(host, card, listed, time, action.label, outcome)
         override fun removed(host: String) = notifications.forget(host)
     }
 

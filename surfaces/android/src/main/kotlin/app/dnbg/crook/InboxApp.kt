@@ -63,8 +63,8 @@ class InboxApp : Application(), CoroutineScope by MainScope() {
 
         override fun listed(host: String, list: ItemList) = notifications.listed(host, list)
 
-        override fun undone(host: String, card: Item, time: Long, action: Action, outcome: Outcome) =
-            notifications.undone(host, card, time, action.label, outcome)
+        override fun undone(host: String, card: Item, listed: Item?, time: Long, action: Action, outcome: Outcome) =
+            notifications.undone(host, card, listed, time, action.label, outcome)
 
         override fun removed(host: String) = notifications.forget(host)
     }
