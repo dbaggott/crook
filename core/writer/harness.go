@@ -41,8 +41,8 @@ type Harness struct {
 	// input shows. It is nil in a harness that shows a prompt only once its
 	// hooks have ended, or takes no answer from them.
 	answer func(w io.Writer, input json.RawMessage, v inbox.Verdict) error
-	// said is what the agent has said since the operator last spoke, by the
-	// session's transcript: before call, or up to now for none. It is false when
+	// said is what the agent has said since the operator last sent a message or
+	// answered a picker, by the session's transcript: before call, or up to now for none. It is false when
 	// the transcript doesn't show all of that, or not yet. It is nil in a harness
 	// whose transcript crook doesn't read.
 	said func(transcript string, before *toolCall) (string, bool, error)

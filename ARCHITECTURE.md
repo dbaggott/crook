@@ -453,10 +453,10 @@ A card holds one ask or more. The cards, with the ask kind each carries:
   `question`, `check`, `merge`, `done` or `limited` as it says. A subject a
   provider claims, such as a GitHub PR, adds its facts to its ask.
   Its **context** is what the agent said, whole, when that says more than the
-  asks do: in Claude Code everything since the operator last spoke or answered a
-  picker, short notes included, and elsewhere the message the turn ended on. The
-  writer hands it to the core beside the report, and the record keeps it, so it
-  is no part of what names the card or its asks. While an agent repeats its
+  asks do: in Claude Code everything since the operator last sent a message, by
+  crook or not, or answered a picker, short notes included, and elsewhere the
+  message the turn ended on. The writer hands it to the core beside the report,
+  and the record keeps it, so it is no part of what names the card or its asks. While an agent repeats its
   asks, whose later messages often say only what changed, the context is what it
   said as it first raised the request, with the latest beneath it.
   Every card has a Context button, which opens it beneath the card's buttons,
@@ -464,8 +464,8 @@ A card holds one ask or more. The cards, with the ask kind each carries:
   that said nothing more from one whose words crook couldn't read, and only the
   transcript can set it. A card made from neither a turn's asks nor a prompt in
   Claude Code says that crook can't tell: a decision's, an error's, a
-  subagent's prompt's. A task's notification is no word of the operator's, so
-  the context goes back past it.
+  subagent's prompt's. The context goes back past a task's notification, and
+  past a permission's answer.
 - **The context of a prompt in Claude Code** reaches its card a moment after the
   card shows, since Claude Code writes what came before the prompt to its
   transcript only once the prompt's hooks run. The hook keeps that the prompt

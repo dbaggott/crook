@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -147,9 +148,9 @@ func claudeSaid(path string, before *toolCall) (string, bool, error) {
 }
 
 // claudeTail is what the end of a Claude Code transcript holds since the
-// operator last spoke.
+// operator last sent a message or answered a picker.
 type claudeTail struct {
-	// spoken is whether they do in it.
+	// spoken is whether they did in it.
 	spoken bool
 	said   []string
 	// open are the tool calls with no result yet.
@@ -162,8 +163,17 @@ type openCall struct {
 	said int
 }
 
-// answered has what was said until now count no more, since the operator spoke
-// after it. Calls made before that can still wait.
+// crookReply matches the start of the operator's reply through crook, which
+// Claude Code takes from the hook that awaits it as it does a task's
+// notification (observed with 2.1.357).
+var crookReply = regexp.MustCompile(`^<task-notification>\s*<summary>Stop hook feedback</summary>\s*</task-notification>\s*` +
+	`<system-reminder>\s*Stop hook blocking error from command "Stop": ` + regexp.QuoteMeta(strings.TrimSpace(replyIntro)))
+
+// answered has what was said until now count no more, since the operator sent a
+// message or answered a picker after it. Calls made before that can still wait.
+// What read doesn't know as such is none: it is better to show words they
+// answered than to hide some they haven't read. A permission they denied is none
+// either, since one they allowed leaves no trace.
 func (t *claudeTail) answered() {
 	t.spoken, t.said = true, nil
 	for i := range t.open {
@@ -258,7 +268,8 @@ func (t *claudeTail) read(data []byte) error {
 		}
 		var text string
 		_ = json.Unmarshal(l.Message.Content, &text)
-		if l.Type == "user" && !results && !l.Meta && !l.Summary && l.Origin.operator() && !strings.HasPrefix(text, taskNotification) {
+		typed := l.Origin.operator() && !strings.HasPrefix(text, taskNotification)
+		if l.Type == "user" && !results && !l.Meta && !l.Summary && (typed || crookReply.MatchString(text)) {
 			t.open = nil
 			t.answered()
 		}
