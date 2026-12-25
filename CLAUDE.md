@@ -3,6 +3,12 @@
 Load `dnbg-practices:coding-practices` before writing or reviewing anything
 here.
 
+## Run a branch's crook only through scripts/try.sh
+
+The machine's own crook is usually in use, and any other way of running a build
+can change its cards:
+[Trying a branch](docs/development.md#trying-a-branch).
+
 ## Changes follow ARCHITECTURE.md
 
 A change follows `ARCHITECTURE.md`'s principles, and keeps its descriptions and
