@@ -286,19 +286,23 @@ fun parseActResult(json: String): ActResult = parseVersioned(json)
 
 fun parseRegisterResult(json: String): RegisterResult = parseVersioned(json)
 
-/** The part of every document the server sends that every version of the protocol keeps. */
+/** The part of every document the server sends that every version of the protocol keeps, and the crook that sent it, which lists name. */
 @Serializable
-private data class Versioned(val protocolVersion: Int)
+private data class Versioned(val protocolVersion: Int, val crookVersion: String? = null)
+
+/** A document of another version of the protocol, from the crook of [crookVersion] when it says. */
+class OtherVersion(message: String, val crookVersion: String?) : SerializationException(message)
 
 /** [json] as a [T], read only once its version is this app's, so that one of another version says which side to update whatever else changed. */
 private inline fun <reified T> parseVersioned(json: String): T {
-    versionProblem(wire.decodeFromString<Versioned>(json).protocolVersion)?.let { throw SerializationException(it) }
+    val sent = wire.decodeFromString<Versioned>(json)
+    versionProblem(sent.protocolVersion)?.let { throw OtherVersion(it, sent.crookVersion) }
     return wire.decodeFromString<T>(json)
 }
 
 /** Which side to update when a machine's inbox speaks [version] of the protocol, or null when it speaks this app's. */
 fun versionProblem(version: Int): String? = when {
-    version > PROTOCOL_VERSION -> "the machine's inbox is newer than this app. Update the app."
+    version > PROTOCOL_VERSION -> "the machine's inbox is newer than this app. Update the app, in its Settings tab."
     version < PROTOCOL_VERSION -> "the machine's inbox is older than this app. Update crook on it, as its README says."
     else -> null
 }

@@ -4,12 +4,14 @@
 
 ## Installing and managing machines
 
-1. On a phone with Android 12+ signed into your tailnet, download `crook.apk` from the [latest release](https://github.com/dbaggott/crook/releases/latest) and allow browser installs when prompted — or add `https://github.com/dbaggott/crook` to [Obtainium](https://obtainium.imranr.dev) for updates.
+1. On a phone with Android 12+ signed into your tailnet, download `crook.apk` from the [latest release](https://github.com/dbaggott/crook/releases/latest) and allow browser installs when prompted.
 2. Open the app, enter a machine's full Tailscale name (e.g. `mac.tail1234.ts.net`), and tap **Add**. Allow notifications when Android asks.
 
-Updates install directly over older versions (including pre-1.0.0 `crook-android-v<n>` releases) without losing your configured machines. The **Settings** tab shows the app version; update the app and each machine's `crook` together across major releases.
+The **Settings** tab shows the app's version and, once one of your machines runs a newer crook, **Update to X.Y.Z**, which downloads that release from GitHub and installs it. Nothing is downloaded until you press it. Android asks you the first time to let Crook install apps, and may ask you to confirm an update. The app closes when an update installs, so open it again. An app that you built yourself can't be updated this way, since its signing key differs.
 
-The **Machines** tab shows each machine's status (green when up, amber if it answers without cards or cannot reach Herdr, grey when unreachable), retry timers, and a help button diagnosing where a connection failed (from phone Tailscale to `crook serve`). Tap any machine to retry immediately.
+You can also install a newer `crook.apk` yourself, or have [Obtainium](https://obtainium.imranr.dev) follow `https://github.com/dbaggott/crook`. Every way keeps your configured machines. Update the app and each machine's `crook` together across major releases.
+
+The **Machines** tab shows each machine's crook version and status (green when up, amber if it answers without cards or cannot reach Herdr, grey when unreachable), retry timers, and a help button diagnosing where a connection failed (from phone Tailscale to `crook serve`). Tap any machine to retry immediately.
 
 ## Queue behavior
 

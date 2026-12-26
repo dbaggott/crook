@@ -45,8 +45,13 @@ class InboxApp : Application(), CoroutineScope by MainScope() {
         )
     }
 
+    private val http by lazy { OkHttpClient() }
+
+    val version: String by lazy { packageManager.getPackageInfo(packageName, 0).versionName.orEmpty() }
+
+    val updater by lazy { Updater(this, this, http) }
+
     val inbox by lazy {
-        val http = OkHttpClient()
         Inbox(Store(File(filesDir, "inbox.json")), this, pushes = pushes) { host -> HttpServer.at(host, http) }
     }
 

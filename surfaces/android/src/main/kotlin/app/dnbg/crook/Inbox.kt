@@ -35,8 +35,8 @@ sealed interface Link {
     /** No answer yet since the app came to the front, or since a read failed that is being tried again. */
     data object Waiting : Link
     data object Reachable : Link
-    /** [fault] says whether the machine answered, so that it is up, but not with its cards. */
-    data class Failed(val reason: String, val fault: Fault = Fault.UNKNOWN) : Link {
+    /** [fault] says whether the machine answered, so that it is up, but not with its cards. [crookVersion] is of the crook on it, when the answer said. */
+    data class Failed(val reason: String, val fault: Fault = Fault.UNKNOWN, val crookVersion: String? = null) : Link {
         val answered: Boolean get() = fault.answered
     }
 }
@@ -289,6 +289,9 @@ data class Machine(
     val reacting: List<Reacting> = emptyList(),
 ) {
     val items: List<Item> get() = list?.items.orEmpty()
+
+    /** The version of the crook that last answered, or null when none has said. */
+    val crookVersion: String? get() = (link as? Link.Failed)?.crookVersion ?: list?.crookVersion
 
     /** The integrations its core could not read. */
     val unreadable: List<Unreadable> get() = list?.unreadable.orEmpty()
@@ -748,7 +751,7 @@ class Inbox(
             true
         } catch (e: IOException) {
             val fault = e.fault
-            change(host) { it.copy(link = if (shown) Link.Failed(e.text(), fault) else Link.Waiting, answeredLast = if (shown) fault.answered else it.answeredLast) }
+            change(host) { it.copy(link = if (shown) Link.Failed(e.text(), fault, (e as? NotServing)?.crookVersion) else Link.Waiting, answeredLast = if (shown) fault.answered else it.answeredLast) }
             false
         }
     }

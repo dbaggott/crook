@@ -103,6 +103,8 @@ class HttpServer(private val base: HttpUrl, client: OkHttpClient = OkHttpClient(
         if (status != 200) throw notServing(status, body)
         return try {
             parseItemList(body)
+        } catch (e: OtherVersion) {
+            throw NotServing(e.message!!, Fault.VERSION, e, e.crookVersion)
         } catch (e: SerializationException) {
             throw NotServing("Unreadable answer: ${e.message}", Fault.STRANGER, e)
         }
@@ -249,8 +251,8 @@ enum class Fault(val reached: Need?, val down: Need? = null) {
     }
 }
 
-/** The machine answered, so it is up, but not with its cards, for [fault]. */
-class NotServing(message: String, val fault: Fault, cause: Throwable? = null) : IOException(message, cause)
+/** The machine answered, so it is up, but not with its cards, for [fault]. [crookVersion] is of the crook on it, when the answer said. */
+class NotServing(message: String, val fault: Fault, cause: Throwable? = null, val crookVersion: String? = null) : IOException(message, cause)
 
 /** The failure in words: some exceptions have no message. */
 fun IOException.text(): String = message ?: javaClass.simpleName
