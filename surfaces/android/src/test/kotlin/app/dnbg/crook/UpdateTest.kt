@@ -60,10 +60,20 @@ class UpdateTest {
     }
 
     @Test
-    fun `a list of a newer protocol still says its machine's version`() {
-        web.enqueue(MockResponse.Builder().body("""{"protocolVersion":${PROTOCOL_VERSION + 1},"crookVersion":"8.0.0","lists":[]}""").build())
+    fun `a machine of a newer protocol still says its version, also when its cards moved`() {
+        for ((code, body) in listOf(200 to """"lists":[]""", 404 to """"result":"error","message":"no request GET /v3/cards"""")) {
+            web.enqueue(MockResponse.Builder().code(code).setHeader("Server", "crook/8.0.0").body("""{"protocolVersion":${PROTOCOL_VERSION + 1},$body}""").build())
+            val failure = assertThrows(IOException::class.java) { runBlocking { HttpServer(web.url("/")).cards() } } as NotServing
+            assertEquals(Fault.VERSION, failure.fault)
+            assertEquals("8.0.0", failure.crookVersion)
+        }
+    }
+
+    @Test
+    fun `an answer that is not from crook names no version`() {
+        web.enqueue(MockResponse.Builder().code(502).setHeader("Server", "nginx/1.29.0").build())
         val failure = assertThrows(IOException::class.java) { runBlocking { HttpServer(web.url("/")).cards() } } as NotServing
-        assertEquals("8.0.0", failure.crookVersion)
+        assertNull(failure.crookVersion)
     }
 
     @Test

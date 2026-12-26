@@ -286,17 +286,16 @@ fun parseActResult(json: String): ActResult = parseVersioned(json)
 
 fun parseRegisterResult(json: String): RegisterResult = parseVersioned(json)
 
-/** The part of every document the server sends that every version of the protocol keeps, and the crook that sent it, which lists name. */
+/** The part of every document the server sends that every version of the protocol keeps. */
 @Serializable
-private data class Versioned(val protocolVersion: Int, val crookVersion: String? = null)
+private data class Versioned(val protocolVersion: Int)
 
-/** A document of another version of the protocol, from the crook of [crookVersion] when it says. */
-class OtherVersion(message: String, val crookVersion: String?) : SerializationException(message)
+/** A document is of another version of the protocol. */
+class OtherVersion(message: String) : SerializationException(message)
 
 /** [json] as a [T], read only once its version is this app's, so that one of another version says which side to update whatever else changed. */
 private inline fun <reified T> parseVersioned(json: String): T {
-    val sent = wire.decodeFromString<Versioned>(json)
-    versionProblem(sent.protocolVersion)?.let { throw OtherVersion(it, sent.crookVersion) }
+    versionProblem(wire.decodeFromString<Versioned>(json).protocolVersion)?.let { throw OtherVersion(it) }
     return wire.decodeFromString<T>(json)
 }
 

@@ -46,7 +46,7 @@ class InboxTest {
             }
             reads += request.url.encodedQuery.orEmpty()
             val list = list ?: return MockResponse.Builder().code(503).body("""{"protocolVersion":7,"result":"error","message":"could not read its records"}""").build()
-            return MockResponse.Builder().body(wire.encodeToString(ItemList.serializer(), list)).build()
+            return MockResponse.Builder().setHeader("Server", "crook/${list.crookVersion}").body(wire.encodeToString(ItemList.serializer(), list)).build()
         }
     }
 
