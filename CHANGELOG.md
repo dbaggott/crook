@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 7.22.2 — 2026-12-26
+
+- A card gets its Merge button however the agent words the request, as long as it links one pull request and says "merge". It can now also appear when the agent asks you to hold a merge, so read the card before you press.
+
 ## 7.22.1 — 2026-12-26
 
 * **Context** opens at the top of its card, under the icon you pressed, instead of beneath the card's buttons, where it could be out of sight. In a wide window, the web app still shows it beside the question.
