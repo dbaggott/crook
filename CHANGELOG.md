@@ -2,6 +2,12 @@
 
 <!-- releases below -->
 
+## 7.22.0 — 2026-12-26
+
+- **The Android app can update itself.** Once one of your machines runs a newer crook, the Settings tab has an Update button, which installs that release from GitHub. This release still has to be installed as before.
+- The Android app's Machines tab shows the version of crook on each machine, as the web app's does.
+- The Android app says to update when a machine's crook is too new for it, where it said that something other than crook answered.
+
 ## 7.21.0 — 2026-12-26
 
 - **Context is formatted, on every surface.** Its headings, lists, code and tables show as such, links open, and code in backticks or in a block copies with a press.
