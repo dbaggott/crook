@@ -637,10 +637,10 @@ function pressable({ text, press }, name) {
     a.onclick = (e) => { let still = false; steady(() => { still = true; })(e); if (!still) e.preventDefault(); };
     return a;
   }
-  const code = el("span", { className: "copy", role: "button", tabIndex: 0, title: "Copy", dataset: { press: name } }, text);
+  const code = el("span", { className: "copy", role: "button", tabIndex: 0, title: "Copy", dataset: { press: name } }, text, icon("copy"));
   code.onclick = steady(async (e) => {
     if (e.detail !== 0 && !getSelection().isCollapsed) return;
-    const say = (title, name) => { code.title = title; code.className = `copy ${name}`; };
+    const say = (title, name) => { code.title = title; code.className = `copy ${name}`; code.lastChild.replaceWith(icon(name === "copied" ? "copied" : "copy")); };
     try { await navigator.clipboard.writeText(text); say("Copied", "copied"); } catch { say("Could not copy", "failed"); }
     setTimeout(() => say("Copy", ""), 2000);
   });

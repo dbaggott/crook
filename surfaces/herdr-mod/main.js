@@ -10,7 +10,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Popover, ScrollHandle, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings, spaces } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, contextText, debugInfo, dismissSaid, dismissUnsent, filledIn, hasChoices, HOLD_MS, leftUnsent, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, newSpace, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, reactArgs, reactFailure, reactionsTo, requestKey, saidAt, sayDone, ScrollArea, sendLabel, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, setReaction, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, textPieces, piecesMarkdown, pressedPiece, tickOf, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, contextText, debugInfo, dismissSaid, dismissUnsent, filledIn, hasChoices, HOLD_MS, leftUnsent, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, newSpace, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, reactArgs, reactFailure, reactionsTo, requestKey, saidAt, sayDone, ScrollArea, sendLabel, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, setReaction, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, textPieces, textWords, tickOf, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -897,24 +897,34 @@ export default class Inbox extends View {
   }
 
   // An agent's text as the lines it has, in which a press copies what was in
-  // backticks and opens a web link. What was copied is marked for a moment.
+  // backticks and opens a web link.
   pressLines(key, text) {
     // Another text has other links in its place.
     if ((this.texts.get(key) ?? text) !== text) this.moved([key]);
     this.texts.set(key, text);
     return text.split("\n").map((line, n) => {
-      const pieces = textPieces(line), id = `${key}-text-${n}`;
+      const pieces = textPieces(line);
       if (pieces.every((p) => p.press === null)) return div().child(line || " ");
-      const at = pieces.findIndex((_, i) => this.copied?.key === `${id}-${i}`);
-      const start = piecesMarkdown(pieces.slice(0, Math.max(at, 0))).length;
-      return div().child(TextView.markdown(id, piecesMarkdown(pieces)).raw_html(false)
-        .when(at >= 0, (el) => el.highlight_range(start, piecesMarkdown(pieces.slice(0, at + 1)).length, theme().selected))
-        .on_link_click(this.ifStill(key, (url, cx) => {
-          const piece = pressedPiece(pieces, url);
-          if (piece?.press === "open") cx.open_url(piece.text);
-          if (piece?.press === "copy") this.copy(cx, `${id}-${pieces.indexOf(piece)}`, piece.text);
-        })));
+      return h_flex().flex_wrap().children(textWords(pieces).map((word, w) => {
+        const drawn = word.map((part, i) => this.textPart(`${key}-text-${n}`, `${w}-${i}`, key, pieces.indexOf(part.piece), part));
+        return drawn.length === 1 ? drawn[0].max_w_full() : h_flex().max_w_full().children(drawn);
+      }));
     });
+  }
+
+  // A part of a word of an agent's text, `at` being the place of its piece in
+  // the line `id`: a link as links look, and what copies on a ground of its own,
+  // with the copy button's icon at its end.
+  textPart(id, name, key, at, { text, piece, ends }) {
+    const t = theme();
+    if (piece.press === null) return div().min_w_0().child(text);
+    const press = (el, label, run) => el.id(`${id}-${name}`).min_w_0().cursor_pointer().tooltip(label)
+      .on_click(this.ifStill(key, (_e, cx) => { cx.stop_propagation(); run(cx); }));
+    if (piece.press === "open") return press(div(), "Open in the browser", (cx) => cx.open_url(piece.text)).text_color(t.accent).underline().child(text);
+    const copied = this.copied?.key === `${id}-${at}`;
+    return press(h_flex(), copied ? "Copied" : "Copy", (cx) => this.copy(cx, `${id}-${at}`, piece.text)).items_center().bg(t.selected).text_color(t.foreground)
+      .child(div().min_w_0().child(text))
+      .when(ends, (el) => el.pr(3).rounded_r(4).child(svg(`mods/crook/${copied ? "copied" : "copy"}.svg`).size(11).ml(4).flex_none().text_color(copied ? t.done : t.foreground)));
   }
 
   // Copies an ask's command, and shows a check in place of the icon for a moment.

@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   sendLabel, tickOf, aboveKey, actArgs, actionWeight, actOutcome, agentMachines, agentTitle, answerText, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, chooseOption, contextText, debugInfo, categoryColor, categoryOf, needsHold, outside, dismissSaid, dismissUnsent, filledIn, inView, leftUnsent, listPlaces, messageText, needsAll, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, moveFormer, navigation, nextAsk,
-  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, placeSlots, pressEnded, pressStarted, pruneMarks, reactArgs, reactionsTo, setReaction, SAID_MS, saidAt, sayDone, ScrollArea, subjectLine, newSpace, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, tellArgs, textMarkdown, textPieces, piecesMarkdown, pressedPiece, toCards, toldOutcome, TURN_DELAY_MS, unaware, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
+  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, placeSlots, pressEnded, pressStarted, pruneMarks, reactArgs, reactionsTo, setReaction, SAID_MS, saidAt, sayDone, ScrollArea, subjectLine, newSpace, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, tellArgs, textMarkdown, textPieces, textWords, toCards, toldOutcome, TURN_DELAY_MS, unaware, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
 } from "../inbox.js";
 
 const examples = fileURLToPath(new URL("../../../protocol/examples/", import.meta.url));
@@ -998,11 +998,10 @@ test("what an agent put in backticks copies, and web links open, and the text st
   }
 });
 
-test("a line's pieces are Markdown in which an agent's own markup is text", () => {
-  const pieces = textPieces("  1. *b* <i> `x_y` [z](https://example.com/a)  &amp;");
-  assert.equal(piecesMarkdown(pieces), "\u00a0\u00a01\\. \\*b\\* \\<i\\> \\`[x\\_y](https://crook.invalid/1)\\` \\[z\\]\\([https\\:\\/\\/example\\.com\\/a](https://crook.invalid/3)\\) \u00a0\\&amp\\;");
-  assert.equal(pressedPiece(pieces, "https://crook.invalid/3").text, "https://example.com/a");
-  assert.equal(pressedPiece(pieces, "https://example.com/a"), undefined);
+test("a line wraps between its words, and never between a piece and what touches it", () => {
+  const words = textWords(textPieces("  Run (`a  b`), or https://example.com."));
+  assert.deepEqual(words.map((w) => w.map((p) => p.text)), [["  Run "], ["(`", "a  "], ["b", "`), "], ["or "], ["https://"], ["example.com", "."]]);
+  assert.deepEqual(words.flat().filter((p) => p.piece.press === "copy").map((p) => p.ends), [false, true]);
 });
 
 test("two cards that left keep a line each, also for the same button", () => {

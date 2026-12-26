@@ -100,8 +100,9 @@ input[type="checkbox"] { width: 1.125rem; height: 1.125rem; margin: 0 .125rem; a
 .number { flex: none; width: 1.25rem; height: 1.25rem; border-radius: 50%; background: var(--tonal); font-size: .75rem; line-height: 1.25rem; text-align: center; }
 .text { white-space: pre-wrap; margin: 0; }
 .text a { color: var(--accent); }
-.text .copy { cursor: pointer; text-decoration: underline dotted; text-underline-offset: .2em; }
-.text .copied { background: var(--tonal); }
+.text .copy { cursor: pointer; background: var(--tonal); border-radius: .25rem; padding: .05rem .25rem; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.text .copy .icon { width: .8125rem; height: .8125rem; margin-left: .25rem; vertical-align: -.125rem; }
+.text .copied .icon { color: var(--accent); }
 .text .failed::after { content: " (could not copy)"; color: var(--waiting); }
 .subject { margin: 0 0 .25rem; }
 .subject strong { display: block; font-size: 1rem; font-weight: 600; }

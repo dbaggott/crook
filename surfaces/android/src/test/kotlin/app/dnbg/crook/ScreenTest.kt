@@ -220,7 +220,7 @@ class ScreenTest {
         fun tap(text: String) {
             list(item.copy(asks = item.asks.map { it.copy(text = text) }))
             settle()
-            screen.onNodeWithText(text).performTouchInput { click(center) }
+            screen.onNodeWithText(text.trim('`'), substring = true).performTouchInput { click(center) }
             screen.waitForIdle()
         }
         val clipboard = screen.activity.getSystemService(ClipboardManager::class.java)

@@ -556,16 +556,20 @@ export function textPieces(text) {
   return pieces;
 }
 
-// The pieces of one line as Markdown for a TextView that shows them as they
-// are, each that can be pressed a link to its number.
-export const piecesMarkdown = (pieces) => pieces.map(({ text, press }, i) => {
-  const literal = text.replace(/[!-/:-@[-`{-~]/g, "\\$&").replace(/^\s+|(?<=\s)\s/g, (spaces) => "\u00a0".repeat(spaces.length));
-  return press === null ? literal : `[${literal}](${PIECE_URL}${i})`;
-}).join("");
-
-// The piece that a press of its link in piecesMarkdown is for.
-export const pressedPiece = (pieces, url) => (url.startsWith(PIECE_URL) ? pieces[Number(url.slice(PIECE_URL.length))] : undefined);
-const PIECE_URL = "https://crook.invalid/";
+// One line's pieces as the words it wraps by: each word is what its pieces put
+// in it, { text, piece, ends }, its last with the space or slash that ends it,
+// and `ends` says that the piece ends there.
+export function textWords(pieces) {
+  const words = [[]];
+  for (const piece of pieces) {
+    const parts = piece.text.match(/\s*[^\s/]*\/+\s*|\s*[^\s/]+\s*|\s+/g);
+    parts.forEach((text, i) => {
+      words.at(-1).push({ text, piece, ends: i === parts.length - 1 });
+      if (/[\s/]$/.test(text)) words.push([]);
+    });
+  }
+  return words.filter((w) => w.length > 0);
+}
 
 // Text as Markdown for a TextView: a code block, so that it reads and copies
 // as it was typed, its fence longer than any run of backticks in it.

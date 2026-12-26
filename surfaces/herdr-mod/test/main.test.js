@@ -23,7 +23,7 @@ const HOST = `
   export class View {}
   export const div = () => element(false), h_flex = div, v_flex = () => element(true);
   export const theme = () => ({});
-  export const image = div, svg = div, InputState = null, Input = null, Popover = { new: (id) => element(false).id(id) }, ScrollHandle = null, TextView = { markdown: (id, source) => { const el = element(false).id(id); el.source = source; return el; } };
+  export const image = div, svg = div, InputState = null, Input = null, Popover = { new: (id) => element(false).id(id) }, ScrollHandle = null, TextView = { markdown: () => element(false) };
   export const appHome = null, exec = (...args) => globalThis.host.exec(...args), readTextFile = null, run = (...args) => globalThis.host.run(...args), panes = null, machines = () => globalThis.host.machines ?? [],
     terminals = () => globalThis.host.terminals, setBadge = () => {}, checking = () => !globalThis.host.live, home = () => "/x", window = () => globalThis.host.window, props = () => ({ part: "panel" }), layout = () => globalThis.host.layout, spaces = () => globalThis.host.spaces,
     shared = (key) => globalThis.host.shared.get(key), setShared = (key, value) => globalThis.host.shared.set(key, value), settings = () => ({ zoom: globalThis.host.zoom ?? 1 });
@@ -53,16 +53,17 @@ test("a press in an ask's text copies what was in backticks and opens a web link
   globalThis.host = { live: true, shared: new Map() };
   const view = Object.assign(inbox(), { movedAt: new Map(), texts: new Map() });
   const [plain, line] = view.pressLines("k", "No link.\nRun `gh auth login`, see https://example.com/a.");
-  assert.deepEqual([texts(plain), texts(line)], [["No link."], []]);
+  assert.equal(texts(plain).join(""), "No link.");
   const did = [], cx = { write_to_clipboard: (t) => did.push(["copy", t]), open_url: (u) => did.push(["open", u]), notify: () => {}, stop_propagation: () => {}, timer: { after: () => {} } };
-  const [shown] = line.drawn;
-  for (const [, url] of shown.source.matchAll(/\]\((.*?)\)/g)) shown.on.on_link_click(url, cx);
-  shown.on.on_link_click("https://example.com/other", cx);
-  assert.deepEqual(did, [["copy", "gh auth login"], ["open", "https://example.com/a"]]);
+  const pressable = (el) => (typeof el === "string" ? [] : [...(el.on.on_click ? [el] : []), ...el.drawn.flatMap(pressable)]);
+  const press = (el) => el.on.on_click({}, cx);
+  const parts = pressable(line);
+  parts.forEach(press);
+  assert.deepEqual(did, [["copy", "gh auth login"], ["copy", "gh auth login"], ["copy", "gh auth login"], ...Array(3).fill(["open", "https://example.com/a"])]);
   assert.equal(view.copied.key, "k-text-1-1");
   view.pressLines("k", "Run `gh auth logout`");
-  shown.on.on_link_click("https://crook.invalid/1", cx);
-  assert.equal(did.length, 2);
+  press(parts[0]);
+  assert.equal(did.length, 6);
 });
 
 test("the panel opens once in each new space, after the tab row had its turn, and not in one already left or with a panel restored", () => {

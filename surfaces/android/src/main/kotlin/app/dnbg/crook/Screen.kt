@@ -57,6 +57,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -136,6 +138,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
@@ -147,6 +151,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.em
 import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -718,23 +723,39 @@ private fun copy(context: Context, label: String, text: String) {
     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
 }
 
-/** An agent's [text], in which a press copies what was in backticks and opens a web link. */
+/** The icon at the end of what a press copies, in [pressableText]. */
+private const val COPY_ICON = "copy"
+
+private val copyIcon = mapOf(
+    COPY_ICON to InlineTextContent(Placeholder(1.3.em, 1.em, PlaceholderVerticalAlign.TextCenter)) {
+        Icon(painterResource(R.drawable.copy), contentDescription = null, Modifier.fillMaxSize())
+    },
+)
+
+/**
+ * An agent's [text], in which a press opens a web link, and copies what was in
+ * backticks, which has a ground of its own and [copyIcon]'s icon at its end.
+ */
 @Composable
 private fun pressableText(text: String): AnnotatedString {
     val context = LocalContext.current
-    val link = MaterialTheme.colorScheme.primary
-    return remember(text, context, link) {
+    val link = SpanStyle(color = MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline)
+    val copied = SpanStyle(background = MaterialTheme.colorScheme.secondaryContainer, color = MaterialTheme.colorScheme.onSecondaryContainer)
+    return remember(text, context, link, copied) {
         buildAnnotatedString {
             for (piece in textPieces(text)) {
-                val style = SpanStyle(color = if (piece.press == PiecePress.OPEN) link else Color.Unspecified, textDecoration = TextDecoration.Underline)
                 when (piece.press) {
                     null -> append(piece.text)
-                    PiecePress.OPEN -> withLink(LinkAnnotation.Clickable("open", TextLinkStyles(style)) { openLink(context, piece.text) }) { append(piece.text) }
-                    PiecePress.COPY -> withLink(LinkAnnotation.Clickable("copy", TextLinkStyles(style)) {
+                    PiecePress.OPEN -> withLink(LinkAnnotation.Clickable("open", TextLinkStyles(link)) { openLink(context, piece.text) }) { append(piece.text) }
+                    PiecePress.COPY -> withLink(LinkAnnotation.Clickable("copy", TextLinkStyles(copied)) {
                         copy(context, "Text", piece.text)
                         // Later versions of Android show what was copied themselves.
                         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
-                    }) { append(piece.text) }
+                    }) {
+                        append(piece.text)
+                        // Without a width, so that a selection copies as it reads.
+                        appendInlineContent(COPY_ICON, "\u200b")
+                    }
                 }
             }
         }
@@ -1625,6 +1646,7 @@ private fun AskBlock(card: Card, ask: Ask, layout: AskLayout, buttons: ButtonMov
                 Text(
                     pressableText(ask.text),
                     buttons.button(textId(ask)),
+                    inlineContent = copyIcon,
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (title != null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                 )
