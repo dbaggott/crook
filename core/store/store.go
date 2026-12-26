@@ -92,6 +92,8 @@ type Waiting struct {
 	// is, or empty, and Text what any other asks for.
 	Prompt string `json:"prompt,omitempty"`
 	Text   string `json:"text,omitempty"`
+	// Questions are those of a prompt that the agent's report does not have.
+	Questions []Question `json:"questions,omitempty"`
 	// Call is what the tool call that shows it does, such as its command, where
 	// the harness has no better name for the call.
 	Call string `json:"call,omitempty"`
@@ -99,7 +101,26 @@ type Waiting struct {
 	Shown bool `json:"shown,omitempty"`
 }
 
-// Listener is a hook of the agent's harness that listens for an answer.
+// Question is one question of a prompt.
+type Question struct {
+	Text string `json:"text"`
+	// Header is the short name the harness draws for the question.
+	Header string `json:"header"`
+	// Options are the options its author gave.
+	Options []Option `json:"options"`
+	// MultiSelect is whether it takes several answers.
+	MultiSelect bool `json:"multiSelect"`
+}
+
+// Option is one of the answers to choose from.
+type Option struct {
+	Label string `json:"label"`
+	// Description is what its author says of it, if anything.
+	Description string `json:"description,omitempty"`
+}
+
+// Listener is what listens for an answer: a hook of the agent's harness, or the
+// harness's window itself.
 type Listener struct {
 	// ID is that of the prompt it answers, or for the end of a turn,
 	// TurnListener's.
@@ -109,6 +130,10 @@ type Listener struct {
 	Answer  string `json:"answer,omitempty"`
 	UntilMs int64  `json:"untilMs,omitempty"`
 	Taken   bool   `json:"taken,omitempty"`
+	// Window is the socket on which a window takes the answer, empty for a hook,
+	// and Key what the window calls what it answers.
+	Window string `json:"window,omitempty"`
+	Key    string `json:"key,omitempty"`
 }
 
 // Context is what an agent said as it asked. First is the message that first

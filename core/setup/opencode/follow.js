@@ -57,22 +57,55 @@ export function withSession(state, info) {
 }
 
 // promptsOf are the prompts that session id and its subagents' sessions, family,
-// show the operator: what permissions and forms list of each, if anything.
-export function promptsOf(id, family, permissions, forms) {
+// show the operator: what permissions, forms and messages list of each, if
+// anything. A permission is answerable when the operator can read all that it is
+// for (wholeOf), and a form when it is the agent's own questions: an MCP
+// server's can have fields of any type.
+export function promptsOf(id, family, { permissions, forms, messages }) {
   return [...new Set([id, ...family])].flatMap((of) => {
     const subagent = of === id ? {} : { subagent: of }
     return [
-      ...(permissions(of) ?? []).map((p) => ({ id: p.id, ...subagent, action: p.action, resources: [...p.resources] })),
+      ...(permissions(of) ?? []).map((p) => {
+        const whole = wholeOf(p, messages(of))
+        return { id: p.id, session: of, ...subagent, action: p.action, resources: [...p.resources], ...whole, answerable: Boolean(whole) }
+      }),
       ...(forms(of) ?? []).map((f) => ({
         id: f.id,
+        session: of,
         ...subagent,
+        answerable: f.metadata?.kind === "question",
         questions: f.fields.map((q) => ({
+          key: q.key,
           text: q.description || q.title || f.title || "",
+          header: q.title ?? "",
+          multiple: q.type === "multiselect",
           options: (q.options ?? []).map((o) => o.label),
+          descriptions: (q.options ?? []).map((o) => o.description ?? ""),
         })),
       })),
     ]
   })
+}
+
+// readWhole are the tools whose input says all that a call of theirs does.
+const readWhole = ["shell", "read"]
+
+// wholeOf is all that permission p is for, or undefined where that is not known
+// to be all: only the shapes here are. A tool call made by a script has the
+// script as its source, and a shell command's resources are only parts of it.
+function wholeOf(p, messages) {
+  if (p.action === "edit") {
+    const files = p.metadata?.files ?? []
+    if (!files.length || !files.every((f) => f.patch)) return undefined
+    return { patch: files.map((f) => `${f.status} ${f.file}\n${f.patch}`).join("\n") }
+  }
+  const message = messages?.find((m) => m.id === p.source?.messageID)
+  const call = message?.content?.find((part) => part.type === "tool" && part.id === p.source.id)
+  const input = call?.state?.input
+  if (!readWhole.includes(call?.name) || ![call.name, "external_directory"].includes(p.action) || !input || typeof input !== "object") return undefined
+  if (p.action !== "shell") return { input }
+  // A plugin can have changed the command since.
+  return p.resources.every((r) => input.command?.includes(r)) ? { resources: [], input } : undefined
 }
 
 // promptPatience is how many milliseconds a prompt may take to be answered

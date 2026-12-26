@@ -152,15 +152,18 @@ type event struct {
 	// harness runs its hook for every call.
 	unsure  bool
 	waiting []store.Waiting
+	// listening is what listens for answers to those.
+	listening []store.Listener
 	// subagent is the id of the subagent whose prompt it is, or empty, and
 	// stopped the ids of those that a turn's start tells have stopped.
 	subagent string
 	stopped  []string
 	// unaskable is whether there is no use in asking the agent what it needs at
 	// this turn's end, as when a hook had the turn go on already, and awaitsReply
-	// whether the harness runs a hook beside this one that awaits the operator's
-	// reply.
+	// whether something awaits the operator's reply: a hook that the harness runs
+	// beside this one, or listener, a window of its.
 	unaskable, awaitsReply bool
+	listener               store.Listener
 	// final is the final message of a turn that ended.
 	final string
 	// message is what the operator started a turn with, and title what the
@@ -455,18 +458,23 @@ func claudePermission(in claudeInput) (text string, cut bool) {
 
 // permissionInput is claudePermission's text without the tool.
 func permissionInput(in claudeInput) (text string, cut bool) {
-	input := string(in.ToolInput)
+	return shortened(inputText(in.ToolInput))
+}
+
+// inputText is a tool call's input as the operator is shown it: its command, when
+// it has one and nothing else that matters, or else all of it.
+func inputText(raw json.RawMessage) string {
 	var fields map[string]any
-	_ = json.Unmarshal(in.ToolInput, &fields)
+	_ = json.Unmarshal(raw, &fields)
 	if command, ok := fields["command"].(string); ok && command != "" {
 		for _, harmless := range []string{"command", "description", "timeout", "run_in_background"} {
 			delete(fields, harmless)
 		}
 		if len(fields) == 0 {
-			input = command
+			return command
 		}
 	}
-	return shortened(input)
+	return string(raw)
 }
 
 // shortened is text, cut to what the operator is shown, and whether that cut any.
@@ -907,6 +915,10 @@ type openCodeInput struct {
 	Instruct bool `json:"instruct"`
 	// Prompts are, at prompts, all that were left waiting for a while.
 	Prompts []openCodePrompt `json:"prompts"`
+	// Window is the socket on which the window takes answers, or empty, and End
+	// what it calls the end of the turn.
+	Window string `json:"window"`
+	End    string `json:"end"`
 }
 
 // openCodePrompt is a permission, by its action and the resources that is for,
@@ -916,17 +928,66 @@ type openCodePrompt struct {
 	Subagent  string   `json:"subagent"`
 	Action    string   `json:"action"`
 	Resources []string `json:"resources"`
+	// Input is that of the tool call that asks for the permission, or Patch what it
+	// would change in files, where that and the resources are all it is for.
+	Input     json.RawMessage `json:"input"`
+	Patch     string          `json:"patch"`
 	Questions []struct {
-		Text    string   `json:"text"`
-		Options []string `json:"options"`
+		Text     string   `json:"text"`
+		Header   string   `json:"header"`
+		Multiple bool     `json:"multiple"`
+		Options  []string `json:"options"`
+		// Descriptions are those of the options, in the same order.
+		Descriptions []string `json:"descriptions"`
 	} `json:"questions"`
+	// Answerable is whether the window takes an answer to it.
+	Answerable bool `json:"answerable"`
 }
 
-func (p openCodePrompt) waiting() store.Waiting {
+// asks is what the permission p is for.
+func (p openCodePrompt) asks() string {
+	parts := slices.Clone(p.Resources)
+	if p.Patch != "" {
+		parts = append(parts, p.Patch)
+	} else if len(p.Input) > 0 {
+		parts = append(parts, inputText(p.Input))
+	}
+	return strings.Join(parts, "\n")
+}
+
+// hides reports whether text has a character that can hide or reorder others as
+// it is shown.
+func hides(text string) bool {
+	return strings.ContainsFunc(text, func(r rune) bool { return r != '\n' && r != '\t' && unicode.In(r, unicode.Cc, unicode.Cf) })
+}
+
+// waiting is p as the agent's record has it, with its questions apart when it is
+// to be answered in window. That listens unless the listener it returns is nil:
+// nobody can allow what they can't read whole.
+func (p openCodePrompt) waiting(window string) (store.Waiting, *store.Listener) {
 	w := store.Waiting{ID: p.ID, Subagent: p.Subagent, Text: question, Shown: true}
+	answered := window != "" && p.Answerable
 	if p.Action != "" {
-		w.Text, _ = shortened(strings.Join(p.Resources, "\n"))
+		cut := false
+		w.Text, cut = shortened(p.asks())
 		w.Text = p.Action + ": " + w.Text
+		answered = answered && !cut && !hides(w.Text)
+	} else if answered {
+		w.Text = ""
+		for _, q := range p.Questions {
+			out := store.Question{Text: q.Text, Header: q.Header, Options: []store.Option{}, MultiSelect: q.Multiple}
+			if w.Subagent != "" {
+				out.Text = forSubagent + out.Text
+			}
+			for i, label := range q.Options {
+				o := store.Option{Label: label}
+				if i < len(q.Descriptions) {
+					o.Description = q.Descriptions[i]
+				}
+				out.Options = append(out.Options, o)
+			}
+			w.Questions = append(w.Questions, out)
+		}
 	} else if len(p.Questions) > 0 {
 		var asked []string
 		for _, q := range p.Questions {
@@ -937,10 +998,13 @@ func (p openCodePrompt) waiting() store.Waiting {
 		}
 		w.Text = strings.Join(asked, "\n\n")
 	}
-	if w.Subagent != "" {
+	if w.Subagent != "" && w.Text != "" {
 		w.Text = forSubagent + w.Text
 	}
-	return w
+	if !answered {
+		return w, nil
+	}
+	return w, &store.Listener{ID: p.ID, Window: window, Key: p.ID}
 }
 
 var openCode = Harness{
@@ -960,6 +1024,8 @@ var openCode = Harness{
 			if in.Message != "" {
 				e = endedOn(in.Message)
 			}
+			e.awaitsReply = in.Window != "" && in.End != ""
+			e.listener = store.Listener{Window: in.Window, Key: in.End}
 		case "turn-failed":
 			e.moment, e.failure = turnFailed, in.Message
 		case "session-start":
@@ -967,7 +1033,11 @@ var openCode = Harness{
 		case "prompts":
 			e.moment = promptsAre
 			for _, p := range in.Prompts {
-				e.waiting = append(e.waiting, p.waiting())
+				w, l := p.waiting(in.Window)
+				e.waiting = append(e.waiting, w)
+				if l != nil {
+					e.listening = append(e.listening, *l)
+				}
 			}
 			return e, nil
 		}

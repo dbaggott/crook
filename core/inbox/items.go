@@ -243,7 +243,7 @@ type card struct {
 	finished bool
 	// decision marks the card of a decision, whose Reply types to no agent.
 	decision bool
-	// listener is where a hook listens for the answer to prompt, and promptID the
+	// listener is where a hook or a window listens for the answer to prompt, and promptID the
 	// prompt's id.
 	listener, promptID string
 	// request is the turn that first raised the asks of a card made from a
@@ -509,12 +509,16 @@ func (in *Inbox) blockedCard(ctx context.Context, a agent, prompt *Prompt) card 
 // waitingCard is the card of an agent in no integration, whose record is r, with
 // what waits on the operator there. A prompt of questions, prompt, is a card of
 // its own, before any permission, since one Answer is for all its questions.
-// What no hook listens for has no buttons.
+// What nothing listens for has no buttons.
 func waitingCard(r store.Record, prompt *Prompt) card {
 	c := card{source: SourceStatus}
 	var shown []string
 	for _, w := range r.Shown() {
-		if prompt != nil && w.Prompt == prompt.ID {
+		prompt := prompt
+		if len(w.Questions) > 0 {
+			prompt = &Prompt{ID: w.ID, Questions: w.Questions}
+		}
+		if prompt != nil && (w.Prompt == prompt.ID || len(w.Questions) > 0) {
 			c = promptCard(*prompt)
 			if r.Listens(w.ID) && distinct(prompt.Questions) {
 				c.listener, c.promptID = w.ID, prompt.ID

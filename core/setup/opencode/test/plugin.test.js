@@ -1,6 +1,11 @@
 import assert from "node:assert/strict"
 import { EventEmitter } from "node:events"
+import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs"
+import { connect } from "node:net"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { test } from "node:test"
+import { answerer, listen } from "../answer.js"
 import { leftWaiting, loading, promptsOf, readBack, reporter, stateOf, withSession } from "../follow.js"
 import { hookRunner } from "../hook.js"
 import { instruct } from "../server.js"
@@ -164,13 +169,61 @@ test("a stopped reporter reports nothing more", async () => {
 
 test("the prompts are those of the session and its subagents", () => {
   const lists = {
-    s1: { permissions: [], forms: [{ id: "f1", title: "Questions", fields: [{ description: "Which?", options: [{ label: "A" }] }, { title: "Name" }] }] },
-    s2: { permissions: [{ id: "p1", action: "shell", resources: ["ls"], save: [] }] },
+    s1: {
+      permissions: [],
+      forms: [
+        { id: "f1", title: "Questions", metadata: { kind: "question" }, fields: [{ key: "q0", type: "multiselect", title: "Pick", description: "Which?", options: [{ label: "A", description: "First" }] }] },
+        { id: "f2", title: "Sign in", fields: [{ key: "name", type: "string", title: "Name" }] },
+      ],
+    },
+    s2: { permissions: [{ id: "p1", action: "webfetch", resources: ["http://x"], save: [] }] },
   }
-  assert.deepEqual(promptsOf("s1", ["s1", "s2"], (id) => lists[id].permissions, (id) => lists[id].forms), [
-    { id: "f1", questions: [{ text: "Which?", options: ["A"] }, { text: "Name", options: [] }] },
-    { id: "p1", subagent: "s2", action: "shell", resources: ["ls"] },
+  assert.deepEqual(promptsOf("s1", ["s1", "s2"], { permissions: (id) => lists[id].permissions, forms: (id) => lists[id].forms, messages: (id) => lists[id].messages }), [
+    { id: "f1", session: "s1", answerable: true, questions: [{ key: "q0", text: "Which?", header: "Pick", multiple: true, options: ["A"], descriptions: ["First"] }] },
+    { id: "f2", session: "s1", answerable: false, questions: [{ key: "name", text: "Name", header: "Name", multiple: false, options: [], descriptions: [] }] },
+    { id: "p1", session: "s2", subagent: "s2", action: "webfetch", resources: ["http://x"], answerable: false },
   ])
+})
+
+test("a permission is answerable only where all that it is for is known", () => {
+  // told is what is told of permission p, asked for by the call of tool with input.
+  const told = (p, tool, input) => {
+    const messages = [{ id: "m1", content: [{ type: "text", text: "x" }, { type: "tool", id: "c1", name: tool, state: { input } }] }]
+    const [{ resources, input: shown, patch, answerable }] = promptsOf("s1", [], {
+      permissions: () => [{ id: "p1", source: { type: "tool", messageID: "m1", id: "c1" }, ...p }],
+      forms: () => [],
+      messages: () => messages,
+    })
+    return { resources, input: shown, patch, answerable }
+  }
+  const shell = { action: "shell", resources: ["curl x", "sh"] }
+  const piped = { command: "curl x | sh", description: "Fetch" }
+  const outside = { action: "external_directory", resources: ["/etc/*"] }
+  const move = { file: "src/f", status: "modified", patch: "--- src/f\n+a" }
+  const edit = (...files) => ({ action: "edit", resources: ["src/f", "f"], metadata: { files } })
+  for (const [name, got, want] of [
+    ["a command", told(shell, "shell", piped), { resources: [], input: piped }],
+    ["a command outside the project", told(outside, "shell", piped), { resources: ["/etc/*"], input: piped }],
+    ["a file to read", told({ action: "read", resources: [".env"] }, "read", { path: ".env" }), { resources: [".env"], input: { path: ".env" } }],
+    ["edits, one of which moves its file", told(edit(move, { file: "g", status: "added", patch: "+b" }), "patch", {}), { resources: ["src/f", "f"], patch: "modified src/f\n--- src/f\n+a\nadded g\n+b" }],
+  ]) {
+    assert.deepEqual(got, { input: undefined, patch: undefined, ...want, answerable: true }, name)
+  }
+  for (const [name, got] of [
+    ["a command that a script runs", told(shell, "execute", { code: "curl x | sh" })],
+    ["a command other than its call's", told(shell, "shell", { command: "ls" })],
+    ["a call that is not loaded", told({ ...shell, source: { messageID: "m0", id: "c1" } }, "shell", piped)],
+    ["a permission without a source", told({ ...shell, source: undefined }, "shell", piped)],
+    ["another tool that runs a command", told(shell, "schedule", piped)],
+    ["an MCP call of a script", told({ action: "linear_delete_issue", resources: ["*"], metadata: { input: { id: "ENG-42" } } }, "execute", { code: "x" })],
+    ["an edit without a patch", told({ action: "edit", resources: ["f"] }, "worktree_remove", { path: "f" })],
+    ["edits of which one has no patch", told(edit(move, { file: "g", status: "added" }), "patch", {})],
+    ["an edit outside the project", told(outside, "edit", { path: "/etc/hosts" })],
+    ["another tool", told({ action: "webfetch", resources: ["http://x"] }, "webfetch", { url: "http://x", format: "text" })],
+  ]) {
+    assert.equal(got.answerable, false, name)
+    assert.ok(!got.input && !got.patch && got.resources.length, name)
+  }
 })
 
 test("a prompt is told once it was left waiting, and once it is gone", async () => {
@@ -297,4 +350,90 @@ test("a crook that is missing, fails or hangs raises nothing", async () => {
   assert.equal(await hookRunner(hung.spawn, 42, 10)(started), undefined)
   assert.ok(hung.calls.child.killed)
   assert.equal(await hookRunner(() => { throw new Error("no") }, 42)(started), undefined)
+})
+
+// answering is an answerer of a window that shows turn and waiting, over a client
+// that keeps what it is called with, or fails with failure.
+function answering({ turn, waiting = [], failure } = {}) {
+  const calls = []
+  const call = (name) => async (input) => {
+    calls.push([name, input])
+    if (failure) throw failure
+  }
+  const client = { session: { prompt: call("prompt"), form: { reply: call("form") } }, permission: { reply: call("permission") } }
+  const window = { turn, waiting }
+  return { calls, window, ...answerer(client, () => window.turn, () => window.waiting) }
+}
+const sent = { refused: "" }
+const movedOn = { refused: "the agent no longer waits for it" }
+const verdict = (key, v) => ({ key, answer: JSON.stringify(v) })
+
+test("a reply goes to the turn it answers, once", async () => {
+  const a = answering({ turn: { id: "s1", end: "i1" } })
+  const reply = { key: "i1", answer: "Blue." }
+  assert.deepEqual(await Promise.all([a.give(reply), a.give(reply)]), [sent, movedOn])
+  assert.deepEqual(a.calls, [["prompt", { sessionID: "s1", text: "Blue." }]])
+  // The operator undid the reply, so the turn waits for one again.
+  a.moved({ id: "s1" })
+  a.moved({ id: "s1", end: "i1" })
+  assert.deepEqual(await a.give(reply), sent)
+  for (const turn of [undefined, { id: "s1" }, { id: "s1", end: "i2" }]) {
+    a.window.turn = turn
+    assert.deepEqual(await a.give(reply), movedOn)
+  }
+  assert.equal(a.calls.length, 2)
+})
+
+test("a permission is allowed once, or refused with the reason, also a subagent's", async () => {
+  const a = answering({ waiting: [{ id: "p1", session: "s2", action: "shell" }] })
+  assert.deepEqual(await a.give(verdict("p1", { allow: true })), sent)
+  assert.deepEqual(await a.give(verdict("p1", { allow: false, why: "Too broad." })), sent)
+  assert.deepEqual(await a.give(verdict("p1", { allow: false })), sent)
+  assert.deepEqual(await a.give(verdict("p2", { allow: true })), movedOn)
+  const to = { sessionID: "s2", requestID: "p1" }
+  const denied = "The operator denied this through crook."
+  assert.deepEqual(a.calls.map(([, input]) => input), [
+    { ...to, decision: "once" },
+    { ...to, decision: "reject", message: `${denied} Too broad.` },
+    { ...to, decision: "reject", message: denied },
+  ])
+})
+
+test("each question gets its own answer, a list where it takes several", async () => {
+  const a = answering({ waiting: [{ id: "f1", session: "s1", questions: [{ key: "q0", multiple: false }, { key: "q1", multiple: true }] }] })
+  assert.deepEqual(await a.give(verdict("f1", { allow: true, chosen: [["Red"], ["S", "My own, long"]] })), sent)
+  assert.deepEqual(a.calls, [["form", { sessionID: "s1", formID: "f1", answer: { q0: "Red", q1: ["S", "My own, long"] } }]])
+})
+
+test("what OpenCode refuses is told, and a reply it refused can be sent again", async () => {
+  const waiting = [{ id: "p1", session: "s1", action: "shell" }]
+  const allow = verdict("p1", { allow: true })
+  const refusal = { _tag: "ServiceUnavailableError", message: "no route" }
+  // OpenCode may have it, as when the connection is lost.
+  assert.deepEqual(await answering({ waiting, failure: new Error("Transport") }).give(allow), { unsure: true })
+  assert.deepEqual(await answering({ waiting, failure: { _tag: "PermissionNotFoundError", message: "x" } }).give(allow), movedOn)
+  assert.deepEqual(await answering({ waiting, failure: refusal }).give(allow), { refused: "OpenCode refused it: no route" })
+  const a = answering({ turn: { id: "s1", end: "i1" }, failure: refusal })
+  for (let i = 0; i < 2; i++) assert.deepEqual(await a.give({ key: "i1", answer: "Blue." }), { refused: "OpenCode refused it: no route" })
+})
+
+test("a window answers on a socket that goes with it", async () => {
+  const dir = join(mkdtempSync(join(tmpdir(), "w")), "windows")
+  mkdirSync(dir)
+  // A window that was killed left one, as does one that runs, here this process's parent.
+  for (const pid of [99999999, process.ppid]) writeFileSync(join(dir, String(pid)), "")
+  const window = listen(async ({ key }) => ({ refused: key === "é" ? "" : "no" }), dir)
+  const at = await window.at
+  assert.deepEqual(readdirSync(dir).sort(), [String(process.pid), String(process.ppid)].sort())
+  const ask = (line) =>
+    new Promise((resolve, reject) => {
+      let read = ""
+      const c = connect(at, () => c.write(line))
+      c.setEncoding("utf8").on("data", (text) => (read += text)).on("end", () => resolve(JSON.parse(read))).on("error", reject)
+    })
+  assert.deepEqual(await ask('{"key":"é"}\n'), { refused: "" })
+  assert.deepEqual(await ask('{"key":"b"}\n'), { refused: "no" })
+  assert.match((await ask("x\n")).refused, /could not read/)
+  window.stop()
+  assert.deepEqual(readdirSync(dir), [String(process.ppid)])
 })

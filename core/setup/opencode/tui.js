@@ -1,8 +1,9 @@
 // crook's plugin for OpenCode's windows, loaded in each one's own process. It
 // runs `crook hook` for the session the window shows, as other harnesses run
-// it at their hooks.
+// it at their hooks, and takes the operator's answers for it.
 import { spawn } from "node:child_process"
 import { createEffect, createMemo, createRoot, createSignal, on, onCleanup } from "solid-js"
+import { answerer, listen } from "./answer.js"
 import { leftWaiting, loading, promptsOf, readBack, reporter, stateOf, withSession } from "./follow.js"
 import { hookRunner } from "./hook.js"
 
@@ -14,8 +15,25 @@ export default {
   setup(context) {
     const session = context.data.session
     return createRoot((dispose) => {
-      const reports = reporter(hookRunner(spawn, process.pid))
+      const prompts = () => {
+        const id = shown()
+        const { permission, form, message } = session
+        return id ? promptsOf(id, session.family(id), { permissions: permission.list, forms: form.list, messages: message.list }) : []
+      }
+      // The last state told, which can be of the session shown before.
+      let state = {}
+      const answers = answerer(context.client, () => (state.id === shown() ? state : undefined), prompts)
+      const window = listen(answers.give)
+      onCleanup(window.stop)
+
+      const hook = hookRunner(spawn, process.pid)
+      const reports = reporter(async (input) => hook({ ...input, window: await window.at }))
       onCleanup(reports.stop)
+      const tell = (next) => {
+        state = next
+        answers.moved(next)
+        reports.report({ ...next, input: { ...next.input, end: next.end } })
+      }
       const waiting = leftWaiting(reports.prompts)
       onCleanup(waiting.stop)
 
@@ -63,16 +81,16 @@ export default {
       createEffect(() => {
         const id = shown()
         if (id === undefined) return
-        if (id === null) return reports.report(stateOf(null, [], { whole: true }))
+        if (id === null) return tell(stateOf(null, [], { whole: true }))
         const known = transcript()
         if (known.id !== id) return
         const info = session.get(id)
-        const report = (state) => reports.report(withSession(state, info))
+        const report = (now) => tell(withSession(now, info))
         if (!known.loaded) return report(stateOf(id))
         const undone = info?.revert?.messageID
         const loaded = session.message.list(id)
-        const state = stateOf(id, loaded, { undone })
-        if (state) return report(state)
+        const now = stateOf(id, loaded, { undone })
+        if (now) return report(now)
         const before = older()
         if (before.known !== known || before.undone !== undone) return void readOlder(known, undone)
         const ids = new Set(loaded.map((m) => m.id))
@@ -80,10 +98,7 @@ export default {
         report(stateOf(id, messages, { undone, whole: before.whole }) ?? stateOf(id))
       })
 
-      createEffect(() => {
-        const id = shown()
-        waiting.show(id ? promptsOf(id, session.family(id), (of) => session.permission.list(of), (of) => session.form.list(of)) : [])
-      })
+      createEffect(() => waiting.show(prompts()))
       return dispose
     })
   },

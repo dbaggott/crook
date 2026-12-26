@@ -17,7 +17,7 @@ var colourAndSize = []PromptQuestion{
 	{
 		Text:    "Which colour should the new settings page header have, given that the rest of the application is mostly grey?",
 		Header:  "Colour",
-		Options: []Option{{"Red", "Warm"}, {"A quiet green that stays readable on a dark background and in print", "Calm"}},
+		Options: []Option{{Label: "Red", Description: "Warm"}, {Label: "A quiet green that stays readable on a dark background and in print", Description: "Calm"}},
 	},
 	{Text: "Which size?", Header: "Size", Options: named("Small", "Large")},
 }
@@ -25,14 +25,14 @@ var colourAndSize = []PromptQuestion{
 // The prompts that the screen-claude-code-multi-*.txt pages were recorded
 // from, with Claude Code 2.1.355.
 var (
-	toppings = PromptQuestion{Text: "Which toppings?", Header: "Toppings", MultiSelect: true, Options: []Option{{"Cheese", "Melted"}, {"Olives", "Green"}, {"Basil", "Fresh"}}}
-	layout   = PromptQuestion{Text: "Which layout?", Header: "Layout", Options: []Option{{"Side by side", "Two columns"}, {"Stacked", "One column"}}}
+	toppings = PromptQuestion{Text: "Which toppings?", Header: "Toppings", MultiSelect: true, Options: []Option{{Label: "Cheese", Description: "Melted"}, {Label: "Olives", Description: "Green"}, {Label: "Basil", Description: "Fresh"}}}
+	layout   = PromptQuestion{Text: "Which layout?", Header: "Layout", Options: []Option{{Label: "Side by side", Description: "Two columns"}, {Label: "Stacked", Description: "One column"}}}
 	checks   = PromptQuestion{Text: "Which checks should run before every push to the main branch?", Header: "Checks", MultiSelect: true, Options: []Option{
-		{"Unit tests and the linter, on every package", "About two minutes, and it catches most of what breaks"},
-		{"[x] Type checks", "Fast"},
-		{"The end-to-end suite", "Slow: it needs a browser"},
+		{Label: "Unit tests and the linter, on every package", Description: "About two minutes, and it catches most of what breaks"},
+		{Label: "[x] Type checks", Description: "Fast"},
+		{Label: "The end-to-end suite", Description: "Slow: it needs a browser"},
 	}}
-	sizes = PromptQuestion{Text: "Which size?", Header: "Size", MultiSelect: true, Options: []Option{{"Small", "Fits"}, {"Large", "Roomy"}}}
+	sizes = PromptQuestion{Text: "Which size?", Header: "Size", MultiSelect: true, Options: []Option{{Label: "Small", Description: "Fits"}, {Label: "Large", Description: "Roomy"}}}
 
 	toppingsFirst  = []PromptQuestion{toppings, layout}
 	toppingsSecond = []PromptQuestion{layout, toppings}
@@ -856,7 +856,7 @@ func TestPromptPressIsStaleAtAnotherCall(t *testing.T) {
 	f := promptOn(t, toppingsOnly, m.draw())
 	it := items(t, f)[0]
 	other := toppings
-	other.Options = []Option{{"Cheese", "Blue"}, {"Olives", "Black"}, {"Basil", "Dried"}}
+	other.Options = []Option{{Label: "Cheese", Description: "Blue"}, {Label: "Olives", Description: "Black"}, {Label: "Basil", Description: "Dried"}}
 	f.report("t1", promptReportOf(t, "toolu_02", []PromptQuestion{other}))
 	f.screens["t1"] = newForm([]PromptQuestion{other}).draw()
 	res := f.inbox().Act(t.Context(), Press{ItemID: it.ID, ActionID: ActAnswer, Answers: []Answer{{Ask: it.Asks[0].Key, Options: []string{"Cheese"}}}})

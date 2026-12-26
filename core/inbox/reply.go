@@ -41,7 +41,10 @@ func replyText(asks []Ask, answers []Answer) (string, error) {
 func (a askAnswer) typed(ask Ask) string { return a.joined(ask, "\n") }
 
 // joined is the answer a to ask, with sep between its parts.
-func (a askAnswer) joined(ask Ask, sep string) string {
+func (a askAnswer) joined(ask Ask, sep string) string { return strings.Join(a.parts(ask), sep) }
+
+// parts are the labels of the options that a chooses of ask, and then its text.
+func (a askAnswer) parts(ask Ask) []string {
 	var parts []string
 	for _, n := range a.options {
 		parts = append(parts, ask.Options[n-1].Label)
@@ -49,7 +52,7 @@ func (a askAnswer) joined(ask Ask, sep string) string {
 	if a.text != "" {
 		parts = append(parts, a.text)
 	}
-	return strings.Join(parts, sep)
+	return parts
 }
 
 // quoted is the agent's own ask, quoted and marked as its own. When another

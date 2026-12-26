@@ -276,7 +276,7 @@ func (s session) report(ctx context.Context, r inbox.Reporter) error {
 		if !s.plain(r, r.Record()) {
 			return nil
 		}
-		return s.env.Inbox.PromptsAre(r, e.waiting)
+		return s.env.Inbox.PromptsAre(r, e.waiting, e.listening)
 	case promptsOver:
 		return s.env.Inbox.PromptsOver(r, s.over)
 	}
@@ -294,7 +294,9 @@ func (s session) report(ctx context.Context, r inbox.Reporter) error {
 			told.Keep, told.Turn = true, ""
 			return told, nil
 		}
-		told.Listened = s.listened(r, last)
+		if s.listened(r, last) {
+			told.Listener = &e.listener
+		}
 		if reply := last.Reply(); e.byAgent && reply != "" {
 			// The harness takes the turn that a reply starts for the agent's own.
 			e.byAgent, told.ByAgent, told.Said = false, false, reply
@@ -431,8 +433,8 @@ func (s session) plain(r inbox.Reporter, last store.Record) bool {
 	return !r.Integrated() && last.Integration == ""
 }
 
-// listened reports whether a hook awaits the operator's reply to the turn whose
-// end is the session's event.
+// listened reports whether a hook or a window awaits the operator's reply to the
+// turn whose end is the session's event.
 func (s session) listened(r inbox.Reporter, last store.Record) bool {
 	return s.event.awaitsReply && s.event.session != nil && s.plain(r, last) && s.counts(r)
 }

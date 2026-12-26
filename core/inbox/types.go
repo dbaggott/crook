@@ -178,11 +178,7 @@ type Ask struct {
 }
 
 // Option is one of the answers to choose from.
-type Option struct {
-	Label string `json:"label"`
-	// Description is what its author says of it, if anything.
-	Description string `json:"description,omitempty"`
-}
+type Option = store.Option
 
 // SubjectGitHubPR is the subject kind of a GitHub pull request.
 const SubjectGitHubPR = "github-pr"
@@ -326,15 +322,7 @@ type Prompt struct {
 }
 
 // PromptQuestion is one question of a prompt.
-type PromptQuestion struct {
-	Text string `json:"text"`
-	// Header is the short name the harness draws for the question.
-	Header string `json:"header"`
-	// Options are the options its author gave.
-	Options []Option `json:"options"`
-	// MultiSelect is whether it takes several answers.
-	MultiSelect bool `json:"multiSelect"`
-}
+type PromptQuestion = store.Question
 
 // Results of `act`.
 const (
