@@ -17,7 +17,8 @@ export default {
     return createRoot((dispose) => {
       const prompts = () => {
         const id = shown()
-        return id ? promptsOf(id, session.family(id), (of) => session.permission.list(of), (of) => session.form.list(of)) : []
+        const { permission, form, message } = session
+        return id ? promptsOf(id, session.family(id), { permissions: permission.list, forms: form.list, messages: message.list }) : []
       }
       // The last state told, which can be of the session shown before.
       let state = {}

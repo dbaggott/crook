@@ -458,18 +458,23 @@ func claudePermission(in claudeInput) (text string, cut bool) {
 
 // permissionInput is claudePermission's text without the tool.
 func permissionInput(in claudeInput) (text string, cut bool) {
-	input := string(in.ToolInput)
+	return shortened(inputText(in.ToolInput))
+}
+
+// inputText is a tool call's input as the operator is shown it: its command, when
+// it has one and nothing else that matters, or else all of it.
+func inputText(raw json.RawMessage) string {
 	var fields map[string]any
-	_ = json.Unmarshal(in.ToolInput, &fields)
+	_ = json.Unmarshal(raw, &fields)
 	if command, ok := fields["command"].(string); ok && command != "" {
 		for _, harmless := range []string{"command", "description", "timeout", "run_in_background"} {
 			delete(fields, harmless)
 		}
 		if len(fields) == 0 {
-			input = command
+			return command
 		}
 	}
-	return shortened(input)
+	return string(raw)
 }
 
 // shortened is text, cut to what the operator is shown, and whether that cut any.
@@ -923,6 +928,10 @@ type openCodePrompt struct {
 	Subagent  string   `json:"subagent"`
 	Action    string   `json:"action"`
 	Resources []string `json:"resources"`
+	// Input is that of the tool call that asks for the permission, and Patch what
+	// it would change in files. The window may know neither.
+	Input     json.RawMessage `json:"input"`
+	Patch     string          `json:"patch"`
 	Questions []struct {
 		Text     string   `json:"text"`
 		Header   string   `json:"header"`
@@ -935,6 +944,25 @@ type openCodePrompt struct {
 	Answerable bool `json:"answerable"`
 }
 
+// asks is all that the permission p is for: the patch or the tool call, and what
+// of its resources those don't say.
+func (p openCodePrompt) asks() string {
+	whole := p.Patch
+	if whole == "" && len(p.Input) > 0 {
+		whole = inputText(p.Input)
+	}
+	var parts []string
+	for _, r := range p.Resources {
+		if !strings.Contains(whole, r) {
+			parts = append(parts, r)
+		}
+	}
+	if whole != "" {
+		parts = append(parts, whole)
+	}
+	return strings.Join(parts, "\n")
+}
+
 // waiting is p as the agent's record has it, with its questions apart when it is
 // to be answered in window. That listens unless the listener it returns is nil:
 // nobody can allow what they can't read whole.
@@ -943,7 +971,7 @@ func (p openCodePrompt) waiting(window string) (store.Waiting, *store.Listener) 
 	answered := window != "" && p.Answerable
 	if p.Action != "" {
 		cut := false
-		w.Text, cut = shortened(strings.Join(p.Resources, "\n"))
+		w.Text, cut = shortened(p.asks())
 		w.Text = p.Action + ": " + w.Text
 		answered = answered && !cut
 	} else if answered {

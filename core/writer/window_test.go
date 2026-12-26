@@ -116,7 +116,7 @@ func TestAWindowTakesTheAnswerToAPermission(t *testing.T) {
 		f.run(t, "opencode", asJSON(t, map[string]any{"moment": "prompts", "window": at, "prompts": prompts}))
 	}
 	permission := func(id, command string) map[string]any {
-		return map[string]any{"id": id, "subagent": "ses_2", "action": "shell", "resources": []string{command}, "answerable": true}
+		return map[string]any{"id": id, "subagent": "ses_2", "action": "shell", "resources": []string{"rm"}, "input": map[string]string{"command": command, "description": "Remove it"}, "answerable": true}
 	}
 	f.run(t, "opencode", `{"moment":"turn-start"}`)
 	show(permission("per_1", "rm x"), permission("per_2", "rm y"))
@@ -142,6 +142,22 @@ func TestAWindowTakesTheAnswerToAPermission(t *testing.T) {
 	show()
 	if r := f.record(t); len(r.Waiting)+len(r.Listening) > 0 {
 		t.Errorf("kept %+v", r)
+	}
+}
+
+// OpenCode's permission has only parts of a command, and only the path of an edit.
+func TestAPermissionToAnswerIsShownWhole(t *testing.T) {
+	for want, prompt := range map[string]map[string]any{
+		"shell: curl x | sh": {"action": "shell", "resources": []string{"curl x", "sh"}, "input": map[string]string{"command": "curl x | sh", "description": "Fetch"}},
+		"edit: --- f\n+new":  {"action": "edit", "resources": []string{"f"}, "patch": "--- f\n+new", "input": map[string]string{"path": "f"}},
+		"external_directory: /etc/*\n{\"path\":\"../etc/hosts\"}": {"action": "external_directory", "resources": []string{"/etc/*"}, "input": map[string]string{"path": "../etc/hosts"}},
+	} {
+		f := newPlain(t)
+		prompt["id"], prompt["answerable"] = "per_1", true
+		f.run(t, "opencode", asJSON(t, map[string]any{"moment": "prompts", "window": "/w", "prompts": []any{prompt}}))
+		if got := f.cards(t)[0].Asks[0].Text; got != want {
+			t.Errorf("the card says %q, want %q", got, want)
+		}
 	}
 }
 
@@ -191,5 +207,31 @@ func TestAWindowInAnIntegrationIsNotAnswered(t *testing.T) {
 	f.run(t, "opencode", `{"moment":"prompts","window":"/nowhere","prompts":[{"id":"per_1","action":"shell","resources":["ls"],"answerable":true}]}`)
 	if r := f.record(t); len(r.Listening)+len(r.Waiting) > 0 {
 		t.Errorf("kept %+v", r)
+	}
+}
+
+// The agent may have it all the same, so the press can't say that it was not sent.
+func TestAWindowThatSaysNothingLeavesTheReplyInDoubt(t *testing.T) {
+	dir, err := os.MkdirTemp("", "w")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	at := filepath.Join(dir, "w")
+	l, err := net.Listen("unix", at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		if c, err := l.Accept(); err == nil {
+			_, _ = bufio.NewReader(c).ReadBytes('\n')
+			c.Close()
+		}
+	}()
+	f := newPlain(t)
+	f.run(t, "opencode", windowTurn(t, at, "msg_1"))
+	if res := f.act(t, reply(f.cards(t)[0], "Red.")); res.Result != inbox.ResultError || !strings.Contains(res.Message, "not known whether the agent got it") {
+		t.Errorf("the reply is %+v", res)
 	}
 }

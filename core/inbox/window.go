@@ -24,9 +24,14 @@ type windowAnswer struct {
 }
 
 type windowResult struct {
-	// Refused is why the agent did not get the answer, or empty when it did.
+	// Refused is why the agent did not get the answer, or empty when it did, and
+	// Unsure whether the window can't tell.
 	Refused string `json:"refused"`
+	Unsure  bool   `json:"unsure"`
 }
+
+// errUnsure is why a press failed whose answer the window may still give.
+var errUnsure = errors.New("it is not known whether the agent got it, so look in its window before you send it again")
 
 // inWindow reports whether a window listens at id for an answer to the agent of r.
 func inWindow(r store.Record, id string) bool {
@@ -78,19 +83,19 @@ func askWindow(ctx context.Context, l store.Listener, answer string) error {
 	}
 	defer conn.Close()
 	defer context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })()
-	unsure := func(err error) error {
-		return fmt.Errorf("the agent's window did not say that it got it, so look there before you send it again: %w", err)
-	}
 	if _, err := conn.Write(append(line, '\n')); err != nil {
-		return unsure(err)
+		return errUnsure
 	}
 	said, err := bufio.NewReader(conn).ReadBytes('\n')
 	if err != nil {
-		return unsure(err)
+		return errUnsure
 	}
 	var res windowResult
 	if err := json.Unmarshal(said, &res); err != nil {
-		return unsure(err)
+		return errUnsure
+	}
+	if res.Unsure {
+		return errUnsure
 	}
 	if res.Refused != "" {
 		return fmt.Errorf("it was not sent, since %s", res.Refused)

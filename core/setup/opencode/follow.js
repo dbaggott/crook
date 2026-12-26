@@ -57,14 +57,19 @@ export function withSession(state, info) {
 }
 
 // promptsOf are the prompts that session id and its subagents' sessions, family,
-// show the operator: what permissions and forms list of each, if anything. Of
-// the forms, only the agent's own questions can be answered elsewhere: an MCP
-// server's can have fields of any type.
-export function promptsOf(id, family, permissions, forms) {
+// show the operator: what permissions, forms and messages list of each, if
+// anything. Only what they can read whole is answerable: a permission lists no
+// more than parts of a command, or the path of an edit, so it needs the input of
+// its tool call or the patch. Of the forms, those are the agent's own questions:
+// an MCP server's can have fields of any type.
+export function promptsOf(id, family, { permissions, forms, messages }) {
   return [...new Set([id, ...family])].flatMap((of) => {
     const subagent = of === id ? {} : { subagent: of }
     return [
-      ...(permissions(of) ?? []).map((p) => ({ id: p.id, session: of, ...subagent, action: p.action, resources: [...p.resources], answerable: true })),
+      ...(permissions(of) ?? []).map((p) => {
+        const shown = { patch: patchOf(p), input: inputOf(p, messages(of)) }
+        return { id: p.id, session: of, ...subagent, action: p.action, resources: [...p.resources], ...shown, answerable: Boolean(shown.patch || shown.input) }
+      }),
       ...(forms(of) ?? []).map((f) => ({
         id: f.id,
         session: of,
@@ -81,6 +86,21 @@ export function promptsOf(id, family, permissions, forms) {
       })),
     ]
   })
+}
+
+// patchOf is all that permission p would change in files, or undefined when it
+// does not say.
+function patchOf(p) {
+  const files = p.metadata?.files
+  return Array.isArray(files) && files.length && files.every((f) => f.patch) ? files.map((f) => f.patch).join("\n") : undefined
+}
+
+// inputOf is the input of the tool call that asks for permission p, or undefined
+// when messages do not have it.
+function inputOf(p, messages) {
+  const message = messages?.find((m) => m.id === p.source?.messageID)
+  const input = message?.content?.find((part) => part.type === "tool" && part.id === p.source.id)?.state?.input
+  return input && typeof input === "object" ? input : undefined
 }
 
 // promptPatience is how many milliseconds a prompt may take to be answered

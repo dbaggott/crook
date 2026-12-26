@@ -783,8 +783,8 @@ crook serve
   or its harness ends. None listens for a subagent's prompt, which Claude Code
   would not show meanwhile, nor for a permission too long for the card to show
   whole. A notification that cuts one leaves out its answers. The turn a reply starts counts as the operator's.
-- **An OpenCode window listens itself.** crook's plugin there opens a socket that
-  only the operator's user can reach, and each report names it, so the record
+- **An OpenCode window listens itself.** crook's plugin there opens a socket in
+  the state folder, which only the operator's user can reach, and each report names it, so the record
   says that the window listens for a reply to the turn that ended, and for an
   answer to each prompt it left waiting, also a subagent's. A press sends the
   answer there (`core/inbox/window.go`). The plugin gives it to OpenCode only
@@ -792,9 +792,11 @@ crook serve
   (`core/setup/opencode/answer.js`), and the press is `ok` only once OpenCode
   took it. A window that is closed, has moved on, or whose prompt was answered in the
   terminal first makes it an error that says it was not sent. One that does not
-  say within 5 s makes it an error that says to look there first. The window
-  doesn't listen for a permission too long to show whole, nor for the input an
-  MCP server asks for. OpenCode refuses all the permissions of one message
+  say within 5 s, or that lost OpenCode's server meanwhile, makes it an error
+  that says to look there first. OpenCode's permission has only parts of a
+  command, or the path of an edit, so its card shows the tool call's own input or
+  the patch. The window doesn't listen for a permission whose card can't show
+  that whole, nor for the input an MCP server asks for. OpenCode refuses all the permissions of one message
   together, so the press that refuses one of several says so.
 - **`act`** recomputes the pressed card first (`core/inbox/act.go`), and prints
   `"result":"stale"` without acting when the card, the ask, an answer's ask or
