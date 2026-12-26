@@ -1,0 +1,1 @@
+- A card gets its Merge button however the agent words the request, as long as it links one pull request and says "merge". It can now also appear when the agent asks you to hold a merge, so read the card before you press.

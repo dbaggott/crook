@@ -83,8 +83,11 @@ and beneath anything else it is part of the text.
     `)`, `*`, `_`, a backtick or `"`, or when it starts, after any `*` and `_`,
     with one of these, in any case: answer, approve, confirm, choose, decide,
     pick, reply, say, sign off, tell me;
+  - `merge`, when the text has one pull request and the word "merge", as "One
+    pull request and the word" says;
   - `check`.
-- **`subject`** is, on a `merge` ask, the pull request that the `gh pr merge`
+- **`subject`** is, on a `merge` ask by one pull request and the word, that pull
+  request, and on another, the one that the `gh pr merge`
   in the command, or else in the text's code span, names by its URL, or by its
   number and `--repo` or `-R`. A number alone means the pull request URL in the
   text that ends in it, and when several do, the one of them that the text asks
@@ -144,20 +147,24 @@ read.
 - what follows it is a pull request: its URL or link; "PR" or "#" and its
   number, when the text has its URL; or "it", "this", "the PR" or the like, or
   nothing before the clause ends or goes on, as in "ready to merge when you
-  are", when the text names only one pull request, and before the word. When its
-  one pull request comes after the word, these count too:
-  - "the PR" with one word for a name, and its URL next: "merge the
-    infrastructure PR: <url>";
-  - a text that is one of these and no more, with a condition after "after",
-    "once", "when" or "if", then a colon and the URL: "review the app PR, and
-    merge it only after the infrastructure one is applied: <url>", or "merge the
-    app PR once CI passes: <url>". The name may be left out, and "squash and" or
-    the like come before "merge". The condition has no punctuation, "and", "or"
-    or "then", and speaks of no pull request, by "PR", "this" or "that": in
-    "merge it once the infrastructure PR lands: <url>", the URL may be that
-    one's.
+  are", when the text names only one pull request, and before the word.
 
   Another object, as in "merge main into" or "merge conflicts", is no such ask.
+
+**One pull request and the word** are enough for a merge, however the text puts
+it, since the operator has to press Merge and the card shows what it merges. So
+a text that asks for none, as in "hold the merge until the name is settled:
+<url>", is a `merge` too. All of these hold:
+
+- the text has the URL of exactly one pull request, and "merge" or
+  "squash-merge" as a word of its own, not as in "auto-merge" or "merged";
+- neither is counted inside a code span, which may be something to paste, but
+  for a span that holds the URL alone;
+- it asks in words to merge no other pull request by its number;
+- the action has no `command`, which the card would show Merge's in place of.
+
+Its method is one joined to any "merge" in the text, or one that comes anywhere
+after the first, in the forms that `method` lists.
 
 One "merge" can ask for several pull requests, each by its URL, link or number,
 joined by a comma, "and", "then", "&" or "+": "merge <url>, <url> and <url>".
