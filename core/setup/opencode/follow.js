@@ -58,17 +58,16 @@ export function withSession(state, info) {
 
 // promptsOf are the prompts that session id and its subagents' sessions, family,
 // show the operator: what permissions, forms and messages list of each, if
-// anything. Only what they can read whole is answerable: a permission lists no
-// more than parts of a command, or the path of an edit, so it needs the input of
-// its tool call or the patch. Of the forms, those are the agent's own questions:
-// an MCP server's can have fields of any type.
+// anything. A permission is answerable when the operator can read all that it is
+// for (wholeOf), and a form when it is the agent's own questions: an MCP
+// server's can have fields of any type.
 export function promptsOf(id, family, { permissions, forms, messages }) {
   return [...new Set([id, ...family])].flatMap((of) => {
     const subagent = of === id ? {} : { subagent: of }
     return [
       ...(permissions(of) ?? []).map((p) => {
-        const shown = { patch: patchOf(p), input: inputOf(p, messages(of)) }
-        return { id: p.id, session: of, ...subagent, action: p.action, resources: [...p.resources], ...shown, answerable: Boolean(shown.patch || shown.input) }
+        const whole = wholeOf(p, messages(of))
+        return { id: p.id, session: of, ...subagent, action: p.action, resources: [...p.resources], ...whole, answerable: Boolean(whole) }
       }),
       ...(forms(of) ?? []).map((f) => ({
         id: f.id,
@@ -88,19 +87,25 @@ export function promptsOf(id, family, { permissions, forms, messages }) {
   })
 }
 
-// patchOf is all that permission p would change in files, or undefined when it
-// does not say.
-function patchOf(p) {
-  const files = p.metadata?.files
-  return Array.isArray(files) && files.length && files.every((f) => f.patch) ? files.map((f) => f.patch).join("\n") : undefined
-}
+// readWhole are the tools whose input says all that a call of theirs does.
+const readWhole = ["shell", "read"]
 
-// inputOf is the input of the tool call that asks for permission p, or undefined
-// when messages do not have it.
-function inputOf(p, messages) {
+// wholeOf is all that permission p is for, or undefined where that is not known
+// to be all: only the shapes here are. A tool call made by a script has the
+// script as its source, and a shell command's resources are only parts of it.
+function wholeOf(p, messages) {
+  if (p.action === "edit") {
+    const files = p.metadata?.files ?? []
+    if (!files.length || !files.every((f) => f.patch)) return undefined
+    return { patch: files.map((f) => `${f.status} ${f.file}\n${f.patch}`).join("\n") }
+  }
   const message = messages?.find((m) => m.id === p.source?.messageID)
-  const input = message?.content?.find((part) => part.type === "tool" && part.id === p.source.id)?.state?.input
-  return input && typeof input === "object" ? input : undefined
+  const call = message?.content?.find((part) => part.type === "tool" && part.id === p.source.id)
+  const input = call?.state?.input
+  if (!readWhole.includes(call?.name) || ![call.name, "external_directory"].includes(p.action) || !input || typeof input !== "object") return undefined
+  if (p.action !== "shell") return { input }
+  // A plugin can have changed the command since.
+  return p.resources.every((r) => input.command?.includes(r)) ? { resources: [], input } : undefined
 }
 
 // promptPatience is how many milliseconds a prompt may take to be answered

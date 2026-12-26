@@ -793,10 +793,13 @@ crook serve
   took it. A window that is closed, has moved on, or whose prompt was answered in the
   terminal first makes it an error that says it was not sent. One that does not
   say within 5 s, or that lost OpenCode's server meanwhile, makes it an error
-  that says to look there first. OpenCode's permission has only parts of a
-  command, or the path of an edit, so its card shows the tool call's own input or
-  the patch. The window doesn't listen for a permission whose card can't show
-  that whole, nor for the input an MCP server asks for. OpenCode refuses all the permissions of one message
+  that says to look there first. A permission can be answered only when it is
+  one of the shapes known to say all that it is for (`wholeOf` in
+  `core/setup/opencode/follow.js`): the patch of an edit, or the input of the
+  shell or read call that asks. Of any other, OpenCode gives only a part, such as
+  the script that makes a tool call. The window doesn't listen for those, for
+  one that the card would cut or that has characters which hide others, or for
+  the input an MCP server asks for. OpenCode refuses all the permissions of one message
   together, so the press that refuses one of several says so.
 - **`act`** recomputes the pressed card first (`core/inbox/act.go`), and prints
   `"result":"stale"` without acting when the card, the ask, an answer's ask or

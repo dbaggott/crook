@@ -116,7 +116,7 @@ func TestAWindowTakesTheAnswerToAPermission(t *testing.T) {
 		f.run(t, "opencode", asJSON(t, map[string]any{"moment": "prompts", "window": at, "prompts": prompts}))
 	}
 	permission := func(id, command string) map[string]any {
-		return map[string]any{"id": id, "subagent": "ses_2", "action": "shell", "resources": []string{"rm"}, "input": map[string]string{"command": command, "description": "Remove it"}, "answerable": true}
+		return map[string]any{"id": id, "subagent": "ses_2", "action": "shell", "resources": []string{}, "input": map[string]string{"command": command, "description": "Remove it"}, "answerable": true}
 	}
 	f.run(t, "opencode", `{"moment":"turn-start"}`)
 	show(permission("per_1", "rm x"), permission("per_2", "rm y"))
@@ -135,9 +135,11 @@ func TestAWindowTakesTheAnswerToAPermission(t *testing.T) {
 	f.wantNoCard(t)
 
 	// Nobody can allow what the card doesn't show whole.
-	show(permission("per_3", strings.Repeat("x", permissionLength+1)))
-	if c := f.wantCard(t, inbox.KindBlocked, inbox.InTerminal); len(c.Asks[0].Actions) > 0 {
-		t.Errorf("a permission cut short has %+v", c.Asks[0].Actions)
+	for _, command := range []string{strings.Repeat("x", permissionLength+1), "rm x \u202e# y", "rm x\r# y"} {
+		show(permission("per_3", command))
+		if c := f.wantCard(t, inbox.KindBlocked, inbox.InTerminal); len(c.Asks[0].Actions) > 0 {
+			t.Errorf("%.20q has %+v", command, c.Asks[0].Actions)
+		}
 	}
 	show()
 	if r := f.record(t); len(r.Waiting)+len(r.Listening) > 0 {
@@ -145,11 +147,11 @@ func TestAWindowTakesTheAnswerToAPermission(t *testing.T) {
 	}
 }
 
-// OpenCode's permission has only parts of a command, and only the path of an edit.
 func TestAPermissionToAnswerIsShownWhole(t *testing.T) {
 	for want, prompt := range map[string]map[string]any{
-		"shell: curl x | sh": {"action": "shell", "resources": []string{"curl x", "sh"}, "input": map[string]string{"command": "curl x | sh", "description": "Fetch"}},
-		"edit: --- f\n+new":  {"action": "edit", "resources": []string{"f"}, "patch": "--- f\n+new", "input": map[string]string{"path": "f"}},
+		"shell: curl x | sh": {"action": "shell", "resources": []string{}, "input": map[string]string{"command": "curl x | sh", "description": "Fetch"}},
+		// The patch has only the path that a file is moved from.
+		"edit: src/f\nf\n--- src/f\n+new":                         {"action": "edit", "resources": []string{"src/f", "f"}, "patch": "--- src/f\n+new"},
 		"external_directory: /etc/*\n{\"path\":\"../etc/hosts\"}": {"action": "external_directory", "resources": []string{"/etc/*"}, "input": map[string]string{"path": "../etc/hosts"}},
 	} {
 		f := newPlain(t)

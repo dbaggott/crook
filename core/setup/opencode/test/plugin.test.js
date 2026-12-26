@@ -176,26 +176,54 @@ test("the prompts are those of the session and its subagents", () => {
         { id: "f2", title: "Sign in", fields: [{ key: "name", type: "string", title: "Name" }] },
       ],
     },
-    s2: {
-      permissions: [
-        { id: "p1", action: "shell", resources: ["ls", "sh"], source: { messageID: "m1", id: "c1" } },
-        { id: "p2", action: "edit", resources: ["f"], metadata: { files: [{ patch: "+a" }, { patch: "+b" }] } },
-        { id: "p3", action: "shell", resources: ["ls"], source: { messageID: "m0", id: "c1" } },
-        { id: "p4", action: "edit", resources: ["f"], metadata: { files: [{ patch: "+a" }, {}] } },
-      ],
-      messages: [{ id: "m1", content: [{ type: "tool", id: "c1", state: { input: { command: "ls | sh" } } }] }],
-    },
+    s2: { permissions: [{ id: "p1", action: "webfetch", resources: ["http://x"], save: [] }] },
   }
-  const child = { session: "s2", subagent: "s2" }
   assert.deepEqual(promptsOf("s1", ["s1", "s2"], { permissions: (id) => lists[id].permissions, forms: (id) => lists[id].forms, messages: (id) => lists[id].messages }), [
     { id: "f1", session: "s1", answerable: true, questions: [{ key: "q0", text: "Which?", header: "Pick", multiple: true, options: ["A"], descriptions: ["First"] }] },
     { id: "f2", session: "s1", answerable: false, questions: [{ key: "name", text: "Name", header: "Name", multiple: false, options: [], descriptions: [] }] },
-    { ...child, id: "p1", action: "shell", resources: ["ls", "sh"], patch: undefined, input: { command: "ls | sh" }, answerable: true },
-    { ...child, id: "p2", action: "edit", resources: ["f"], patch: "+a\n+b", input: undefined, answerable: true },
-    // What it would do is not known.
-    { ...child, id: "p3", action: "shell", resources: ["ls"], patch: undefined, input: undefined, answerable: false },
-    { ...child, id: "p4", action: "edit", resources: ["f"], patch: undefined, input: undefined, answerable: false },
+    { id: "p1", session: "s2", subagent: "s2", action: "webfetch", resources: ["http://x"], answerable: false },
   ])
+})
+
+test("a permission is answerable only where all that it is for is known", () => {
+  // told is what is told of permission p, asked for by the call of tool with input.
+  const told = (p, tool, input) => {
+    const messages = [{ id: "m1", content: [{ type: "text", text: "x" }, { type: "tool", id: "c1", name: tool, state: { input } }] }]
+    const [{ resources, input: shown, patch, answerable }] = promptsOf("s1", [], {
+      permissions: () => [{ id: "p1", source: { type: "tool", messageID: "m1", id: "c1" }, ...p }],
+      forms: () => [],
+      messages: () => messages,
+    })
+    return { resources, input: shown, patch, answerable }
+  }
+  const shell = { action: "shell", resources: ["curl x", "sh"] }
+  const piped = { command: "curl x | sh", description: "Fetch" }
+  const outside = { action: "external_directory", resources: ["/etc/*"] }
+  const move = { file: "src/f", status: "modified", patch: "--- src/f\n+a" }
+  const edit = (...files) => ({ action: "edit", resources: ["src/f", "f"], metadata: { files } })
+  for (const [name, got, want] of [
+    ["a command", told(shell, "shell", piped), { resources: [], input: piped }],
+    ["a command outside the project", told(outside, "shell", piped), { resources: ["/etc/*"], input: piped }],
+    ["a file to read", told({ action: "read", resources: [".env"] }, "read", { path: ".env" }), { resources: [".env"], input: { path: ".env" } }],
+    ["edits, one of which moves its file", told(edit(move, { file: "g", status: "added", patch: "+b" }), "patch", {}), { resources: ["src/f", "f"], patch: "modified src/f\n--- src/f\n+a\nadded g\n+b" }],
+  ]) {
+    assert.deepEqual(got, { input: undefined, patch: undefined, ...want, answerable: true }, name)
+  }
+  for (const [name, got] of [
+    ["a command that a script runs", told(shell, "execute", { code: "curl x | sh" })],
+    ["a command other than its call's", told(shell, "shell", { command: "ls" })],
+    ["a call that is not loaded", told({ ...shell, source: { messageID: "m0", id: "c1" } }, "shell", piped)],
+    ["a permission without a source", told({ ...shell, source: undefined }, "shell", piped)],
+    ["another tool that runs a command", told(shell, "schedule", piped)],
+    ["an MCP call of a script", told({ action: "linear_delete_issue", resources: ["*"], metadata: { input: { id: "ENG-42" } } }, "execute", { code: "x" })],
+    ["an edit without a patch", told({ action: "edit", resources: ["f"] }, "worktree_remove", { path: "f" })],
+    ["edits of which one has no patch", told(edit(move, { file: "g", status: "added" }), "patch", {})],
+    ["an edit outside the project", told(outside, "edit", { path: "/etc/hosts" })],
+    ["another tool", told({ action: "webfetch", resources: ["http://x"] }, "webfetch", { url: "http://x", format: "text" })],
+  ]) {
+    assert.equal(got.answerable, false, name)
+    assert.ok(!got.input && !got.patch && got.resources.length, name)
+  }
 })
 
 test("a prompt is told once it was left waiting, and once it is gone", async () => {

@@ -928,8 +928,8 @@ type openCodePrompt struct {
 	Subagent  string   `json:"subagent"`
 	Action    string   `json:"action"`
 	Resources []string `json:"resources"`
-	// Input is that of the tool call that asks for the permission, and Patch what
-	// it would change in files. The window may know neither.
+	// Input is that of the tool call that asks for the permission, or Patch what it
+	// would change in files, where that and the resources are all it is for.
 	Input     json.RawMessage `json:"input"`
 	Patch     string          `json:"patch"`
 	Questions []struct {
@@ -944,23 +944,21 @@ type openCodePrompt struct {
 	Answerable bool `json:"answerable"`
 }
 
-// asks is all that the permission p is for: the patch or the tool call, and what
-// of its resources those don't say.
+// asks is what the permission p is for.
 func (p openCodePrompt) asks() string {
-	whole := p.Patch
-	if whole == "" && len(p.Input) > 0 {
-		whole = inputText(p.Input)
-	}
-	var parts []string
-	for _, r := range p.Resources {
-		if !strings.Contains(whole, r) {
-			parts = append(parts, r)
-		}
-	}
-	if whole != "" {
-		parts = append(parts, whole)
+	parts := slices.Clone(p.Resources)
+	if p.Patch != "" {
+		parts = append(parts, p.Patch)
+	} else if len(p.Input) > 0 {
+		parts = append(parts, inputText(p.Input))
 	}
 	return strings.Join(parts, "\n")
+}
+
+// hides reports whether text has a character that can hide or reorder others as
+// it is shown.
+func hides(text string) bool {
+	return strings.ContainsFunc(text, func(r rune) bool { return r != '\n' && r != '\t' && unicode.In(r, unicode.Cc, unicode.Cf) })
 }
 
 // waiting is p as the agent's record has it, with its questions apart when it is
@@ -973,7 +971,7 @@ func (p openCodePrompt) waiting(window string) (store.Waiting, *store.Listener) 
 		cut := false
 		w.Text, cut = shortened(p.asks())
 		w.Text = p.Action + ": " + w.Text
-		answered = answered && !cut
+		answered = answered && !cut && !hides(w.Text)
 	} else if answered {
 		w.Text = ""
 		for _, q := range p.Questions {
