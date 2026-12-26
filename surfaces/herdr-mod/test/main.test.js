@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { readFileSync } from "node:fs";
-import { askPieces, bannerGroup, cardLayout, parseItemList, plainMarkdown, toCards } from "../inbox.js";
+import { agentTitle, askPieces, bannerGroup, cardLayout, parseItemList, plainMarkdown, toCards } from "../inbox.js";
 
 // What main.js imports from Herdr, for plain Node: an element keeps what it is
 // given to draw and its event handlers, and ignores its styling.
@@ -23,7 +23,7 @@ const HOST = `
   export class View {}
   export const div = () => element(false), h_flex = div, v_flex = () => element(true);
   export const theme = () => ({});
-  export const image = div, svg = div, InputState = null, Input = null, Popover = { new: (id) => element(false).id(id) }, ScrollHandle = null, TextView = { markdown: (id, text) => element(false).id(id).child(text) };
+  export const image = div, svg = div, Textarea = null, TextareaState = { new: () => globalThis.host.textarea() }, Popover = { new: (id) => element(false).id(id) }, ScrollHandle = null, TextView = { markdown: (id, text) => element(false).id(id).child(text) };
   export const appHome = null, exec = (...args) => globalThis.host.exec(...args), readTextFile = null, run = (...args) => globalThis.host.run(...args), panes = null, machines = () => globalThis.host.machines ?? [],
     terminals = () => globalThis.host.terminals, setBadge = () => {}, checking = () => !globalThis.host.live, home = () => "/x", window = () => globalThis.host.window, props = () => ({ part: "panel" }), layout = () => globalThis.host.layout, spaces = () => globalThis.host.spaces,
     shared = (key) => globalThis.host.shared.get(key), setShared = (key, value) => globalThis.host.shared.set(key, value), settings = () => ({ zoom: globalThis.host.zoom ?? 1 });
@@ -34,7 +34,7 @@ registerHooks({
     ? { url: hostUrl, format: "module", shortCircuit: true }
     : next(specifier, context)),
 });
-const { default: Inbox } = await import("../main.js");
+const { Box, default: Inbox } = await import("../main.js");
 
 const texts = (el) => (typeof el === "string" ? [el] : el.drawn.flatMap(texts));
 // The texts of each column in an element, from top to bottom.
@@ -265,20 +265,24 @@ const [card] = toCards([{
 }]);
 
 test("a card's Context opens the agent's message, by the request, so that a repeat of its asks shows it open", () => {
-  const view = Object.assign(inbox(), { context: new Set(), info: new Set(), unsent: [], movedAt: new Map() });
+  const view = Object.assign(inbox(), { context: new Set(), info: new Set(), boxes: new Map(), unticked: new Set(), texts: new Map(), unsent: [], pending: null, movedAt: new Map() });
   const said = { ...card, request: "a request", item: { ...card.item, context: "Red is louder." } };
-  const footer = (c) => view.footer(c, cardLayout(c.item)).context;
+  const drawn = (c) => texts(view.card({ shown: c, least: 0 }, {}, {}, {}, new Set()));
+  const open = (c) => drawn(c).includes("Red is louder.");
   const press = (c) => {
     const find = (el) => (typeof el === "string" ? undefined : el.name === `${c.key}-context` ? el : el.drawn.map(find).find(Boolean));
     find(view.corner(c, cardLayout(c.item).corner, [])).on.on_click({}, { stop_propagation() {}, notify() {} });
   };
-  assert.equal(footer(said), false);
+  assert.equal(open(said), false);
   press(said);
-  assert.equal(footer(said), true);
-  assert.equal(footer({ ...said, key: "a later turn's card" }), true);
-  assert.equal(footer(card), false);
+  assert.equal(open(said), true);
+  const at = (text) => drawn(said).findIndex((s) => s.includes(text));
+  assert.ok(at(agentTitle(said.item.agent)) < at("Red is louder."));
+  assert.ok(at("Red is louder.") < drawn(said).indexOf("1"), "it is above the asks");
+  assert.equal(open({ ...said, key: "a later turn's card" }), true);
+  assert.equal(view.reading(card), false);
   press(said);
-  assert.equal(footer(said), false);
+  assert.equal(open(said), false);
 });
 
 test("an option to choose shows its description beneath its label, and one without a description its label alone", () => {
@@ -513,7 +517,40 @@ test("a reaction set and taken back that never reached its core is shown as neit
   await settle();
 });
 
-test("typing in a merge's box takes its tick off, ticking it again empties the box, and Enter merges nothing", () => {
+// The kit's box of several lines, as Herdr 0.1.21 has it: any Enter puts a line
+// in place of the selection, says "change", and then "submit" with its keys.
+function textarea() {
+  let text = "", at = { start: 0, end: 0 };
+  const on = {}, put = (s) => { text = text.slice(0, at.start) + s + text.slice(at.end); at = { start: at.start + s.length, end: at.start + s.length }; on.change?.({}, {}); };
+  return {
+    value: () => text, set_value: (s) => { text = s; at = { start: 0, end: 0 }; }, set_auto_grow() {}, focus() {}, release() {},
+    selected_range: () => at, set_selected_range: (range) => { at = range; }, on: (event, run) => { on[event] = run; },
+    type: put, enter: (keys = {}) => { put("\n"); on.submit({ shift: false, secondary: false, ...keys }, {}); },
+  };
+}
+
+test("Enter in a box adds a line, with Shift or not, and with Cmd or Ctrl sends the text as it was, also with some of it selected", () => {
+  globalThis.host = { textarea };
+  const sent = [], box = new Box({ placeholder: "Answer" }, () => sent.push(box.value()));
+  const { state } = box;
+  state.type("one");
+  state.enter();
+  state.enter({ shift: true });
+  state.type("two");
+  assert.deepEqual([box.value(), sent], ["one\n\ntwo", []]);
+  state.enter({ secondary: true });
+  state.set_selected_range({ start: 1, end: 5 });
+  state.enter({ secondary: true });
+  assert.deepEqual(sent, ["one\n\ntwo", "one\n\ntwo"]);
+  box.set_value("");
+  state.enter({ secondary: true });
+  assert.equal(sent.at(-1), "", "what was taken out of the box stays out");
+  const filled = new Box({ placeholder: "Reply", value: "kept" }, () => {});
+  filled.state.type("!");
+  assert.equal(filled.value(), "kept!");
+});
+
+test("typing in a merge's box takes its tick off, ticking it again empties the box, and the key that sends merges nothing", () => {
   const [merges] = toCards([{ machine: null, items: parseItemList(readFileSync(new URL("../../../protocol/examples/item-list.several-merges.json", import.meta.url), "utf8")).items }]);
   const boxes = new Map(merges.item.asks.map((a) => {
     const box = { text: "", value: () => box.text, set_value: (text) => { box.text = text; }, focus() {} };
@@ -534,7 +571,7 @@ test("typing in a merge's box takes its tick off, ticking it again empties the b
   assert.equal(view.ticked(merges, first), true);
   assert.equal(boxes.get(key).text, "");
   view.choose(cx, merges, merges.item.asks[2], "Mine");
-  view.enter(cx, merges.key, "email");
+  view.sendFrom(cx, merges.key, "email");
   assert.deepEqual(sent, []);
   view.send(cx, merges);
   assert.equal(sent[0].answers.length, 3);

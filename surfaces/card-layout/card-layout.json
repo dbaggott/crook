@@ -2,7 +2,7 @@
   {
     "item": "51234-1766246000000000:22:blocked-b8140e27",
     "layout": {
-      "header": ["title", "where", "machine"],
+      "header": ["title", "where", "machine", "context"],
       "corner": ["react", "context", "info", "jump", "snooze"],
       "asks": [
         {
@@ -11,13 +11,13 @@
         }
       ],
       "bottom": [],
-      "footer": ["context", "info", "message"]
+      "footer": ["info", "message"]
     }
   },
   {
     "item": "6120-1766246000000000:46:stopped-c1982a96",
     "layout": {
-      "header": ["title", "where", "machine"],
+      "header": ["title", "where", "machine", "context"],
       "corner": ["react", "context", "info", "jump", "snooze", "dismiss"],
       "asks": [
         {
@@ -26,13 +26,13 @@
         }
       ],
       "bottom": ["close", "reply"],
-      "footer": ["context", "info", "message"]
+      "footer": ["info", "message"]
     }
   },
   {
     "item": "48810-1766246000000000:w9:turn",
     "layout": {
-      "header": ["title", "where", "machine"],
+      "header": ["title", "where", "machine", "context"],
       "corner": ["react", "context", "jump", "snooze", "dismiss"],
       "asks": [
         {
@@ -48,7 +48,7 @@
         }
       ],
       "bottom": ["reply"],
-      "footer": ["context", "message"]
+      "footer": ["message"]
     }
   }
 ]

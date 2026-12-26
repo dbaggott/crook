@@ -1466,9 +1466,9 @@ private class Filling(start: List<Answer>, unticked: List<String>, typing: Strin
 /**
  * An agent's card, as [cardLayout] lays it out: a stripe in the color of how
  * much it needs; the agent's title and place beside the corner row, whose menu
- * holds the reactions and the info, to leave the title room; each ask; the
- * bottom row, with Send for all the answers given; and its footer: what the
- * agent said, what crook read, and what the card's press said.
+ * holds the reactions and the info, to leave the title room; what the agent
+ * said, when it is open; each ask; the bottom row, with Send for all the
+ * answers given; and its footer: what crook read and what the card's press said.
  */
 @Composable
 private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers, showContext: Boolean, onContext: () -> Unit) {
@@ -1563,6 +1563,7 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers, 
                 }
             }
             Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (showContext && HeaderPart.CONTEXT in layout.header) ContextInset(contexts, buttons)
                 layout.asks.forEachIndexed { i, ask ->
                     key(ask.key) {
                         AskBlock(card, item.asks[i], ask, buttons, filling, on, ::filled, last = i == item.asks.lastIndex)
@@ -1606,7 +1607,6 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers, 
                 }
                 for (part in layout.footer) {
                     when (part) {
-                        FooterPart.CONTEXT -> if (showContext) ContextInset(contexts, buttons)
                         FooterPart.INFO -> if (showInfo) debugInfo(item, machine.readAt, machine.list?.crookVersion, System.currentTimeMillis())?.let { DebugBlock(it) }
                         FooterPart.MESSAGE -> {
                             if (card.drafts.any { it.mayHaveArrived }) {
@@ -1884,7 +1884,7 @@ private fun PlaceLine(host: String, agent: Agent, machine: Machine, parts: List<
     val name = machineName(host)
     val down = health != Health.UP
     val readAt = machine.readAt?.takeIf { down }?.let { "as of ${timeText(it)}" }
-    val place = parts.filter { it != HeaderPart.TITLE }
+    val place = parts - HeaderPart.TITLE - HeaderPart.CONTEXT
     Text(
         buildAnnotatedString {
             place.forEachIndexed { i, part ->
@@ -1895,7 +1895,7 @@ private fun PlaceLine(host: String, agent: Agent, machine: Machine, parts: List<
                         withStyle(SpanStyle(color = health.color)) { append("● ") }
                         append(listOfNotNull(if (down) "$name ${health.word}" else name, readAt).joinToString(" · "))
                     }
-                    HeaderPart.TITLE -> Unit
+                    HeaderPart.TITLE, HeaderPart.CONTEXT -> Unit
                 }
             }
         },
@@ -1904,7 +1904,7 @@ private fun PlaceLine(host: String, agent: Agent, machine: Machine, parts: List<
                 when (part) {
                     HeaderPart.WHERE -> where
                     HeaderPart.MACHINE -> listOfNotNull("$name ${health.word}", readAt).joinToString(", ")
-                    HeaderPart.TITLE -> ""
+                    HeaderPart.TITLE, HeaderPart.CONTEXT -> ""
                 }
             }
         },

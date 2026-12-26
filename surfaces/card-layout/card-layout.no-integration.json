@@ -2,7 +2,7 @@
   {
     "item": "61200-1766246000000000:w4:turn",
     "layout": {
-      "header": ["title", "where", "machine"],
+      "header": ["title", "where", "machine", "context"],
       "corner": ["react", "context", "snooze", "dismiss"],
       "asks": [
         {
@@ -17,13 +17,13 @@
         }
       ],
       "bottom": [],
-      "footer": ["context", "message"]
+      "footer": ["message"]
     }
   },
   {
     "item": "61377-1766246000000000-0199c1f2-7c1e-7d52-9a44-3f0c5b6a7d18:w2:turn",
     "layout": {
-      "header": ["title", "where", "machine"],
+      "header": ["title", "where", "machine", "context"],
       "corner": ["react", "context", "snooze", "dismiss"],
       "asks": [
         {
@@ -32,13 +32,13 @@
         }
       ],
       "bottom": [],
-      "footer": ["context", "message"]
+      "footer": ["message"]
     }
   },
   {
     "item": "61544-1766246000000000:w8:blocked-6b1f0c9e",
     "layout": {
-      "header": ["title", "where", "machine"],
+      "header": ["title", "where", "machine", "context"],
       "corner": ["react", "context", "snooze"],
       "asks": [
         {
@@ -54,7 +54,7 @@
         }
       ],
       "bottom": [],
-      "footer": ["context", "message"]
+      "footer": ["message"]
     }
   }
 ]

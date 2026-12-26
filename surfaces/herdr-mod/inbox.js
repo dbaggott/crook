@@ -298,12 +298,22 @@ export function boxPlan(have, cards) {
   return { make: asks.filter((a) => !have.has(a.key)), free: [...have.keys()].filter((key) => !now.has(key)) };
 }
 
-// The ask whose box Enter goes to from that of ask `from`: the first one after
+// The ask whose box the key that sends goes to from that of ask `from`: the first one after
 // it without an answer, round to the start, or undefined when every ask has one
-// and Enter sends them.
+// and the key sends them.
 export function nextAsk(card, answers, from) {
   const asks = card.item.asks, at = asks.findIndex((a) => a.key === from);
   return [...asks.slice(at + 1), ...asks.slice(0, at + 1)].find((a) => !answers.some((b) => b.ask === a.key));
+}
+
+// The text of a box as the key that sends, Enter with Cmd or Ctrl, found it. The
+// kit's box puts a new line at the cursor, in place of a selection, before it
+// says that the key was pressed: `before` is the text at the change before that, `now` the text with
+// the line, and `cursor` where the cursor is then. Any other change stays.
+export function withoutEnter(before, now, cursor) {
+  const added = now[cursor - 1] === "\n" && before.length >= now.length - 1
+    && before.startsWith(now.slice(0, cursor - 1)) && before.endsWith(now.slice(cursor));
+  return added ? before : now;
 }
 
 // Where a navigate action goes, as Herdr here names it.
@@ -1127,7 +1137,8 @@ export const contextText = (item) => item.context ?? (item.contextRead
   : "crook can't tell whether the agent said more. Its terminal shows it.");
 
 // What an item's card shows and in what order, by id and kind, which each
-// renderer draws in its own look: the header's lines; the corner row's
+// renderer draws in its own look: the header's lines, and beneath them, by the
+// icon that opens it, the context; the corner row's
 // entries, React first, furthest from Dismiss, and the card's navigate actions between info and Snooze; each ask's
 // parts; the bottom row's buttons; and the footer, under every button, so a
 // press's message moves none. surfaces/card-layout/ holds it in common with
@@ -1152,7 +1163,7 @@ export function cardLayout(item) {
     return { key: a.key, ...(several && { number: i + 1 }), parts, ...(buttons.length > 0 && { buttons }) };
   };
   return {
-    header: ["title", placeLine(item.agent) && "where", "machine"].filter(Boolean),
+    header: ["title", placeLine(item.agent) && "where", "machine", "context"].filter(Boolean),
     corner: [
       "react",
       "context",
@@ -1163,7 +1174,7 @@ export function cardLayout(item) {
     ].filter(Boolean),
     asks: item.asks.map(ask),
     bottom: [...["exit", "close"].filter((id) => item.actions.some((a) => a.id === id)), send?.id].filter(Boolean),
-    footer: ["context", item.report && "info", "message"].filter(Boolean),
+    footer: [item.report && "info", "message"].filter(Boolean),
   };
 }
 

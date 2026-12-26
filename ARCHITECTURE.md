@@ -473,7 +473,8 @@ A card holds one ask or more. The cards, with the ask kind each carries:
   app find the same blocks and pieces in it, by
   `surfaces/card-layout/context-blocks.json`, and the Herdr mod leaves that to
   Herdr's Markdown view, the one text of a mod that can be selected.
-  Every card has a Context button, which opens it beneath the card's buttons,
+  Every card has a Context button, which opens it straight beneath the card's
+  header, above its asks, so that it shows where the operator pressed,
   and no pushed event carries it. With no context, `contextRead` tells an agent
   that said nothing more from one whose words crook couldn't read, and only the
   transcript can set it. A card made from neither a turn's asks nor a prompt in
@@ -829,8 +830,10 @@ crook serve
   as ticked until the operator takes the tick off or gives that ask another
   answer, labels its Send with how many it merges, and keeps no tick as
   something they filled in, since most are not theirs. The app keeps what they
-  unticked with what they filled in. In the mod, Enter in an
-  answer box sends nothing while a merge is ticked. A surface older than ticks
+  unticked with what they filled in. Enter in an answer box adds
+  a line on every surface. In the mod, Cmd+Enter, or Ctrl+Enter on Linux,
+  goes to the next ask without an answer or sends, but sends nothing while a
+  merge is ticked. A surface older than ticks
   shows Merge as a button, which merges that one alone and tells the agent.
 - **No command runs agent-written text.** Text an agent wrote reaches a command
   only as a merge ask's PR URL, head and method, each checked before any `gh`

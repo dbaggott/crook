@@ -8,9 +8,9 @@
 // draw; a copy with no part does both, as a block of its own.
 
 import { View, div, image, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, Popover, ScrollHandle, TextView } from "gpui-base";
+import { v_flex, h_flex, Popover, ScrollHandle, Textarea, TextareaState, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings, spaces } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, askPieces, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, contextMarkdown, contextText, debugInfo, dismissSaid, dismissUnsent, fencedParts, filledIn, hasChoices, HOLD_MS, leftUnsent, linkedPiece, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, newSpace, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, plainMarkdown, pressEnded, pressStarted, pruneMarks, reactArgs, reactFailure, reactionsTo, requestKey, saidAt, sayDone, ScrollArea, sendLabel, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, setReaction, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, tickOf, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder, viewPieces } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, askPieces, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, contextMarkdown, contextText, debugInfo, dismissSaid, dismissUnsent, fencedParts, filledIn, hasChoices, HOLD_MS, leftUnsent, linkedPiece, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, newSpace, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, plainMarkdown, pressEnded, pressStarted, pruneMarks, reactArgs, reactFailure, reactionsTo, requestKey, saidAt, sayDone, ScrollArea, sendLabel, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, setReaction, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, tickOf, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder, viewPieces, withoutEnter } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -30,6 +30,8 @@ const HINT_MS = 1500;
 const HOLD_DRAIN_MS = 150;
 // Between the blocks of a card.
 const BLOCK_GAP = 14;
+// How many lines a box grows to before it scrolls, as in the Android app.
+const BOX_LINES = 8;
 // Above a card's first block and beneath its last.
 const CARD_PAD = 10;
 // What a card's box adds to the height of its blocks: its padding and borders.
@@ -104,7 +106,8 @@ const SNOOZE = { id: "snooze" };
 // element around it.
 const plainText = (id, text) => TextView.markdown(id, plainMarkdown(text)).selectable(true).raw_html(false);
 
-// The block of a card's Send row, the block of its footer, and its info.
+// The block of a card's context, of its Send row and of its footer, and its info.
+const contextKey = (card) => `${card.key}-said`;
 const sendKey = (card) => `${card.key}-send-row`;
 const footerKey = (card) => `${card.key}-footer`;
 const infoKey = (card) => `${card.key}-info`;
@@ -114,7 +117,38 @@ const saidKey = (entry) => `said-${entry.number}`;
 const emptyKey = (slot) => `${slot.key}-empty`;
 
 // Whether a card's footer, as footer() gives it, has anything to show.
-const footerShown = (footer) => footer.context || footer.info || footer.messages.length > 0;
+const footerShown = (footer) => footer.info || footer.messages.length > 0;
+
+// A box to type in, starting with `value`. Enter adds a line, and Cmd+Enter, or
+// Ctrl+Enter on Linux, calls onSend with the text as it was. onChange is
+// called as it is typed in.
+export class Box {
+  constructor({ placeholder, value = "" }, onSend, onChange = () => {}) {
+    this.state = TextareaState.new({ placeholder });
+    this.state.set_auto_grow(1, BOX_LINES);
+    this.set_value(value);
+    this.state.on("change", (_e, cx) => { this.before = this.now; this.now = this.value(); onChange(cx); });
+    this.state.on("submit", (e, cx) => {
+      if (!e.secondary) return;
+      const text = withoutEnter(this.before, this.value(), this.state.selected_range().end);
+      if (text !== this.value()) this.set_value(text);
+      onSend(cx);
+    });
+  }
+
+  value() { return this.state.value(); }
+
+  // The kit leaves the cursor at the start.
+  set_value(text) {
+    this.state.set_value(text);
+    this.state.set_selected_range({ start: text.length, end: text.length });
+    this.before = this.now = text;
+  }
+
+  focus() { this.state.focus(); }
+
+  release() { this.state.release(); }
+}
 
 // Runs `crook` with args on card's machine, for its outcome.
 async function crookOutcome(card, args) {
@@ -591,8 +625,7 @@ export default class Inbox extends View {
   // Opens the box of a button that takes text, with what is unsent for it.
   openInput(cx, card, ask, action) {
     const value = unsentOn(this.unsent, card, ask?.key).find((e) => e.action === action.id)?.text ?? "";
-    const input = InputState.new({ placeholder: action.label, value });
-    input.on("submit", (_e, cx) => this.submitText(cx));
+    const input = new Box({ placeholder: action.label, value }, (cx) => this.submitText(cx));
     this.pending = { card, ask, action, input };
     cx.notify();
   }
@@ -610,9 +643,7 @@ export default class Inbox extends View {
     const { make, free } = boxPlan(this.boxes, this.listed);
     for (const key of free) { this.boxes.get(key).release(); this.boxes.delete(key); this.choices.delete(key); this.unticked.delete(key); }
     for (const { key, card, ask } of make) {
-      const box = InputState.new({ placeholder: hasChoices(card, ask) ? "Another answer" : "Answer" });
-      box.on("submit", (_e, cx) => this.enter(cx, card.key, ask.key));
-      box.on("change", (_e, cx) => { 
+      const box = new Box({ placeholder: hasChoices(card, ask) ? "Another answer" : "Answer" }, (cx) => this.sendFrom(cx, card.key, ask.key), (cx) => {
         if (box.value().trim()) {
           this.unticked.add(key);
           if (!ask.multiSelect) this.choices.delete(key);
@@ -660,9 +691,9 @@ export default class Inbox extends View {
     cx.notify();
   }
 
-  // Enter in an answer box: to the next one without an answer, or Send, but a
-  // merge takes a press of the button that says so.
-  enter(cx, cardKey, from) {
+  // The key that sends, in an answer box: to the next one without an answer, or
+  // Send, but a merge takes a press of the button that says so.
+  sendFrom(cx, cardKey, from) {
     const card = this.listed.find((c) => c.key === cardKey);
     if (!card) return;
     const given = this.given(card);
@@ -819,6 +850,13 @@ export default class Inbox extends View {
         .hover((s) => primary ? s.opacity(0.85) : s.bg(t.selected).text_color(t.foreground)).on_click(onClick))
       .child(description === undefined ? div().min_w_0().child(label)
         : v_flex().min_w_0().child(div().child(label)).child(div().text_size(11).text_color(disabled ? t.dim : t.muted).child(description)));
+  }
+
+  // A Send, which Tab reaches from the boxes, and Enter or Space then presses.
+  sendButton(id, label, onClick, disabled) {
+    const t = theme();
+    return this.button(id, label, onClick, disabled, "primary")
+      .when(!disabled, (el) => el.tab_index(0).border_1().border_color(t.solid).focus((s) => s.border_color(t.accent)));
   }
 
   // A button of the block `key` that runs `onHeld` once held for
@@ -1001,7 +1039,7 @@ export default class Inbox extends View {
     const entry = (id) => {
       if (id === "react") return this.reactButton(card, reactions);
       if (id === "context") {
-        const key = requestKey(card), reading = this.context.has(key);
+        const key = requestKey(card), reading = this.reading(card);
         return icon("context", reading ? "Hide the context" : card.item.context ? "Context: what the agent said" : "Context: nothing to read", false, (cx) => {
           if (reading) this.context.delete(key); else this.context.add(key);
           cx.notify();
@@ -1040,20 +1078,24 @@ export default class Inbox extends View {
     }
     return h_flex().gap(6).items_center()
       .child(this.box(p.input))
-      .child(this.button(`${key}-send`, "Send", this.ifStill(key, (_e, cx) => this.submitText(cx)), false, "primary"))
+      .child(this.sendButton(`${key}-send`, "Send", this.ifStill(key, (_e, cx) => this.submitText(cx)), false))
       .child(close);
   }
 
   box(input) {
     const t = theme();
-    return Input.new(input).flex_1().h(26).px(8).rounded(6).border_1().border_color(t.input).bg(t.background).text_size(12).text_color(t.foreground);
+    return Textarea.new(input.state).flex_1().min_h(26).px(8).py(2).rounded(6).border_1().border_color(t.input).bg(t.background).text_size(12).text_color(t.foreground);
   }
 
-  // What a card's footer shows: what the agent said and what crook read, each when it is open, and why the
+  // Whether what the agent said is open on a card.
+  reading(card) {
+    return this.context.has(requestKey(card));
+  }
+
+  // What a card's footer shows: what crook read, when it is open, and why the
   // last presses on the card did nothing.
   footer(card, layout) {
     return {
-      context: this.context.has(requestKey(card)),
       info: layout.footer.includes("info") && this.info.has(card.key),
       messages: this.unsent.filter((e) => e.on === card.key && e.reason !== null).map((e) => messageText(layout, e.ask, e.reason)),
     };
@@ -1171,8 +1213,8 @@ export default class Inbox extends View {
   // An agent's card, as cardLayout lays it out: a stripe down its left edge in
   // the color of how much it needs; its header, the title over its place, with
   // its machine's dot, which says whether the last read of it failed, beside
-  // the corner row; what it asks; the bottom row, with Send for all the
-  // answers given; and its footer, what crook read and what its presses said.
+  // the corner row; what the agent said, when it is open; what it asks;
+  // the bottom row, with Send for all the answers given; and its footer, what crook read and what its presses said.
   // read, crook and reactions are the published state's; least is its slot's.
   card({ shown: card, least }, read, crook, reactions, failing) {
     const t = theme();
@@ -1190,14 +1232,14 @@ export default class Inbox extends View {
         .child(v_flex().flex_1().min_w_0()
           .when(layout.header.includes("title"), (el) => el.child(div().truncate().text_size(13).font_semibold().text_color(t.foreground).child(agentTitle(agent))))
           .child(h_flex().min_w_0().gap(4).items_center().text_size(11).text_color(t.muted)
-            .children(layout.header.filter((p) => p !== "title").flatMap((p) => place[p]()))))
+            .children(layout.header.flatMap((p) => place[p]?.() ?? []))))
         .child(this.corner(card, layout.corner, reactions[machineKey(card.machine)] ?? [])))
       .when(pending !== null, (el) => el.child(pending));
     const send = sendOf(card);
     const ready = !needsAll(card) || canSend(card, this.given(card));
     const bottom = (id) => {
       const a = actions.find((b) => b.id === id);
-      if (a === send) return this.button(`${card.key}-${a.id}`, sendLabel(this.given(card)), this.ifStill(sendKey(card), (_e, cx) => { cx.stop_propagation(); this.send(cx, card); }), this.busy(card) || !ready, "primary");
+      if (a === send) return this.sendButton(`${card.key}-${a.id}`, sendLabel(this.given(card)), this.ifStill(sendKey(card), (_e, cx) => { cx.stop_propagation(); this.send(cx, card); }), this.busy(card) || !ready);
       if (needsHold(a)) {
         return this.holdButton(`${card.key}-${a.id}`, sendKey(card), a.label, "Hold to end the agent and remove its terminal. This can't be undone.", (cx) => this.press(cx, card, undefined, a), this.busy(card));
       }
@@ -1207,12 +1249,12 @@ export default class Inbox extends View {
     // glyph is 10 from the edge, as the text is from the stripe.
     const footer = this.footer(card, layout);
     const foot = {
-      context: () => (footer.context ? [this.contextBlock(card)] : []),
       info: () => (footer.info ? [this.infoBlock(card, debugInfo(card.item, { fetched: read[machineKey(card.machine)], crookVersion: crook[machineKey(card.machine)] }, Date.now()))] : []),
       message: () => footer.messages.map((text, i) => div().text_size(11.5).text_color(messageColor(t, "error")).child(plainText(`${card.key}-message-${i}`, text))),
     };
     const body = v_flex().flex_1().min_w_0().gap(BLOCK_GAP).py(CARD_PAD).pl(10).pr(7)
       .child(header)
+      .when(this.reading(card), (el) => el.child(this.measured(v_flex().id(contextKey(card)), contextKey(card)).child(this.contextBlock(card))))
       .children(layout.asks.map((a, i) => this.ask(card, asks[i], a)))
       .when(layout.bottom.length > 0, (el) => el.child(this.measured(h_flex().id(sendKey(card)), sendKey(card)).gap(6).items_center().justify_end()
         .children(layout.bottom.map(bottom))))
@@ -1226,7 +1268,7 @@ export default class Inbox extends View {
 
   // What the agent said before it asked, its Markdown formatted.
   contextBlock(card) {
-    const t = theme(), id = (i) => `${card.key}-context-${i}`, key = footerKey(card);
+    const t = theme(), id = (i) => `${card.key}-context-${i}`, key = contextKey(card);
     return v_flex().gap(8).px(8).py(6).rounded(5).bg(t.canvas).text_size(12).text_color(t.foreground)
       .children(fencedParts(contextText(card.item)).map(({ kind, text }, i) => (kind === "code"
         ? this.codeBlock(id(i), key, text)
@@ -1373,6 +1415,7 @@ export default class Inbox extends View {
         return [
           // The gap also holds what is under the card before it, and both borders.
           { ...buttonBlock(c.key, CARD_GAP + CARD_BOX, c.item.actions), least: Math.max(0, slot.least - CARD_BOX) },
+          ...(this.reading(c) ? [{ key: contextKey(c), gap: BLOCK_GAP }] : []),
           ...c.item.asks.map((a) => buttonBlock(askKey(c, a), BLOCK_GAP, a.actions)),
           ...(layout.bottom.length > 0 ? [{ key: sendKey(c), gap: BLOCK_GAP, ticks: JSON.stringify(c.item.asks.map((a) => tickOf(c, a)?.id)) }] : []),
           ...(footerShown(this.footer(c, layout)) ? [{ key: footerKey(c), gap: BLOCK_GAP }] : []),

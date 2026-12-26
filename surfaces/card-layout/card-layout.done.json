@@ -2,7 +2,7 @@
   {
     "item": "48810-1766246000000000:w12:turn",
     "layout": {
-      "header": ["title", "where", "machine"],
+      "header": ["title", "where", "machine", "context"],
       "corner": ["react", "context", "jump", "snooze", "dismiss"],
       "asks": [
         {
@@ -11,13 +11,13 @@
         }
       ],
       "bottom": ["exit", "close", "reply"],
-      "footer": ["context", "message"]
+      "footer": ["message"]
     }
   },
   {
     "item": "50112-1766246000000000:w13:turn",
     "layout": {
-      "header": ["title", "where", "machine"],
+      "header": ["title", "where", "machine", "context"],
       "corner": ["react", "context", "jump", "snooze", "dismiss"],
       "asks": [
         {
@@ -26,7 +26,7 @@
         }
       ],
       "bottom": ["reply"],
-      "footer": ["context", "message"]
+      "footer": ["message"]
     }
   }
 ]
