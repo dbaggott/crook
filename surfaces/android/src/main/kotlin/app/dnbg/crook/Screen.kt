@@ -56,6 +56,9 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
@@ -720,6 +723,9 @@ private fun copyId(ask: Ask) = "${ask.key}/copy"
 /** The id of [ask]'s text, whose links are buttons, among its card's buttons: another text has other links in its place. */
 private fun textId(ask: Ask) = "${ask.key}/text/${ask.text}"
 
+/** The id of the context's [block] at [i], among its card's buttons, as [textId] is a text's. */
+private fun contextId(i: Int, block: ContextBlock) = "context/$i/${block.text}"
+
 private fun copy(context: Context, label: String, text: String) {
     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
 }
@@ -738,32 +744,35 @@ private val copyEnd = mapOf(
 )
 
 /**
- * An agent's [text], in which a press opens a web link, and copies what was in
+ * The [pieces] of an agent's text, in which a press opens a web link, and copies what was in
  * backticks, which has a ground of its own and an icon at its end, by [copyEnd].
+ * Without the [icon] it is as wide as its characters.
  * Its characters are the text's own, so that a selection copies them alone.
  */
 @Composable
-private fun pressableText(text: String): AnnotatedString {
+private fun pressableText(pieces: List<TextPiece>, icon: Boolean = true): AnnotatedString {
     val context = LocalContext.current
     val link = SpanStyle(color = MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline)
     val copied = SpanStyle(background = MaterialTheme.colorScheme.secondaryContainer, color = MaterialTheme.colorScheme.onSecondaryContainer)
-    return remember(text, context, link, copied) {
+    return remember(pieces, icon, context, link, copied) {
         buildAnnotatedString {
             var ended = 0
-            for (piece in textPieces(text)) {
+            for (piece in pieces) {
+                if (piece.bold) pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
                 when (piece.press) {
                     null -> append(piece.text.drop(ended))
-                    PiecePress.OPEN -> withLink(LinkAnnotation.Clickable("open", TextLinkStyles(link)) { openLink(context, piece.text) }) { append(piece.text) }
+                    PiecePress.OPEN -> withLink(LinkAnnotation.Clickable("open", TextLinkStyles(link)) { openLink(context, piece.url!!) }) { append(piece.text) }
                     PiecePress.COPY -> withLink(LinkAnnotation.Clickable("copy", TextLinkStyles(copied)) {
                         copy(context, "Text", piece.text)
                         // Later versions of Android show what was copied themselves.
                         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
                     }) {
                         append(piece.text)
-                        appendInlineContent(COPY_END, "`")
+                        if (icon) appendInlineContent(COPY_END, "`")
                     }
                 }
-                ended = if (piece.press == PiecePress.COPY) 1 else 0
+                ended = if (icon && piece.press == PiecePress.COPY) 1 else 0
+                if (piece.bold) pop()
             }
         }
     }
@@ -772,23 +781,23 @@ private fun pressableText(text: String): AnnotatedString {
 /** How long a copy button says it copied. */
 private const val COPIED_SHOWN = 2000L
 
-/** Copies an ask's [command], and shows a check in place of the icon for a moment. */
+/** Copies [code], and shows a check in place of the icon for a moment. [label] says what it copies. */
 @Composable
-private fun CopyButton(command: String, modifier: Modifier) {
+private fun CopyButton(code: String, label: String, modifier: Modifier) {
     val context = LocalContext.current
-    var copies by remember(command) { mutableIntStateOf(0) }
-    var copied by remember(command) { mutableStateOf(false) }
-    LaunchedEffect(command, copies) {
+    var copies by remember(code) { mutableIntStateOf(0) }
+    var copied by remember(code) { mutableStateOf(false) }
+    LaunchedEffect(code, copies) {
         if (copies == 0) return@LaunchedEffect
         copied = true
         delay(COPIED_SHOWN)
         copied = false
     }
     CloseIconButton({
-        copy(context, "Command", command)
+        copy(context, "Code", code)
         copies++
     }, modifier) {
-        Icon(painterResource(if (copied) R.drawable.copied else R.drawable.copy), if (copied) "Copied" else "Copy the command", Modifier.size(18.dp))
+        Icon(painterResource(if (copied) R.drawable.copied else R.drawable.copy), if (copied) "Copied" else label, Modifier.size(18.dp))
     }
 }
 
@@ -1462,6 +1471,7 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers, 
     val context = LocalContext.current
     val send = sendOf(item)
     val layout = cardLayout(item)
+    val contexts = remember(item, showContext) { if (showContext) contextBlocks(contextText(item)) else emptyList() }
     val ids = buildSet {
         item.actions.forEach { add(it.id) }
         if (send != null) add(sendId(item, send))
@@ -1473,6 +1483,7 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers, 
             if (ask.command != null) add(copyId(ask))
             add(textId(ask))
         }
+        contexts.forEachIndexed { i, block -> add(contextId(i, block)) }
     }
     val buttons = rememberButtonMoves(moves, itemKey(card), ids)
     val filling = remember(card.key) {
@@ -1589,7 +1600,7 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers, 
                 }
                 for (part in layout.footer) {
                     when (part) {
-                        FooterPart.CONTEXT -> if (showContext) Inset { SelectionContainer { Text(contextText(item), style = MaterialTheme.typography.bodyMedium) } }
+                        FooterPart.CONTEXT -> if (showContext) ContextInset(contexts, buttons)
                         FooterPart.INFO -> if (showInfo) debugInfo(item, machine.readAt, machine.list?.crookVersion, System.currentTimeMillis())?.let { DebugBlock(it) }
                         FooterPart.MESSAGE -> {
                             if (card.drafts.any { it.mayHaveArrived }) {
@@ -1605,6 +1616,43 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers, 
                             card.press?.let { press -> PressText(press, layout.asks.find { it.key == press.ask?.key }?.number) }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/** What the agent said before it asked, its Markdown formatted, to select across its blocks. */
+@Composable
+private fun ContextInset(blocks: List<ContextBlock>, buttons: ButtonMoves) = Inset {
+    val style = MaterialTheme.typography.bodyMedium
+    SelectionContainer {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            blocks.forEachIndexed { i, block ->
+                val button = buttons.button(contextId(i, block))
+
+                @Composable
+                fun Marked(style: TextStyle, modifier: Modifier = Modifier) =
+                    Text(pressableText(remember(block.text) { contextPieces(block.text) }), modifier.then(button), inlineContent = copyEnd, style = style)
+                when (block) {
+                    is ContextBlock.Heading -> Marked(MaterialTheme.typography.titleSmall)
+                    is ContextBlock.Paragraph -> Marked(style)
+                    is ContextBlock.Item -> Row(Modifier.padding(start = 16.dp * block.depth)) {
+                        Text("${block.marker} ", style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Marked(style, Modifier.weight(1f))
+                    }
+                    is ContextBlock.Code -> Surface(shape = MaterialTheme.shapes.extraSmall, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                        Row(Modifier.fillMaxWidth().padding(start = 8.dp)) {
+                            Muted(block.text, Modifier.weight(1f).padding(vertical = 8.dp), fontFamily = FontFamily.Monospace)
+                            CopyButton(block.text, "Copy the code", button)
+                        }
+                    }
+                    is ContextBlock.Table -> Text(
+                        pressableText(remember(block.text) { textPieces(block.text) }, icon = false),
+                        Modifier.horizontalScroll(rememberScrollState()).then(button),
+                        softWrap = false,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    )
                 }
             }
         }
@@ -1643,7 +1691,7 @@ private fun AskBlock(card: Card, ask: Ask, layout: AskLayout, buttons: ButtonMov
         when (part) {
             AskPart.SUBJECT -> ask.subject?.let { subject ->
                 Column {
-                    if (title != null) Text(title.value, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    if (title != null) SelectionContainer { Text(title.value, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface) }
                     Reference(subject, open, buttons.button("${ask.key}/open")) {
                         open?.target?.let { navigate(context, host, item.agent, it) }
                     }
@@ -1651,7 +1699,7 @@ private fun AskBlock(card: Card, ask: Ask, layout: AskLayout, buttons: ButtonMov
             }
             AskPart.TEXT -> SelectionContainer {
                 Text(
-                    pressableText(ask.text),
+                    pressableText(remember(ask.text) { textPieces(ask.text) }),
                     buttons.button(textId(ask)),
                     inlineContent = copyEnd,
                     style = MaterialTheme.typography.bodyMedium,
@@ -1702,15 +1750,17 @@ private fun AskBlock(card: Card, ask: Ask, layout: AskLayout, buttons: ButtonMov
                 Inset {
                     Row {
                         SelectionContainer(Modifier.weight(1f)) { Muted(command, fontFamily = FontFamily.Monospace) }
-                        CopyButton(command, buttons.button(copyId(ask)))
+                        CopyButton(command, "Copy the command", buttons.button(copyId(ask)))
                     }
                 }
             }
-            AskPart.FACTS -> Inset {
-                shownFacts(ask.subject).forEach { fact ->
-                    Row {
-                        Muted(fact.name, Modifier.width(88.dp))
-                        Muted(subjectRef(fact.value), Modifier.weight(1f))
+            AskPart.FACTS -> SelectionContainer {
+                Inset {
+                    shownFacts(ask.subject).forEach { fact ->
+                        Row {
+                            Muted(fact.name, Modifier.width(88.dp))
+                            Muted(subjectRef(fact.value), Modifier.weight(1f))
+                        }
                     }
                 }
             }

@@ -556,19 +556,203 @@ export function textPieces(text) {
   return pieces;
 }
 
-// One line's pieces as the words it wraps by: each word is what its pieces put
-// in it, { text, piece, ends }, its last with the space or slash that ends it,
-// and `ends` says that the piece ends there.
-export function textWords(pieces) {
-  const words = [[]];
-  for (const piece of pieces) {
-    const parts = piece.text.match(/\s*[^\s/]*\/+\s*|\s*[^\s/]+\s*|\s+/g);
-    parts.forEach((text, i) => {
-      words.at(-1).push({ text, piece, ends: i === parts.length - 1 });
-      if (/[\s/]$/.test(text)) words.push([]);
-    });
+// Text of a table's cell, in which a bar has a backslash before it.
+const unbarred = (cell) => cell.replaceAll("\\|", "|");
+
+// A table row's cells, without the bars at its ends.
+const cellsOf = (row) => row.trim().replace(/^\||(?<!\\)\|$/g, "").split(/(?<!\\)\|/).map((c) => unbarred(c.trim()));
+
+// A table's rows as lines whose columns line up in a fixed-width font.
+function tableText([head, , ...body]) {
+  const rows = [head, ...body].map(cellsOf), width = [];
+  for (const row of rows) row.forEach((c, i) => { width[i] = Math.max(width[i] ?? 3, c.length); });
+  const line = (row, fill) => width.map((w, i) => (row[i] ?? "").padEnd(w, fill)).join(" | ").trimEnd();
+  return [line(rows[0], " "), line([], "-"), ...rows.slice(1).map((r) => line(r, " "))].join("\n");
+}
+
+const FENCE = /^(\s*)(`{3,}(?=[^`]*$)|~{3,})/;
+const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+
+// An agent's Markdown cut at its fenced code: { kind: "code", text } for what a
+// fence holds, without its indent, and { kind: "markdown", text } for the rest.
+// A fence that is never closed runs to the end.
+export function fencedParts(text) {
+  const parts = [], lines = text.split("\n");
+  let rest = [];
+  const flush = () => { if (rest.some((l) => l.trim() !== "")) parts.push({ kind: "markdown", text: rest.join("\n") }); rest = []; };
+  for (let i = 0; i < lines.length; i++) {
+    const [, indent, fence] = lines[i].match(FENCE) ?? [];
+    if (fence === undefined) { rest.push(lines[i]); continue; }
+    flush();
+    const code = [];
+    const closes = (line) => { const l = line.trim(); return l.length >= fence.length && l === fence[0].repeat(l.length); };
+    while (++i < lines.length && !closes(lines[i])) {
+      const own = lines[i].length - lines[i].trimStart().length;
+      code.push(lines[i].slice(Math.min(own, indent.length)));
+    }
+    parts.push({ kind: "code", text: code.join("\n") });
   }
-  return words.filter((w) => w.length > 0);
+  flush();
+  return parts;
+}
+
+// An agent's Markdown as the blocks to draw, for a surface with no Markdown view
+// of its own: { kind, text }, `kind` being "heading", "item", with its `marker`
+// and `depth`, "text", or, in a fixed-width font, "code" and "table". What
+// agents seldom write, such as a quote, stays as typed. The Android app makes
+// the same ones, by surfaces/card-layout/context-blocks.json.
+export function contextBlocks(text) {
+  return fencedParts(text).flatMap((part) => {
+    if (part.kind === "code") return [part];
+    const blocks = [], lines = part.text.split("\n");
+    // The block that the next line may go on with.
+    let open = null;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trimEnd();
+      const heading = line.match(/^ {0,3}#{1,6}\s+(.+?)(\s+#+)?$/);
+      const item = line.match(/^(\s*)([-*+]|\d{1,9}[.)])\s+(.+)$/);
+      if (line === "") open = null;
+      else if (line.includes("|") && lines[i + 1]?.includes("|") && TABLE_RULE.test(lines[i + 1])) {
+        const from = i;
+        while (lines[i + 1]?.includes("|")) i++;
+        blocks.push({ kind: "table", text: tableText(lines.slice(from, i + 1)) });
+        open = null;
+      } else if (heading) {
+        blocks.push({ kind: "heading", text: heading[1] });
+        open = null;
+      } else if (item) {
+        const depth = Math.min(4, Math.floor(item[1].replace(/\t/g, "  ").length / 2));
+        blocks.push(open = { kind: "item", marker: /\d/.test(item[2]) ? item[2] : "•", depth, text: item[3] });
+      } else if (open?.kind === "text") open.text += `\n${line}`;
+      else if (open?.kind === "item" && /^\s/.test(line)) open.text += `\n${line.trim()}`;
+      else blocks.push(open = { kind: "text", text: line });
+    }
+    return blocks;
+  });
+}
+
+// The label that ends `before`, the text before a web link's address, as Markdown
+// has it, followed by `after`: a match of all that stands before the address.
+const labelOf = (before, after) => (after?.startsWith(")") ? before.match(/\[([^[\]\n]+)\]\($/) : null);
+
+// `pieces` without the `length` characters they end with.
+function shortened(pieces, length) {
+  while (length > 0) {
+    const last = pieces.pop();
+    if (last.text.length > length) pieces.push({ ...last, text: last.text.slice(0, -length) });
+    length -= last.text.length;
+  }
+}
+
+// A block's text in pieces, as textPieces has them, but without the marks around
+// bold, whose pieces are `bold`, and with a link's label in place of its
+// address, its `url`.
+export function contextPieces(text) {
+  const found = [], all = textPieces(text).map((p) => ({ ...p, bold: false }));
+  all.forEach((p, i) => {
+    if (p.press !== "open") { found.push(p); return; }
+    const label = labelOf(found.map((f) => f.text).join(""), all[i + 1]?.text);
+    if (label) {
+      shortened(found, label[0].length);
+      all[i + 1].text = all[i + 1].text.slice(1);
+    }
+    found.push({ ...p, url: p.text, text: label ? label[1].replaceAll("`", "") : p.text });
+  });
+  const pieces = [], word = /[\p{L}\p{N}/]/u;
+  // Where in `pieces` the bold mark stands that nothing closed yet.
+  let opened = null;
+  found.forEach((p, i) => {
+    if (p.press !== null) { pieces.push(p); return; }
+    p.text.split("**").forEach((run, n, runs) => {
+      if (n > 0) {
+        const before = (n === 1 && runs[0] === "" ? found[i - 1]?.text : runs[n - 1])?.at(-1) ?? " ";
+        const after = (n === runs.length - 1 && run === "" ? found[i + 1]?.text : run)?.[0] ?? " ";
+        if (opened !== null && /\S/.test(before)) {
+          pieces.splice(opened, 1);
+          for (const inside of pieces.slice(opened)) inside.bold = true;
+          opened = null;
+        } else {
+          if (opened === null && /\S/.test(after) && !word.test(before)) opened = pieces.length;
+          pieces.push({ text: "**", press: null, bold: false });
+        }
+      }
+      if (run !== "") pieces.push({ text: run, press: null, bold: false });
+    });
+  });
+  return pieces.filter((p) => p.text !== "");
+}
+
+// What a link in a text view leads to when it is a press on the text's piece at
+// `at`, and that place in the link it has.
+const pieceLink = (at) => `crook:${at}`;
+export const linkedPiece = (url) => Number(url.match(/^crook:(\d+)$/)?.[1] ?? NaN);
+
+// The sign after code that a press copies, which says for a moment that it did.
+// A text view draws no image, so it is a character.
+const copySign = (at, copied) => `[${copied ? "✓" : "⧉"}](${pieceLink(at)})`;
+
+// Text as Markdown that a text view shows as it was typed, but for the pieces to
+// press, by `pieces`, textPieces's: code shows as code, with the copy sign after
+// it, whose piece `copied` says was just copied, and a web link as a link.
+export function plainMarkdown(text, pieces = [{ text, press: null }], copied = undefined) {
+  // A line's indent would make it something else, or go.
+  const typed = (part, first) => part.replace(first ? /(?:^|\n)[ \t]+/g : /\n[ \t]+/g, (s) => s.replace(/[ \t]/g, "\u00a0"))
+    .replace(/[!-/:-@[-`{-~]/g, "\\$&").replace(/\n/g, "\\\n");
+  return pieces.map((p, i) => {
+    if (p.press === "open") return `[${typed(p.text, false)}](${pieceLink(i)})`;
+    if (p.press === "copy") {
+      const ticks = "`".repeat(1 + Math.max(0, ...(p.text.match(/`+/g) ?? []).map((run) => run.length)));
+      const pad = /^`|`$|^ .* $/.test(p.text) ? " " : "";
+      return `${ticks}${pad}${p.text}${pad}${ticks}${copySign(i, copied === i)}`;
+    }
+    return typed(p.text, i === 0);
+  }).join("");
+}
+
+// The pieces of an ask's text for plainMarkdown: textPieces's, without the
+// backticks around what copies.
+export function askPieces(text) {
+  const pieces = textPieces(text.trimEnd());
+  return pieces.map((p, i) => (p.press !== null ? p : { ...p, text: p.text
+    .replace(pieces[i - 1]?.press === "copy" ? /^`+/ : "", "")
+    .replace(pieces[i + 1]?.press === "copy" ? /`+$/ : "", "") }));
+}
+
+// The pieces of an agent's Markdown for contextMarkdown: textPieces's, but that
+// code presses nothing where the view shows no link in it: within a web link's
+// label, which another link would undo, and in an indented code block. What a
+// piece in a table copies has its bars without their backslashes.
+export function viewPieces(text) {
+  const pieces = textPieces(text);
+  const lines = text.split("\n"), indented = [];
+  lines.forEach((l, n) => { indented.push(/^( {4}|\t)/.test(l) && (n === 0 || lines[n - 1].trim() === "" || indented[n - 1])); });
+  let line = 0;
+  const all = pieces.map((p) => {
+    const at = line;
+    line += p.text.split("\n").length - 1;
+    if (p.press !== "copy") return p;
+    if (indented[at]) return { ...p, press: null };
+    return lines[at].trimStart().startsWith("|") ? { ...p, copies: unbarred(p.text) } : p;
+  });
+  all.forEach((p, i) => {
+    if (p.press !== "open") return;
+    const label = labelOf(all.slice(0, i).map((q) => q.text).join(""), all[i + 1]?.text);
+    for (let left = label?.[0].length ?? 0, at = i - 1; left > 0; left -= all[at].text.length, at--) {
+      if (all[at].press === "copy") all[at] = { ...all[at], press: null };
+    }
+  });
+  return all;
+}
+
+// An agent's Markdown for a text view, with the copy sign after its code, by
+// `pieces`, its viewPieces. Its lines end where the agent ended them, and an
+// image, which the view would leave out, shows as typed.
+export function contextMarkdown(pieces, copied = undefined) {
+  return pieces.map((p, i) => {
+    if (p.press !== null) return p.text;
+    const text = p.text.replace(/!\[/g, "!\\[");
+    return pieces[i - 1]?.press === "copy" ? text.replace(/^`+/, (ticks) => ticks + copySign(i - 1, copied === i - 1)) : text;
+  }).join("").replace(/([^\n])\n(?=[^\n])/g, "$1  \n");
 }
 
 // Text as Markdown for a TextView: a code block, so that it reads and copies

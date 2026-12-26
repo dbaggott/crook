@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  sendLabel, tickOf, aboveKey, actArgs, actionWeight, actOutcome, agentMachines, agentTitle, answerText, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, chooseOption, contextText, debugInfo, categoryColor, categoryOf, needsHold, outside, dismissSaid, dismissUnsent, filledIn, inView, leftUnsent, listPlaces, messageText, needsAll, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, moveFormer, navigation, nextAsk,
-  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, placeSlots, pressEnded, pressStarted, pruneMarks, reactArgs, reactionsTo, setReaction, SAID_MS, saidAt, sayDone, ScrollArea, subjectLine, newSpace, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, tellArgs, textMarkdown, textPieces, textWords, toCards, toldOutcome, TURN_DELAY_MS, unaware, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
+  sendLabel, tickOf, askPieces, contextBlocks, contextMarkdown, contextPieces, linkedPiece, plainMarkdown, viewPieces, aboveKey, actArgs, actionWeight, actOutcome, agentMachines, agentTitle, answerText, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, chooseOption, contextText, debugInfo, categoryColor, categoryOf, needsHold, outside, dismissSaid, dismissUnsent, filledIn, inView, leftUnsent, listPlaces, messageText, needsAll, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, moveFormer, navigation, nextAsk,
+  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, placeSlots, pressEnded, pressStarted, pruneMarks, reactArgs, reactionsTo, setReaction, SAID_MS, saidAt, sayDone, ScrollArea, subjectLine, newSpace, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, tellArgs, textMarkdown, textPieces, toCards, toldOutcome, TURN_DELAY_MS, unaware, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
 } from "../inbox.js";
 
 const examples = fileURLToPath(new URL("../../../protocol/examples/", import.meta.url));
@@ -998,10 +998,40 @@ test("what an agent put in backticks copies, and web links open, and the text st
   }
 });
 
-test("a line wraps between its words, and never between a piece and what touches it", () => {
-  const words = textWords(textPieces("  Run (`a  b`), or https://example.com."));
-  assert.deepEqual(words.map((w) => w.map((p) => p.text)), [["  Run "], ["(`", "a  "], ["b", "`), "], ["or "], ["https://"], ["example.com", "."]]);
-  assert.deepEqual(words.flat().filter((p) => p.piece.press === "copy").map((p) => p.ends), [false, true]);
+// A block's pieces as context-blocks.json writes them: a piece that is more than
+// text is in braces, its marks first.
+const written = (pieces) => pieces.map((p) => {
+  const marks = [p.bold && "bold", p.press].filter(Boolean).join(" ");
+  return marks === "" ? p.text : `{${marks}:${p.text}${p.press === "open" ? `>${p.url}` : ""}}`;
+}).join("");
+
+test("what an agent wrote in Markdown shows as blocks, with its code to copy and its links to open", () => {
+  for (const { text, blocks } of JSON.parse(readFileSync(layouts + "context-blocks.json", "utf8"))) {
+    assert.deepEqual(contextBlocks(text).map((b) => [
+      b.kind === "item" ? `item ${b.depth} ${b.marker}` : b.kind,
+      ["code", "table"].includes(b.kind) ? b.text : written(contextPieces(b.text)),
+    ]), blocks);
+  }
+});
+
+test("a text view shows an ask's text as typed, its code with the copy sign after it and its links by their place", () => {
+  const shown = (text, copied) => plainMarkdown(text, askPieces(text), copied);
+  assert.equal(shown("**1.** a_b <i>\n\n  - x"), "\\*\\*1\\.\\*\\* a\\_b \\<i\\>\\\n\\\n\u00a0\u00a0\\- x");
+  assert.equal(shown("Run `gh a` on x"), "Run `gh a`[⧉](crook:1) on x");
+  assert.equal(shown("Run `gh a` on x", 1), "Run `gh a`[✓](crook:1) on x");
+  assert.equal(shown("``a `b` ``"), "``a `b` ``[⧉](crook:0)".replace(":0", ":1"));
+  assert.equal(shown("See https://x.dev/a_b.\n"), "See [https\\:\\/\\/x\\.dev\\/a\\_b](crook:1)\\.");
+  assert.deepEqual(["crook:12", "crook:", "https://crook:1", "crook:1x"].map(linkedPiece), [12, NaN, NaN, NaN]);
+});
+
+test("a text view shows an agent's Markdown, with the copy sign after its code, its lines ended and no image", () => {
+  const shown = (text, copied) => contextMarkdown(viewPieces(text), copied);
+  assert.equal(shown("**a** `b`\n- c\n\n``d``"), "**a** `b`[⧉](crook:1)  \n- c\n\n``d``[⧉](crook:3)");
+  assert.equal(shown("`b`", 1), "`b`[✓](crook:1)");
+  assert.equal(shown("a\n\n    run `b`\n\tand `c`\n`d`"), "a\n\n    run `b`  \n\tand `c`  \n`d`[⧉](crook:5)");
+  assert.deepEqual(viewPieces("`a\\|b`\n| `a\\|b` |").filter((p) => p.press === "copy").map((p) => p.copies ?? p.text), ["a\\|b", "a|b"]);
+  assert.equal(shown("[`a` or `b`](https://x.dev) [`c`](d.ts)"), "[`a` or `b`](https://x.dev) [`c`[⧉](crook:7)](d.ts)");
+  assert.equal(shown("[see `b` now](https://x.dev) ![i](https://y.dev)"), "[see `b` now](https://x.dev) !\\[i](https://y.dev)");
 });
 
 test("two cards that left keep a line each, also for the same button", () => {

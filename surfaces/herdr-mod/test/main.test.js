@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { readFileSync } from "node:fs";
-import { bannerGroup, cardLayout, parseItemList, toCards } from "../inbox.js";
+import { askPieces, bannerGroup, cardLayout, parseItemList, plainMarkdown, toCards } from "../inbox.js";
 
 // What main.js imports from Herdr, for plain Node: an element keeps what it is
 // given to draw and its event handlers, and ignores its styling.
@@ -23,7 +23,7 @@ const HOST = `
   export class View {}
   export const div = () => element(false), h_flex = div, v_flex = () => element(true);
   export const theme = () => ({});
-  export const image = div, svg = div, InputState = null, Input = null, Popover = { new: (id) => element(false).id(id) }, ScrollHandle = null, TextView = { markdown: () => element(false) };
+  export const image = div, svg = div, InputState = null, Input = null, Popover = { new: (id) => element(false).id(id) }, ScrollHandle = null, TextView = { markdown: (id, text) => element(false).id(id).child(text) };
   export const appHome = null, exec = (...args) => globalThis.host.exec(...args), readTextFile = null, run = (...args) => globalThis.host.run(...args), panes = null, machines = () => globalThis.host.machines ?? [],
     terminals = () => globalThis.host.terminals, setBadge = () => {}, checking = () => !globalThis.host.live, home = () => "/x", window = () => globalThis.host.window, props = () => ({ part: "panel" }), layout = () => globalThis.host.layout, spaces = () => globalThis.host.spaces,
     shared = (key) => globalThis.host.shared.get(key), setShared = (key, value) => globalThis.host.shared.set(key, value), settings = () => ({ zoom: globalThis.host.zoom ?? 1 });
@@ -44,26 +44,42 @@ test("an ask's options that nothing can answer are text, with no control", () =>
   const [ended] = toCards([{ machine: null, items: parseItemList(readFileSync(new URL("../../../protocol/examples/item-list.no-integration.json", import.meta.url), "utf8")).items }]);
   const view = Object.assign(inbox(), { boxes: new Map(), texts: new Map(), unsent: [], pending: null });
   const el = view.ask(ended, ended.item.asks[0], cardLayout(ended.item).asks[0]);
-  assert.deepEqual(texts(el), ["1", "Which database should the tests use?", " ", "Answer it in the agent's terminal.", "The shared one", "Slower to start", "One for each run"]);
+  assert.deepEqual(texts(el), ["1", "Which database should the tests use\\?\\\n\\\nAnswer it in the agent\\'s terminal\\.", "The shared one", "Slower to start", "One for each run"]);
   const clicks = (e) => (typeof e === "string" ? 0 : (e.on.on_click ? 1 : 0) + e.drawn.reduce((n, c) => n + clicks(c), 0));
   assert.equal(clicks(el), 0);
 });
 
-test("a press in an ask's text copies what was in backticks and opens a web link, and nothing else", () => {
+// What a press on the link `url` of each text view in an element does.
+const views = (el) => (typeof el === "string" ? [] : [...(el.on.on_link_click ? [el] : []), ...el.drawn.flatMap(views)]);
+const pressing = (did) => ({ write_to_clipboard: (t) => did.push(["copy", t]), open_url: (u) => did.push(["open", u]), notify: () => {}, stop_propagation: () => {}, timer: { after: () => {} } });
+
+test("a press in an ask's text copies what was in backticks and opens a web link, and nothing just after the text changed", () => {
   globalThis.host = { live: true, shared: new Map() };
   const view = Object.assign(inbox(), { movedAt: new Map(), texts: new Map() });
-  const [plain, line] = view.pressLines("k", "No link.\nRun `gh auth login`, see https://example.com/a.");
-  assert.equal(texts(plain).join(""), "No link.");
-  const did = [], cx = { write_to_clipboard: (t) => did.push(["copy", t]), open_url: (u) => did.push(["open", u]), notify: () => {}, stop_propagation: () => {}, timer: { after: () => {} } };
-  const pressable = (el) => (typeof el === "string" ? [] : [...(el.on.on_click ? [el] : []), ...el.drawn.flatMap(pressable)]);
-  const press = (el) => el.on.on_click({}, cx);
-  const parts = pressable(line);
-  parts.forEach(press);
-  assert.deepEqual(did, [["copy", "gh auth login"], ["copy", "gh auth login"], ["copy", "gh auth login"], ...Array(3).fill(["open", "https://example.com/a"])]);
-  assert.equal(view.copied.key, "k-text-1-1");
-  view.pressLines("k", "Run `gh auth logout`");
-  press(parts[0]);
-  assert.equal(did.length, 6);
+  const draw = (text) => view.pressText("k-text", "k", askPieces(text), (pieces, copied) => plainMarkdown(text, pieces, copied));
+  const text = "Run `gh auth login`, see https://example.com/a.", did = [];
+  const drawn = draw(text);
+  for (const url of ["crook:1", "crook:3", "crook:0", "crook:9", "file:///etc/passwd", "javascript:x"]) drawn.on.on_link_click(url, pressing(did));
+  assert.deepEqual(did, [["copy", "gh auth login"], ["open", "https://example.com/a"]]);
+  assert.match(texts(draw(text)).join(""), /`gh auth login`\[✓\]/);
+  draw("Run `gh auth logout`");
+  drawn.on.on_link_click("crook:1", pressing(did));
+  assert.equal(did.length, 2);
+});
+
+test("the context's code blocks copy whole, beside its Markdown, whose code copies and web links open", () => {
+  globalThis.host = { live: true, shared: new Map() };
+  const view = Object.assign(inbox(), { movedAt: new Map(), texts: new Map() });
+  const el = view.contextBlock({ ...card, item: { ...card.item, context: "**Run** `a`, or [this](https://example.com/a):\n\n```sh\nmake `x`\n  y\n```" } });
+  assert.deepEqual(texts(el), ["**Run** `a`[⧉](crook:1), or [this](https://example.com/a):\n", "```\nmake `x`\n  y\n```"]);
+  const did = [], [said] = views(el);
+  for (const url of ["crook:1", "https://example.com/a", "/etc/passwd"]) said.on.on_link_click(url, pressing(did));
+  const find = (e) => (typeof e === "string" ? undefined : e.name?.endsWith("-copy") ? e : e.drawn.map(find).find(Boolean));
+  find(el).on.on_click({}, pressing(did));
+  assert.deepEqual(did, [["copy", "a"], ["open", "https://example.com/a"], ["copy", "make `x`\n  y"]]);
+  view.contextBlock({ ...card, item: { ...card.item, context: "Then\n```\nmake z\n```" } });
+  find(el).on.on_click({}, pressing(did));
+  assert.equal(did.length, 3);
 });
 
 test("the panel opens once in each new space, after the tab row had its turn, and not in one already left or with a panel restored", () => {

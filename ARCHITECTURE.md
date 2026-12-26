@@ -467,6 +467,11 @@ A card holds one ask or more. The cards, with the ask kind each carries:
   and the record keeps it, so it is no part of what names the card or its asks. While an agent repeats its
   asks, whose later messages often say only what changed, the context is what it
   said as it first raised the request, with the latest beneath it.
+  The core passes it on as the Markdown the agent wrote, and each surface formats
+  it, never as HTML and with only web links to follow. The web app and the Android
+  app find the same blocks and pieces in it, by
+  `surfaces/card-layout/context-blocks.json`, and the Herdr mod leaves that to
+  Herdr's Markdown view, the one text of a mod that can be selected.
   Every card has a Context button, which opens it beneath the card's buttons,
   and no pushed event carries it. With no context, `contextRead` tells an agent
   that said nothing more from one whose words crook couldn't read, and only the
@@ -834,8 +839,8 @@ crook serve
   Merge on a card with several, quotes back to the agent that wrote them, without the control characters but
   a new line and a tab. The label of an option that the operator chose for Reply
   goes to that agent too, without the same characters. An ask's own command is shown and copied, never run,
-  as is what its text has in backticks, and the core takes the same characters
-  out of both, since the operator pastes them into a terminal. Other text typed into a terminal is the operator's
+  as is the code in its text and in a card's context, and the core takes the same characters
+  out of them all, since the operator pastes them into a terminal. Other text typed into a terminal is the operator's
   own, and a picker option's key is its number.
 - **A picker option's press goes by whether a text box is open on the screen**,
   since an open box takes a number as text. With none open, it presses the

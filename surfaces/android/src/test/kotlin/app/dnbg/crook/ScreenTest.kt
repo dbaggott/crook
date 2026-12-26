@@ -40,6 +40,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.percentOffset
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -492,6 +493,30 @@ class ScreenTest {
         screen.onNodeWithText("can't tell", substring = true).assertIsDisplayed()
         list(item.copy(context = null, contextRead = true))
         screen.onNodeWithText("nothing more", substring = true).assertIsDisplayed()
+    }
+
+    // With real fonts, as for an ask's text.
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun `Context is formatted, and a tap copies its code and opens its links`() {
+        val said = "## Found\n**Two** ways:\n- `make a`\n\n```sh\nmake `b`\n  c\n```\n[the docs](https://example.com/docs)\n\n| A | B |\n|--|--|\n| 1 | 2 |"
+        show("item-list.json", "turn") { m -> m.copy(list = m.list!!.copy(items = m.items.map { it.copy(context = said) })) }
+        icon("Context")
+        settle()
+        for (text in listOf("Found", "Two ways:", "• ", "A   | B\n--- | ---\n1   | 2")) screen.onNodeWithText(text).performScrollTo().assertIsDisplayed()
+        val clipboard = screen.activity.getSystemService(ClipboardManager::class.java)
+        screen.onNodeWithContentDescription("Copy the code").performScrollTo()
+        settle()
+        icon("Copy the code")
+        assertEquals("make `b`\n  c", clipboard.primaryClip!!.getItemAt(0).text.toString())
+        screen.onNodeWithText("`make a`").performScrollTo()
+        settle()
+        screen.onNodeWithText("`make a`").performTouchInput { click(Offset(30f, height / 2f)) }
+        screen.waitForIdle()
+        assertEquals("make a", clipboard.primaryClip!!.getItemAt(0).text.toString())
+        screen.onNodeWithText("the docs").performTouchInput { click(Offset(20f, height / 2f)) }
+        screen.waitForIdle()
+        assertEquals("https://example.com/docs", shadowOf(screen.activity).nextStartedActivity.dataString)
     }
 
     @Test

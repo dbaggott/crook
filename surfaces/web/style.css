@@ -127,6 +127,18 @@ input[type="checkbox"] { width: 1.125rem; height: 1.125rem; margin: 0 .125rem; a
 .facts dd { margin: 0; }
 pre { white-space: pre-wrap; background: var(--inset); border-radius: .5rem; padding: .5rem; margin: .5rem 0; font-size: .8125rem; max-height: 20rem; overflow: auto; }
 .context { margin-top: .75rem; background: var(--inset); border-radius: .5rem; padding: .625rem; font-size: .9375rem; }
+.context > * { margin: .5rem 0 0; }
+.context > :first-child { margin-top: 0; }
+.context h3 { font-size: 1rem; font-weight: 600; }
+.context .item { display: flex; gap: .375rem; margin: .25rem 0 0 calc(var(--depth) * 1rem); }
+.context .item > span { flex: none; color: var(--dim); }
+.context .item > div { min-width: 0; }
+.context .command { background: var(--card); }
+.context pre { background: var(--card); max-height: none; }
+.context .table { white-space: pre; overflow-x: auto; }
+/* Its columns line up by their characters. */
+.context .table .copy { padding: 0; }
+.context .table .icon { display: none; }
 textarea { display: block; width: 100%; font: inherit; font-size: 1rem; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: .25rem; padding: .75rem; min-height: 3rem; resize: vertical; field-sizing: content; }
 textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .typed { width: 100%; display: grid; gap: .5rem; }

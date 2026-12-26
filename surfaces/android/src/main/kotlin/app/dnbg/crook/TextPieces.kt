@@ -3,8 +3,8 @@ package app.dnbg.crook
 /** What a press on a piece of an agent's text does. */
 enum class PiecePress { COPY, OPEN }
 
-/** A piece of an agent's text, which a press copies or opens when it has a [press]. */
-data class TextPiece(val text: String, val press: PiecePress?)
+/** A piece of an agent's text, which a press copies, or for a link opens its [url], when it has a [press]. */
+data class TextPiece(val text: String, val press: PiecePress?, val url: String? = text.takeIf { press == PiecePress.OPEN }, val bold: Boolean = false)
 
 /** What an agent put in backticks, on one line, and the web links outside them. */
 private val PRESSABLE = Regex("""(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)|https?://[^\s\p{Z}<>"`]+""", RegexOption.IGNORE_CASE)
