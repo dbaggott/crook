@@ -78,22 +78,21 @@ and beneath anything else it is part of the text.
     in another way. The card shows the
     agent's command;
   - `merge`, when `gh pr merge` is in the command, or starts a code span in the
-    text, or when the text asks for a merge in words;
+    text, or when the text asks for a merge in words, or by one pull request
+    and the word "merge", as the entries of those names say;
   - `question`, when the text has a `?` that ends it or comes before a space,
     `)`, `*`, `_`, a backtick or `"`, or when it starts, after any `*` and `_`,
     with one of these, in any case: answer, approve, confirm, choose, decide,
     pick, reply, say, sign off, tell me;
-  - `merge`, when the text has one pull request and the word "merge", as "One
-    pull request and the word" says;
   - `check`.
-- **`subject`** is, on a `merge` ask by one pull request and the word, that pull
-  request, and on another, the one that the `gh pr merge`
+- **`subject`** is, on a `merge` ask, the pull request that the `gh pr merge`
   in the command, or else in the text's code span, names by its URL, or by its
   number and `--repo` or `-R`. A number alone means the pull request URL in the
   text that ends in it, and when several do, the one of them that the text asks
   in words to merge. When it names neither, as with a branch, it is the one
-  the text asks in words to merge. An ask that leaves open which one has no
-  subject. On any other ask, it is the first pull request URL in the text. Such
+  the text asks in words to merge. Without a call, or with one that names
+  nothing, it can also be the one of "One pull request and the word". An ask
+  that leaves open which one has no subject. On any other ask, it is the first pull request URL in the text. Such
   a URL is `https://<host>/<owner>/<repo>/pull/<number>`.
 - **`head`** is, on a `merge` ask, the commit that `--match-head-commit <sha>`
   names there, or else the one the text names, as 40 hex digits. In the text, a
@@ -151,20 +150,25 @@ read.
 
   Another object, as in "merge main into" or "merge conflicts", is no such ask.
 
-**One pull request and the word** are enough for a merge, however the text puts
-it, since the operator has to press Merge and the card shows what it merges. So
-a text that asks for none, as in "hold the merge until the name is settled:
-<url>", is a `merge` too. All of these hold:
+**One pull request and the word** are enough for a merge where the text asks for
+none in the words above, since the operator has to press Merge and the card
+shows what it merges. So a text that asks for no merge now, as in "hold the
+merge until the name is settled: <url>", is a `merge` too. All of these hold:
 
-- the text has the URL of exactly one pull request, and "merge" or
-  "squash-merge" as a word of its own, not as in "auto-merge" or "merged";
-- neither is counted inside a code span, which may be something to paste, but
-  for a span that holds the URL alone;
-- it asks in words to merge no other pull request by its number;
-- the action has no `command`, which the card would show Merge's in place of.
+- the text names one pull request in all, by its URL, and none by another
+  number, as in "PR 12" or "merge #12";
+- it has "merge", "squash-merge" or "rebase-merge" as a word of its own, not as
+  in "auto-merge", "merged" or "merge.go", and not in "merge conflict" or
+  `gh pr merge`;
+- neither counts in a code span, which may be something to paste, but for a URL
+  alone in one;
+- the action has a `gh pr merge` that names no other pull request or branch, or
+  else no `command`, which Merge's would replace on the card, and no `?` as a
+  `question` has it.
 
-Its method is one joined to any "merge" in the text, or one that comes anywhere
-after the first, in the forms that `method` lists.
+Its `method` is one joined to any "merge" in the text, or one in the forms above
+that comes later, after the pull request, "PR", "it", a comma, a semicolon or a
+parenthesis.
 
 One "merge" can ask for several pull requests, each by its URL, link or number,
 joined by a comma, "and", "then", "&" or "+": "merge <url>, <url> and <url>".

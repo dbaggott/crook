@@ -1205,8 +1205,10 @@ retired one leaves a gap.
   every time, and the operator's own plugins and workflows have a say in it. So
   a missing detail, such as a merge's commit, is crook's to find or to show as
   missing, never a reason to offer less. A detail that is given is kept to, and
-  crook acts on no guess: an ask that could mean either of two pull requests
-  gets no Merge.
+  crook acts on no guess: an ask that names two pull requests, and could mean
+  either, gets no Merge. One that names a single pull request and says "merge"
+  gets it however it is put, even to hold the merge, since a missing button costs
+  the operator more than one to leave alone.
 - **P13. crook stands on its own. Herdr and whatever else agents run in are
   integrations: each adds what it knows and can do, none decides a card, and a
   card offers only what can be carried out.** What an agent asks of the operator

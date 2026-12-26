@@ -37,11 +37,6 @@ const (
 
 	// withMethod joins methods, its group, to a merge's object.
 	withMethod = `(?:(?:with|by|using|as)` + space + `+(?:a` + space + `+)?|using` + space + `+the` + space + `+)(` + methods + `)(?:` + space + `+(?:it|method|strategy|option)\b)?`
-
-	// methodPhrase is one or several methods, its groups: after "with" or the
-	// like, or alone in parentheses.
-	methodPhrase = `(?:` + withMethod + `(?:` + phraseEnd + `|` + space + `(?:to|so|for|onto|because|since)` + wordEnd + `)` +
-		`|\((` + methods + `)\))`
 )
 
 var (
@@ -63,10 +58,14 @@ var (
 	hexWord    = regexp.MustCompile(`^[0-9a-fA-F]{7,}$`)
 	commitWord = regexp.MustCompile(`(?i)^(?:commit|head|sha)$`)
 
-	// saysMerge finds the word "merge", its group's end, anywhere, and no part of a name such as
-	// "auto-merge". inlineCode is a code span, and spanURL one that holds a pull
-	// request's URL alone.
+	// saysMerge finds the word "merge", its group, anywhere but in a name such
+	// as "auto-merge", and noMerge where it is no merge to press for: a command
+	// in the text, a file's name, and a conflict, which GitHub can't merge.
+	// numberName is a pull request's number, its group. inlineCode is a code
+	// span, and spanURL one that holds a pull request's URL alone.
 	saysMerge  = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{M}\p{Nd}\p{Pc}/.-])((?:(?:squash|rebase)-)?merge)(?:[^\p{L}\p{M}\p{Nd}\p{Pc}/-]|$)`)
+	noMerge    = regexp.MustCompile(`(?i)gh pr merge|merge(?:\.[\p{L}\p{Nd}]|` + space + `+conflict)`)
+	numberName = regexp.MustCompile(`(?i)\b(?:pr|pull request)` + space + `*#?([1-9][0-9]*)\b`)
 	inlineCode = regexp.MustCompile(tick + `[^` + tick + `]+` + tick)
 	spanURL    = regexp.MustCompile(`^` + tick + prURL + `[^\s` + tick + `]*` + tick + `$`)
 
@@ -108,10 +107,12 @@ var (
 	// merge's object, its groups: after "with", "by", "using" or "as", or
 	// alone in parentheses.
 	methodVerb  = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{M}\p{Nd}\p{Pc}-])(?:(the|an?|this|that|its|my|your|our)` + space + `+)?(squash|rebase)[*_` + tick + `]*(?:[ -]|` + space + `+(?:and|&)` + space + `+)[*_]*merge$`)
-	methodAfter = regexp.MustCompile(`(?i)^` + tail + `,?` + space + `*` + methodPhrase)
-	// methodSaid is a method after the merge's object, wherever that ends.
-	methodSaid = regexp.MustCompile(`(?i)` + space + methodPhrase)
-	methodName = regexp.MustCompile(`(?i)` + method)
+	methodAfter = regexp.MustCompile(`(?i)^` + tail + `,?` + space + `*(?:` +
+		withMethod + `(?:` + phraseEnd + `|` + space + `(?:to|so|for|onto|because|since)` + wordEnd + `)` +
+		`|\((` + methods + `)\))`)
+	// beforeMethod is what methodAfter may follow where the object is unclear.
+	beforeMethod = regexp.MustCompile(`(?i)[,;)]|\b(?:it|pr|pull request)\b|` + prURL)
+	methodName   = regexp.MustCompile(`(?i)` + method)
 	// objectWord is the pull request already spoken of, as the merge's object,
 	// or nothing, and spokenOf is one that the clause may go on from.
 	objectWord = regexp.MustCompile(`(?i)^[*_]*(?:` + space + `+(?:(?:(?:the|this|that)` + space + `+)?(?:pr|pull request)|it|this|that))?`)
@@ -391,18 +392,16 @@ func textAsks(text, cmd string) []inbox.ReportAsk {
 		calls = calls[:min(1, len(calls))]
 	}
 	phrases := mergePhrases(a.Text)
+	if p, ok := spokenMerge(a, calls, phrases); ok {
+		phrases = append(phrases, p)
+	}
 	merges := askedMerges(calls, phrases)
 	if len(merges) == 0 {
 		a.Kind, a.Subject = inbox.KindCheck, pullRequest.FindString(a.Text)
 		if questionMark.MatchString(a.Text) || questionVerb.MatchString(a.Text) {
 			a.Kind = inbox.KindQuestion
-			return []inbox.ReportAsk{a}
 		}
-		only, ok := spokenMerge(a, phrases)
-		if !ok {
-			return []inbox.ReportAsk{a}
-		}
-		merges = []mergeCall{only}
+		return []inbox.ReportAsk{a}
 	}
 	var asks []inbox.ReportAsk
 	for _, m := range merges {
@@ -430,35 +429,44 @@ func textAsks(text, cmd string) []inbox.ReportAsk {
 	return asks
 }
 
-// spokenMerge is the merge of the one pull request that a links, when its text
-// says "merge" in any way, and has no command of its own, which Merge would
-// replace on the card.
-func spokenMerge(a inbox.ReportAsk, phrases []mergePhrase) (mergeCall, bool) {
-	other := func(p mergePhrase) bool { return p.pr == "" && p.number != "" }
-	if a.Command != "" || slices.ContainsFunc(phrases, other) {
-		return mergeCall{}, false
+// spokenMerge is the phrase of an ask whose text says "merge" in a way that no
+// phrase reads, and names one pull request in all, by its URL. A command that
+// is no merge leaves none, since Merge's would replace it on the card. One that
+// is adds what the calls leave open, and nothing when they name something that
+// may be another pull request.
+func spokenMerge(a inbox.ReportAsk, calls []mergeCall, phrases []mergePhrase) (mergePhrase, bool) {
+	if len(calls) == 0 && (a.Command != "" || questionMark.MatchString(a.Text)) ||
+		slices.ContainsFunc(calls, func(c mergeCall) bool { return c.url == "" && (c.number != "" || c.other != "") }) ||
+		slices.ContainsFunc(phrases, func(p mergePhrase) bool { return p.pr != "" || p.number != "" }) {
+		return mergePhrase{}, false
 	}
-	said := inlineCode.ReplaceAllStringFunc(a.Text, func(code string) string {
-		if spanURL.MatchString(code) || methodName.MatchString(code) && !strings.Contains(code, " ") {
+	// Blanks of the same length keep the rest at its place in the text.
+	blank := func(s string) string { return strings.Repeat(" ", len(s)) }
+	uncoded := inlineCode.ReplaceAllStringFunc(a.Text, func(code string) string {
+		if spanURL.MatchString(code) {
 			return code
 		}
-		return tick + tick
+		return tick + blank(code[2:]) + tick
 	})
-	said = mergeCommand.ReplaceAllString(said, " ")
-	pr, words := onlyPR(said), saysMerge.FindAllStringSubmatchIndex(said, -1)
+	uncoded = noMerge.ReplaceAllStringFunc(uncoded, blank)
+	pr, words := onlyPR(uncoded), saysMerge.FindAllStringSubmatchIndex(uncoded, -1)
 	if pr == "" || words == nil {
-		return mergeCall{}, false
+		return mergePhrase{}, false
 	}
-	var methods []string
+	for _, m := range numberName.FindAllStringSubmatch(uncoded, -1) {
+		if !strings.HasSuffix(pr, "/pull/"+m[1]) {
+			return mergePhrase{}, false
+		}
+	}
+	p := mergePhrase{pr: pr, at: words[0][2]}
 	for _, w := range words {
-		methods = append(methods, verbMethods(said[:w[3]])...)
+		p.methods = append(p.methods, verbMethods(a.Text[:w[3]])...)
 	}
-	for _, m := range methodSaid.FindAllStringSubmatch(said[words[0][3]:], -1) {
-		methods = append(methods, methodsIn(m[1]+m[2])...)
+	after := a.Text[words[0][3]:]
+	for _, m := range beforeMethod.FindAllStringIndex(after, -1) {
+		p.methods = append(p.methods, methodsAfter(after[m[1]:])...)
 	}
-	call := mergeCall{mergeTarget: mergeTarget{url: pr}}
-	call.method, call.unread = onlyName(methods)
-	return call, true
+	return p, true
 }
 
 // askedMerges are the merges an action asks for, with calls in its command and
