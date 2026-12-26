@@ -540,7 +540,7 @@ One function builds every card's buttons, from its source, its asks' kinds and
 subjects, whether a merge ask names a head and a method, and what can be carried
 out for the agent: a button is there only when something can. So an agent in no
 integration, or whose integration can't be read, has Dismiss, Open and Merge, a
-decision's Reply, and while a hook listens for it ("The press model"), Reply,
+decision's Reply, and while a hook or a window listens for it ("The press model"), Reply,
 Answer, or Allow, Deny and "Deny and say why" on a permission. An ask there that
 no button answers ends on a line that says to answer it in the terminal. One button waits on GitHub: Merge on an ask that
 leaves either open is added with what was read of its pull request ("The
@@ -783,6 +783,19 @@ crook serve
   or its harness ends. None listens for a subagent's prompt, which Claude Code
   would not show meanwhile, nor for a permission too long for the card to show
   whole. A notification that cuts one leaves out its answers. The turn a reply starts counts as the operator's.
+- **An OpenCode window listens itself.** crook's plugin there opens a socket that
+  only the operator's user can reach, and each report names it, so the record
+  says that the window listens for a reply to the turn that ended, and for an
+  answer to each prompt it left waiting, also a subagent's. A press sends the
+  answer there (`core/inbox/window.go`). The plugin gives it to OpenCode only
+  while the window still shows that turn's end or that prompt
+  (`core/setup/opencode/answer.js`), and the press is `ok` only once OpenCode
+  took it. A window that is closed, has moved on, or whose prompt was answered in the
+  terminal first makes it an error that says it was not sent. One that does not
+  say within 5 s makes it an error that says to look there first. The window
+  doesn't listen for a permission too long to show whole, nor for the input an
+  MCP server asks for. OpenCode refuses all the permissions of one message
+  together, so the press that refuses one of several says so.
 - **`act`** recomputes the pressed card first (`core/inbox/act.go`), and prints
   `"result":"stale"` without acting when the card, the ask, an answer's ask or
   the action is gone. A
@@ -1027,7 +1040,7 @@ by which method: the ask's `head` and `method`. The core decides the rest.
   whose merge the agent may not know of. It goes to the agent that asked,
   whatever its card is by then, since a merge can outlast the card; when that
   agent has gone, there is no one to tell. When nothing can send to the agent,
-  as in no integration with no hook that listens, the result is `ok` all the same, since pressing again
+  as in no integration with nothing that listens, the result is `ok` all the same, since pressing again
   would not help, and its message says that the agent was not told. Without
   `--tell-later`, below, the result is `ok` only once the agent is told: a send
   that fails is an error that says the PR merged and the agent was not told, and
@@ -1098,7 +1111,7 @@ the definition by the app that the agent's status names.
   shared process gets no cards. Where the harness takes its hooks from is
   setup's (`core/setup/hooks.go`).
 - **OpenCode runs its hooks in no process of the agent's terminal**, so crook
-  has a plugin in each of its windows (`core/setup/opencode/`) that runs `crook hook` for the root session the window shows, and for the prompts left waiting there and in its subagents' sessions. One function reads the session's
+  has a plugin in each of its windows (`core/setup/opencode/`) that runs `crook hook` for the root session the window shows, and for the prompts left waiting there and in its subagents' sessions, and that takes the operator's answers for it ("The press model"). One function reads the session's
   state from its transcript, whatever changed it: a turn, an undo, or the
   operator's move to another session. It decides nothing about asks or the
   report. The plugin's part in OpenCode's shared server only gives the agents

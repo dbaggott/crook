@@ -57,18 +57,26 @@ export function withSession(state, info) {
 }
 
 // promptsOf are the prompts that session id and its subagents' sessions, family,
-// show the operator: what permissions and forms list of each, if anything.
+// show the operator: what permissions and forms list of each, if anything. Of
+// the forms, only the agent's own questions can be answered elsewhere: an MCP
+// server's can have fields of any type.
 export function promptsOf(id, family, permissions, forms) {
   return [...new Set([id, ...family])].flatMap((of) => {
     const subagent = of === id ? {} : { subagent: of }
     return [
-      ...(permissions(of) ?? []).map((p) => ({ id: p.id, ...subagent, action: p.action, resources: [...p.resources] })),
+      ...(permissions(of) ?? []).map((p) => ({ id: p.id, session: of, ...subagent, action: p.action, resources: [...p.resources], answerable: true })),
       ...(forms(of) ?? []).map((f) => ({
         id: f.id,
+        session: of,
         ...subagent,
+        answerable: f.metadata?.kind === "question",
         questions: f.fields.map((q) => ({
+          key: q.key,
           text: q.description || q.title || f.title || "",
+          header: q.title ?? "",
+          multiple: q.type === "multiselect",
           options: (q.options ?? []).map((o) => o.label),
+          descriptions: (q.options ?? []).map((o) => o.description ?? ""),
         })),
       })),
     ]

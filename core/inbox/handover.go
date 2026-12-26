@@ -15,7 +15,8 @@ import (
 
 // An agent in no integration can be answered while a hook of its harness
 // listens for the answer. Whoever answers leaves it in the agent's record, and
-// the hook takes it from there, each under the record's lock.
+// the hook takes it from there, each under the record's lock. Where a window of
+// the harness listens instead, it is given the answer directly (window.go).
 
 const (
 	// ListenFor is how long a hook listens for an answer.
@@ -43,6 +44,8 @@ type Verdict struct {
 	Why   string `json:"why,omitempty"`
 	// Answers are those to a prompt of questions, by the question's text.
 	Answers map[string]string `json:"answers,omitempty"`
+	// Chosen are the same, for each question in order all that it got.
+	Chosen [][]string `json:"chosen,omitempty"`
 }
 
 // send gives text to an agent that can take it.
@@ -53,10 +56,17 @@ func (in *Inbox) send(ctx context.Context, a agent, text string) error {
 	return in.give(ctx, a.name, a.record.TurnListener(), text)
 }
 
-// give has the hook that listens at id take answer, and fails, with nothing
-// given to the agent, when none does in time.
+// give has what listens at id take answer, and fails, with nothing given to the
+// agent, when it does not in time, unless the error says otherwise.
 func (in *Inbox) give(ctx context.Context, name store.Agent, id, answer string) error {
-	err := in.Store.Update(name, func(r *store.Record, _ bool) error {
+	r, _, err := in.Store.Get(name)
+	if err != nil {
+		return err
+	}
+	if l := r.Listener(id); l != nil && l.Window != "" {
+		return in.giveWindow(ctx, name, *l, answer)
+	}
+	err = in.Store.Update(name, func(r *store.Record, _ bool) error {
 		l := r.Listener(id)
 		switch {
 		case l == nil || l.Taken:
@@ -231,13 +241,17 @@ func (in *Inbox) PromptsWait(r Reporter, these func(store.Waiting) bool) error {
 	})
 }
 
-// PromptsAre keeps that waiting are all the prompts of r that wait.
-func (in *Inbox) PromptsAre(r Reporter, waiting []store.Waiting) error {
+// PromptsAre keeps that waiting are all the prompts of r that wait, and
+// listening what listens for answers to them.
+func (in *Inbox) PromptsAre(r Reporter, waiting []store.Waiting, listening []store.Listener) error {
 	return in.Store.Update(r.name, func(rec *store.Record, exists bool) error {
 		if !exists {
 			*rec = r.first()
 		}
-		rec.Waiting = waiting
+		for _, w := range rec.Waiting {
+			rec.StopListening(w.ID)
+		}
+		rec.Waiting, rec.Listening = waiting, append(rec.Listening, listening...)
 		return nil
 	})
 }
@@ -308,11 +322,11 @@ func (in *Inbox) Waits(pid int) bool {
 	return false
 }
 
-// answerPrompt gives the hook that listens at a's prompt what the press of
-// action on item says, and returns what to tell the operator, if anything.
+// answerPrompt gives what listens at a's prompt what the press of action on
+// item says, and returns what to tell the operator, if anything.
 func (in *Inbox) answerPrompt(ctx context.Context, a agent, item Item, action Action, p Press) (said string, err error) {
-	at, name := time.Now().UnixMilli(), a.name.String()
-	e := store.Event{TimeMs: at, Kind: store.EventPressed, Button: action.Label}
+	at, name := time.Now(), a.name.String()
+	e := store.Event{TimeMs: at.UnixMilli(), Kind: store.EventPressed, Button: action.Label}
 	var v Verdict
 	id := p.Ask
 	if action.ID == ActAnswer {
@@ -324,13 +338,20 @@ func (in *Inbox) answerPrompt(ctx context.Context, a agent, item Item, action Ac
 		for i, g := range given {
 			// Claude Code joins several answers so.
 			v.Answers[item.prompt[i].Text] = g.joined(item.Asks[i], ", ")
+			v.Chosen = append(v.Chosen, g.parts(item.Asks[i]))
 		}
 		id, e.Decision, e.Answers = item.listener, promptID(name, promptKey(Prompt{ID: item.promptID})), loggedAnswers(item.Asks, given)
 	} else {
 		v.Allow, v.Why = strings.HasPrefix(action.ID, optionAllow), p.Text
 		e.Decision = promptID(name, id)
-		e.Answers = []store.LoggedAnswer{{Ask: item.ask(id).Text, Text: cmp.Or(p.Text, action.Label)}}
-		if !v.Allow {
+		ask := *item.ask(id)
+		item.Asks = []Ask{ask}
+		e.Answers = []store.LoggedAnswer{{Ask: ask.Text, Text: cmp.Or(p.Text, action.Label)}}
+		if !v.Allow && inWindow(a.record, id) {
+			if refusedWith(a.record, id) {
+				said = "Denied, and OpenCode refused the agent's other waiting permissions with it."
+			}
+		} else if !v.Allow {
 			// "Yes" in the terminal reaches no hook, so crook can't tell that it
 			// came first.
 			said = "Denied, unless it was already allowed in the terminal."
@@ -342,6 +363,10 @@ func (in *Inbox) answerPrompt(ctx context.Context, a agent, item Item, action Ac
 	}
 	if err := in.give(ctx, a.name, id, string(data)); err != nil {
 		return "", err
+	}
+	if inWindow(a.record, id) {
+		in.logPress(a, item, at, action.Label, e.Answers, store.Event{})
+		return said, nil
 	}
 	in.Store.Log(e)
 	return said, nil

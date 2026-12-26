@@ -110,8 +110,8 @@ func (a agent) former() string {
 }
 
 // can reports whether ability can be carried out for the agent: by the
-// integration it is in, or else, for text, by a hook of its harness that
-// listens for a reply.
+// integration it is in, or else, for text, by what listens for a
+// reply.
 func (a agent) can(ability integration.Ability) bool {
 	if a.in != nil {
 		return a.seen.Can&ability == ability
@@ -357,9 +357,10 @@ type Told struct {
 	ContextRead bool
 	// ByAgent is whether the agent's own work started the turn.
 	ByAgent bool
-	// Undeclared is whether Final said nothing of what the agent needs, and
-	// Listened whether a hook listens for a reply to the turn that ended.
-	Undeclared, Listened bool
+	// Undeclared is whether Final said nothing of what the agent needs.
+	Undeclared bool
+	// Listener is what listens for a reply to the turn that ended, or nil.
+	Listener *store.Listener
 	// Over holds for the prompts that wait no longer. Nil is none.
 	Over func(store.Waiting) bool
 }
@@ -414,8 +415,10 @@ func (in *Inbox) Take(ctx context.Context, r Reporter, write func(last store.Rec
 			}
 			return !slices.ContainsFunc(rec.Waiting, func(w store.Waiting) bool { return w.ID == l.ID })
 		})
-		if told.Listened {
-			rec.Listening = append(rec.Listening, store.Listener{ID: rec.TurnListener()})
+		if told.Listener != nil {
+			l := *told.Listener
+			l.ID = rec.TurnListener()
+			rec.Listening = append(rec.Listening, l)
 		}
 		if r.in != nil {
 			r.saw(rec)

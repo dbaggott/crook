@@ -1,6 +1,10 @@
 import assert from "node:assert/strict"
 import { EventEmitter } from "node:events"
+import { existsSync } from "node:fs"
+import { connect } from "node:net"
+import { dirname } from "node:path"
 import { test } from "node:test"
+import { answerer, listen } from "../answer.js"
 import { leftWaiting, loading, promptsOf, readBack, reporter, stateOf, withSession } from "../follow.js"
 import { hookRunner } from "../hook.js"
 import { instruct } from "../server.js"
@@ -164,12 +168,19 @@ test("a stopped reporter reports nothing more", async () => {
 
 test("the prompts are those of the session and its subagents", () => {
   const lists = {
-    s1: { permissions: [], forms: [{ id: "f1", title: "Questions", fields: [{ description: "Which?", options: [{ label: "A" }] }, { title: "Name" }] }] },
+    s1: {
+      permissions: [],
+      forms: [
+        { id: "f1", title: "Questions", metadata: { kind: "question" }, fields: [{ key: "q0", type: "multiselect", title: "Pick", description: "Which?", options: [{ label: "A", description: "First" }] }] },
+        { id: "f2", title: "Sign in", fields: [{ key: "name", type: "string", title: "Name" }] },
+      ],
+    },
     s2: { permissions: [{ id: "p1", action: "shell", resources: ["ls"], save: [] }] },
   }
   assert.deepEqual(promptsOf("s1", ["s1", "s2"], (id) => lists[id].permissions, (id) => lists[id].forms), [
-    { id: "f1", questions: [{ text: "Which?", options: ["A"] }, { text: "Name", options: [] }] },
-    { id: "p1", subagent: "s2", action: "shell", resources: ["ls"] },
+    { id: "f1", session: "s1", answerable: true, questions: [{ key: "q0", text: "Which?", header: "Pick", multiple: true, options: ["A"], descriptions: ["First"] }] },
+    { id: "f2", session: "s1", answerable: false, questions: [{ key: "name", text: "Name", header: "Name", multiple: false, options: [], descriptions: [] }] },
+    { id: "p1", session: "s2", subagent: "s2", action: "shell", resources: ["ls"], answerable: true },
   ])
 })
 
@@ -297,4 +308,81 @@ test("a crook that is missing, fails or hangs raises nothing", async () => {
   assert.equal(await hookRunner(hung.spawn, 42, 10)(started), undefined)
   assert.ok(hung.calls.child.killed)
   assert.equal(await hookRunner(() => { throw new Error("no") }, 42)(started), undefined)
+})
+
+// answering is an answerer of a window that shows turn and waiting, over a client
+// that keeps what it is called with, or fails with failure.
+function answering({ turn, waiting = [], failure } = {}) {
+  const calls = []
+  const call = (name) => async (input) => {
+    calls.push([name, input])
+    if (failure) throw failure
+  }
+  const client = { session: { prompt: call("prompt"), form: { reply: call("form") } }, permission: { reply: call("permission") } }
+  const window = { turn, waiting }
+  return { calls, window, ...answerer(client, () => window.turn, () => window.waiting) }
+}
+const movedOn = "the agent no longer waits for it"
+const verdict = (key, v) => ({ key, answer: JSON.stringify(v) })
+
+test("a reply goes to the turn it answers, once", async () => {
+  const a = answering({ turn: { id: "s1", end: "i1" } })
+  const reply = { key: "i1", answer: "Blue." }
+  assert.deepEqual(await Promise.all([a.give(reply), a.give(reply)]), ["", movedOn])
+  assert.deepEqual(a.calls, [["prompt", { sessionID: "s1", text: "Blue." }]])
+  // The operator undid the reply, so the turn waits for one again.
+  a.moved({ id: "s1" })
+  a.moved({ id: "s1", end: "i1" })
+  assert.equal(await a.give(reply), "")
+  for (const turn of [undefined, { id: "s1" }, { id: "s1", end: "i2" }]) {
+    a.window.turn = turn
+    assert.equal(await a.give(reply), movedOn)
+  }
+  assert.equal(a.calls.length, 2)
+})
+
+test("a permission is allowed once, or refused with the reason, also a subagent's", async () => {
+  const a = answering({ waiting: [{ id: "p1", session: "s2", action: "shell" }] })
+  assert.equal(await a.give(verdict("p1", { allow: true })), "")
+  assert.equal(await a.give(verdict("p1", { allow: false, why: "Too broad." })), "")
+  assert.equal(await a.give(verdict("p1", { allow: false })), "")
+  assert.equal(await a.give(verdict("p2", { allow: true })), movedOn)
+  const to = { sessionID: "s2", requestID: "p1" }
+  const denied = "The operator denied this through crook."
+  assert.deepEqual(a.calls.map(([, input]) => input), [
+    { ...to, decision: "once" },
+    { ...to, decision: "reject", message: `${denied} Too broad.` },
+    { ...to, decision: "reject", message: denied },
+  ])
+})
+
+test("each question gets its own answer, a list where it takes several", async () => {
+  const a = answering({ waiting: [{ id: "f1", session: "s1", questions: [{ key: "q0", multiple: false }, { key: "q1", multiple: true }] }] })
+  assert.equal(await a.give(verdict("f1", { allow: true, chosen: [["Red"], ["S", "My own, long"]] })), "")
+  assert.deepEqual(a.calls, [["form", { sessionID: "s1", formID: "f1", answer: { q0: "Red", q1: ["S", "My own, long"] } }]])
+})
+
+test("what OpenCode refuses is told, and a reply it refused can be sent again", async () => {
+  const waiting = [{ id: "p1", session: "s1", action: "shell" }]
+  const allow = verdict("p1", { allow: true })
+  assert.equal(await answering({ waiting, failure: { _tag: "PermissionNotFoundError", message: "x" } }).give(allow), movedOn)
+  assert.equal(await answering({ waiting, failure: new Error("no route") }).give(allow), "OpenCode refused it: no route")
+  const a = answering({ turn: { id: "s1", end: "i1" }, failure: new Error("no route") })
+  for (let i = 0; i < 2; i++) assert.equal(await a.give({ key: "i1", answer: "Blue." }), "OpenCode refused it: no route")
+})
+
+test("a window answers on a socket that goes with it", async () => {
+  const window = listen(async ({ key }) => (key === "é" ? "" : "no"))
+  const at = await window.at
+  const ask = (line) =>
+    new Promise((resolve, reject) => {
+      let read = ""
+      const c = connect(at, () => c.write(line))
+      c.setEncoding("utf8").on("data", (text) => (read += text)).on("end", () => resolve(JSON.parse(read))).on("error", reject)
+    })
+  assert.deepEqual(await ask('{"key":"é"}\n'), { refused: "" })
+  assert.deepEqual(await ask('{"key":"b"}\n'), { refused: "no" })
+  assert.match((await ask("x\n")).refused, /could not read/)
+  window.stop()
+  assert.equal(existsSync(dirname(at)), false)
 })
