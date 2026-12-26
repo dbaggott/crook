@@ -156,7 +156,7 @@ shows what it merges. So a text that asks for no merge now, as in "hold the
 merge until the name is settled: <url>", is a `merge` too. All of these hold:
 
 - the text names one pull request in all, by its URL, and none by another
-  number, as in "PR 12" or "merge #12";
+  number, as in "PR 12" or "#12", which may also be an issue's;
 - it has "merge", "squash-merge" or "rebase-merge" as a word of its own, not as
   in "auto-merge", "merged" or "merge.go", and not in "merge conflict" or
   `gh pr merge`;
@@ -166,8 +166,8 @@ merge until the name is settled: <url>", is a `merge` too. All of these hold:
   else no `command`, which Merge's would replace on the card, and no `?` as a
   `question` has it.
 
-Its `method` is one joined to any "merge" in the text, or one in the forms above
-that comes later, after the pull request, "PR", "it", a comma, a semicolon or a
+Its `method` is one joined to a "merge" in the text, or one in the forms above
+later in that sentence, after the pull request, "PR", "merge it", a comma or a
 parenthesis.
 
 One "merge" can ask for several pull requests, each by its URL, link or number,

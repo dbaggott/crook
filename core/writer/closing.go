@@ -61,11 +61,12 @@ var (
 	// saysMerge finds the word "merge", its group, anywhere but in a name such
 	// as "auto-merge", and noMerge where it is no merge to press for: a command
 	// in the text, a file's name, and a conflict, which GitHub can't merge.
-	// numberName is a pull request's number, its group. inlineCode is a code
+	// numberName is a pull request's number, its group; "#12" may be an issue's,
+	// which the text doesn't tell. inlineCode is a code
 	// span, and spanURL one that holds a pull request's URL alone.
 	saysMerge  = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{M}\p{Nd}\p{Pc}/.-])((?:(?:squash|rebase)-)?merge)(?:[^\p{L}\p{M}\p{Nd}\p{Pc}/-]|$)`)
 	noMerge    = regexp.MustCompile(`(?i)gh pr merge|merge(?:\.[\p{L}\p{Nd}]|` + space + `+conflict)`)
-	numberName = regexp.MustCompile(`(?i)\b(?:pr|pull request)` + space + `*#?([1-9][0-9]*)\b`)
+	numberName = regexp.MustCompile(`(?i)(?:\b(?:pr|pull request)s?` + space + `*#?|#)([1-9][0-9]*)\b`)
 	inlineCode = regexp.MustCompile(tick + `[^` + tick + `]+` + tick)
 	spanURL    = regexp.MustCompile(`^` + tick + prURL + `[^\s` + tick + `]*` + tick + `$`)
 
@@ -111,7 +112,8 @@ var (
 		withMethod + `(?:` + phraseEnd + `|` + space + `(?:to|so|for|onto|because|since)` + wordEnd + `)` +
 		`|\((` + methods + `)\))`)
 	// beforeMethod is what methodAfter may follow where the object is unclear.
-	beforeMethod = regexp.MustCompile(`(?i)[,;)]|\b(?:it|pr|pull request)\b|` + prURL)
+	beforeMethod = regexp.MustCompile(`(?i)^` + space + `+it\b|[,)]|\b(?:pr|pull request)\b|` + prURL)
+	sentenceEnd  = regexp.MustCompile(`[.;!?]` + space + `|\n`)
 	methodName   = regexp.MustCompile(`(?i)` + method)
 	// objectWord is the pull request already spoken of, as the merge's object,
 	// or nothing, and spokenOf is one that the clause may go on from.
@@ -461,10 +463,10 @@ func spokenMerge(a inbox.ReportAsk, calls []mergeCall, phrases []mergePhrase) (m
 	p := mergePhrase{pr: pr, at: words[0][2]}
 	for _, w := range words {
 		p.methods = append(p.methods, verbMethods(a.Text[:w[3]])...)
-	}
-	after := a.Text[words[0][3]:]
-	for _, m := range beforeMethod.FindAllStringIndex(after, -1) {
-		p.methods = append(p.methods, methodsAfter(after[m[1]:])...)
+		said := sentenceEnd.Split(a.Text[w[3]:], 2)[0]
+		for _, m := range beforeMethod.FindAllStringIndex(said, -1) {
+			p.methods = append(p.methods, methodsAfter(said[m[1]:])...)
+		}
 	}
 	return p, true
 }
