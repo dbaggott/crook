@@ -63,6 +63,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -723,18 +724,23 @@ private fun copy(context: Context, label: String, text: String) {
     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
 }
 
-/** The icon at the end of what a press copies, in [pressableText]. */
-private const val COPY_ICON = "copy"
+/** What stands for the backtick that ends what a press copies, in [pressableText]: the copy icon, then that backtick. */
+private const val COPY_END = "copy"
 
-private val copyIcon = mapOf(
-    COPY_ICON to InlineTextContent(Placeholder(1.3.em, 1.em, PlaceholderVerticalAlign.TextCenter)) {
-        Icon(painterResource(R.drawable.copy), contentDescription = null, Modifier.fillMaxSize())
+private val copyEnd = mapOf(
+    COPY_END to InlineTextContent(Placeholder(1.6.em, 1.4.em, PlaceholderVerticalAlign.TextCenter)) { tick ->
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(R.drawable.copy), contentDescription = null, Modifier.weight(1f).padding(horizontal = 2.dp))
+            // The text itself has this backtick to select.
+            DisableSelection { Text(tick, style = MaterialTheme.typography.bodyMedium) }
+        }
     },
 )
 
 /**
  * An agent's [text], in which a press opens a web link, and copies what was in
- * backticks, which has a ground of its own and [copyIcon]'s icon at its end.
+ * backticks, which has a ground of its own and an icon at its end, by [copyEnd].
+ * Its characters are the text's own, so that a selection copies them alone.
  */
 @Composable
 private fun pressableText(text: String): AnnotatedString {
@@ -743,9 +749,10 @@ private fun pressableText(text: String): AnnotatedString {
     val copied = SpanStyle(background = MaterialTheme.colorScheme.secondaryContainer, color = MaterialTheme.colorScheme.onSecondaryContainer)
     return remember(text, context, link, copied) {
         buildAnnotatedString {
+            var ended = 0
             for (piece in textPieces(text)) {
                 when (piece.press) {
-                    null -> append(piece.text)
+                    null -> append(piece.text.drop(ended))
                     PiecePress.OPEN -> withLink(LinkAnnotation.Clickable("open", TextLinkStyles(link)) { openLink(context, piece.text) }) { append(piece.text) }
                     PiecePress.COPY -> withLink(LinkAnnotation.Clickable("copy", TextLinkStyles(copied)) {
                         copy(context, "Text", piece.text)
@@ -753,10 +760,10 @@ private fun pressableText(text: String): AnnotatedString {
                         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
                     }) {
                         append(piece.text)
-                        // Without a width, so that a selection copies as it reads.
-                        appendInlineContent(COPY_ICON, "\u200b")
+                        appendInlineContent(COPY_END, "`")
                     }
                 }
+                ended = if (piece.press == PiecePress.COPY) 1 else 0
             }
         }
     }
@@ -1646,7 +1653,7 @@ private fun AskBlock(card: Card, ask: Ask, layout: AskLayout, buttons: ButtonMov
                 Text(
                     pressableText(ask.text),
                     buttons.button(textId(ask)),
-                    inlineContent = copyIcon,
+                    inlineContent = copyEnd,
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (title != null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                 )
