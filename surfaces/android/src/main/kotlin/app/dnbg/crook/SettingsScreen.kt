@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.selection.toggleable
@@ -68,6 +69,8 @@ fun SettingsList(machines: List<Machine>, on: SettingsHandlers, notifying: Boole
     val focus = LocalFocusManager.current
     // A tap beside a text field lets go of it: with a hardware keyboard, no keyboard shows its Done.
     LazyColumn(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { focus.clearFocus() } }, contentPadding = PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // An update comes first, where it is seen.
+        if (on.update != null) about(on)
         item { Heading("Theme") }
         item {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
@@ -163,13 +166,13 @@ fun SettingsList(machines: List<Machine>, on: SettingsHandlers, notifying: Boole
                 }
             }
         }
-        item { Heading("About") }
-        item {
-            Card(Modifier.fillMaxWidth()) {
-                VersionRow(on)
-            }
-        }
+        if (on.update == null) about(on)
     }
+}
+
+private fun LazyListScope.about(on: SettingsHandlers) {
+    item { Heading("About") }
+    item { Card(Modifier.fillMaxWidth()) { VersionRow(on) } }
 }
 
 @Composable

@@ -701,7 +701,7 @@ class ScreenTest {
 
     @Test
     fun `the Machines tab shows each machine's version of crook, also of one that can't be reached`() {
-        show("item-list.json", "turn") { it.copy(list = it.list!!.copy(crookVersion = "7.21.0")) }
+        show("item-list.json", "turn") { it.copy(crookVersion = "7.21.0") }
         icon("Machines")
         screen.onNodeWithText("· crook 7.21.0", substring = true).assertIsDisplayed()
         machines = machines.map { it.copy(link = Link.Failed("timeout")) }

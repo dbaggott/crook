@@ -60,12 +60,10 @@ class UpdateTest {
     }
 
     @Test
-    fun `a machine whose newer protocol the app can't read still says its version`() {
+    fun `a list of a newer protocol still says its machine's version`() {
         web.enqueue(MockResponse.Builder().body("""{"protocolVersion":${PROTOCOL_VERSION + 1},"crookVersion":"8.0.0","lists":[]}""").build())
         val failure = assertThrows(IOException::class.java) { runBlocking { HttpServer(web.url("/")).cards() } } as NotServing
-        val behind = machine("7.21.0").copy(link = Link.Failed(failure.text(), failure.fault, failure.crookVersion))
-        assertEquals("8.0.0", behind.crookVersion)
-        assertEquals(Release(8, 0, 0), updateFor("7.21.0", listOf(behind)))
+        assertEquals("8.0.0", failure.crookVersion)
     }
 
     @Test
@@ -101,6 +99,8 @@ class UpdateTest {
         assertEquals(Updating.Installing, updater.updating.value)
         updater.told(status(PackageInstaller.STATUS_FAILURE).putExtra(PackageInstaller.EXTRA_STATUS_MESSAGE, "no room"))
         assertEquals(Updating.Failed("no room"), updater.updating.value)
+        updater.told(status(PackageInstaller.STATUS_FAILURE_ABORTED).putExtra(PackageInstaller.EXTRA_STATUS_MESSAGE, "INSTALL_FAILED_VERIFICATION_FAILURE"))
+        assertEquals(Updating.Failed("INSTALL_FAILED_VERIFICATION_FAILURE"), updater.updating.value)
         updater.told(status(PackageInstaller.STATUS_FAILURE_CONFLICT))
         assertTrue((updater.updating.value as Updating.Failed).reason.contains("another key"))
     }

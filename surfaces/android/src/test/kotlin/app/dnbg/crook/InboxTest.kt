@@ -211,6 +211,17 @@ class InboxTest {
     }
 
     @Test
+    fun `a machine on a newer protocol keeps the version it said once it can't be read either`() = following("enoki") { inbox ->
+        val old = inbox.read().first().crookVersion
+        server("enoki").list = Examples.list("item-list.json").copy(protocolVersion = PROTOCOL_VERSION + 1, crookVersion = "8.0.0")
+        inbox.refresh()
+        inbox.until { all -> all.single().let { it.crookVersion == "8.0.0" && it.list?.crookVersion == old && (it.link as? Link.Failed)?.fault == Fault.VERSION } }
+        server("enoki").list = null
+        inbox.refresh()
+        inbox.until { all -> all.single().let { it.crookVersion == "8.0.0" && (it.link as? Link.Failed)?.fault == Fault.CARDS } }
+    }
+
+    @Test
     fun `a machine that fails keeps its last cards, off, and the other's stay on`() = following("enoki", "cremini") { inbox ->
         inbox.read()
         server("cremini").list = null

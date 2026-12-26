@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageInstaller.SessionParams
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LinearProgressIndicator
@@ -93,8 +94,17 @@ class Updater(
                 runInterruptible(Dispatchers.IO) { fetch(to) }
             } catch (e: IOException) {
                 state.value = Updating.Failed(e.text())
+            } catch (e: SecurityException) {
+                refused(e)
+            } catch (e: IllegalStateException) {
+                refused(e)
             }
         }
+    }
+
+    /** Android's installer takes no app from this one, as where the phone's policy forbids it. */
+    private fun refused(e: RuntimeException) {
+        state.value = Updating.Failed("Android refused it: ${e.message ?: e.javaClass.simpleName}")
     }
 
     /** Hands [to] to Android as it arrives, so that the app keeps no copy. */
@@ -108,14 +118,15 @@ class Updater(
         val id = installer.createSession(params)
         current = id
         installer.openSession(id).use { session ->
+            var whole = false
             try {
                 download(to, session)
-                state.value = Updating.Installing
-                session.commit(statusSender(id))
-            } catch (e: IOException) {
-                session.abandon()
-                throw e
+                whole = true
+            } finally {
+                if (!whole) session.abandon()
             }
+            state.value = Updating.Installing
+            session.commit(statusSender(id))
         }
     }
 
@@ -148,15 +159,19 @@ class Updater(
     /** Takes what Android's installer says of the update. Of one that worked the app hears nothing, since it has ended by then. */
     fun told(status: Intent) {
         if (status.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1) != current) return
+        val message = status.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
         when (status.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 state.value = Updating.Asking
                 IntentCompat.getParcelableExtra(status, Intent.EXTRA_INTENT, Intent::class.java)?.let(questions::trySend)
             }
-            PackageInstaller.STATUS_SUCCESS, PackageInstaller.STATUS_FAILURE_ABORTED -> state.value = Updating.No
+            PackageInstaller.STATUS_SUCCESS -> state.value = Updating.No
+            // The operator said no, or else Android's own check of the app did, which only the message tells apart.
+            PackageInstaller.STATUS_FAILURE_ABORTED ->
+                state.value = if (message == null || "INSTALL_FAILED_ABORTED" in message) Updating.No else Updating.Failed(message)
             PackageInstaller.STATUS_FAILURE_CONFLICT ->
                 state.value = Updating.Failed("Android kept this app, since the release is signed with another key. An app you built yourself is updated by building it again.")
-            else -> state.value = Updating.Failed(status.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "Android did not say why")
+            else -> state.value = Updating.Failed(message ?: "Android did not say why")
         }
     }
 }
@@ -179,12 +194,12 @@ fun VersionRow(on: SettingsHandlers) {
                 val bar = Modifier.fillMaxWidth()
                 if (now.part == null) LinearProgressIndicator(bar) else LinearProgressIndicator({ now.part }, bar)
             }
-            Updating.Installing -> Muted("Installing $to. The app closes when it is done; open it again then.", Modifier.padding(top = 8.dp))
+            Updating.Installing -> Muted("Installing $to. The app closes for it; open it again if Android doesn't.", Modifier.padding(top = 8.dp))
             Updating.No, Updating.Asking, is Updating.Failed -> {
                 if (now is Updating.Failed) {
                     Text("Could not update: ${now.reason}", Modifier.padding(top = 8.dp), MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
-                TextButton({ on.onUpdate(to) }) { Text("Update to $to") }
+                TextButton({ on.onUpdate(to) }, contentPadding = PaddingValues(0.dp)) { Text("Update to $to") }
             }
         }
     }
