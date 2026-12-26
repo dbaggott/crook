@@ -183,6 +183,11 @@ test("Context shows the agent's whole message as text, between the header and th
   const edge = (of, side) => page.js(`${card(1)}.querySelector("${of}").getBoundingClientRect().${side}`);
   assert.ok(await edge("header", "bottom") <= await edge(".context", "top"));
   assert.ok(await edge(".context", "bottom") <= await page.js(red));
+  await click(1, "Red");
+  assert.equal(await chosen(1), "", "a press just after the context moved the asks does nothing");
+  await settle();
+  await click(1, "Red");
+  assert.equal(await chosen(1), "Red");
   machines[0].items = [question(2, "Second?")];
   await page.until(`!${card(1)}`);
   machines[0].items = [{ ...question(1, "Which?", options), id: "1-1:w3:turn", context: `${said} Still.` }, question(2, "Second?")];

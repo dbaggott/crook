@@ -535,7 +535,7 @@ function drawCorner(card, { corner }, off) {
     ], pressName(card, null, "react"), set.length > 0 ? "lit" : "quiet"),
     context: () => {
       const open = showsContext(card), label = open ? "Hide the context" : item.context ? "Context" : "Context: nothing to read";
-      return iconButton(item.context ? "context" : "context-empty", label, () => { contextOpen.set(requestKey(card), !open); render(card.key); },
+      return iconButton(item.context ? "context" : "context-empty", label, () => { contextOpen.set(requestKey(card), !open); render(); },
         { className: open ? "lit" : item.context ? "" : "quiet", "aria-expanded": open, dataset: { press: pressName(card, null, "context") } });
     },
     snooze: () => pick("snooze", "Snooze", Object.entries(SNOOZES).map(([label, until]) => choice(label, () => snooze(card, until(Date.now())))), pressName(card, null, "snooze")),

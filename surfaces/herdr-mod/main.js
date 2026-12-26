@@ -1205,8 +1205,8 @@ export default class Inbox extends View {
   // An agent's card, as cardLayout lays it out: a stripe down its left edge in
   // the color of how much it needs; its header, the title over its place, with
   // its machine's dot, which says whether the last read of it failed, beside
-  // the corner row; what the agent said, when it is open; what it asks; the bottom row, with Send for all the
-  // answers given; and its footer, what crook read and what its presses said.
+  // the corner row; what the agent said, when it is open; what it asks;
+  // the bottom row, with Send for all the answers given; and its footer, what crook read and what its presses said.
   // read, crook and reactions are the published state's; least is its slot's.
   card({ shown: card, least }, read, crook, reactions, failing) {
     const t = theme();
