@@ -26,9 +26,14 @@
       "subject": "https://github.com/acme/web/pull/90"
     },
     {
-      "kind": "check",
+      "kind": "merge",
       "text": "Review the infrastructure PR, and hold the merge until the name is settled: https://github.com/acme/infrastructure/pull/12",
       "subject": "https://github.com/acme/infrastructure/pull/12"
+    },
+    {
+      "kind": "merge",
+      "text": "Merge the web ferry form pull request, which has now had two code reviews: https://github.com/acme/web/pull/90",
+      "subject": "https://github.com/acme/web/pull/90"
     }
   ]
 }
