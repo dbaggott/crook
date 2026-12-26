@@ -138,7 +138,9 @@ read.
   punctuation and a space, or after "and", "then", "now", "please" or "is ready
   to";
 - its clause, up to the word, has no "not", "don't" or the like, "never",
-  "whether", "if", "when", "once", "until", "unless" or "before";
+  "whether", "if", "when", "once", "until", "unless" or "before", and
+  doesn't make the merge the agent's own, by "I'll", "we will", "I'm going to" or
+  the like with no "you", "please" or "ready" after it;
 - what follows it is a pull request: its URL or link; "PR" or "#" and its
   number, when the text has its URL; or "it", "this", "the PR" or the like, or
   nothing before the clause ends or goes on, as in "ready to merge when you
@@ -146,12 +148,13 @@ read.
   one pull request comes after the word, these count too:
   - "the PR" with one word for a name, and its URL next: "merge the
     infrastructure PR: <url>";
-  - "it" or "the PR", with such a name or none, then one condition that starts
-    with "after", "once", "when" or "if", and a colon and the URL, which end the
-    text: "review the app PR, and merge it only after the infrastructure one is
-    applied: <url>". The text speaks of one "PR" before the condition, and the
-    condition of none, by "PR", "#", "this" or "that", and has no second clause:
-    in "merge it once the infrastructure PR lands: <url>", the URL may be that
+  - a text that is one of these and no more, with a condition after "after",
+    "once", "when" or "if", then a colon and the URL: "review the app PR, and
+    merge it only after the infrastructure one is applied: <url>", or "merge the
+    app PR once CI passes: <url>". The name may be left out, and "squash and" or
+    the like come before "merge". The condition has no punctuation, "and", "or"
+    or "then", and speaks of no pull request, by "PR", "this" or "that": in
+    "merge it once the infrastructure PR lands: <url>", the URL may be that
     one's.
 
   Another object, as in "merge main into" or "merge conflicts", is no such ask.

@@ -24,6 +24,12 @@ const (
 	filler = `(?:` + space + `|[][()<>*_:#]|it|the|this|pr|pull request|[0-9]+)*`
 	tail   = `[\p{L}\p{Nd}/#_-]*[])>*_` + tick + `]*`
 
+	// prName is a word that names a pull request, onePR one with such a name or
+	// none, and mergeIt the verb, with a method or none.
+	prName  = `[\p{L}\p{Nd}._/*` + tick + `-]+`
+	onePR   = `the(?:` + space + `+` + prName + `)?` + space + `+(?:pr|pull request)`
+	mergeIt = `(?:(?:squash|rebase)(?:[ -]|` + space + `+and` + space + `+))?merge`
+
 	// aside is a parenthesis after a pull request, if any.
 	aside = `(?:` + space + `*\([^()\n]*\))?`
 
@@ -65,6 +71,10 @@ var (
 	// asks for no merge now: "don't", "check whether", "tell me when".
 	clauseEnd = regexp.MustCompile(`[.;:,!?–—]` + space + `|\n`)
 	unasked   = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:not|[a-z]+n['’]t|never|whether|if|when|once|until|unless|before)` + wordEnd)
+	// agentWill is the agent saying what it will do, and operators what makes a
+	// merge after that the operator's: "I'll clean up after you review and".
+	agentWill = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:(?:I|we)(?:['’]ll|` + space + `+will)|(?:I['’]m|I` + space + `+am|we['’]re|we` + space + `+are)` + space + `+going` + space + `+to)` + wordEnd)
+	operators = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:you|please|ready)` + wordEnd)
 	// What follows "merge" says what to merge. objectURL is a pull request's
 	// URL or link, its group, objectNumber a pull request's number, its group,
 	// and noObject the pull request already spoken of: "it", "the PR", or
@@ -76,14 +86,13 @@ var (
 		`|(?:` + space + `+(?:this|that|(?:(?:the|this|that)` + space + `+)?(?:pr|pull request)))?[*_]*` + space + `*` + phraseEnd + `)`)
 
 	// namedPR is "the PR" with a word for a name, "the infrastructure PR".
-	namedPR = regexp.MustCompile(`(?i)^[*_]*` + space + `+\[?(?:the|my|our|your)` + space + `+[\p{L}\p{Nd}._/*` + tick + `-]+` + space + `+(?:pr|pull request)\b`)
-	// laterURL is the merge of a pull request spoken of, the first group, on a
-	// condition, the second, with a URL that ends the text: "merge it once CI
-	// passes: <url>". unclear is in a condition that the URL may belong to.
-	laterURL = regexp.MustCompile(`(?i)^([*_]*` + space + `+(?:it|the(?:` + space + `+[\p{L}\p{Nd}._/*` + tick + `-]+)?` + space + `+(?:pr|pull request)))(?:` + space + `+only)?` +
-		space + `+(?:after|once|when|if)(` + space + `[^\p{P}\n]*(?:['’-][^\p{P}\n]*)*):` + filler + prURL + tail + `[.!]?$`)
+	namedPR = regexp.MustCompile(`(?i)^[*_]*` + space + `+\[?(?:the|my|our|your)` + space + `+` + prName + space + `+(?:pr|pull request)\b`)
+	// laterURL is a whole text that asks for one merge on a condition, its group,
+	// and has the URL at its end: "merge the app PR once CI passes: <url>".
+	// unclear is in a condition that the URL may belong to.
+	laterURL = regexp.MustCompile(`(?i)^[*_]*(?:review` + space + `+` + onePR + `,?` + space + `+and` + space + `+` + mergeIt + space + `+it|(?:review` + space + `+and` + space + `+)?` + mergeIt + space + `+` + onePR + `)` +
+		`(?:` + space + `+only)?` + space + `+(?:after|once|when|if)(` + space + `[^\p{P}\n]*(?:['’-][^\p{P}\n]*)*):` + filler + prURL + tail + `[.!]?$`)
 	unclear = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:and|or|then|this|that|prs?|pull requests?)` + wordEnd)
-	prWord  = regexp.MustCompile(`(?i)(?:^|[^\p{L}/])(?:prs?|pull requests?)` + wordEnd)
 
 	// One "merge" can have several objects. nextObject is what joins one to the
 	// next, over what is said of the first alone, a method, a commit or a
@@ -739,7 +748,7 @@ func mergePhrases(text string) []mergePhrase {
 		if ends := clauseEnd.FindAllStringIndex(clause, -1); ends != nil {
 			clause = clause[ends[len(ends)-1][1]:]
 		}
-		if unasked.MatchString(clause) {
+		if unasked.MatchString(clause) || agentsOwn(clause) {
 			continue
 		}
 		p := mergePhrase{at: at[2]}
@@ -753,8 +762,7 @@ func mergePhrases(text string) []mergePhrase {
 		} else if m := objectNumber.FindStringSubmatchIndex(after); m != nil {
 			p.number, object = after[m[2]:m[3]], m[3]
 			p.pr = numberedPR(text, p.number)
-		} else if m := laterURL.FindStringSubmatch(after); m != nil && !unclear.MatchString(m[2]) &&
-			len(prWord.FindAllString(pullRequest.ReplaceAllString(before+m[1], ""), -1)) == 1 {
+		} else if m := laterURL.FindStringSubmatch(text); m != nil && only != "" && !unclear.MatchString(m[1]) {
 			p.pr = only
 		} else if noObject.MatchString(after) {
 			if strings.Contains(before, only) {
@@ -808,6 +816,13 @@ func mergePhrases(text string) []mergePhrase {
 		}
 	}
 	return out
+}
+
+// agentsOwn reports whether a merge that clause leads to is the agent's own to
+// do.
+func agentsOwn(clause string) bool {
+	will := agentWill.FindStringIndex(clause)
+	return will != nil && !operators.MatchString(clause[will[1]-1:])
 }
 
 // unnamed is after, what follows a "merge", with "the PR" for one with a name
