@@ -287,6 +287,8 @@ data class Machine(
     val reacted: Map<String, Reacted> = emptyMap(),
     /** The reactions on their way to the machine, in the order they were made. */
     val reacting: List<Reacting> = emptyList(),
+    /** The version of the crook on it, as it last said, also in a list the app can't read. */
+    val crookVersion: String? = list?.crookVersion,
 ) {
     val items: List<Item> get() = list?.items.orEmpty()
 
@@ -326,6 +328,7 @@ data class Machine(
     fun read(list: ItemList, at: Long, ended: Set<Long>): Machine = list.items.fold(this) { m, card -> m.renaming(card) }.taking(list, at, ended)
 
     private fun taking(list: ItemList, at: Long, ended: Set<Long>): Machine = copy(
+        crookVersion = list.crookVersion,
         readAt = at,
         link = Link.Reachable,
         answeredLast = true,
@@ -748,7 +751,7 @@ class Inbox(
             true
         } catch (e: IOException) {
             val fault = e.fault
-            change(host) { it.copy(link = if (shown) Link.Failed(e.text(), fault) else Link.Waiting, answeredLast = if (shown) fault.answered else it.answeredLast) }
+            change(host) { it.copy(link = if (shown) Link.Failed(e.text(), fault) else Link.Waiting, answeredLast = if (shown) fault.answered else it.answeredLast, crookVersion = (e as? NotServing)?.crookVersion ?: it.crookVersion) }
             false
         }
     }

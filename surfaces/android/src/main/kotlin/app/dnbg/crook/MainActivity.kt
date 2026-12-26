@@ -15,9 +15,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as InboxApp
@@ -49,10 +53,14 @@ class MainActivity : ComponentActivity() {
             SnoozeWorker.cancel(this, host, id)
         }
         val settings = app.settings
+        val updater = app.updater
+        // Android opens a screen only for an app in front.
+        lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.RESUMED) { updater.asks.collect(::startActivity) } }
         setContent {
             val machines by inbox.machines.collectAsStateWithLifecycle()
             val chosen by settings.settings.collectAsStateWithLifecycle()
             val front by inbox.frontSince.collectAsStateWithLifecycle()
+            val updating by updater.updating.collectAsStateWithLifecycle()
             InboxTheme {
                 InboxScreen(
                     machines,
@@ -62,7 +70,10 @@ class MainActivity : ComponentActivity() {
                     onReplace = { host, to -> inbox.replace(host, to); change { it.renamed(host, to) } },
                     notifying = notifying,
                     onVpn = ::onVpn,
-                    settings = SettingsHandlers(chosen, ::change, ::moreSettings) { soundTitle(this, it) },
+                    settings = SettingsHandlers(
+                        chosen, ::change, ::moreSettings, { soundTitle(this, it) },
+                        app.version, updateFor(app.version, machines), updating, updater::update,
+                    ),
                     frontSince = front,
                     showInbox = remember { showInbox.receiveAsFlow() },
                 )

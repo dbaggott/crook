@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.selection.toggleable
@@ -51,7 +52,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -59,7 +59,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 
-/** The Settings tab: the theme, what a swipe does, how cards notify, by category, how each machine's cards notify, and the app's version. */
+/** The Settings tab: the theme, what a swipe does, how cards notify, by category, how each machine's cards notify, and the app's version and its update. */
 @Composable
 fun SettingsList(machines: List<Machine>, on: SettingsHandlers, notifying: Boolean) {
     val settings = on.settings
@@ -69,6 +69,8 @@ fun SettingsList(machines: List<Machine>, on: SettingsHandlers, notifying: Boole
     val focus = LocalFocusManager.current
     // A tap beside a text field lets go of it: with a hardware keyboard, no keyboard shows its Done.
     LazyColumn(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { focus.clearFocus() } }, contentPadding = PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // An update comes first, where it is seen.
+        if (on.update != null) about(on)
         item { Heading("Theme") }
         item {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
@@ -164,23 +166,13 @@ fun SettingsList(machines: List<Machine>, on: SettingsHandlers, notifying: Boole
                 }
             }
         }
-        item { Heading("About") }
-        item {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Text("Version", style = MaterialTheme.typography.bodyLarge)
-                    // The release's X.Y.Z, as `crook version` prints it, or dev for a build that is not a release.
-                    Muted(appVersion())
-                }
-            }
-        }
+        if (on.update == null) about(on)
     }
 }
 
-@Composable
-private fun appVersion(): String {
-    val context = LocalContext.current
-    return remember(context) { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
+private fun LazyListScope.about(on: SettingsHandlers) {
+    item { Heading("About") }
+    item { Card(Modifier.fillMaxWidth()) { VersionRow(on) } }
 }
 
 @Composable

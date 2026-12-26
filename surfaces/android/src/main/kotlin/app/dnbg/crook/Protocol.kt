@@ -290,9 +290,12 @@ fun parseRegisterResult(json: String): RegisterResult = parseVersioned(json)
 @Serializable
 private data class Versioned(val protocolVersion: Int)
 
+/** A document is of another version of the protocol. */
+class OtherVersion(message: String) : SerializationException(message)
+
 /** [json] as a [T], read only once its version is this app's, so that one of another version says which side to update whatever else changed. */
 private inline fun <reified T> parseVersioned(json: String): T {
-    versionProblem(wire.decodeFromString<Versioned>(json).protocolVersion)?.let { throw SerializationException(it) }
+    versionProblem(wire.decodeFromString<Versioned>(json).protocolVersion)?.let { throw OtherVersion(it) }
     return wire.decodeFromString<T>(json)
 }
 

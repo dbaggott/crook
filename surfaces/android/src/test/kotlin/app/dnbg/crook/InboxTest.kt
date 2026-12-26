@@ -46,7 +46,7 @@ class InboxTest {
             }
             reads += request.url.encodedQuery.orEmpty()
             val list = list ?: return MockResponse.Builder().code(503).body("""{"protocolVersion":7,"result":"error","message":"could not read its records"}""").build()
-            return MockResponse.Builder().body(wire.encodeToString(ItemList.serializer(), list)).build()
+            return MockResponse.Builder().setHeader("Server", "crook/${list.crookVersion}").body(wire.encodeToString(ItemList.serializer(), list)).build()
         }
     }
 
@@ -208,6 +208,17 @@ class InboxTest {
         assertTrue("read again after the press: $reads", reads > 2)
         delay(3_000)
         assertEquals(reads, server("enoki").reads.size)
+    }
+
+    @Test
+    fun `a machine on a newer protocol keeps the version it said once it can't be read either`() = following("enoki") { inbox ->
+        val old = inbox.read().first().crookVersion
+        server("enoki").list = Examples.list("item-list.json").copy(protocolVersion = PROTOCOL_VERSION + 1, crookVersion = "8.0.0")
+        inbox.refresh()
+        inbox.until { all -> all.single().let { it.crookVersion == "8.0.0" && it.list?.crookVersion == old && (it.link as? Link.Failed)?.fault == Fault.VERSION } }
+        server("enoki").list = null
+        inbox.refresh()
+        inbox.until { all -> all.single().let { it.crookVersion == "8.0.0" && (it.link as? Link.Failed)?.fault == Fault.CARDS } }
     }
 
     @Test

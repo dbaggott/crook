@@ -127,6 +127,7 @@ class ServerTest {
         assertEquals(Fault.CARDS, fault(answer(503, """{"protocolVersion":7,"result":"error","message":"could not read its records"}""")))
         assertEquals(Fault.REFUSED, fault(answer(403, """{"protocolVersion":7,"result":"error","message":"refused: not the operator's Tailscale login"}""")))
         assertEquals(Fault.VERSION, fault(answer(404, """{"protocolVersion":4,"result":"error","message":"no request GET /v3/cards"}""")))
+        assertEquals(Fault.VERSION, fault(answer(200, """{"protocolVersion":8,"crookVersion":"8.0.0","lists":[]}""")))
         assertEquals(Fault.STRANGER, fault(answer(200, "<html>")))
         assertEquals(Fault.STRANGER, fault(answer(404, "not found")))
         assertEquals(Fault.UNPUBLISHED, fault(null))

@@ -230,6 +230,12 @@ class SettingsHandlers(
     val more: () -> Unit = {},
     /** The name of a sound, as [Settings.sound] holds it. */
     val soundTitle: (String?) -> String = { it ?: "Android default" },
+    /** The app's own version. */
+    val version: String = "dev",
+    /** The release the app can be updated to, or null when no machine runs a newer one. */
+    val update: Release? = null,
+    val updating: Updating = Updating.No,
+    val onUpdate: (Release) -> Unit = {},
 )
 
 private enum class Tab { INBOX, MACHINES, SETTINGS }
@@ -2075,11 +2081,12 @@ private fun Inset(content: @Composable ColumnScope.() -> Unit) =
         Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), content = content)
     }
 
-/** How a machine is doing, with when its cards were read and, for one that failed, when it is tried again, as of [now]. Why it failed is in its help. */
+/** How a machine is doing, with when its cards were read, for one that failed, when it is tried again, as of [now], and its crook's version. Why it failed is in its help. */
 @Composable
 private fun machineStatus(machine: Machine, now: Long): String = listOfNotNull(
     linkText(machine) ?: listOfNotNull("Connected", machine.readAt?.let { "read ${timeText(it)}" }).joinToString(" · "),
     machine.retryAt?.let { retryText(it - now) },
+    machine.crookVersion?.let { "crook $it" },
 ).joinToString(" · ")
 
 private fun retryText(millis: Long): String {

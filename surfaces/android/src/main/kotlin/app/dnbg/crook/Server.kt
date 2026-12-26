@@ -93,16 +93,18 @@ class HttpServer(private val base: HttpUrl, client: OkHttpClient = OkHttpClient(
 
     override suspend fun cards(fresh: Boolean): ItemList {
         val connected = Connected()
-        val (status, body) = try {
+        val (status, body, crookVersion) = try {
             listClient.newCall(request("v3/cards", fresh).tag(Connected::class.java, connected).build()).answer()
         } catch (e: InterruptedIOException) {
             // A dead connection the call reused is closed by its failed ping, so the read after it connects anew.
             if (connected.connected) throw NotServing("no answer in time: ${e.text()}", Fault.STUCK, e)
             throw e
         }
-        if (status != 200) throw notServing(status, body)
+        if (status != 200) throw notServing(status, body, crookVersion)
         return try {
             parseItemList(body)
+        } catch (e: OtherVersion) {
+            throw NotServing(e.message!!, Fault.VERSION, e, crookVersion)
         } catch (e: SerializationException) {
             throw NotServing("Unreadable answer: ${e.message}", Fault.STRANGER, e)
         }
@@ -170,7 +172,7 @@ class HttpServer(private val base: HttpUrl, client: OkHttpClient = OkHttpClient(
     // An inbox of another version answers an error in its own version, which
     // says which side to update. An answer that is not the server's comes from
     // Tailscale, whose 502 says the server behind it is not running.
-    private fun notServing(status: Int, body: String): NotServing {
+    private fun notServing(status: Int, body: String, crookVersion: String? = null): NotServing {
         val result = try {
             wire.decodeFromString<ActResult>(body)
         } catch (_: SerializationException) {
@@ -184,7 +186,7 @@ class HttpServer(private val base: HttpUrl, client: OkHttpClient = OkHttpClient(
             status == 503 -> Fault.CARDS
             else -> Fault.STRANGER
         }
-        return NotServing(version ?: result?.message ?: "HTTP $status", fault)
+        return NotServing(version ?: result?.message ?: "HTTP $status", fault, crookVersion = crookVersion)
     }
 
     companion object {
@@ -249,8 +251,8 @@ enum class Fault(val reached: Need?, val down: Need? = null) {
     }
 }
 
-/** The machine answered, so it is up, but not with its cards, for [fault]. */
-class NotServing(message: String, val fault: Fault, cause: Throwable? = null) : IOException(message, cause)
+/** The machine answered, so it is up, but not with its cards, for [fault]. [crookVersion] is of the crook on it, when the answer said. */
+class NotServing(message: String, val fault: Fault, cause: Throwable? = null, val crookVersion: String? = null) : IOException(message, cause)
 
 /** The failure in words: some exceptions have no message. */
 fun IOException.text(): String = message ?: javaClass.simpleName
@@ -267,7 +269,10 @@ val IOException.fault: Fault get() = when {
 
 private fun Throwable.causes() = generateSequence(this) { it.cause }
 
-private suspend fun Call.answer(): Pair<Int, String> = suspendCancellableCoroutine { waiting ->
+/** [crookVersion] is of the server's crook, which names itself on all it answers, or null when something else answered. */
+private data class HttpAnswer(val status: Int, val body: String, val crookVersion: String?)
+
+private suspend fun Call.answer(): HttpAnswer = suspendCancellableCoroutine { waiting ->
     waiting.invokeOnCancellation { cancel() }
     enqueue(object : Callback {
         override fun onFailure(call: Call, e: IOException) {
@@ -276,7 +281,9 @@ private suspend fun Call.answer(): Pair<Int, String> = suspendCancellableCorouti
 
         override fun onResponse(call: Call, response: Response) {
             val answer = try {
-                response.use { it.code to it.body.string() }
+                response.use {
+                    HttpAnswer(it.code, it.body.string(), it.header("Server")?.takeIf { name -> name.startsWith("crook/") }?.removePrefix("crook/"))
+                }
             } catch (e: IOException) {
                 waiting.resumeWithException(e)
                 return

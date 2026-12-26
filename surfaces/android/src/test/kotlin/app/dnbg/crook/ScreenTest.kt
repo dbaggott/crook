@@ -679,6 +679,33 @@ class ScreenTest {
         icon("Settings")
         screen.onNodeWithText("Version").assertIsDisplayed()
         screen.onNodeWithText("dev").assertIsDisplayed()
+        screen.onNodeWithText("Update to", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the settings offer the update, and say how far it is and why it failed`() {
+        val updates = mutableListOf<Release>()
+        var updating by mutableStateOf<Updating>(Updating.No)
+        screen.setContent {
+            InboxTheme { VersionRow(SettingsHandlers(version = "7.21.0", update = Release(7, 22, 0), updating = updating, onUpdate = { updates += it })) }
+        }
+        click("Update to 7.22.0")
+        assertEquals(listOf(Release(7, 22, 0)), updates)
+        updating = Updating.Downloading(0.5f)
+        screen.onNodeWithText("Downloading 7.22.0…").assertIsDisplayed()
+        screen.onNodeWithText("Update to 7.22.0").assertDoesNotExist()
+        updating = Updating.Failed("no network")
+        screen.onNodeWithText("Could not update: no network").assertIsDisplayed()
+        screen.onNodeWithText("Update to 7.22.0").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the Machines tab shows each machine's version of crook, also of one that can't be reached`() {
+        show("item-list.json", "turn") { it.copy(crookVersion = "7.21.0") }
+        icon("Machines")
+        screen.onNodeWithText("· crook 7.21.0", substring = true).assertIsDisplayed()
+        machines = machines.map { it.copy(link = Link.Failed("timeout")) }
+        screen.onNodeWithText("Unreachable · crook 7.21.0").assertIsDisplayed()
     }
 
     @Test
@@ -1115,7 +1142,7 @@ class ScreenTest {
         screen.onNodeWithContentDescription("Jump").assertIsNotEnabled()
         screen.onNodeWithContentDescription("Dismiss").assertIsNotEnabled()
         icon("Machines")
-        screen.onNodeWithText("Unreachable · retrying in 40s").assertIsDisplayed()
+        screen.onNodeWithText("Unreachable · retrying in 40s · crook dev").assertIsDisplayed()
         screen.onNodeWithText("Unable to resolve host").assertDoesNotExist()
         icon("Help")
         screen.onNodeWithText("Unable to resolve host").assertIsDisplayed()
@@ -1249,7 +1276,7 @@ class ScreenTest {
         icon("Machines")
         screen.onNodeWithText("Online").assertIsDisplayed()
         screen.onNodeWithText("Offline").assertDoesNotExist()
-        screen.onNodeWithText("Not serving").assertIsDisplayed()
+        screen.onNodeWithText("Not serving · crook dev").assertIsDisplayed()
     }
 
     @Test
