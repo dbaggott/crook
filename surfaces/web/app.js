@@ -417,7 +417,7 @@ function render(chosen = null) {
 // Everything a card is drawn from but what is typed.
 function signature(card) {
   return JSON.stringify([
-    card.item, listOf(card).reactions, disabled(card), unreached(card) && timeText(lastRead(card.machine)), running.has(card.key), infoOpen.has(card.key), showsContext(card), health(reads.get(card.machine)), reactFailed.get(card.key) ?? null,
+    card.item, listOf(card).reactions, disabled(card), unreached(card) && timeText(lastRead(card.machine)), running.has(card.key), infoOpen.has(card.key), showsContext(card), wide.matches, health(reads.get(card.machine)), reactFailed.get(card.key) ?? null,
     card.item.asks.map((a) => [choices.get(askKey(card, a)) ?? [], unticked.has(askKey(card, a))]),
     unsent.filter((e) => e.on === card.key).map((e) => [e.ask, e.reason]), reactionsTo(reacted, card),
   ]);
@@ -468,6 +468,7 @@ function drawCard(card) {
         el("p", { className: "where" }, place && `${place} · `, el("span", { className: `dot ${healthClass(card.machine)}`, title: state }),
           [machineLabel(card.machine), unreached(card) && `as of ${timeText(lastRead(card.machine))}`].filter(Boolean).join(" · "))),
       drawCorner(card, layout, off)),
+    showsContext(card) && !wide.matches && drawContext(card),
     layout.asks.map((l, i) => drawAsk(card, item.asks[i], l, off)));
   const send = sendOf(card);
   const bottom = layout.bottom.map((id) => item.actions.find((a) => a.id === id));
@@ -481,7 +482,7 @@ function drawCard(card) {
   if (unreached(card)) main.append(el("p", { className: "where" }, `${machineLabel(card.machine)} gives no answer to this page now, so this may have changed. Its buttons work again once it answers.`));
   if (reactFailed.has(card.key)) main.append(el("p", { className: "error" }, `Reaction: ${reactFailed.get(card.key)}`));
   root.append(main);
-  if (showsContext(card)) root.append(drawContext(card));
+  if (showsContext(card) && wide.matches) root.append(drawContext(card));
   if (infoOpen.has(card.key)) {
     const info = debugInfo(item, { fetched: lastRead(card.machine), crookVersion: listOf(card).crookVersion }, Date.now());
     root.append(el("div", { className: "info" }, el("p", { className: "where text" }, info.lines.join("\n")), info.report && el("pre", {}, info.report), el("pre", {}, info.card)));

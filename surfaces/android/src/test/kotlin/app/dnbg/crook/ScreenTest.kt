@@ -471,15 +471,15 @@ class ScreenTest {
     }
 
     @Test
-    fun `Context shows the agent's whole message beneath the buttons, and is open again when it repeats its asks`() {
+    fun `Context shows the agent's whole message between the header and the asks, and is open again when it repeats its asks`() {
         val said = "Red is louder."
         val item = show("item-list.json", "turn") { m -> m.copy(list = m.list!!.copy(items = m.items.map { it.copy(context = said) })) }.copy(context = said)
-        fun send() = screen.onNodeWithText("Send").fetchSemanticsNode().boundsInRoot
-        val before = send()
         screen.onNodeWithText(said).assertDoesNotExist()
         icon("Context")
         screen.onNodeWithText(said).assertIsDisplayed()
-        assertEquals(before, send())
+        fun bounds(text: String) = screen.onNodeWithText(text).fetchSemanticsNode().boundsInRoot
+        assertTrue(bounds(agentTitle(item.agent)).bottom <= bounds(said).top)
+        assertTrue(bounds(said).bottom <= bounds(item.asks.first().text).top)
         list()
         list(item.copy(id = item.id.replace(":turn", "9:turn"), context = "Still louder."))
         settle()

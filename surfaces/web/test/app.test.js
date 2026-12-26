@@ -167,7 +167,7 @@ test("a press copies what a text has in backticks and opens its links, but not o
   await page.until(`${piece(".copy")}.className === "copy failed"`);
 });
 
-test("Context shows the agent's whole message as text, beneath the buttons, and is open again when it repeats its asks", { skip }, async () => {
+test("Context shows the agent's whole message as text, between the header and the asks, and is open again when it repeats its asks", { skip }, async () => {
   const said = "<b>Red</b> is louder.\n\nWhich?";
   await open({ ...question(1, "Which?", options), context: said }, question(2, "Second?"));
   const unread = `${card(2)}.querySelector(".context")?.innerText`, quiet = (n) => page.js(`${card(n)}.querySelector("[data-part=context]").classList.contains("quiet")`);
@@ -178,10 +178,11 @@ test("Context shows the agent's whole message as text, beneath the buttons, and 
   await page.until(`${unread}.includes("nothing more")`);
   await context(2);
   const text = `${card(1)}.querySelector(".context")?.innerText`, red = `${named(1, "Red")}.getBoundingClientRect().top`;
-  const was = await page.js(red);
   await context(1);
   assert.equal(await page.js(text), said);
-  assert.equal(await page.js(red), was);
+  const edge = (of, side) => page.js(`${card(1)}.querySelector("${of}").getBoundingClientRect().${side}`);
+  assert.ok(await edge("header", "bottom") <= await edge(".context", "top"));
+  assert.ok(await edge(".context", "bottom") <= await page.js(red));
   machines[0].items = [question(2, "Second?")];
   await page.until(`!${card(1)}`);
   machines[0].items = [{ ...question(1, "Which?", options), id: "1-1:w3:turn", context: `${said} Still.` }, question(2, "Second?")];

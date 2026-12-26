@@ -2,7 +2,7 @@
   {
     "item": "51234-1766246000000000:22:blocked-b8140e27",
     "layout": {
-      "header": ["title", "where", "machine"],
+      "header": ["title", "where", "machine", "context"],
       "corner": ["react", "context", "jump", "snooze"],
       "asks": [
         {
@@ -11,7 +11,7 @@
         }
       ],
       "bottom": [],
-      "footer": ["context", "message"]
+      "footer": ["message"]
     }
   }
 ]

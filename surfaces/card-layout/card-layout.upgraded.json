@@ -2,7 +2,7 @@
   {
     "item": "48810-1766246000000000:w6:turn",
     "layout": {
-      "header": ["title", "machine"],
+      "header": ["title", "machine", "context"],
       "corner": ["react", "context", "snooze", "dismiss"],
       "asks": [
         {
@@ -11,7 +11,7 @@
         }
       ],
       "bottom": [],
-      "footer": ["context", "message"]
+      "footer": ["message"]
     }
   }
 ]

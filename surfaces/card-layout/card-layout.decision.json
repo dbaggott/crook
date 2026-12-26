@@ -2,7 +2,7 @@
   {
     "item": "0-1766490000000:0:decision",
     "layout": {
-      "header": ["title", "where", "machine"],
+      "header": ["title", "where", "machine", "context"],
       "corner": ["react", "context", "snooze", "dismiss"],
       "asks": [
         {
@@ -11,7 +11,7 @@
         }
       ],
       "bottom": ["reply"],
-      "footer": ["context", "message"]
+      "footer": ["message"]
     }
   }
 ]

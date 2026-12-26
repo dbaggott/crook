@@ -2,7 +2,7 @@
   {
     "item": "48810-1766246000000000:w10:blocked-toolu_01Vb7hYw2cQm9sKx4LrTnE5d",
     "layout": {
-      "header": ["title", "where", "machine"],
+      "header": ["title", "where", "machine", "context"],
       "corner": ["react", "context", "jump", "snooze"],
       "asks": [
         {
@@ -17,7 +17,7 @@
         }
       ],
       "bottom": ["answer"],
-      "footer": ["context", "message"]
+      "footer": ["message"]
     }
   }
 ]
