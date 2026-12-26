@@ -1,0 +1,16 @@
+[
+  { "text": "One.\nTwo.\n\nThree.", "blocks": [["text", "One.\nTwo."], ["text", "Three."]] },
+  { "text": "## What changed ##\nThe `run()` of **both**.\n#19 and # alone", "blocks": [["heading", "What changed"], ["text", "The `{copy:run()}` of {bold:both}.\n#19 and # alone"]] },
+  { "text": "- one\n  goes on\n  - two\n* three\n\n1. first\n10) tenth\n-no item", "blocks": [["item 0 •", "one\ngoes on"], ["item 1 •", "two"], ["item 0 •", "three"], ["item 0 1.", "first"], ["item 0 10)", "tenth"], ["text", "-no item"]] },
+  { "text": "Run:\n\n```bash\nmake test\n\n  make `x` **y**\n```\nThen say.", "blocks": [["text", "Run:"], ["code", "make test\n\n  make `x` **y**"], ["text", "Then say."]] },
+  { "text": "1. Run\n   ```\n   a\n     b\n   ```\n2. Say", "blocks": [["item 0 1.", "Run"], ["code", "a\n  b"], ["item 0 2.", "Say"]] },
+  { "text": "~~~\n```\n~~~\n````md\n```\nx\n```\n````", "blocks": [["code", "```"], ["code", "```\nx\n```"]] },
+  { "text": "```make``` is no fence\n```\nnever closed", "blocks": [["text", "```{copy:make}``` is no fence"], ["code", "never closed"]] },
+  { "text": "| A | Long |\n|---|:--:|\n| `x` | y |\n| https://example.com/a |\nAfter", "blocks": [["table", "A                     | Long\n--------------------- | ----\n`x`                   | y\nhttps://example.com/a |"], ["text", "After"]] },
+  { "text": "See [the app](https://example.com/app), https://example.com/b_c. and [no](file:///etc/passwd)", "blocks": [["text", "See {open:the app>https://example.com/app}, {open:https://example.com/b_c>https://example.com/b_c}. and [no](file:///etc/passwd)"]] },
+  { "text": "**Run `make x` on [it](https://example.com/):** now, **https://example.com/d**", "blocks": [["text", "{bold:Run `}{bold copy:make x}{bold:` on }{bold open:it>https://example.com/}{bold::} now, {bold open:https://example.com/d>https://example.com/d}"]] },
+  { "text": "a/**/b and c/**/d, 2 ** 3 ** 4, **open, ``a ` b``", "blocks": [["text", "a/**/b and c/**/d, 2 ** 3 ** 4, **open, ``{copy:a ` b}``"]] },
+  { "text": "**`a`** **b**c **d**", "blocks": [["text", "{bold:`}{bold copy:a}{bold:`} {bold:b}c {bold:d}"]] },
+  { "text": "> quoted\n---\n<b>raw</b> ![i](x) *it*", "blocks": [["text", "> quoted\n---\n<b>raw</b> ![i](x) *it*"]] },
+  { "text": "\n \n", "blocks": [] }
+]

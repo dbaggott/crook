@@ -18,4 +18,26 @@ class TextPiecesTest {
             assertEquals(want, pieces.filter { it.press != null }.map { listOf(it.press!!.name.lowercase(), it.text) })
         }
     }
+
+    // A piece that is more than text is in braces, its marks first, as in the file.
+    private fun written(pieces: List<TextPiece>) = pieces.joinToString("") { p ->
+        val marks = listOfNotNull("bold".takeIf { p.bold }, p.press?.name?.lowercase()).joinToString(" ")
+        if (marks.isEmpty()) p.text else "{$marks:${p.text}${p.url?.let { ">$it" }.orEmpty()}}"
+    }
+
+    @Test
+    fun `an agent's Markdown shows as blocks, with its code to copy and its links to open`() {
+        for (case in Json.parseToJsonElement(Layouts.text("context-blocks.json")).jsonArray.map { it.jsonObject }) {
+            val got = contextBlocks(case.getValue("text").jsonPrimitive.content).map { b ->
+                when (b) {
+                    is ContextBlock.Heading -> listOf("heading", written(contextPieces(b.text)))
+                    is ContextBlock.Item -> listOf("item ${b.depth} ${b.marker}", written(contextPieces(b.text)))
+                    is ContextBlock.Paragraph -> listOf("text", written(contextPieces(b.text)))
+                    is ContextBlock.Code -> listOf("code", b.text)
+                    is ContextBlock.Table -> listOf("table", b.text)
+                }
+            }
+            assertEquals(case.getValue("blocks").jsonArray.map { block -> block.jsonArray.map { it.jsonPrimitive.content } }, got)
+        }
+    }
 }

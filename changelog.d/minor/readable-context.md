@@ -1,0 +1,2 @@
+- **Context is formatted, on every surface.** Its headings, lists, code and tables show as such, links open, and code in backticks or in a block copies with a press.
+- **The text of cards can be selected in Herdr.** To copy code in a card's text there, press the ⧉ after it.

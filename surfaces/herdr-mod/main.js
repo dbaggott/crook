@@ -10,7 +10,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Popover, ScrollHandle, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings, spaces } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, contextText, debugInfo, dismissSaid, dismissUnsent, filledIn, hasChoices, HOLD_MS, leftUnsent, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, newSpace, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, reactArgs, reactFailure, reactionsTo, requestKey, saidAt, sayDone, ScrollArea, sendLabel, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, setReaction, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, textPieces, textWords, tickOf, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, askPieces, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, contextMarkdown, contextText, debugInfo, dismissSaid, dismissUnsent, fencedParts, filledIn, hasChoices, HOLD_MS, leftUnsent, linkedPiece, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, newSpace, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, plainMarkdown, pressEnded, pressStarted, pruneMarks, reactArgs, reactFailure, reactionsTo, requestKey, saidAt, sayDone, ScrollArea, sendLabel, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, setReaction, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, textPieces, tickOf, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -100,8 +100,9 @@ const shown = (cards, read) => awake(unsettled(cards, settled(), read), snoozes(
 // The pending action of a card whose Snooze was pressed.
 const SNOOZE = { id: "snooze" };
 
-// An agent's text as the lines it has.
-const textLines = (text) => text.split("\n").map((line) => div().child(line || " "));
+// Text to select, shown as it was typed. It takes its size and color from the
+// element around it.
+const plainText = (id, text) => TextView.markdown(id, plainMarkdown(text)).selectable(true).raw_html(false);
 
 // The block of a card's Send row, the block of its footer, and its info.
 const sendKey = (card) => `${card.key}-send-row`;
@@ -690,7 +691,7 @@ export default class Inbox extends View {
     this.moved([...this.list.draw(cards), ...this.strip.draw(notices)]);
     const drawn = new Set([...cards, ...notices].map((b) => b.key));
     for (const key of this.movedAt.keys()) if (!drawn.has(key)) this.movedAt.delete(key);
-    for (const key of this.texts.keys()) if (!drawn.has(key)) this.texts.delete(key);
+    for (const [id, { key }] of this.texts) if (!drawn.has(key)) this.texts.delete(id);
   }
 
   stripCap() {
@@ -896,48 +897,44 @@ export default class Inbox extends View {
     cx.notify();
   }
 
-  // An agent's text as the lines it has, in which a press copies what was in
-  // backticks and opens a web link.
-  pressLines(key, text) {
+  // Text of an agent to select, in which a press on the sign after what was in
+  // backticks copies it, and one on a web link opens it. `markdown` makes the
+  // view's text of `pieces`, given the piece that was just copied. `key` is the
+  // block it is in.
+  pressText(id, key, pieces, markdown) {
+    const shown = pieces.map((p) => p.text).join("");
     // Another text has other links in its place.
-    if ((this.texts.get(key) ?? text) !== text) this.moved([key]);
-    this.texts.set(key, text);
-    return text.split("\n").map((line, n) => {
-      const pieces = textPieces(line);
-      if (pieces.every((p) => p.press === null)) return div().child(line || " ");
-      return h_flex().flex_wrap().children(textWords(pieces).map((word, w) => {
-        const drawn = word.map((part, i) => this.textPart(`${key}-text-${n}`, `${w}-${i}`, key, pieces.indexOf(part.piece), part));
-        return drawn.length === 1 ? drawn[0].max_w_full() : h_flex().max_w_full().children(drawn);
+    if ((this.texts.get(id)?.shown ?? shown) !== shown) this.moved([key]);
+    this.texts.set(id, { key, shown });
+    const copied = pieces.findIndex((_, i) => this.copied?.key === `${id}-${i}`);
+    return TextView.markdown(id, markdown(pieces, copied)).selectable(true).raw_html(false)
+      .on_link_click(this.ifStill(key, (url, cx) => {
+        const at = linkedPiece(url), piece = pieces[at];
+        if (piece?.press === "copy") this.copy(cx, `${id}-${at}`, piece.text);
+        else if (piece?.press === "open") cx.open_url(piece.text);
+        else if (/^https?:\/\//i.test(url)) cx.open_url(url);
       }));
-    });
   }
 
-  // A part of a word of an agent's text, `at` being the place of its piece in
-  // the line `id`: a link as links look, and what copies on a ground of its own,
-  // with the copy button's icon at its end.
-  textPart(id, name, key, at, { text, piece, ends }) {
-    const t = theme();
-    if (piece.press === null) return div().min_w_0().child(text);
-    const press = (el, label, run) => el.id(`${id}-${name}`).min_w_0().cursor_pointer().tooltip(label)
-      .on_click(this.ifStill(key, (_e, cx) => { cx.stop_propagation(); run(cx); }));
-    if (piece.press === "open") return press(div(), "Open in the browser", (cx) => cx.open_url(piece.text)).text_color(t.accent).underline().child(text);
-    const copied = this.copied?.key === `${id}-${at}`;
-    return press(h_flex(), copied ? "Copied" : "Copy", (cx) => this.copy(cx, `${id}-${at}`, piece.text)).items_center().bg(t.selected).text_color(t.foreground)
-      .child(div().min_w_0().child(text))
-      .when(ends, (el) => el.pr(3).rounded_r(4).child(svg(`mods/crook/${copied ? "copied" : "copy"}.svg`).size(11).ml(4).flex_none().text_color(copied ? t.done : t.foreground)));
+  // Code to select, in the box the text view gives it, with its copy button
+  // beside it. `key` is the block it is in.
+  codeBlock(id, key, code) {
+    return h_flex().gap(4).items_start().text_size(11.5)
+      .child(div().flex_1().min_w_0().child(TextView.markdown(`${id}-code`, textMarkdown(code)).selectable(true)))
+      .child(this.copyButton(id, key, code));
   }
 
-  // Copies an ask's command, and shows a check in place of the icon for a moment.
-  copyButton(key, command) {
+  // Copies a code block, and shows a check in place of the icon for a moment.
+  copyButton(id, key, code) {
     const t = theme();
-    const copied = this.copied?.key === key;
-    const label = copied ? "Copied" : "Copy the command";
-    return div().id(`${key}-copy`).size(20).flex_none().flex().items_center().justify_center().rounded(5)
+    const copied = this.copied?.key === id;
+    const label = copied ? "Copied" : "Copy";
+    return div().id(`${id}-copy`).size(20).flex_none().flex().items_center().justify_center().rounded(5)
       .accessibility_label(label).tooltip(label).text_color(copied ? t.done : t.foreground).cursor_pointer()
       .hover((s) => s.bg(t.selected))
       .on_click(this.ifStill(key, (_e, cx) => {
         cx.stop_propagation();
-        this.copy(cx, key, command);
+        this.copy(cx, id, code);
       }))
       .child(svg(`mods/crook/${copied ? "copied" : "copy"}.svg`).size(14));
   }
@@ -1111,18 +1108,16 @@ export default class Inbox extends View {
         .child(svg("mods/crook/open.svg").size(11).flex_none()));
     const box = this.boxes.get(key);
     const draw = {
-      subject: () => (title ? v_flex().gap(2).child(div().text_size(13).font_semibold().text_color(t.foreground).child(title.value)).child(ref()) : ref()),
-      text: () => v_flex().children(this.pressLines(key, ask.text)).text_size(title ? 12.5 : 13).text_color(title ? t.muted : t.foreground),
+      subject: () => (title ? v_flex().gap(2).child(div().text_size(13).font_semibold().text_color(t.foreground).child(plainText(`${key}-title`, title.value))).child(ref()) : ref()),
+      text: () => div().child(this.pressText(`${key}-text`, key, askPieces(ask.text), (pieces, copied) => plainMarkdown(ask.text, pieces, copied))).text_size(title ? 12.5 : 13).text_color(title ? t.muted : t.foreground),
       choices: () => this.options(key, card, ask),
-      options: () => v_flex().gap(4).pl(8).text_size(12).text_color(t.muted).children(ask.options.map(({ label, description }) => v_flex().child(div().child(label))
-        .when(description !== undefined, (el) => el.child(div().text_size(11.5).text_color(t.dim).child(description))))),
-      command: () => h_flex().gap(6).items_start().pl(8).pr(4).py(4).rounded(5).bg(t.canvas)
-        .child(div().flex_1().min_w_0().py(2).font_family(settings().font_family ?? "JetBrains Mono").text_size(11.5).text_color(t.muted).child(ask.command))
-        .child(this.copyButton(key, ask.command)),
+      options: () => v_flex().gap(4).pl(8).text_size(12).text_color(t.muted).children(ask.options.map(({ label, description }, i) => v_flex().child(div().child(plainText(`${key}-label-${i}`, label)))
+        .when(description !== undefined, (el) => el.child(div().text_size(11.5).text_color(t.dim).child(plainText(`${key}-description-${i}`, description)))))),
+      command: () => this.codeBlock(`${key}-command`, key, ask.command),
       facts: () => v_flex().gap(3).px(8).py(6).rounded(5).bg(t.canvas).text_size(11.5)
         .children(shownFacts(ask.subject).map((f) => h_flex().gap(8).items_start()
           .child(div().w(64).flex_none().text_color(t.dim).child(f.name))
-          .child(div().flex_1().min_w_0().text_color(t.muted).child(subjectRef(f.value))))),
+          .child(div().flex_1().min_w_0().text_color(t.muted).child(plainText(`${key}-fact-${f.name}`, subjectRef(f.value)))))),
       tick: () => this.choiceRow(`${key}-tick`, key, card, { label: tickOf(card, ask).label }, this.ticked(card, ask), true, (cx) => this.toggleTick(cx, card, ask)),
       buttons: () => this.buttons(key, card, ask, layout.buttons.map((id) => ask.actions.find((a) => a.id === id))),
       box: () => (box === undefined ? null : h_flex().child(this.box(box))),
@@ -1209,7 +1204,7 @@ export default class Inbox extends View {
     const foot = {
       context: () => (footer.context ? [this.contextBlock(card)] : []),
       info: () => (footer.info ? [this.infoBlock(card, debugInfo(card.item, { fetched: read[machineKey(card.machine)], crookVersion: crook[machineKey(card.machine)] }, Date.now()))] : []),
-      message: () => footer.messages.map((text) => div().text_size(11.5).text_color(messageColor(t, "error")).child(text)),
+      message: () => footer.messages.map((text, i) => div().text_size(11.5).text_color(messageColor(t, "error")).child(plainText(`${card.key}-message-${i}`, text))),
     };
     const body = v_flex().flex_1().min_w_0().gap(BLOCK_GAP).py(CARD_PAD).pl(10).pr(7)
       .child(header)
@@ -1224,10 +1219,13 @@ export default class Inbox extends View {
       .child(body);
   }
 
-  // What the agent said before it asked, as it wrote it.
+  // What the agent said before it asked, its Markdown formatted.
   contextBlock(card) {
-    const t = theme();
-    return v_flex().px(8).py(6).rounded(5).bg(t.canvas).text_size(12).text_color(t.foreground).children(textLines(contextText(card.item)));
+    const t = theme(), id = (i) => `${card.key}-context-${i}`, key = footerKey(card);
+    return v_flex().gap(8).px(8).py(6).rounded(5).bg(t.canvas).text_size(12).text_color(t.foreground)
+      .children(fencedParts(contextText(card.item)).map(({ kind, text }, i) => (kind === "code"
+        ? this.codeBlock(id(i), key, text)
+        : div().child(this.pressText(id(i), key, textPieces(text), contextMarkdown)))));
   }
 
   // What the core read of a card's agent, as debugInfo gives it: its lines,

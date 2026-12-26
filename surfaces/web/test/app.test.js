@@ -190,6 +190,21 @@ test("Context shows the agent's whole message as text, beneath the buttons, and 
   assert.equal(await page.js(`Boolean(${card(1)}.querySelector(".context"))`), false);
 });
 
+test("Context is formatted, its code copies, its links open, and none of it is markup", { skip }, async () => {
+  const said = "## Found\n**Two** ways, see [the docs](https://example.com/docs) <b>x</b>:\n- run `make a`\n  1. or\n\n```sh\nmake `b`\n  c\n```\n\n| A | B |\n|--|--|\n| 1 | https://example.com/t |\n[no](javascript:alert(1))";
+  await open({ ...question(1, "Which?", options), context: said });
+  await context(1);
+  await settle();
+  await page.js(`window.copied = []; navigator.clipboard.writeText = async (t) => { copied.push(t); }`);
+  const all = (tag, of) => page.js(`[...${card(1)}.querySelectorAll(".context ${tag}")].map((e) => e.${of})`);
+  assert.deepEqual([await all("h3", "textContent"), await all("strong", "textContent"), await all("b, script", "textContent")], [["Found"], ["Two"], []]);
+  assert.deepEqual(await all("a", "href"), ["https://example.com/docs", "https://example.com/t"]);
+  assert.deepEqual(await all(".item", "innerText.replaceAll('\\n', '')"), ["• run `make a`", "1. or"]);
+  assert.deepEqual(await all("pre", "textContent"), ["make `b`\n  c", "A   | B\n--- | ---------------------\n1   | https://example.com/t"]);
+  await page.js(`${card(1)}.querySelectorAll(".context .copy, .context .command button").forEach((b) => b.click())`);
+  assert.deepEqual(await page.js("copied"), ["make a", "make `b`\n  c"]);
+});
+
 test("the last answer given to a question is the one sent", { skip }, async () => {
   await open(question(1, "Which?", options));
   await settle();

@@ -4,7 +4,7 @@
 
 import {
   CATEGORIES, PRESS_HOLD_MS, SETTLE_MS, SNOOZE_LENGTHS, PRESS_TIMEOUT_MS, TURN_DELAY_MS,
-  agentTitle, answerText, askKey, awake, canSend, cardLayout, cardsLeft, categoryOf, chooseOption, contextText, debugInfo, dismissSaid, dismissUnsent,
+  agentTitle, answerText, askKey, awake, canSend, cardLayout, cardsLeft, categoryOf, chooseOption, contextBlocks, contextPieces, contextText, debugInfo, dismissSaid, dismissUnsent,
   filledIn, leftUnsent, liveSettled, liveSnoozes, needsHold, actionWeight, openAction, placeCards, placeLine, pressEnded, pressStarted,
   reactArgs, reactionsTo, reactFailure, requestKey, saidAt, sayDone, sendLabel, sendOf, setReaction, settledBy, shownFacts, snoozeFor, snoozeOf, subjectLine,
   tickOf, toCards, undoneReason, unsentHeadline, unsentOn, unsettled, messageText, textPieces,
@@ -481,13 +481,28 @@ function drawCard(card) {
   if (unreached(card)) main.append(el("p", { className: "where" }, `${machineLabel(card.machine)} gives no answer to this page now, so this may have changed. Its buttons work again once it answers.`));
   if (reactFailed.has(card.key)) main.append(el("p", { className: "error" }, `Reaction: ${reactFailed.get(card.key)}`));
   root.append(main);
-  if (showsContext(card)) root.append(el("p", { className: "text context", tabIndex: 0, "aria-label": "What the agent said" }, contextText(item)));
+  if (showsContext(card)) root.append(drawContext(card));
   if (infoOpen.has(card.key)) {
     const info = debugInfo(item, { fetched: lastRead(card.machine), crookVersion: listOf(card).crookVersion }, Date.now());
     root.append(el("div", { className: "info" }, el("p", { className: "where text" }, info.lines.join("\n")), info.report && el("pre", {}, info.report), el("pre", {}, info.card)));
   }
   drawSend(card, root);
   return root;
+}
+
+// What the agent said before it asked, its Markdown formatted.
+function drawContext(card) {
+  const pieces = (found, i) => found.map((p, n) => {
+    const drawn = pressable(p, pressName(card, null, `context ${i} ${n} ${p.text}`));
+    return p.bold ? el("strong", {}, drawn) : drawn;
+  });
+  return el("div", { className: "text context", tabIndex: 0, role: "region", "aria-label": "What the agent said" }, contextBlocks(contextText(card.item)).map((b, i) => ({
+    heading: () => el("h3", {}, pieces(contextPieces(b.text), i)),
+    item: () => el("div", { className: "item", style: `--depth: ${b.depth}` }, el("span", {}, `${b.marker} `), el("div", {}, pieces(contextPieces(b.text), i))),
+    text: () => el("p", {}, pieces(contextPieces(b.text), i)),
+    code: () => el("div", { className: "command" }, el("pre", {}, b.text), copyButton(b.text, pressName(card, null, `context ${i}`))),
+    table: () => el("pre", { className: "table" }, pieces(textPieces(b.text), i)),
+  })[b.kind]()));
 }
 
 // The card's Send, brought in line with what is filled in.
@@ -630,10 +645,10 @@ function holdButton(label, run, props) {
 
 // A piece of an agent's text: a web link opens, and what was in backticks is
 // copied, unless the press ended a selection.
-function pressable({ text, press }, name) {
+function pressable({ text, press, url = text }, name) {
   if (press === null) return text;
   if (press === "open") {
-    const a = el("a", { href: text, target: "_blank", rel: "noopener noreferrer", dataset: { press: name } }, text);
+    const a = el("a", { href: url, title: url === text ? "" : url, target: "_blank", rel: "noopener noreferrer", dataset: { press: name } }, text);
     a.onclick = (e) => { let still = false; steady(() => { still = true; })(e); if (!still) e.preventDefault(); };
     return a;
   }
