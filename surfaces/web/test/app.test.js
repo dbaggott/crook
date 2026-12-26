@@ -154,6 +154,17 @@ test("a press copies what a text has in backticks and opens its links, but not o
   await press(".copy");
   assert.equal(await press("a"), false);
   assert.deepEqual(await page.js("copied"), ["gh auth login --web"]);
+  machines[0].items = [question(1, "Run `make test`")];
+  await page.until(`${card(1)}.innerText.includes("make test")`);
+  await settle();
+  machines[0].items = [question(1, "Run `make deploy`")];
+  await page.until(`${card(1)}.innerText.includes("make deploy")`);
+  await press(".copy");
+  assert.deepEqual(await page.js("copied"), ["gh auth login --web"]);
+  await settle();
+  await page.js("navigator.clipboard.writeText = async () => { throw new Error('no'); }");
+  await press(".copy");
+  await page.until(`${piece(".copy")}.className === "copy failed"`);
 });
 
 test("Context shows the agent's whole message as text, beneath the buttons, and is open again when it repeats its asks", { skip }, async () => {

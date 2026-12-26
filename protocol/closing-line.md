@@ -144,12 +144,15 @@ read.
   nothing before the clause ends or goes on, as in "ready to merge when you
   are", when the text names only one pull request, and before the word. When its
   one pull request comes after the word, these count too:
-  - a name before "PR", of up to three words, none of them such as "into" or
-    "from": "merge the infrastructure PR: <url>";
-  - words between the pull request and a colon with its URL, as in "merge it
-    once CI passes: <url>", unless they speak of a pull request, by "PR", "#",
-    "this" or the like, or have a "not" or the like. In "merge it once the
-    infrastructure PR lands: <url>", the URL may be that one's.
+  - "the PR" with one word for a name, and its URL next: "merge the
+    infrastructure PR: <url>";
+  - "it" or "the PR", with such a name or none, then one condition that starts
+    with "after", "once", "when" or "if", and a colon and the URL, which end the
+    text: "review the app PR, and merge it only after the infrastructure one is
+    applied: <url>". The text speaks of one "PR" before the condition, and the
+    condition of none, by "PR", "#", "this" or "that", and has no second clause:
+    in "merge it once the infrastructure PR lands: <url>", the URL may be that
+    one's.
 
   Another object, as in "merge main into" or "merge conflicts", is no such ask.
 

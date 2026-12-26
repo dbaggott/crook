@@ -547,7 +547,7 @@ function drawAsk(card, ask, layout, off) {
       return el("p", { className: "subject" }, title && el("strong", {}, title),
         open ? el("a", { href: open.target.url, target: "_blank", rel: "noopener noreferrer" }, subjectLine(subject), icon("open")) : el("span", {}, subjectLine(subject)));
     },
-    text: () => el("p", { className: "text" }, textPieces(ask.text).map((p, i) => pressable(p, pressName(card, ask, `text ${i}`)))),
+    text: () => el("p", { className: "text" }, textPieces(ask.text).map((p, i) => pressable(p, pressName(card, ask, `text ${i} ${p.text}`)))),
     choices: () => el("div", { className: `choices${ask.multiSelect ? " any" : ""}`, role: "group", "aria-label": ask.multiSelect ? "Choose any" : "Choose one" }, ask.options.map((o) =>
       button([el("span", { className: "pick" }), el("span", {}, o.label, o.description && el("span", { className: "description" }, o.description))], steady(() => {
         choices.set(key, chooseOption(ask, choices.get(key) ?? [], o.label));
@@ -640,9 +640,9 @@ function pressable({ text, press }, name) {
   const code = el("span", { className: "copy", role: "button", tabIndex: 0, title: "Copy", dataset: { press: name } }, text);
   code.onclick = steady(async (e) => {
     if (e.detail !== 0 && !getSelection().isCollapsed) return;
-    const say = (title, done) => { code.title = title; code.classList.toggle("copied", done); };
-    try { await navigator.clipboard.writeText(text); say("Copied", true); } catch { say("Could not copy", false); }
-    setTimeout(() => say("Copy", false), 2000);
+    const say = (title, name) => { code.title = title; code.className = `copy ${name}`; };
+    try { await navigator.clipboard.writeText(text); say("Copied", "copied"); } catch { say("Could not copy", "failed"); }
+    setTimeout(() => say("Copy", ""), 2000);
   });
   code.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); code.click(); } };
   return code;

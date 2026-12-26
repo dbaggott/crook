@@ -237,6 +237,8 @@ export default class Inbox extends View {
       // card's header, asks and Send row in the one and each notice in the
       // other, and when a button of each block last moved.
       this.movedAt = new Map();
+      // The text of each ask, by its block's key, as last drawn.
+      this.texts = new Map();
       // The list's and the pane's heights in window pixels, which a zoom leaves as they are.
       this.listSize = 0;
       this.paneSize = 0;
@@ -688,6 +690,7 @@ export default class Inbox extends View {
     this.moved([...this.list.draw(cards), ...this.strip.draw(notices)]);
     const drawn = new Set([...cards, ...notices].map((b) => b.key));
     for (const key of this.movedAt.keys()) if (!drawn.has(key)) this.movedAt.delete(key);
+    for (const key of this.texts.keys()) if (!drawn.has(key)) this.texts.delete(key);
   }
 
   stripCap() {
@@ -896,6 +899,9 @@ export default class Inbox extends View {
   // An agent's text as the lines it has, in which a press copies what was in
   // backticks and opens a web link. What was copied is marked for a moment.
   pressLines(key, text) {
+    // Another text has other links in its place.
+    if ((this.texts.get(key) ?? text) !== text) this.moved([key]);
+    this.texts.set(key, text);
     return text.split("\n").map((line, n) => {
       const pieces = textPieces(line), id = `${key}-text-${n}`;
       if (pieces.every((p) => p.press === null)) return div().child(line || " ");

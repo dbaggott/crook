@@ -102,6 +102,7 @@ input[type="checkbox"] { width: 1.125rem; height: 1.125rem; margin: 0 .125rem; a
 .text a { color: var(--accent); }
 .text .copy { cursor: pointer; text-decoration: underline dotted; text-underline-offset: .2em; }
 .text .copied { background: var(--tonal); }
+.text .failed::after { content: " (could not copy)"; color: var(--waiting); }
 .subject { margin: 0 0 .25rem; }
 .subject strong { display: block; font-size: 1rem; font-weight: 600; }
 .subject > :not(strong) { font-size: .8125rem; color: var(--dim); }

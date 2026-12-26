@@ -711,8 +711,8 @@ private fun JumpButton(host: String, item: Item, jump: Action, modifier: Modifie
 /** The id of the button that copies [ask]'s command, among its card's buttons. */
 private fun copyId(ask: Ask) = "${ask.key}/copy"
 
-/** The id of [ask]'s text, whose links are buttons, among its card's buttons. */
-private fun textId(ask: Ask) = "${ask.key}/text"
+/** The id of [ask]'s text, whose links are buttons, among its card's buttons: another text has other links in its place. */
+private fun textId(ask: Ask) = "${ask.key}/text/${ask.text}"
 
 private fun copy(context: Context, label: String, text: String) {
     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))

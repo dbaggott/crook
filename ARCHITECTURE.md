@@ -834,8 +834,8 @@ crook serve
   Merge on a card with several, quotes back to the agent that wrote them, without the control characters but
   a new line and a tab. The label of an option that the operator chose for Reply
   goes to that agent too, without the same characters. An ask's own command is shown and copied, never run,
-  and the core takes the same characters out of it, since the operator
-  pastes it into a terminal. Other text typed into a terminal is the operator's
+  as is what its text has in backticks, and the core takes the same characters
+  out of both, since the operator pastes them into a terminal. Other text typed into a terminal is the operator's
   own, and a picker option's key is its number.
 - **A picker option's press goes by whether a text box is open on the screen**,
   since an open box takes a number as text. With none open, it presses the

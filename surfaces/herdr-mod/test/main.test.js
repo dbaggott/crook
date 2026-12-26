@@ -42,7 +42,7 @@ const columns = (el) => (typeof el === "string" ? [] : [...(el.column ? [texts(e
 
 test("an ask's options that nothing can answer are text, with no control", () => {
   const [ended] = toCards([{ machine: null, items: parseItemList(readFileSync(new URL("../../../protocol/examples/item-list.no-integration.json", import.meta.url), "utf8")).items }]);
-  const view = Object.assign(inbox(), { boxes: new Map(), unsent: [], pending: null });
+  const view = Object.assign(inbox(), { boxes: new Map(), texts: new Map(), unsent: [], pending: null });
   const el = view.ask(ended, ended.item.asks[0], cardLayout(ended.item).asks[0]);
   assert.deepEqual(texts(el), ["1", "Which database should the tests use?", " ", "Answer it in the agent's terminal.", "The shared one", "Slower to start", "One for each run"]);
   const clicks = (e) => (typeof e === "string" ? 0 : (e.on.on_click ? 1 : 0) + e.drawn.reduce((n, c) => n + clicks(c), 0));
@@ -51,7 +51,7 @@ test("an ask's options that nothing can answer are text, with no control", () =>
 
 test("a press in an ask's text copies what was in backticks and opens a web link, and nothing else", () => {
   globalThis.host = { live: true, shared: new Map() };
-  const view = Object.assign(inbox(), { movedAt: new Map() });
+  const view = Object.assign(inbox(), { movedAt: new Map(), texts: new Map() });
   const [plain, line] = view.pressLines("k", "No link.\nRun `gh auth login`, see https://example.com/a.");
   assert.deepEqual([texts(plain), texts(line)], [["No link."], []]);
   const did = [], cx = { write_to_clipboard: (t) => did.push(["copy", t]), open_url: (u) => did.push(["open", u]), notify: () => {}, stop_propagation: () => {}, timer: { after: () => {} } };
@@ -60,7 +60,7 @@ test("a press in an ask's text copies what was in backticks and opens a web link
   shown.on.on_link_click("https://example.com/other", cx);
   assert.deepEqual(did, [["copy", "gh auth login"], ["open", "https://example.com/a"]]);
   assert.equal(view.copied.key, "k-text-1-1");
-  view.movedAt.set("k", Date.now());
+  view.pressLines("k", "Run `gh auth logout`");
   shown.on.on_link_click("https://crook.invalid/1", cx);
   assert.equal(did.length, 2);
 });
