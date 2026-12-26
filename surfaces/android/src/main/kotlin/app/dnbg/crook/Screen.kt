@@ -2,8 +2,11 @@ package app.dnbg.crook
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
+import android.os.Build
 import android.text.format.DateFormat
 import android.text.format.DateUtils
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
@@ -131,6 +134,11 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -703,6 +711,36 @@ private fun JumpButton(host: String, item: Item, jump: Action, modifier: Modifie
 /** The id of the button that copies [ask]'s command, among its card's buttons. */
 private fun copyId(ask: Ask) = "${ask.key}/copy"
 
+/** The id of [ask]'s text, whose links are buttons, among its card's buttons. */
+private fun textId(ask: Ask) = "${ask.key}/text"
+
+private fun copy(context: Context, label: String, text: String) {
+    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
+}
+
+/** An agent's [text], in which a press copies what was in backticks and opens a web link. */
+@Composable
+private fun pressableText(text: String): AnnotatedString {
+    val context = LocalContext.current
+    val link = MaterialTheme.colorScheme.primary
+    return remember(text, context, link) {
+        buildAnnotatedString {
+            for (piece in textPieces(text)) {
+                val style = SpanStyle(color = if (piece.press == PiecePress.OPEN) link else Color.Unspecified, textDecoration = TextDecoration.Underline)
+                when (piece.press) {
+                    null -> append(piece.text)
+                    PiecePress.OPEN -> withLink(LinkAnnotation.Clickable("open", TextLinkStyles(style)) { openLink(context, piece.text) }) { append(piece.text) }
+                    PiecePress.COPY -> withLink(LinkAnnotation.Clickable("copy", TextLinkStyles(style)) {
+                        copy(context, "Text", piece.text)
+                        // Later versions of Android show what was copied themselves.
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+                    }) { append(piece.text) }
+                }
+            }
+        }
+    }
+}
+
 /** How long a copy button says it copied. */
 private const val COPIED_SHOWN = 2000L
 
@@ -719,7 +757,7 @@ private fun CopyButton(command: String, modifier: Modifier) {
         copied = false
     }
     CloseIconButton({
-        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Command", command))
+        copy(context, "Command", command)
         copies++
     }, modifier) {
         Icon(painterResource(if (copied) R.drawable.copied else R.drawable.copy), if (copied) "Copied" else "Copy the command", Modifier.size(18.dp))
@@ -1405,6 +1443,7 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers, 
         item.asks.forEach { ask ->
             ask.actions.forEach { add(buttonId(ask, it)) }
             if (ask.command != null) add(copyId(ask))
+            add(textId(ask))
         }
     }
     val buttons = rememberButtonMoves(moves, itemKey(card), ids)
@@ -1584,7 +1623,8 @@ private fun AskBlock(card: Card, ask: Ask, layout: AskLayout, buttons: ButtonMov
             }
             AskPart.TEXT -> SelectionContainer {
                 Text(
-                    ask.text,
+                    pressableText(ask.text),
+                    buttons.button(textId(ask)),
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (title != null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                 )

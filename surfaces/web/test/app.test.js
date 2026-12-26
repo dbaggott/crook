@@ -133,6 +133,29 @@ test("an agent's text is never markup", { skip }, async () => {
   assert.match(await page.js(`${card(1)}.innerText`), /<b>bold<\/b>/);
 });
 
+test("a press copies what a text has in backticks and opens its links, but not one that ends a selection or lands on a text that moved", { skip }, async () => {
+  const text = "Run `gh auth login --web`, then open https://example.com/a.\nThen `x`";
+  await open(question(1, text));
+  await settle();
+  await page.js(`window.copied = []; navigator.clipboard.writeText = async (t) => { copied.push(t); }`);
+  const piece = (tag) => `${card(1)}.querySelector(".text ${tag}")`;
+  assert.equal(await page.js(`${card(1)}.querySelector(".text").textContent`), text);
+  assert.deepEqual(await page.js(`(() => { const a = ${piece("a")}; return [a.href, a.target, a.rel]; })()`), ["https://example.com/a", "_blank", "noopener noreferrer"]);
+  const press = (tag) => page.js(`${piece(tag)}.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }))`);
+  await press(".copy");
+  assert.deepEqual(await page.js("copied"), ["gh auth login --web"]);
+  assert.equal(await page.js(`${piece(".copy")}.title`), "Copied");
+  await page.js(`getSelection().selectAllChildren(${piece(".copy")})`);
+  await press(".copy");
+  assert.deepEqual(await page.js("copied"), ["gh auth login --web"]);
+  await page.js("getSelection().removeAllRanges()");
+  machines[0].items = [question(1, `One more line.\n${text}`)];
+  await page.until(`${card(1)}.innerText.includes("One more line")`);
+  await press(".copy");
+  assert.equal(await press("a"), false);
+  assert.deepEqual(await page.js("copied"), ["gh auth login --web"]);
+});
+
 test("Context shows the agent's whole message as text, beneath the buttons, and is open again when it repeats its asks", { skip }, async () => {
   const said = "<b>Red</b> is louder.\n\nWhich?";
   await open({ ...question(1, "Which?", options), context: said }, question(2, "Second?"));

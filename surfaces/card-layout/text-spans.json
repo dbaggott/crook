@@ -1,0 +1,14 @@
+[
+  { "text": "Nothing to press here.", "presses": [] },
+  { "text": "Run `gh auth login --web` on enoki.", "presses": [["copy", "gh auth login --web"]] },
+  { "text": "`a` and ``b `c` d`` and ```make test```", "presses": [["copy", "a"], ["copy", "b `c` d"], ["copy", "make test"]] },
+  { "text": "`gh pr merge https://github.com/o/r/pull/4`", "presses": [["copy", "gh pr merge https://github.com/o/r/pull/4"]] },
+  { "text": "an open ` tick, then https://example.com/a", "presses": [["open", "https://example.com/a"]] },
+  { "text": "no span\n`over\ntwo lines`", "presses": [] },
+  { "text": "See https://example.com/a_b?x=1&y=2#z, then say.", "presses": [["open", "https://example.com/a_b?x=1&y=2#z"]] },
+  { "text": "Is it http://localhost:3000/?", "presses": [["open", "http://localhost:3000/"]] },
+  { "text": "(https://en.wikipedia.org/wiki/Crook_(tool)), **https://example.com**.", "presses": [["open", "https://en.wikipedia.org/wiki/Crook_(tool)"], ["open", "https://example.com"]] },
+  { "text": "[the app](https://example.com/app) and [https://a.example](https://b.example)", "presses": [["open", "https://example.com/app"], ["open", "https://a.example"], ["open", "https://b.example"]] },
+  { "text": "<https://example.com/x> \"https://example.com/y\"", "presses": [["open", "https://example.com/x"], ["open", "https://example.com/y"]] },
+  { "text": "https:// javascript:alert(1) file:///etc/passwd data:text/html,x <a href=x>y</a>", "presses": [] }
+]

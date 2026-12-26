@@ -75,6 +75,19 @@ var (
 	noObject     = regexp.MustCompile(`(?i)^[*_]*(?:` + space + `+it` + wordEnd +
 		`|(?:` + space + `+(?:this|that|(?:(?:the|this|that)` + space + `+)?(?:pr|pull request)))?[*_]*` + space + `*` + phraseEnd + `)`)
 
+	// namedPR is a pull request spoken of by a name, "the infrastructure PR", its
+	// group the name, and notName is a word that makes it another thing to
+	// merge, as in "the fix from the PR".
+	namedPR = regexp.MustCompile(`(?i)^[*_]*` + space + `+\[?(?:the|this|that|my|our|your)((?:` + space + `+[\p{L}\p{Nd}._/*` + tick + `-]+){1,3})` + space + `+(?:pr|pull request)` + wordEnd)
+	notName = regexp.MustCompile(`(?i)^(?:[a-z]+ing|a|after|against|and|as|at|before|behind|by|for|from|in|into|not|of|on|onto|or|over|that|the|then|this|to|under|via|with|without|pr|pull)$`)
+	// laterURL is a pull request spoken of whose URL, its second group, comes
+	// after a colon that ends the clause, and its first group what the clause
+	// says in between. When that speaks of a pull request, as in "merge it once
+	// the app PR lands: <url>", or says not to do something, as unclear finds,
+	// the URL may not be what to merge.
+	laterURL = regexp.MustCompile(`(?i)^[*_]*` + space + `+(?:it|this|that|(?:(?:the|this|that)` + space + `+)?(?:pr|pull request))((?:` + space + `[^.;:!?\n]*)?):` + filler + `(` + prURL + `)`)
+	unclear  = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:prs?|pull requests?|this|that|these|those|not|[a-z]+n['’]t|never)` + wordEnd + `|#[0-9]`)
+
 	// One "merge" can have several objects. nextObject is what joins one to the
 	// next, over what is said of the first alone, a method, a commit or a
 	// parenthesis, and the next: its number and URL, or its URL, its groups.
@@ -733,14 +746,20 @@ func mergePhrases(text string) []mergePhrase {
 			continue
 		}
 		p := mergePhrase{at: at[2]}
+		only := onlyPR(text)
+		if only != "" {
+			after = unnamed(after)
+		}
 		object := len(objectWord.FindString(after))
 		if m := objectURL.FindStringSubmatchIndex(after); m != nil {
 			p.pr, object = after[m[2]:m[3]], m[3]
 		} else if m := objectNumber.FindStringSubmatchIndex(after); m != nil {
 			p.number, object = after[m[2]:m[3]], m[3]
 			p.pr = numberedPR(text, p.number)
+		} else if m := laterURL.FindStringSubmatch(after); m != nil && !unclear.MatchString(m[1]) {
+			p.pr = only
 		} else if noObject.MatchString(after) {
-			if only := onlyPR(text); strings.Contains(before, only) {
+			if strings.Contains(before, only) {
 				p.pr = only
 			}
 		} else if !spokenOf.MatchString(after) && !methodAfter.MatchString(after[object:]) {
@@ -791,6 +810,21 @@ func mergePhrases(text string) []mergePhrase {
 		}
 	}
 	return out
+}
+
+// unnamed is after, what follows a "merge", with "the PR" for a pull request
+// spoken of by a name whose URL follows. Without its URL, the name may be that
+// of another pull request than the text's.
+func unnamed(after string) string {
+	m := namedPR.FindStringSubmatchIndex(after)
+	if m == nil || slices.ContainsFunc(strings.Fields(after[m[2]:m[3]]), notName.MatchString) {
+		return after
+	}
+	plain := " the" + after[m[3]:]
+	if objectURL.MatchString(plain) || laterURL.MatchString(plain) {
+		return plain
+	}
+	return after
 }
 
 // methodsAfter are the methods named just after a merge's object, which text

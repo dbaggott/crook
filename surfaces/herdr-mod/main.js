@@ -10,7 +10,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Popover, ScrollHandle, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings, spaces } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, contextText, debugInfo, dismissSaid, dismissUnsent, filledIn, hasChoices, HOLD_MS, leftUnsent, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, newSpace, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, reactArgs, reactFailure, reactionsTo, requestKey, saidAt, sayDone, ScrollArea, sendLabel, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, setReaction, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, tickOf, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, contextText, debugInfo, dismissSaid, dismissUnsent, filledIn, hasChoices, HOLD_MS, leftUnsent, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, newSpace, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, reactArgs, reactFailure, reactionsTo, requestKey, saidAt, sayDone, ScrollArea, sendLabel, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, setReaction, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, textPieces, piecesMarkdown, pressedPiece, tickOf, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -221,7 +221,7 @@ export default class Inbox extends View {
       // requestKey, those not kept, each { agent, machine, reason }.
       this.choosing = null;
       this.unkept = new Map();
-      // The ask whose command was just copied, { key }, or null.
+      // What was just copied, { key } of an ask's command or a piece of its text, or null.
       this.copied = null;
       // The button waiting on the operator: { card, ask?, action, input? }, a
       // picker's option that takes text, with its box, or the card's Snooze.
@@ -884,6 +884,33 @@ export default class Inbox extends View {
         this.ifStill(key, (_e, cx) => { cx.stop_propagation(); this.press(cx, card, ask, a); }), this.busy(card), actionWeight(a), a.description)));
   }
 
+  // Copies `text`, and has what `key` names say so for a moment.
+  copy(cx, key, text) {
+    cx.write_to_clipboard(text);
+    const copy = { key };
+    this.copied = copy;
+    cx.timer.after(COPIED_MS, (cx) => { if (this.copied === copy) { this.copied = null; cx.notify(); } });
+    cx.notify();
+  }
+
+  // An agent's text as the lines it has, in which a press copies what was in
+  // backticks and opens a web link. What was copied is marked for a moment.
+  pressLines(key, text) {
+    return text.split("\n").map((line, n) => {
+      const pieces = textPieces(line), id = `${key}-text-${n}`;
+      if (pieces.every((p) => p.press === null)) return div().child(line || " ");
+      const at = pieces.findIndex((_, i) => this.copied?.key === `${id}-${i}`);
+      const start = piecesMarkdown(pieces.slice(0, Math.max(at, 0))).length;
+      return div().child(TextView.markdown(id, piecesMarkdown(pieces)).raw_html(false)
+        .when(at >= 0, (el) => el.highlight_range(start, piecesMarkdown(pieces.slice(0, at + 1)).length, theme().selected))
+        .on_link_click(this.ifStill(key, (url, cx) => {
+          const piece = pressedPiece(pieces, url);
+          if (piece?.press === "open") cx.open_url(piece.text);
+          if (piece?.press === "copy") this.copy(cx, `${id}-${pieces.indexOf(piece)}`, piece.text);
+        })));
+    });
+  }
+
   // Copies an ask's command, and shows a check in place of the icon for a moment.
   copyButton(key, command) {
     const t = theme();
@@ -894,11 +921,7 @@ export default class Inbox extends View {
       .hover((s) => s.bg(t.selected))
       .on_click(this.ifStill(key, (_e, cx) => {
         cx.stop_propagation();
-        cx.write_to_clipboard(command);
-        const copy = { key };
-        this.copied = copy;
-        cx.timer.after(COPIED_MS, (cx) => { if (this.copied === copy) { this.copied = null; cx.notify(); } });
-        cx.notify();
+        this.copy(cx, key, command);
       }))
       .child(svg(`mods/crook/${copied ? "copied" : "copy"}.svg`).size(14));
   }
@@ -1073,7 +1096,7 @@ export default class Inbox extends View {
     const box = this.boxes.get(key);
     const draw = {
       subject: () => (title ? v_flex().gap(2).child(div().text_size(13).font_semibold().text_color(t.foreground).child(title.value)).child(ref()) : ref()),
-      text: () => v_flex().children(textLines(ask.text)).text_size(title ? 12.5 : 13).text_color(title ? t.muted : t.foreground),
+      text: () => v_flex().children(this.pressLines(key, ask.text)).text_size(title ? 12.5 : 13).text_color(title ? t.muted : t.foreground),
       choices: () => this.options(key, card, ask),
       options: () => v_flex().gap(4).pl(8).text_size(12).text_color(t.muted).children(ask.options.map(({ label, description }) => v_flex().child(div().child(label))
         .when(description !== undefined, (el) => el.child(div().text_size(11.5).text_color(t.dim).child(description))))),

@@ -142,8 +142,16 @@ read.
 - what follows it is a pull request: its URL or link; "PR" or "#" and its
   number, when the text has its URL; or "it", "this", "the PR" or the like, or
   nothing before the clause ends or goes on, as in "ready to merge when you
-  are", when the text names only one pull request, and before the word. Another
-  object, as in "merge main into" or "merge conflicts", is no such ask.
+  are", when the text names only one pull request, and before the word. When its
+  one pull request comes after the word, these count too:
+  - a name before "PR", of up to three words, none of them such as "into" or
+    "from": "merge the infrastructure PR: <url>";
+  - words between the pull request and a colon with its URL, as in "merge it
+    once CI passes: <url>", unless they speak of a pull request, by "PR", "#",
+    "this" or the like, or have a "not" or the like. In "merge it once the
+    infrastructure PR lands: <url>", the URL may be that one's.
+
+  Another object, as in "merge main into" or "merge conflicts", is no such ask.
 
 One "merge" can ask for several pull requests, each by its URL, link or number,
 joined by a comma, "and", "then", "&" or "+": "merge <url>, <url> and <url>".

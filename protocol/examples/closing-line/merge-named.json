@@ -1,0 +1,34 @@
+{
+  "version": 8,
+  "writer": "crook",
+  "time": 1766246400000,
+  "turn": 1,
+  "ended": true,
+  "asks": [
+    {
+      "kind": "merge",
+      "text": "Merge the infrastructure PR: https://github.com/acme/infrastructure/pull/12",
+      "subject": "https://github.com/acme/infrastructure/pull/12"
+    },
+    {
+      "kind": "merge",
+      "text": "Review and merge the infrastructure PR: https://github.com/acme/infrastructure/pull/12",
+      "subject": "https://github.com/acme/infrastructure/pull/12"
+    },
+    {
+      "kind": "merge",
+      "text": "After that apply finishes, merge the app PR: https://github.com/acme/web/pull/90",
+      "subject": "https://github.com/acme/web/pull/90"
+    },
+    {
+      "kind": "merge",
+      "text": "Review the app PR, and merge it only after the infrastructure one is applied: https://github.com/acme/web/pull/90",
+      "subject": "https://github.com/acme/web/pull/90"
+    },
+    {
+      "kind": "check",
+      "text": "Review the infrastructure PR, and hold the merge until the name is settled: https://github.com/acme/infrastructure/pull/12",
+      "subject": "https://github.com/acme/infrastructure/pull/12"
+    }
+  ]
+}

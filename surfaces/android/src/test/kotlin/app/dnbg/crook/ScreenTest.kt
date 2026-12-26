@@ -215,6 +215,26 @@ class ScreenTest {
     }
 
     @Test
+    fun `a tap copies what an ask's text has in backticks, and opens its link`() {
+        val item = show("item-list.merge.json", "w12:turn")
+        fun tap(text: String) {
+            list(item.copy(asks = item.asks.map { it.copy(text = text) }))
+            settle()
+            screen.onNodeWithText(text).performTouchInput { click(center) }
+            screen.waitForIdle()
+        }
+        val clipboard = screen.activity.getSystemService(ClipboardManager::class.java)
+        tap("plain, with no link")
+        assertNull(clipboard.primaryClip)
+        tap("`gh auth login --web`")
+        assertEquals("gh auth login --web", clipboard.primaryClip!!.getItemAt(0).text.toString())
+        tap("https://example.com/a.")
+        val sent = shadowOf(screen.activity).nextStartedActivity
+        assertEquals(Intent.ACTION_VIEW, sent.action)
+        assertEquals("https://example.com/a", sent.dataString)
+    }
+
+    @Test
     fun `an ask that gains a command ignores a press on its copy button at first`() {
         val item = show("item-list.merge.json", "w12:turn")
         val clipboard = screen.activity.getSystemService(ClipboardManager::class.java)

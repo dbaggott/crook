@@ -522,6 +522,51 @@ export function saidAt(said, visible, now) {
 
 export const dismissSaid = (said, number) => said.filter((e) => e.number !== number);
 
+// What an agent put in backticks, on one line, and the web links outside them.
+const PRESSABLE = /(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)|https?:\/\/[^\s\p{Z}<>"`]+/giu;
+
+// A web link without what only follows it in its sentence or its Markdown.
+function trimLink(found) {
+  let [link] = found.split("](");
+  const count = (c) => link.split(c).length;
+  while (/[.,;:!?'’”*_~]$/u.test(link) || (link.endsWith(")") && count(")") > count("(")) || (link.endsWith("]") && count("]") > count("["))) {
+    link = link.slice(0, -1);
+  }
+  return link;
+}
+
+// An agent's text in pieces, each { text, press }: `press` is "copy" for what
+// was in backticks, "open" for a web link, and null for the rest. Joined, they
+// are the text as it was. The Android app finds the same ones, by
+// surfaces/card-layout/text-spans.json.
+export function textPieces(text) {
+  const pieces = [];
+  let from = 0;
+  const add = (to, press) => { if (to > from) pieces.push({ text: text.slice(from, to), press }); from = Math.max(from, to); };
+  const find = new RegExp(PRESSABLE);
+  for (let m; (m = find.exec(text)) !== null;) {
+    const ticks = m[1]?.length ?? 0;
+    const found = ticks > 0 ? m[2] : trimLink(m[0]);
+    if (/^https?:\/*$/i.test(found) && ticks === 0) continue;
+    add(m.index + ticks, null);
+    add(from + found.length, ticks > 0 ? "copy" : "open");
+    find.lastIndex = from + ticks;
+  }
+  add(text.length, null);
+  return pieces;
+}
+
+// The pieces of one line as Markdown for a TextView that shows them as they
+// are, each that can be pressed a link to its number.
+export const piecesMarkdown = (pieces) => pieces.map(({ text, press }, i) => {
+  const literal = text.replace(/[!-/:-@[-`{-~]/g, "\\$&").replace(/^\s+|(?<=\s)\s/g, (spaces) => "\u00a0".repeat(spaces.length));
+  return press === null ? literal : `[${literal}](${PIECE_URL}${i})`;
+}).join("");
+
+// The piece that a press of its link in piecesMarkdown is for.
+export const pressedPiece = (pieces, url) => (url.startsWith(PIECE_URL) ? pieces[Number(url.slice(PIECE_URL.length))] : undefined);
+const PIECE_URL = "https://crook.invalid/";
+
 // Text as Markdown for a TextView: a code block, so that it reads and copies
 // as it was typed, its fence longer than any run of backticks in it.
 export function textMarkdown(text) {
