@@ -2,6 +2,11 @@
 
 <!-- releases below -->
 
+## 7.21.0 — 2026-12-26
+
+- **Context is formatted, on every surface.** Its headings, lists, code and tables show as such, links open, and code in backticks or in a block copies with a press.
+- **The text of cards can be selected in Herdr.** To copy code in a card's text there, press the ⧉ after it.
+
 ## 7.20.0 — 2026-12-26
 
 - A press in a card's text now copies what the agent put in backticks and opens
