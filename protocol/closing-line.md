@@ -167,8 +167,8 @@ merge until the name is settled: <url>", is a `merge` too. All of these hold:
   `question` has it.
 
 Its `method` is one joined to a "merge" in the text, or one in the forms above
-later in that sentence, after the pull request, "PR", "merge it", a comma or a
-parenthesis.
+later in that sentence: after "it" or "the PR", with up to six words for a name,
+as the object of that "merge", or after the URL, a comma or a parenthesis.
 
 One "merge" can ask for several pull requests, each by its URL, link or number,
 joined by a comma, "and", "then", "&" or "+": "merge <url>, <url> and <url>".

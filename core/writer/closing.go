@@ -112,7 +112,7 @@ var (
 		withMethod + `(?:` + phraseEnd + `|` + space + `(?:to|so|for|onto|because|since)` + wordEnd + `)` +
 		`|\((` + methods + `)\))`)
 	// beforeMethod is what methodAfter may follow where the object is unclear.
-	beforeMethod = regexp.MustCompile(`(?i)^` + space + `+it\b|[,)]|\b(?:pr|pull request)\b|` + prURL)
+	beforeMethod = regexp.MustCompile(`(?i)^` + space + `+(?:it|(?:the|this|that|my|our|your)(?:` + space + `+[\p{L}\p{Nd}._/*` + tick + `-]+){0,6}?` + space + `+(?:pr|pull request))\b|[,)]|` + prURL)
 	sentenceEnd  = regexp.MustCompile(`[.;!?]` + space + `|\n`)
 	methodName   = regexp.MustCompile(`(?i)` + method)
 	// objectWord is the pull request already spoken of, as the merge's object,

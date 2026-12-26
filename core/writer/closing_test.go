@@ -397,6 +397,8 @@ func TestMergeMethod(t *testing.T) {
 		{"Merge the ferry form PR, whose branch I updated with a rebase: " + pr5, "", ""},
 		{"The ferry form PR can merge: " + pr5 + ". I updated it with a rebase.", "", ""},
 		{"The ferry form PR can merge, since I updated it with a rebase: " + pr5, "", ""},
+		{"Hold the merge until I update the PR with a rebase: " + pr5, "", ""},
+		{"The ferry form PR can merge, now that I updated the PR with a rebase: " + pr5, "", ""},
 		{"The ferry form PR can merge; the docs PR with a rebase is next. " + pr5, "", ""},
 		{"Merge the ferry form PR with a rebase, now reviewed: " + pr5, "", rebase},
 		{"**`Squash`** and merge the ferry form PR: " + pr5, "", squash},
