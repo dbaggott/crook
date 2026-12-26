@@ -298,17 +298,17 @@ export function boxPlan(have, cards) {
   return { make: asks.filter((a) => !have.has(a.key)), free: [...have.keys()].filter((key) => !now.has(key)) };
 }
 
-// The ask whose box Enter goes to from that of ask `from`: the first one after
+// The ask whose box the key that sends goes to from that of ask `from`: the first one after
 // it without an answer, round to the start, or undefined when every ask has one
-// and Enter sends them.
+// and the key sends them.
 export function nextAsk(card, answers, from) {
   const asks = card.item.asks, at = asks.findIndex((a) => a.key === from);
   return [...asks.slice(at + 1), ...asks.slice(0, at + 1)].find((a) => !answers.some((b) => b.ask === a.key));
 }
 
-// The text of a box as Enter found it. The kit's box of several lines puts a new
-// line at the cursor, in place of a selection, before it says that Enter was
-// pressed: `before` is the text at the change before that, `now` the text with
+// The text of a box as the key that sends, Enter with Cmd or Ctrl, found it. The
+// kit's box puts a new line at the cursor, in place of a selection, before it
+// says that the key was pressed: `before` is the text at the change before that, `now` the text with
 // the line, and `cursor` where the cursor is then. Any other change stays.
 export function withoutEnter(before, now, cursor) {
   const added = now[cursor - 1] === "\n" && before.length >= now.length - 1

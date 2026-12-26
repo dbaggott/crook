@@ -518,39 +518,39 @@ test("a reaction set and taken back that never reached its core is shown as neit
 });
 
 // The kit's box of several lines, as Herdr 0.1.21 has it: any Enter puts a line
-// in place of the selection, says "change", and then "submit" with its Shift.
+// in place of the selection, says "change", and then "submit" with its keys.
 function textarea() {
   let text = "", at = { start: 0, end: 0 };
   const on = {}, put = (s) => { text = text.slice(0, at.start) + s + text.slice(at.end); at = { start: at.start + s.length, end: at.start + s.length }; on.change?.({}, {}); };
   return {
     value: () => text, set_value: (s) => { text = s; at = { start: 0, end: 0 }; }, set_auto_grow() {}, focus() {}, release() {},
     selected_range: () => at, set_selected_range: (range) => { at = range; }, on: (event, run) => { on[event] = run; },
-    type: put, enter: (shift = false) => { put("\n"); on.submit({ shift, secondary: false }, {}); },
+    type: put, enter: (keys = {}) => { put("\n"); on.submit({ shift: false, secondary: false, ...keys }, {}); },
   };
 }
 
-test("Shift+Enter in a box adds a line, and Enter alone sends the text as it was, also with some of it selected", () => {
+test("Enter in a box adds a line, with Shift or not, and with Cmd or Ctrl sends the text as it was, also with some of it selected", () => {
   globalThis.host = { textarea };
   const sent = [], box = new Box({ placeholder: "Answer" }, () => sent.push(box.value()));
   const { state } = box;
   state.type("one");
-  state.enter(true);
-  state.enter(true);
+  state.enter();
+  state.enter({ shift: true });
   state.type("two");
   assert.deepEqual([box.value(), sent], ["one\n\ntwo", []]);
-  state.enter();
+  state.enter({ secondary: true });
   state.set_selected_range({ start: 1, end: 5 });
-  state.enter();
+  state.enter({ secondary: true });
   assert.deepEqual(sent, ["one\n\ntwo", "one\n\ntwo"]);
   box.set_value("");
-  state.enter();
+  state.enter({ secondary: true });
   assert.equal(sent.at(-1), "", "what was taken out of the box stays out");
   const filled = new Box({ placeholder: "Reply", value: "kept" }, () => {});
   filled.state.type("!");
   assert.equal(filled.value(), "kept!");
 });
 
-test("typing in a merge's box takes its tick off, ticking it again empties the box, and Enter merges nothing", () => {
+test("typing in a merge's box takes its tick off, ticking it again empties the box, and the key that sends merges nothing", () => {
   const [merges] = toCards([{ machine: null, items: parseItemList(readFileSync(new URL("../../../protocol/examples/item-list.several-merges.json", import.meta.url), "utf8")).items }]);
   const boxes = new Map(merges.item.asks.map((a) => {
     const box = { text: "", value: () => box.text, set_value: (text) => { box.text = text; }, focus() {} };
@@ -571,7 +571,7 @@ test("typing in a merge's box takes its tick off, ticking it again empties the b
   assert.equal(view.ticked(merges, first), true);
   assert.equal(boxes.get(key).text, "");
   view.choose(cx, merges, merges.item.asks[2], "Mine");
-  view.enter(cx, merges.key, "email");
+  view.sendFrom(cx, merges.key, "email");
   assert.deepEqual(sent, []);
   view.send(cx, merges);
   assert.equal(sent[0].answers.length, 3);

@@ -830,10 +830,10 @@ crook serve
   as ticked until the operator takes the tick off or gives that ask another
   answer, labels its Send with how many it merges, and keeps no tick as
   something they filled in, since most are not theirs. The app keeps what they
-  unticked with what they filled in. In the mod, Enter in an
-  answer box goes to the next ask without an answer or sends, but sends nothing
-  while a merge is ticked, and Shift+Enter adds a line. In the apps Enter adds
-  one. A surface older than ticks
+  unticked with what they filled in. Enter in an answer box adds
+  a line on every surface. In the mod, Cmd+Enter, or Ctrl+Enter on Linux,
+  goes to the next ask without an answer or sends, but sends nothing while a
+  merge is ticked. A surface older than ticks
   shows Merge as a button, which merges that one alone and tells the agent.
 - **No command runs agent-written text.** Text an agent wrote reaches a command
   only as a merge ask's PR URL, head and method, each checked before any `gh`

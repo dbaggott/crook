@@ -119,19 +119,20 @@ const emptyKey = (slot) => `${slot.key}-empty`;
 // Whether a card's footer, as footer() gives it, has anything to show.
 const footerShown = (footer) => footer.info || footer.messages.length > 0;
 
-// A box to type in, starting with `value`. Shift+Enter adds a line, and Enter
-// alone calls onEnter with the text as it was. onChange is called as it is typed in.
+// A box to type in, starting with `value`. Enter adds a line, and Cmd+Enter, or
+// Ctrl+Enter on Linux, calls onSend with the text as it was. onChange is
+// called as it is typed in.
 export class Box {
-  constructor({ placeholder, value = "" }, onEnter, onChange = () => {}) {
+  constructor({ placeholder, value = "" }, onSend, onChange = () => {}) {
     this.state = TextareaState.new({ placeholder });
     this.state.set_auto_grow(1, BOX_LINES);
     this.set_value(value);
     this.state.on("change", (_e, cx) => { this.before = this.now; this.now = this.value(); onChange(cx); });
     this.state.on("submit", (e, cx) => {
-      if (e.shift) return;
+      if (!e.secondary) return;
       const text = withoutEnter(this.before, this.value(), this.state.selected_range().end);
       if (text !== this.value()) this.set_value(text);
-      onEnter(cx);
+      onSend(cx);
     });
   }
 
@@ -642,7 +643,7 @@ export default class Inbox extends View {
     const { make, free } = boxPlan(this.boxes, this.listed);
     for (const key of free) { this.boxes.get(key).release(); this.boxes.delete(key); this.choices.delete(key); this.unticked.delete(key); }
     for (const { key, card, ask } of make) {
-      const box = new Box({ placeholder: hasChoices(card, ask) ? "Another answer" : "Answer" }, (cx) => this.enter(cx, card.key, ask.key), (cx) => {
+      const box = new Box({ placeholder: hasChoices(card, ask) ? "Another answer" : "Answer" }, (cx) => this.sendFrom(cx, card.key, ask.key), (cx) => {
         if (box.value().trim()) {
           this.unticked.add(key);
           if (!ask.multiSelect) this.choices.delete(key);
@@ -690,9 +691,9 @@ export default class Inbox extends View {
     cx.notify();
   }
 
-  // Enter in an answer box: to the next one without an answer, or Send, but a
-  // merge takes a press of the button that says so.
-  enter(cx, cardKey, from) {
+  // The key that sends, in an answer box: to the next one without an answer, or
+  // Send, but a merge takes a press of the button that says so.
+  sendFrom(cx, cardKey, from) {
     const card = this.listed.find((c) => c.key === cardKey);
     if (!card) return;
     const given = this.given(card);
@@ -849,6 +850,13 @@ export default class Inbox extends View {
         .hover((s) => primary ? s.opacity(0.85) : s.bg(t.selected).text_color(t.foreground)).on_click(onClick))
       .child(description === undefined ? div().min_w_0().child(label)
         : v_flex().min_w_0().child(div().child(label)).child(div().text_size(11).text_color(disabled ? t.dim : t.muted).child(description)));
+  }
+
+  // A Send, which Tab reaches from the boxes, and Enter or Space then presses.
+  sendButton(id, label, onClick, disabled) {
+    const t = theme();
+    return this.button(id, label, onClick, disabled, "primary")
+      .when(!disabled, (el) => el.tab_index(0).border_1().border_color(t.solid).focus((s) => s.border_color(t.accent)));
   }
 
   // A button of the block `key` that runs `onHeld` once held for
@@ -1070,7 +1078,7 @@ export default class Inbox extends View {
     }
     return h_flex().gap(6).items_center()
       .child(this.box(p.input))
-      .child(this.button(`${key}-send`, "Send", this.ifStill(key, (_e, cx) => this.submitText(cx)), false, "primary"))
+      .child(this.sendButton(`${key}-send`, "Send", this.ifStill(key, (_e, cx) => this.submitText(cx)), false))
       .child(close);
   }
 
@@ -1231,7 +1239,7 @@ export default class Inbox extends View {
     const ready = !needsAll(card) || canSend(card, this.given(card));
     const bottom = (id) => {
       const a = actions.find((b) => b.id === id);
-      if (a === send) return this.button(`${card.key}-${a.id}`, sendLabel(this.given(card)), this.ifStill(sendKey(card), (_e, cx) => { cx.stop_propagation(); this.send(cx, card); }), this.busy(card) || !ready, "primary");
+      if (a === send) return this.sendButton(`${card.key}-${a.id}`, sendLabel(this.given(card)), this.ifStill(sendKey(card), (_e, cx) => { cx.stop_propagation(); this.send(cx, card); }), this.busy(card) || !ready);
       if (needsHold(a)) {
         return this.holdButton(`${card.key}-${a.id}`, sendKey(card), a.label, "Hold to end the agent and remove its terminal. This can't be undone.", (cx) => this.press(cx, card, undefined, a), this.busy(card));
       }
