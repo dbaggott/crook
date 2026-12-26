@@ -10,7 +10,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Popover, ScrollHandle, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings, spaces } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, askPieces, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, contextMarkdown, contextText, debugInfo, dismissSaid, dismissUnsent, fencedParts, filledIn, hasChoices, HOLD_MS, leftUnsent, linkedPiece, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, newSpace, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, plainMarkdown, pressEnded, pressStarted, pruneMarks, reactArgs, reactFailure, reactionsTo, requestKey, saidAt, sayDone, ScrollArea, sendLabel, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, setReaction, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, textPieces, tickOf, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, askPieces, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, contextMarkdown, contextText, debugInfo, dismissSaid, dismissUnsent, fencedParts, filledIn, hasChoices, HOLD_MS, leftUnsent, linkedPiece, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, newSpace, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, plainMarkdown, pressEnded, pressStarted, pruneMarks, reactArgs, reactFailure, reactionsTo, requestKey, saidAt, sayDone, ScrollArea, sendLabel, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, setReaction, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, tickOf, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder, viewPieces } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -897,20 +897,24 @@ export default class Inbox extends View {
     cx.notify();
   }
 
+  // Notes that `id`, in the block `key`, shows `text`. Another text has other
+  // things to press in its place.
+  showing(id, key, text) {
+    if ((this.texts.get(id)?.text ?? text) !== text) this.moved([key]);
+    this.texts.set(id, { key, text });
+  }
+
   // Text of an agent to select, in which a press on the sign after what was in
   // backticks copies it, and one on a web link opens it. `markdown` makes the
   // view's text of `pieces`, given the piece that was just copied. `key` is the
   // block it is in.
   pressText(id, key, pieces, markdown) {
-    const shown = pieces.map((p) => p.text).join("");
-    // Another text has other links in its place.
-    if ((this.texts.get(id)?.shown ?? shown) !== shown) this.moved([key]);
-    this.texts.set(id, { key, shown });
+    this.showing(id, key, pieces.map((p) => p.text).join(""));
     const copied = pieces.findIndex((_, i) => this.copied?.key === `${id}-${i}`);
     return TextView.markdown(id, markdown(pieces, copied)).selectable(true).raw_html(false)
       .on_link_click(this.ifStill(key, (url, cx) => {
         const at = linkedPiece(url), piece = pieces[at];
-        if (piece?.press === "copy") this.copy(cx, `${id}-${at}`, piece.text);
+        if (piece?.press === "copy") this.copy(cx, `${id}-${at}`, piece.copies ?? piece.text);
         else if (piece?.press === "open") cx.open_url(piece.text);
         else if (/^https?:\/\//i.test(url)) cx.open_url(url);
       }));
@@ -919,6 +923,7 @@ export default class Inbox extends View {
   // Code to select, in the box the text view gives it, with its copy button
   // beside it. `key` is the block it is in.
   codeBlock(id, key, code) {
+    this.showing(id, key, code);
     return h_flex().gap(4).items_start().text_size(11.5)
       .child(div().flex_1().min_w_0().child(TextView.markdown(`${id}-code`, textMarkdown(code)).selectable(true)))
       .child(this.copyButton(id, key, code));
@@ -1225,7 +1230,7 @@ export default class Inbox extends View {
     return v_flex().gap(8).px(8).py(6).rounded(5).bg(t.canvas).text_size(12).text_color(t.foreground)
       .children(fencedParts(contextText(card.item)).map(({ kind, text }, i) => (kind === "code"
         ? this.codeBlock(id(i), key, text)
-        : div().child(this.pressText(id(i), key, textPieces(text), contextMarkdown)))));
+        : div().child(this.pressText(id(i), key, viewPieces(text), contextMarkdown)))));
   }
 
   // What the core read of a card's agent, as debugInfo gives it: its lines,

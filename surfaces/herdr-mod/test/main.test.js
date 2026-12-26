@@ -77,6 +77,9 @@ test("the context's code blocks copy whole, beside its Markdown, whose code copi
   const find = (e) => (typeof e === "string" ? undefined : e.name?.endsWith("-copy") ? e : e.drawn.map(find).find(Boolean));
   find(el).on.on_click({}, pressing(did));
   assert.deepEqual(did, [["copy", "a"], ["open", "https://example.com/a"], ["copy", "make `x`\n  y"]]);
+  view.contextBlock({ ...card, item: { ...card.item, context: "Then\n```\nmake z\n```" } });
+  find(el).on.on_click({}, pressing(did));
+  assert.equal(did.length, 3);
 });
 
 test("the panel opens once in each new space, after the tab row had its turn, and not in one already left or with a panel restored", () => {

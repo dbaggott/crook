@@ -500,7 +500,7 @@ function drawContext(card) {
     heading: () => el("h3", {}, pieces(contextPieces(b.text), i)),
     item: () => el("div", { className: "item", style: `--depth: ${b.depth}` }, el("span", {}, `${b.marker} `), el("div", {}, pieces(contextPieces(b.text), i))),
     text: () => el("p", {}, pieces(contextPieces(b.text), i)),
-    code: () => el("div", { className: "command" }, el("pre", {}, b.text), copyButton(b.text, pressName(card, null, `context ${i}`))),
+    code: () => el("div", { className: "command" }, el("pre", {}, b.text), copyButton(b.text, pressName(card, null, `context ${i} ${b.text}`))),
     table: () => el("pre", { className: "table" }, pieces(textPieces(b.text), i)),
   })[b.kind]()));
 }

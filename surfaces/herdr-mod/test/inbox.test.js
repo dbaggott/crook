@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  sendLabel, tickOf, askPieces, contextBlocks, contextMarkdown, contextPieces, linkedPiece, plainMarkdown, aboveKey, actArgs, actionWeight, actOutcome, agentMachines, agentTitle, answerText, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, chooseOption, contextText, debugInfo, categoryColor, categoryOf, needsHold, outside, dismissSaid, dismissUnsent, filledIn, inView, leftUnsent, listPlaces, messageText, needsAll, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, moveFormer, navigation, nextAsk,
+  sendLabel, tickOf, askPieces, contextBlocks, contextMarkdown, contextPieces, linkedPiece, plainMarkdown, viewPieces, aboveKey, actArgs, actionWeight, actOutcome, agentMachines, agentTitle, answerText, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, chooseOption, contextText, debugInfo, categoryColor, categoryOf, needsHold, outside, dismissSaid, dismissUnsent, filledIn, inView, leftUnsent, listPlaces, messageText, needsAll, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, moveFormer, navigation, nextAsk,
   notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, placeSlots, pressEnded, pressStarted, pruneMarks, reactArgs, reactionsTo, setReaction, SAID_MS, saidAt, sayDone, ScrollArea, subjectLine, newSpace, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, tellArgs, textMarkdown, textPieces, toCards, toldOutcome, TURN_DELAY_MS, unaware, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
 } from "../inbox.js";
 
@@ -1025,9 +1025,12 @@ test("a text view shows an ask's text as typed, its code with the copy sign afte
 });
 
 test("a text view shows an agent's Markdown, with the copy sign after its code, its lines ended and no image", () => {
-  const shown = (text, copied) => contextMarkdown(textPieces(text), copied);
+  const shown = (text, copied) => contextMarkdown(viewPieces(text), copied);
   assert.equal(shown("**a** `b`\n- c\n\n``d``"), "**a** `b`[⧉](crook:1)  \n- c\n\n``d``[⧉](crook:3)");
   assert.equal(shown("`b`", 1), "`b`[✓](crook:1)");
+  assert.equal(shown("a\n\n    run `b`\n\tand `c`\n`d`"), "a\n\n    run `b`  \n\tand `c`  \n`d`[⧉](crook:5)");
+  assert.deepEqual(viewPieces("`a\\|b`\n| `a\\|b` |").filter((p) => p.press === "copy").map((p) => p.copies ?? p.text), ["a\\|b", "a|b"]);
+  assert.equal(shown("[`a` or `b`](https://x.dev) [`c`](d.ts)"), "[`a` or `b`](https://x.dev) [`c`[⧉](crook:7)](d.ts)");
   assert.equal(shown("[see `b` now](https://x.dev) ![i](https://y.dev)"), "[see `b` now](https://x.dev) !\\[i](https://y.dev)");
 });
 

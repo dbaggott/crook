@@ -11,6 +11,8 @@
   { "text": "**Run `make x` on [it](https://example.com/):** now, **https://example.com/d**", "blocks": [["text", "{bold:Run `}{bold copy:make x}{bold:` on }{bold open:it>https://example.com/}{bold::} now, {bold open:https://example.com/d>https://example.com/d}"]] },
   { "text": "a/**/b and c/**/d, 2 ** 3 ** 4, **open, ``a ` b``", "blocks": [["text", "a/**/b and c/**/d, 2 ** 3 ** 4, **open, ``{copy:a ` b}``"]] },
   { "text": "**`a`** **b**c **d**", "blocks": [["text", "{bold:`}{bold copy:a}{bold:`} {bold:b}c {bold:d}"]] },
+  { "text": "[`a.ts` and `b`](https://example.com/a), [`c`](d.ts)", "blocks": [["text", "{open:a.ts and b>https://example.com/a}, [`{copy:c}`](d.ts)"]] },
+  { "text": "| A | B |\n|---|---|\n| `ps \\| wc` | x |", "blocks": [["table", "A         | B\n--------- | ---\n`ps | wc` | x"]] },
   { "text": "> quoted\n---\n<b>raw</b> ![i](x) *it*", "blocks": [["text", "> quoted\n---\n<b>raw</b> ![i](x) *it*"]] },
   { "text": "\n \n", "blocks": [] }
 ]

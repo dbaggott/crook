@@ -22,7 +22,7 @@ private val ITEM = Regex("""^(\s*)([-*+]|\d{1,9}[.)])\s+(.+)$""")
 private val CELL_END = Regex("""(?<!\\)\|""")
 private val ROW_ENDS = Regex("""^\||(?<!\\)\|$""")
 
-private fun cellsOf(row: String) = row.trim().replace(ROW_ENDS, "").split(CELL_END).map { it.trim() }
+private fun cellsOf(row: String) = row.trim().replace(ROW_ENDS, "").split(CELL_END).map { it.trim().replace("\\|", "|") }
 
 private fun tableText(lines: List<String>): String {
     val rows = lines.filterIndexed { i, _ -> i != 1 }.map(::cellsOf)
@@ -88,21 +88,31 @@ fun contextBlocks(text: String): List<ContextBlock> {
     return blocks
 }
 
-private val LABEL = Regex("""\[([^\[\]]+)]\($""")
+private val LABEL = Regex("""\[([^\[\]\n]+)]\($""")
 
 /**
  * A block's [text] in pieces, as [textPieces] has them, but without the marks
  * around bold, and with a link's label in place of its address.
  */
 fun contextPieces(text: String): List<TextPiece> {
-    val found = textPieces(text).toMutableList()
-    for (i in 1 until found.size - 1) {
-        val (before, link, after) = found.subList(i - 1, i + 2).toList()
-        if (link.press != PiecePress.OPEN || before.press != null || !after.text.startsWith(")")) continue
-        val label = LABEL.find(before.text) ?: continue
-        found[i - 1] = before.copy(text = before.text.substring(0, label.range.first))
-        found[i] = link.copy(text = label.groupValues[1])
-        found[i + 1] = after.copy(text = after.text.drop(1))
+    val found = mutableListOf<TextPiece>()
+    val all = textPieces(text).toMutableList()
+    for (i in all.indices) {
+        val piece = all[i]
+        val after = all.getOrNull(i + 1)
+        val label = if (piece.press == PiecePress.OPEN && after?.text?.startsWith(")") == true) LABEL.find(found.joinToString("") { it.text }) else null
+        if (label == null) {
+            found += piece
+            continue
+        }
+        var length = label.value.length
+        while (length > 0) {
+            val last = found.removeAt(found.lastIndex)
+            if (last.text.length > length) found += last.copy(text = last.text.dropLast(length))
+            length -= last.text.length
+        }
+        found += piece.copy(text = label.groupValues[1].replace("`", ""))
+        all[i + 1] = after!!.copy(text = after.text.drop(1))
     }
     val pieces = mutableListOf<TextPiece>()
     // Where in pieces the bold mark stands that nothing closed yet.

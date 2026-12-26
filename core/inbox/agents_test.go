@@ -740,3 +740,17 @@ func TestOnlyHerdrsPartsKnowHerdr(t *testing.T) {
 		t.Errorf("read %d uses, %v", seen, err)
 	}
 }
+
+func TestAContextCutWithinACodeBlockOpensItAgain(t *testing.T) {
+	rest := strings.Repeat("x", contextLength)
+	for before, want := range map[string]string{
+		"Run:\n```sh\nmake\n":               "```\n…",
+		"- a\n  ````\n  ```\n":              "````\n…",
+		"Run:\n```sh\nmake\n```\nthen ":     "…",
+		"```make``` is no code block\n so ": "…",
+	} {
+		if got := cutContext(before + rest); got != "(The start is in the agent's terminal.)\n\n"+want+rest {
+			t.Errorf("after %q the rest starts with %q, want %q", before, got[:60], want)
+		}
+	}
+}

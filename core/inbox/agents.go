@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -517,9 +518,32 @@ const contextLength = 16000
 func cutContext(text string) string {
 	text = strings.TrimSpace(text)
 	if r := []rune(text); len(r) > contextLength {
-		return "(The start is in the agent's terminal.)\n\n…" + string(r[len(r)-contextLength:])
+		cut := len(r) - contextLength
+		return "(The start is in the agent's terminal.)\n\n" + openFence(string(r[:cut])) + "…" + string(r[cut:])
 	}
 	return text
+}
+
+var fence = regexp.MustCompile("^\\s*(`{3,}|~{3,})([^`]*)$")
+
+// openFence is a line that opens the code block that Markdown text ends within,
+// or nothing, so that what follows the text can stand without it.
+func openFence(text string) string {
+	open := ""
+	for _, line := range strings.Split(text, "\n") {
+		m := fence.FindStringSubmatch(line)
+		switch {
+		case m == nil:
+		case open == "":
+			open = m[1]
+		case strings.HasPrefix(m[1], open) && strings.TrimSpace(m[2]) == "":
+			open = ""
+		}
+	}
+	if open == "" {
+		return ""
+	}
+	return open + "\n"
 }
 
 // contextText is c as a card shows it.

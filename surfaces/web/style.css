@@ -136,6 +136,9 @@ pre { white-space: pre-wrap; background: var(--inset); border-radius: .5rem; pad
 .context .command { background: var(--card); }
 .context pre { background: var(--card); max-height: none; }
 .context .table { white-space: pre; overflow-x: auto; }
+/* Its columns line up by their characters. */
+.context .table .copy { padding: 0; }
+.context .table .icon { display: none; }
 textarea { display: block; width: 100%; font: inherit; font-size: 1rem; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: .25rem; padding: .75rem; min-height: 3rem; resize: vertical; field-sizing: content; }
 textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .typed { width: 100%; display: grid; gap: .5rem; }

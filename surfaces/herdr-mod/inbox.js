@@ -556,8 +556,11 @@ export function textPieces(text) {
   return pieces;
 }
 
+// Text of a table's cell, in which a bar has a backslash before it.
+const unbarred = (cell) => cell.replaceAll("\\|", "|");
+
 // A table row's cells, without the bars at its ends.
-const cellsOf = (row) => row.trim().replace(/^\||(?<!\\)\|$/g, "").split(/(?<!\\)\|/).map((c) => c.trim());
+const cellsOf = (row) => row.trim().replace(/^\||(?<!\\)\|$/g, "").split(/(?<!\\)\|/).map((c) => unbarred(c.trim()));
 
 // A table's rows as lines whose columns line up in a fixed-width font.
 function tableText([head, , ...body]) {
@@ -628,18 +631,32 @@ export function contextBlocks(text) {
   });
 }
 
+// The label that ends `before`, the text before a web link's address, as Markdown
+// has it, followed by `after`: a match of all that stands before the address.
+const labelOf = (before, after) => (after?.startsWith(")") ? before.match(/\[([^[\]\n]+)\]\($/) : null);
+
+// `pieces` without the `length` characters they end with.
+function shortened(pieces, length) {
+  while (length > 0) {
+    const last = pieces.pop();
+    if (last.text.length > length) pieces.push({ ...last, text: last.text.slice(0, -length) });
+    length -= last.text.length;
+  }
+}
+
 // A block's text in pieces, as textPieces has them, but without the marks around
 // bold, whose pieces are `bold`, and with a link's label in place of its
 // address, its `url`.
 export function contextPieces(text) {
-  const found = textPieces(text).map((p) => ({ ...p, bold: false, ...(p.press === "open" && { url: p.text }) }));
-  found.forEach((p, i) => {
-    const before = found[i - 1], after = found[i + 1];
-    const label = p.press === "open" && before?.press === null && after?.text.startsWith(")") && before.text.match(/\[([^[\]]+)\]\($/);
-    if (!label) return;
-    before.text = before.text.slice(0, label.index);
-    after.text = after.text.slice(1);
-    p.text = label[1];
+  const found = [], all = textPieces(text).map((p) => ({ ...p, bold: false }));
+  all.forEach((p, i) => {
+    if (p.press !== "open") { found.push(p); return; }
+    const label = labelOf(found.map((f) => f.text).join(""), all[i + 1]?.text);
+    if (label) {
+      shortened(found, label[0].length);
+      all[i + 1].text = all[i + 1].text.slice(1);
+    }
+    found.push({ ...p, url: p.text, text: label ? label[1].replaceAll("`", "") : p.text });
   });
   const pieces = [], word = /[\p{L}\p{N}/]/u;
   // Where in `pieces` the bold mark stands that nothing closed yet.
@@ -701,18 +718,40 @@ export function askPieces(text) {
     .replace(pieces[i + 1]?.press === "copy" ? /`+$/ : "", "") }));
 }
 
+// The pieces of an agent's Markdown for contextMarkdown: textPieces's, but that
+// code presses nothing where the view shows no link in it: within a web link's
+// label, which another link would undo, and in an indented code block. What a
+// piece in a table copies has its bars without their backslashes.
+export function viewPieces(text) {
+  const pieces = textPieces(text);
+  const lines = text.split("\n"), indented = [];
+  lines.forEach((l, n) => { indented.push(/^( {4}|\t)/.test(l) && (n === 0 || lines[n - 1].trim() === "" || indented[n - 1])); });
+  let line = 0;
+  const all = pieces.map((p) => {
+    const at = line;
+    line += p.text.split("\n").length - 1;
+    if (p.press !== "copy") return p;
+    if (indented[at]) return { ...p, press: null };
+    return lines[at].trimStart().startsWith("|") ? { ...p, copies: unbarred(p.text) } : p;
+  });
+  all.forEach((p, i) => {
+    if (p.press !== "open") return;
+    const label = labelOf(all.slice(0, i).map((q) => q.text).join(""), all[i + 1]?.text);
+    for (let left = label?.[0].length ?? 0, at = i - 1; left > 0; left -= all[at].text.length, at--) {
+      if (all[at].press === "copy") all[at] = { ...all[at], press: null };
+    }
+  });
+  return all;
+}
+
 // An agent's Markdown for a text view, with the copy sign after its code, by
-// `pieces`, its textPieces. Its lines end where the agent ended them, and an
+// `pieces`, its viewPieces. Its lines end where the agent ended them, and an
 // image, which the view would leave out, shows as typed.
 export function contextMarkdown(pieces, copied = undefined) {
   return pieces.map((p, i) => {
     if (p.press !== null) return p.text;
     const text = p.text.replace(/!\[/g, "!\\[");
-    if (pieces[i - 1]?.press !== "copy") return text;
-    const [ticks] = text.match(/^`+/);
-    const rest = text.slice(ticks.length);
-    // A link in a link's label would undo it.
-    return ticks + (/^[^[\]\n]*\]\(/.test(rest) ? "" : copySign(i - 1, copied === i - 1)) + rest;
+    return pieces[i - 1]?.press === "copy" ? text.replace(/^`+/, (ticks) => ticks + copySign(i - 1, copied === i - 1)) : text;
   }).join("").replace(/([^\n])\n(?=[^\n])/g, "$1  \n");
 }
 
