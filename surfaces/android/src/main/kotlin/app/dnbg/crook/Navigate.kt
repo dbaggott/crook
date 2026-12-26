@@ -12,10 +12,11 @@ private const val HERDR = "dev.herdr.app"
 
 /** Runs a navigate action of [agent]'s, on the machine [host]. */
 fun navigate(context: Context, host: String, agent: Agent, target: Target) {
-    if (target.url != null) open(context, target.url) else jump(context, host, agent)
+    if (target.url != null) openLink(context, target.url) else jump(context, host, agent)
 }
 
-private fun open(context: Context, url: String) {
+/** Opens a web link. */
+fun openLink(context: Context, url: String) {
     try {
         context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
     } catch (_: ActivityNotFoundException) {

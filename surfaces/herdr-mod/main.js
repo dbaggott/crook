@@ -10,7 +10,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Popover, ScrollHandle, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings, spaces } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, contextText, debugInfo, dismissSaid, dismissUnsent, filledIn, hasChoices, HOLD_MS, leftUnsent, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, newSpace, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, reactArgs, reactFailure, reactionsTo, requestKey, saidAt, sayDone, ScrollArea, sendLabel, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, setReaction, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, tickOf, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, contextText, debugInfo, dismissSaid, dismissUnsent, filledIn, hasChoices, HOLD_MS, leftUnsent, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, newSpace, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, pressEnded, pressStarted, pruneMarks, reactArgs, reactFailure, reactionsTo, requestKey, saidAt, sayDone, ScrollArea, sendLabel, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, setReaction, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, textPieces, textWords, tickOf, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -221,7 +221,7 @@ export default class Inbox extends View {
       // requestKey, those not kept, each { agent, machine, reason }.
       this.choosing = null;
       this.unkept = new Map();
-      // The ask whose command was just copied, { key }, or null.
+      // What was just copied, { key } of an ask's command or a piece of its text, or null.
       this.copied = null;
       // The button waiting on the operator: { card, ask?, action, input? }, a
       // picker's option that takes text, with its box, or the card's Snooze.
@@ -237,6 +237,8 @@ export default class Inbox extends View {
       // card's header, asks and Send row in the one and each notice in the
       // other, and when a button of each block last moved.
       this.movedAt = new Map();
+      // The text of each ask, by its block's key, as last drawn.
+      this.texts = new Map();
       // The list's and the pane's heights in window pixels, which a zoom leaves as they are.
       this.listSize = 0;
       this.paneSize = 0;
@@ -688,6 +690,7 @@ export default class Inbox extends View {
     this.moved([...this.list.draw(cards), ...this.strip.draw(notices)]);
     const drawn = new Set([...cards, ...notices].map((b) => b.key));
     for (const key of this.movedAt.keys()) if (!drawn.has(key)) this.movedAt.delete(key);
+    for (const key of this.texts.keys()) if (!drawn.has(key)) this.texts.delete(key);
   }
 
   stripCap() {
@@ -884,6 +887,46 @@ export default class Inbox extends View {
         this.ifStill(key, (_e, cx) => { cx.stop_propagation(); this.press(cx, card, ask, a); }), this.busy(card), actionWeight(a), a.description)));
   }
 
+  // Copies `text`, and has what `key` names say so for a moment.
+  copy(cx, key, text) {
+    cx.write_to_clipboard(text);
+    const copy = { key };
+    this.copied = copy;
+    cx.timer.after(COPIED_MS, (cx) => { if (this.copied === copy) { this.copied = null; cx.notify(); } });
+    cx.notify();
+  }
+
+  // An agent's text as the lines it has, in which a press copies what was in
+  // backticks and opens a web link.
+  pressLines(key, text) {
+    // Another text has other links in its place.
+    if ((this.texts.get(key) ?? text) !== text) this.moved([key]);
+    this.texts.set(key, text);
+    return text.split("\n").map((line, n) => {
+      const pieces = textPieces(line);
+      if (pieces.every((p) => p.press === null)) return div().child(line || " ");
+      return h_flex().flex_wrap().children(textWords(pieces).map((word, w) => {
+        const drawn = word.map((part, i) => this.textPart(`${key}-text-${n}`, `${w}-${i}`, key, pieces.indexOf(part.piece), part));
+        return drawn.length === 1 ? drawn[0].max_w_full() : h_flex().max_w_full().children(drawn);
+      }));
+    });
+  }
+
+  // A part of a word of an agent's text, `at` being the place of its piece in
+  // the line `id`: a link as links look, and what copies on a ground of its own,
+  // with the copy button's icon at its end.
+  textPart(id, name, key, at, { text, piece, ends }) {
+    const t = theme();
+    if (piece.press === null) return div().min_w_0().child(text);
+    const press = (el, label, run) => el.id(`${id}-${name}`).min_w_0().cursor_pointer().tooltip(label)
+      .on_click(this.ifStill(key, (_e, cx) => { cx.stop_propagation(); run(cx); }));
+    if (piece.press === "open") return press(div(), "Open in the browser", (cx) => cx.open_url(piece.text)).text_color(t.accent).underline().child(text);
+    const copied = this.copied?.key === `${id}-${at}`;
+    return press(h_flex(), copied ? "Copied" : "Copy", (cx) => this.copy(cx, `${id}-${at}`, piece.text)).items_center().bg(t.selected).text_color(t.foreground)
+      .child(div().min_w_0().child(text))
+      .when(ends, (el) => el.pr(3).rounded_r(4).child(svg(`mods/crook/${copied ? "copied" : "copy"}.svg`).size(11).ml(4).flex_none().text_color(copied ? t.done : t.foreground)));
+  }
+
   // Copies an ask's command, and shows a check in place of the icon for a moment.
   copyButton(key, command) {
     const t = theme();
@@ -894,11 +937,7 @@ export default class Inbox extends View {
       .hover((s) => s.bg(t.selected))
       .on_click(this.ifStill(key, (_e, cx) => {
         cx.stop_propagation();
-        cx.write_to_clipboard(command);
-        const copy = { key };
-        this.copied = copy;
-        cx.timer.after(COPIED_MS, (cx) => { if (this.copied === copy) { this.copied = null; cx.notify(); } });
-        cx.notify();
+        this.copy(cx, key, command);
       }))
       .child(svg(`mods/crook/${copied ? "copied" : "copy"}.svg`).size(14));
   }
@@ -1073,7 +1112,7 @@ export default class Inbox extends View {
     const box = this.boxes.get(key);
     const draw = {
       subject: () => (title ? v_flex().gap(2).child(div().text_size(13).font_semibold().text_color(t.foreground).child(title.value)).child(ref()) : ref()),
-      text: () => v_flex().children(textLines(ask.text)).text_size(title ? 12.5 : 13).text_color(title ? t.muted : t.foreground),
+      text: () => v_flex().children(this.pressLines(key, ask.text)).text_size(title ? 12.5 : 13).text_color(title ? t.muted : t.foreground),
       choices: () => this.options(key, card, ask),
       options: () => v_flex().gap(4).pl(8).text_size(12).text_color(t.muted).children(ask.options.map(({ label, description }) => v_flex().child(div().child(label))
         .when(description !== undefined, (el) => el.child(div().text_size(11.5).text_color(t.dim).child(description))))),

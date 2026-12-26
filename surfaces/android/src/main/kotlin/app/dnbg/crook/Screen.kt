@@ -2,8 +2,11 @@ package app.dnbg.crook
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
+import android.os.Build
 import android.text.format.DateFormat
 import android.text.format.DateUtils
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
@@ -54,10 +57,13 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -131,6 +137,13 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -139,6 +152,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.em
 import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -703,6 +717,58 @@ private fun JumpButton(host: String, item: Item, jump: Action, modifier: Modifie
 /** The id of the button that copies [ask]'s command, among its card's buttons. */
 private fun copyId(ask: Ask) = "${ask.key}/copy"
 
+/** The id of [ask]'s text, whose links are buttons, among its card's buttons: another text has other links in its place. */
+private fun textId(ask: Ask) = "${ask.key}/text/${ask.text}"
+
+private fun copy(context: Context, label: String, text: String) {
+    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
+}
+
+/** What stands for the backtick that ends what a press copies, in [pressableText]: the copy icon, then that backtick. */
+private const val COPY_END = "copy"
+
+private val copyEnd = mapOf(
+    COPY_END to InlineTextContent(Placeholder(1.6.em, 1.4.em, PlaceholderVerticalAlign.TextCenter)) { tick ->
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(R.drawable.copy), contentDescription = null, Modifier.weight(1f).padding(horizontal = 2.dp))
+            // The text itself has this backtick to select.
+            DisableSelection { Text(tick, style = MaterialTheme.typography.bodyMedium) }
+        }
+    },
+)
+
+/**
+ * An agent's [text], in which a press opens a web link, and copies what was in
+ * backticks, which has a ground of its own and an icon at its end, by [copyEnd].
+ * Its characters are the text's own, so that a selection copies them alone.
+ */
+@Composable
+private fun pressableText(text: String): AnnotatedString {
+    val context = LocalContext.current
+    val link = SpanStyle(color = MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline)
+    val copied = SpanStyle(background = MaterialTheme.colorScheme.secondaryContainer, color = MaterialTheme.colorScheme.onSecondaryContainer)
+    return remember(text, context, link, copied) {
+        buildAnnotatedString {
+            var ended = 0
+            for (piece in textPieces(text)) {
+                when (piece.press) {
+                    null -> append(piece.text.drop(ended))
+                    PiecePress.OPEN -> withLink(LinkAnnotation.Clickable("open", TextLinkStyles(link)) { openLink(context, piece.text) }) { append(piece.text) }
+                    PiecePress.COPY -> withLink(LinkAnnotation.Clickable("copy", TextLinkStyles(copied)) {
+                        copy(context, "Text", piece.text)
+                        // Later versions of Android show what was copied themselves.
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+                    }) {
+                        append(piece.text)
+                        appendInlineContent(COPY_END, "`")
+                    }
+                }
+                ended = if (piece.press == PiecePress.COPY) 1 else 0
+            }
+        }
+    }
+}
+
 /** How long a copy button says it copied. */
 private const val COPIED_SHOWN = 2000L
 
@@ -719,7 +785,7 @@ private fun CopyButton(command: String, modifier: Modifier) {
         copied = false
     }
     CloseIconButton({
-        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Command", command))
+        copy(context, "Command", command)
         copies++
     }, modifier) {
         Icon(painterResource(if (copied) R.drawable.copied else R.drawable.copy), if (copied) "Copied" else "Copy the command", Modifier.size(18.dp))
@@ -1405,6 +1471,7 @@ private fun AgentCard(card: Card, machine: Machine, moves: Moves, on: Handlers, 
         item.asks.forEach { ask ->
             ask.actions.forEach { add(buttonId(ask, it)) }
             if (ask.command != null) add(copyId(ask))
+            add(textId(ask))
         }
     }
     val buttons = rememberButtonMoves(moves, itemKey(card), ids)
@@ -1584,7 +1651,9 @@ private fun AskBlock(card: Card, ask: Ask, layout: AskLayout, buttons: ButtonMov
             }
             AskPart.TEXT -> SelectionContainer {
                 Text(
-                    ask.text,
+                    pressableText(ask.text),
+                    buttons.button(textId(ask)),
+                    inlineContent = copyEnd,
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (title != null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                 )

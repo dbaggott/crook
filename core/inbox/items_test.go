@@ -329,6 +329,14 @@ func TestAskCommandHasNoControlCharacters(t *testing.T) {
 	}
 }
 
+func TestAskTextHasNoControlCharacters(t *testing.T) {
+	l := Report{Version: ReportVersion, Writer: "test", Turn: 7, Ended: true, Asks: []ReportAsk{{Kind: KindCheck, Text: "Run `make a\x1b[201~\u009b`\nnow"}}}
+	its := items(t, newFakeHC(t, inTerm("t1", StateDone, 7, reportJSON(t, l))))
+	if got, want := its[0].Asks[0].Text, "Run `make a[201~`\nnow"; got != want {
+		t.Errorf("text = %q, want %q", got, want)
+	}
+}
+
 // An ask's key comes from what it asks, never where it sits in the label.
 func TestAskKeys(t *testing.T) {
 	asksOf := func(t *testing.T, asks ...ReportAsk) []string {

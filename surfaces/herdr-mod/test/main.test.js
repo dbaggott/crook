@@ -42,11 +42,28 @@ const columns = (el) => (typeof el === "string" ? [] : [...(el.column ? [texts(e
 
 test("an ask's options that nothing can answer are text, with no control", () => {
   const [ended] = toCards([{ machine: null, items: parseItemList(readFileSync(new URL("../../../protocol/examples/item-list.no-integration.json", import.meta.url), "utf8")).items }]);
-  const view = Object.assign(inbox(), { boxes: new Map(), unsent: [], pending: null });
+  const view = Object.assign(inbox(), { boxes: new Map(), texts: new Map(), unsent: [], pending: null });
   const el = view.ask(ended, ended.item.asks[0], cardLayout(ended.item).asks[0]);
   assert.deepEqual(texts(el), ["1", "Which database should the tests use?", " ", "Answer it in the agent's terminal.", "The shared one", "Slower to start", "One for each run"]);
   const clicks = (e) => (typeof e === "string" ? 0 : (e.on.on_click ? 1 : 0) + e.drawn.reduce((n, c) => n + clicks(c), 0));
   assert.equal(clicks(el), 0);
+});
+
+test("a press in an ask's text copies what was in backticks and opens a web link, and nothing else", () => {
+  globalThis.host = { live: true, shared: new Map() };
+  const view = Object.assign(inbox(), { movedAt: new Map(), texts: new Map() });
+  const [plain, line] = view.pressLines("k", "No link.\nRun `gh auth login`, see https://example.com/a.");
+  assert.equal(texts(plain).join(""), "No link.");
+  const did = [], cx = { write_to_clipboard: (t) => did.push(["copy", t]), open_url: (u) => did.push(["open", u]), notify: () => {}, stop_propagation: () => {}, timer: { after: () => {} } };
+  const pressable = (el) => (typeof el === "string" ? [] : [...(el.on.on_click ? [el] : []), ...el.drawn.flatMap(pressable)]);
+  const press = (el) => el.on.on_click({}, cx);
+  const parts = pressable(line);
+  parts.forEach(press);
+  assert.deepEqual(did, [["copy", "gh auth login"], ["copy", "gh auth login"], ["copy", "gh auth login"], ...Array(3).fill(["open", "https://example.com/a"])]);
+  assert.equal(view.copied.key, "k-text-1-1");
+  view.pressLines("k", "Run `gh auth logout`");
+  press(parts[0]);
+  assert.equal(did.length, 6);
 });
 
 test("the panel opens once in each new space, after the tab row had its turn, and not in one already left or with a panel restored", () => {

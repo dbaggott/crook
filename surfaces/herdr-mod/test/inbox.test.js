@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   sendLabel, tickOf, aboveKey, actArgs, actionWeight, actOutcome, agentMachines, agentTitle, answerText, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, chooseOption, contextText, debugInfo, categoryColor, categoryOf, needsHold, outside, dismissSaid, dismissUnsent, filledIn, inView, leftUnsent, listPlaces, messageText, needsAll, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, moveFormer, navigation, nextAsk,
-  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, placeSlots, pressEnded, pressStarted, pruneMarks, reactArgs, reactionsTo, setReaction, SAID_MS, saidAt, sayDone, ScrollArea, subjectLine, newSpace, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, tellArgs, textMarkdown, toCards, toldOutcome, TURN_DELAY_MS, unaware, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
+  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, placeSlots, pressEnded, pressStarted, pruneMarks, reactArgs, reactionsTo, setReaction, SAID_MS, saidAt, sayDone, ScrollArea, subjectLine, newSpace, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, tellArgs, textMarkdown, textPieces, textWords, toCards, toldOutcome, TURN_DELAY_MS, unaware, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
 } from "../inbox.js";
 
 const examples = fileURLToPath(new URL("../../../protocol/examples/", import.meta.url));
@@ -988,6 +988,20 @@ test("a state not yet read, or one listing the card under its machine's failed l
 test("a line shows what was typed as a code block, fenced past any backticks in it", () => {
   assert.equal(textMarkdown("  indented\n*b*"), "```\n  indented\n*b*\n```");
   assert.equal(textMarkdown("a ```` b"), "`````\na ```` b\n`````");
+});
+
+test("what an agent put in backticks copies, and web links open, and the text stays as it was", () => {
+  for (const { text, presses } of JSON.parse(readFileSync(layouts + "text-spans.json", "utf8"))) {
+    const pieces = textPieces(text);
+    assert.equal(pieces.map((p) => p.text).join(""), text);
+    assert.deepEqual(pieces.filter((p) => p.press !== null).map((p) => [p.press, p.text]), presses);
+  }
+});
+
+test("a line wraps between its words, and never between a piece and what touches it", () => {
+  const words = textWords(textPieces("  Run (`a  b`), or https://example.com."));
+  assert.deepEqual(words.map((w) => w.map((p) => p.text)), [["  Run "], ["(`", "a  "], ["b", "`), "], ["or "], ["https://"], ["example.com", "."]]);
+  assert.deepEqual(words.flat().filter((p) => p.piece.press === "copy").map((p) => p.ends), [false, true]);
 });
 
 test("two cards that left keep a line each, also for the same button", () => {

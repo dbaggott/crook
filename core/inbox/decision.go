@@ -112,7 +112,7 @@ func (in *Inbox) asker(ctx context.Context, d store.Decision) agent {
 // decisionItem is the card of the open decision d, which a asked, the zero
 // agent when that has ended.
 func (in *Inbox) decisionItem(d store.Decision, a agent) Item {
-	ask := Ask{Key: decisionKey, Kind: KindQuestion, Text: decisionText(d), Options: asOptions(d.Options)}
+	ask := Ask{Key: decisionKey, Kind: KindQuestion, Text: quotable(decisionText(d)), Options: asOptions(d.Options)}
 	title := d.About
 	if subjectURL.MatchString(d.About) {
 		ask.Subject = &Subject{URL: d.About}

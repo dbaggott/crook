@@ -38,6 +38,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.percentOffset
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
@@ -61,6 +62,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowToast
 
 @RunWith(RobolectricTestRunner::class)
@@ -212,6 +214,33 @@ class ScreenTest {
         screen.onNodeWithContentDescription("Copied").assertIsDisplayed()
         val clip = screen.activity.getSystemService(ClipboardManager::class.java).primaryClip!!
         assertEquals(item.asks.single().command, clip.getItemAt(0).text.toString())
+    }
+
+    // With real fonts, since the stand-in's give the icon no steady width.
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun `a tap copies what an ask's text has in backticks, and opens its link`() {
+        val item = show("item-list.merge.json", "w12:turn")
+        fun tap(text: String, at: Float = 0.5f) {
+            list(item.copy(asks = item.asks.map { it.copy(text = text) }))
+            settle()
+            screen.onNodeWithText(text).performTouchInput { click(percentOffset(at, 0.5f)) }
+            screen.waitForIdle()
+        }
+        val clipboard = screen.activity.getSystemService(ClipboardManager::class.java)
+        tap("plain, with no link")
+        assertNull(clipboard.primaryClip)
+        tap("`gh auth login --web`")
+        assertEquals("gh auth login --web", clipboard.primaryClip!!.getItemAt(0).text.toString())
+        // Its icon copies too.
+        tap("`make test`", at = 0.8f)
+        assertEquals("make test", clipboard.primaryClip!!.getItemAt(0).text.toString())
+        // What a selection copies is the text as it was.
+        tap("run ``a `b` c``, then `d` or `e``f`")
+        tap("https://example.com/a.")
+        val sent = shadowOf(screen.activity).nextStartedActivity
+        assertEquals(Intent.ACTION_VIEW, sent.action)
+        assertEquals("https://example.com/a", sent.dataString)
     }
 
     @Test

@@ -586,9 +586,12 @@ func screenCard(h harness, screen, text string) card {
 }
 
 // item is card c of agent a at turn, with its subjects claimed and its buttons.
+// Its asks' texts are quotable, since the operator copies from them into a
+// terminal.
 func (in *Inbox) item(a agent, turn string, c card) Item {
 	for i := range c.asks {
 		ask := &c.asks[i]
+		ask.Text = quotable(ask.Text)
 		options := append([]Action{}, ask.Actions...)
 		if c.picker != nil && !a.can(integration.PressKeys) {
 			ask.Options = c.pickerOptions()

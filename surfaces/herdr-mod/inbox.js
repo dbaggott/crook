@@ -522,6 +522,55 @@ export function saidAt(said, visible, now) {
 
 export const dismissSaid = (said, number) => said.filter((e) => e.number !== number);
 
+// What an agent put in backticks, on one line, and the web links outside them.
+const PRESSABLE = /(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)|https?:\/\/[^\s\p{Z}<>"`]+/giu;
+
+// A web link without what only follows it in its sentence or its Markdown.
+function trimLink(found) {
+  let [link] = found.split("](");
+  const count = (c) => link.split(c).length;
+  while (/[.,;:!?'’”*_~]$/u.test(link) || (link.endsWith(")") && count(")") > count("(")) || (link.endsWith("]") && count("]") > count("["))) {
+    link = link.slice(0, -1);
+  }
+  return link;
+}
+
+// An agent's text in pieces, each { text, press }: `press` is "copy" for what
+// was in backticks, "open" for a web link, and null for the rest. Joined, they
+// are the text as it was. The Android app finds the same ones, by
+// surfaces/card-layout/text-spans.json.
+export function textPieces(text) {
+  const pieces = [];
+  let from = 0;
+  const add = (to, press) => { if (to > from) pieces.push({ text: text.slice(from, to), press }); from = Math.max(from, to); };
+  const find = new RegExp(PRESSABLE);
+  for (let m; (m = find.exec(text)) !== null;) {
+    const ticks = m[1]?.length ?? 0;
+    const found = ticks > 0 ? m[2] : trimLink(m[0]);
+    if (/^https?:\/*$/i.test(found) && ticks === 0) continue;
+    add(m.index + ticks, null);
+    add(from + found.length, ticks > 0 ? "copy" : "open");
+    find.lastIndex = from + ticks;
+  }
+  add(text.length, null);
+  return pieces;
+}
+
+// One line's pieces as the words it wraps by: each word is what its pieces put
+// in it, { text, piece, ends }, its last with the space or slash that ends it,
+// and `ends` says that the piece ends there.
+export function textWords(pieces) {
+  const words = [[]];
+  for (const piece of pieces) {
+    const parts = piece.text.match(/\s*[^\s/]*\/+\s*|\s*[^\s/]+\s*|\s+/g);
+    parts.forEach((text, i) => {
+      words.at(-1).push({ text, piece, ends: i === parts.length - 1 });
+      if (/[\s/]$/.test(text)) words.push([]);
+    });
+  }
+  return words.filter((w) => w.length > 0);
+}
+
 // Text as Markdown for a TextView: a code block, so that it reads and copies
 // as it was typed, its fence longer than any run of backticks in it.
 export function textMarkdown(text) {
