@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 7.27.2 — 2026-12-27
+
+- A question's choices are on its card to pick from also when the agent writes another sentence between the question and its list. A list beneath a line that ends in `:` stays part of the text.
+
 ## 7.27.1 — 2026-12-27
 
 - In Herdr, **Send** shows a clear ring around it when **Tab** reaches it. The outline it had was too faint to see.
