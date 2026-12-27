@@ -1,9 +1,12 @@
 package process
 
 import (
+	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -156,4 +159,95 @@ func TestOverShell(t *testing.T) {
 	if cmd := start(t, "sleep 60"); s.OverShell(cmd.Process.Pid) || s.OverShell(0) || s.OverShell(1<<30) {
 		t.Error("one in no terminal, or that does not run, is over a shell")
 	}
+}
+
+// A shell that stays when what it started ends is told from one that does not,
+// each in a terminal of its own.
+func TestOverShellInATerminal(t *testing.T) {
+	var s System
+	for _, c := range []struct {
+		name  string
+		shell []string
+		// typed is given to the shell, and ends in sleep 60 running.
+		typed string
+		want  bool
+	}{
+		{"typed at a prompt", []string{"bash", "--norc", "-i"}, "sleep 60\n", true},
+		{"suspended", []string{"bash", "--norc", "-i"}, "sleep 60 &\nsleep 0.2; kill -STOP $!\n", false},
+		{"in place of the shell", []string{"bash", "--norc", "-i"}, "exec sleep 60\n", false},
+		{"by a shell run for it", []string{"bash", "--norc", "-ic", "sleep 60; true"}, "", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			terminal := inTerminalOf(t, c.shell, c.typed)
+			var pid int
+			for deadline := time.Now().Add(10 * time.Second); pid == 0; time.Sleep(20 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("sleep does not run")
+				}
+				pid = running(terminal, []string{"sleep", "60"})
+			}
+			// A shell puts what it starts in the foreground just after it runs.
+			got := s.OverShell(pid)
+			for deadline := time.Now().Add(time.Second); got != c.want && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+				got = s.OverShell(pid)
+			}
+			if got != c.want {
+				t.Errorf("OverShell = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+// inTerminalOf runs shell in a new terminal, which script makes, types typed
+// there, and returns script's pid.
+func inTerminalOf(t *testing.T, shell []string, typed string) int {
+	t.Helper()
+	args := append([]string{"-q", "/dev/null"}, shell...)
+	if runtime.GOOS == "linux" {
+		quoted := make([]string, len(shell))
+		for i, arg := range shell {
+			quoted[i] = "'" + arg + "'"
+		}
+		args = []string{"-q", "-c", "exec " + strings.Join(quoted, " "), "/dev/null"}
+	}
+	cmd := exec.Command("script", args...)
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for _, pid := range under(cmd.Process.Pid) {
+			syscall.Kill(pid, syscall.SIGKILL)
+		}
+		in.Close()
+		cmd.Process.Kill()
+		cmd.Wait()
+	})
+	if _, err := io.WriteString(in, typed); err != nil {
+		t.Fatal(err)
+	}
+	return cmd.Process.Pid
+}
+
+// under are the processes that the one with pid started, and those they did.
+func under(pid int) []int {
+	var out []int
+	for _, child := range Children(pid) {
+		out = append(append(out, child), under(child)...)
+	}
+	return out
+}
+
+// running is the process under pid that was started with args, or 0.
+func running(pid int, args []string) int {
+	for _, p := range under(pid) {
+		if slices.Equal(Args(p), args) {
+			return p
+		}
+	}
+	return 0
 }

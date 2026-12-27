@@ -10,6 +10,8 @@ import (
 // its prompt.
 type antigravity struct{ noHarness }
 
+func (antigravity) ownsCommands() bool { return true }
+
 func (antigravity) picker() *pickerLayout { return &antigravityPicker }
 
 func (antigravity) fills(PromptQuestion) bool { return true }

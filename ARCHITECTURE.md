@@ -588,7 +588,8 @@ its terminal, and what started it is in the same terminal and the operator's own
 process, not the `login` that a terminal can start its program with, nor a shell
 run for one command. It has no
 Close terminal there, and no Exit agent when the process runs several sessions,
-or when SIGTERM would leave the terminal unusable ("The press model").
+when SIGTERM would leave the terminal unusable, or when crook can't tell whether
+the operator runs a command in it ("The press model").
 
 Snooze is no core button: each surface keeps its own ("Card identity and
 hiding").
@@ -1015,7 +1016,9 @@ crook serve
   operator runs in the agent itself, so there a press ends nothing, and says so,
   while something runs that the agent's processes started after its last turn
   ended, or when that can't be told. For anything older, the `done` ask is the
-  agent's word that nothing runs.
+  agent's word that nothing runs. The check finds only what the agent's own processes
+  start, so a harness has Exit agent there only once its definition says that it
+  runs the operator's commands so, which OpenCode, with its server, does not.
   It asks for no confirmation, since the terminal stays.
 - **Close terminal ends the agent's program and removes its terminal**, with
   `hc kill` and then `hc rm`. Nothing brings either back, so a surface runs

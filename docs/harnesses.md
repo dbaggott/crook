@@ -20,9 +20,10 @@ Outside Herdr, you can answer Claude Code directly from its card: **Reply** work
 
 ### Ending an agent outside Herdr
 
-Once Claude Code, OpenCode or Antigravity CLI is done, its card has **Exit agent**, which ends it and leaves its terminal at your shell. A draft in its input box is lost, as when you close it yourself. The card has no such button for:
+Once Claude Code or Antigravity CLI is done, its card has **Exit agent**, which ends it and leaves its terminal at your shell. A draft in its input box is lost, as when you close it yourself. The card has no such button for:
 
 * **Codex**, which leaves its terminal unusable when another program ends it. Quit it in its terminal.
+* **OpenCode**, whose server runs your `!` commands where crook can't see them, so that it can't tell whether it would end one.
 * **An agent that no shell of yours started in that terminal**, such as `tmux new-window claude`, `exec claude` or `zsh -ic claude`, since the window could close with it.
 * **A suspended agent**, and a session of Claude Code's VS Code extension.
 

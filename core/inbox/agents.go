@@ -116,7 +116,8 @@ func (a agent) former() string {
 
 // can reports whether ability can be carried out for the agent: by the
 // integration it is in, or else, for text, by what listens for a reply, and
-// for its end, by SIGTERM where that leaves its terminal in order.
+// for its end, by SIGTERM where that leaves its terminal in order and crook can
+// tell that it ends no command of the operator's.
 func (a agent) can(ability integration.Ability) bool {
 	if a.in != nil {
 		return a.seen.Can&ability == ability
@@ -125,7 +126,8 @@ func (a agent) can(ability integration.Ability) bool {
 	case integration.SendText:
 		return a.record.Listens(a.record.TurnListener())
 	case integration.EndAgent:
-		return a.overShell && harnessOf(a.harness()).quitKey() == ""
+		h := harnessOf(a.harness())
+		return a.overShell && h.quitKey() == "" && h.ownsCommands()
 	}
 	return false
 }
