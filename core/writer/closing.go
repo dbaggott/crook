@@ -121,7 +121,11 @@ var (
 	spokenOf   = regexp.MustCompile(`(?i)^[*_]*` + space + `+(?:it|(?:(?:the|this|that)` + space + `+)?(?:pr|pull request))(?:$|[*_.,;:!?)(–—]|` + space + `)`)
 
 	questionMark = regexp.MustCompile(`\?($|` + space + `|[)*_` + tick + `"])`)
-	questionEnd  = regexp.MustCompile(`\?[)*_` + tick + `"]*$`)
+	// asksAbove is a question's mark in the text above a list. Before a closing
+	// backtick or quote it may be the end of a name or a quotation, so there it
+	// counts only at the end of the text.
+	asksAbove    = regexp.MustCompile(`\?(?:[)*_]*` + space + `|[)*_` + tick + `"]*$)`)
+	colonEnd     = regexp.MustCompile(`:[)*_` + tick + `"]*$`)
 	questionVerb = regexp.MustCompile(`(?i)^[*_]*(answer|approve|confirm|choose|decide|pick|reply|say|sign off|tell me)` + wordEnd)
 	pullRequest  = regexp.MustCompile(prURL)
 )
@@ -340,7 +344,9 @@ func command(lines []line) string {
 func actionAsks(lines []line) []inbox.ReportAsk {
 	lines[0].text = listItem.ReplaceAllString(lines[0].text, "")
 	cmd := command(lines)
-	if from, to := listIn(lines, lines); questionEnd.MatchString(prose(lines[:from])) {
+	from, to := listIn(lines, lines)
+	paragraphs := strings.Split(prose(lines[:from]), "\n\n")
+	if above := paragraphs[len(paragraphs)-1]; asksAbove.MatchString(above) && !colonEnd.MatchString(above) {
 		asks := textAsks(prose(slices.Concat(lines[:from], lines[to:])), cmd)
 		if options := choices(lines[from:to]); len(options) > 0 && asks[0].Kind == inbox.KindQuestion {
 			asks[0].Options = options
