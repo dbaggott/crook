@@ -59,16 +59,17 @@ code span: it neither opens a block nor closes one.
 ## An action's ask
 
 A list beneath an action's first line, or nested in its list item, belongs to
-the action. Beneath text that asks a question with a `?`, and does not end in
-`:`, it is the question's choices, and beneath anything else it is part of the
+the action. Beneath a paragraph that asks a question with a `?`, and does not end
+in `:`, it is the question's choices, and beneath anything else it is part of the
 text.
 
 - **`command`** is what its first fenced block holds, less the indentation of
   the block's opening line.
-- **`options`** are the items of its first list, when the text above that list
-  has a `?` as a `question` has it, and does not end in `:`, with any `)`, `*`,
-  `_`, backticks and `"` after it, and the ask is a `question` by what the action
-  says without the list. Each item is one
+- **`options`** are the items of its first list, when the last paragraph above
+  that list, fenced blocks aside, asks a question and does not end in `:`, and the
+  ask is a `question` by what the action says without the list. The paragraph asks
+  a question when it ends in `?`, or has one before a space, with any `)`, `*` and
+  `_` between. At its end, backticks and `"` can also follow the `?` or `:`. Each item is one
   option, in order: its text on one line, without its marker and its fenced
   blocks. An item with no text is none.
 - **`text`** is the action without its list marker, its fenced blocks and the
