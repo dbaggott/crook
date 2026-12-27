@@ -3,7 +3,6 @@ package assistant
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"time"
@@ -118,18 +117,6 @@ func (s *Sharing) attend() (local, error) {
 // waiting is why the assistant does nothing after a gap.
 const waiting = "this machine was asleep or its server was stopped, and it has yet to hear from all your other machines whether you changed the setting meanwhile. " +
 	"It goes on once they answer, which takes a crook as new as this one there, or once you run crook assistant on here"
-
-// holds is why the setting can't be acted by for now, or nil.
-func (s *Sharing) holds() error {
-	l, err := s.attend()
-	if err != nil {
-		return fmt.Errorf("whether this machine missed a change of the assistant's setting can't be kept: %w", err)
-	}
-	if l.MissedAtMs != 0 {
-		return errors.New(waiting)
-	}
-	return nil
-}
 
 // ask gives the others this machine's setting, takes what is newer in theirs,
 // and reports whether all of them answered. Then nothing is missed any more.

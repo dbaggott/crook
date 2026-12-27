@@ -2,7 +2,6 @@ package inbox
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	"github.com/dbaggott/crook/core/store"
@@ -113,19 +112,6 @@ func (in *Inbox) waitTo(name store.Agent, item Item, to func(until int64) int64)
 		return nil
 	})
 	return changed, err
-}
-
-// AnyWaits reports whether an ask waits for the assistant, by what the store
-// alone has. One that can't be read counts for none.
-func (in *Inbox) AnyWaits(now time.Time) bool {
-	records, _ := in.Store.All()
-	for _, r := range records {
-		if waits(r.WaitsUntilMs, now) {
-			return true
-		}
-	}
-	asked, _, _ := in.Store.OpenDecisions(now)
-	return slices.ContainsFunc(asked, func(d store.Decision) bool { return waits(d.WaitsUntilMs, now) })
 }
 
 // WaitsPast reports whether item would still wait for the assistant at t.

@@ -356,14 +356,29 @@ func (s *Server) watchEnds(ctx context.Context) {
 		case <-tick.C:
 		}
 		s.mu.Lock()
-		unreadable, shown := s.listing.Unreadable, s.listing.NextShown()
+		unreadable, shown, waiting := s.listing.Unreadable, s.listing.NextShown(), s.listing.Waiting
 		s.mu.Unlock()
+		s.free(ctx, waiting)
 		// One that expires changes the store, which is followed. What can't be
 		// read is in the list's Unread.
 		_, _, _ = s.inbox.Store.OpenDecisions(s.now())
 		// By the wall clock, which goes on while the machine sleeps.
 		if s.inbox.Ended(unreadable) || !shown.IsZero() && !s.now().Before(shown) {
 			s.changed()
+		}
+	}
+}
+
+// free has the cards in waiting shown when the assistant answers nothing here, so
+// that none waits for it. It looks at that anew each time, whatever the reason,
+// and apart from the assistant's own work, which can take minutes.
+func (s *Server) free(ctx context.Context, waiting []inbox.Item) {
+	if len(waiting) == 0 || s.assistant.Stopped() == nil {
+		return
+	}
+	for _, it := range waiting {
+		if err := s.inbox.EndWait(ctx, it); err != nil {
+			s.log.Warn("could not show a card that waits for the assistant; it shows once its time is up", "card", it.ID, "error", err)
 		}
 	}
 }

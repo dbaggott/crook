@@ -191,8 +191,9 @@ func (tr *trip) reports(asks []inbox.ReportAsk) {
 func (tr *trip) look() {
 	tr.t.Helper()
 	tr.Sharing.ask(tr.t.Context())
-	tr.follow()
-	tr.act(tr.t.Context())
+	if tr.follow(); tr.setting.On {
+		tr.pass(tr.t.Context())
+	}
 }
 
 // logged are the events of the kind that say the assistant did them.

@@ -69,13 +69,12 @@ func TestACardIsShownAsSoonAsItIsLeft(t *testing.T) {
 		verdict []Verdict
 		prepare func(*trip)
 	}{
-		"by its verdict":                  {question, []Verdict{leave}, func(*trip) {}},
-		"since it fails":                  {question, nil, func(*trip) {}},
-		"since GitHub can't be read":      {merge, nil, func(tr *trip) { tr.pulls.unread = true }},
-		"since the checks still run":      {merge, []Verdict{doMerge}, func(tr *trip) { tr.pulls.why = "checks run" }},
-		"since the merge can't be made":   {merge, []Verdict{doMerge}, func(tr *trip) { tr.pulls.why, tr.pulls.never = "closed", true }},
-		"since the agent can't be told":   {question, []Verdict{red}, func(tr *trip) { tr.host.fail = errUnsent }},
-		"since the operator turns it off": {question, nil, func(tr *trip) { tr.set(Setting{Instructions: words}) }},
+		"by its verdict":                {question, []Verdict{leave}, func(*trip) {}},
+		"since it fails":                {question, nil, func(*trip) {}},
+		"since GitHub can't be read":    {merge, nil, func(tr *trip) { tr.pulls.unread = true }},
+		"since the checks still run":    {merge, []Verdict{doMerge}, func(tr *trip) { tr.pulls.why = "checks run" }},
+		"since the merge can't be made": {merge, []Verdict{doMerge}, func(tr *trip) { tr.pulls.why, tr.pulls.never = "closed", true }},
+		"since the agent can't be told": {question, []Verdict{red}, func(tr *trip) { tr.host.fail = errUnsent }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			tr := newTrip(t, c.verdict...)
@@ -91,22 +90,36 @@ func TestACardIsShownAsSoonAsItIsLeft(t *testing.T) {
 	}
 }
 
-func TestNothingWaitsForAnAssistantThatCannotWork(t *testing.T) {
-	tr := newTrip(t)
-	tr.asks(question)
-	tr.set(Setting{Instructions: words})
-	// The server was not there as the operator turned it off.
-	tr.start(tr.Inbox, tr.Setting)
-	tr.look()
-	tr.shows("off once the server is back", 1, 0)
-
-	tr = newTrip(t)
-	if err := os.Mkdir(tr.Inbox.Store.LogFile(), 0o700); err != nil {
-		t.Fatal(err)
+func TestWhyTheAssistantAnswersNothing(t *testing.T) {
+	silent := func(inbox.AssistantSetting) []Heard { return []Heard{{Err: errUnsent}} }
+	for name, stop := range map[string]func(*trip){
+		"turned off":              func(tr *trip) { tr.set(Setting{Instructions: words}) },
+		"a setting it can't read": func(tr *trip) { _ = os.WriteFile(string(tr.Setting), []byte("{"), 0o600) },
+		"a log it can't read": func(tr *trip) {
+			_ = os.Remove(tr.Inbox.Store.LogFile())
+			_ = os.Mkdir(tr.Inbox.Store.LogFile(), 0o700)
+			tr.set(Setting{On: true, Instructions: "other"})
+		},
+		"asleep": func(tr *trip) { tr.now = tr.now.Add(maxGap + time.Second) },
+		"a peer that doesn't answer": func(tr *trip) {
+			tr.others = silent
+			tr.now = tr.now.Add(maxGap + time.Second)
+			tr.Sharing.ask(t.Context())
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tr := newTrip(t)
+			tr.follow()
+			if err := tr.Stopped(); err != nil {
+				t.Fatalf("before: %v", err)
+			}
+			stop(tr)
+			tr.follow()
+			if tr.Stopped() == nil {
+				t.Error("it says that it works")
+			}
+		})
 	}
-	tr.asks(question)
-	tr.look()
-	tr.shows("with a log it can't read", 1, 0)
 }
 
 func TestAnAnsweredAgentHasTimeToStart(t *testing.T) {

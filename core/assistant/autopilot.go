@@ -56,9 +56,9 @@ type Autopilot struct {
 	Log     *slog.Logger
 
 	// setting is what the cards are judged by, and unread why it or the log
-	// could not be read last.
+	// could not be read last, or empty.
 	setting Setting
-	unread  string
+	unread  atomic.Value
 	// wordsAt is since when this machine has the setting's words, by its clock
 	// as the log's times are.
 	wordsAt int64
@@ -121,10 +121,8 @@ func (p *Autopilot) Run(ctx context.Context) {
 		case <-look.C:
 			due = true
 		}
-		on := p.setting.On
-		another := p.follow()
-		if another || due || on != p.setting.On {
-			p.act(ctx)
+		if another := p.follow(); (another || due) && p.setting.On {
+			p.pass(ctx)
 		}
 	}
 }
@@ -148,18 +146,32 @@ func (p *Autopilot) follow() bool {
 	if err != nil {
 		// Read again at the next look.
 		p.setting, p.cards = Setting{}, nil
-		if why := err.Error(); why != p.unread {
+		if why := err.Error(); why != p.unreadable() {
 			p.Log.Warn("the assistant answers nothing, since what it goes by can't be read", "error", err)
-			p.unread = why
+			p.unread.Store(why)
 		}
 		p.problem.Store("what it goes by can't be read, so it answers nothing: " + err.Error())
 		return false
 	}
-	p.unread = ""
+	p.unread.Store("")
 	p.problem.Store("")
 	p.setting, p.wordsAt, p.cards, p.settled, p.clarified = s, l.WordsAtMs, map[string]*card{}, map[string]bool{}, map[string]string{}
 	p.remember(events)
 	return true
+}
+
+func (p *Autopilot) unreadable() string {
+	why, _ := p.unread.Load().(string)
+	return why
+}
+
+// Stopped is why the assistant answers nothing on this machine now, or nil. It
+// can be asked while a card is judged.
+func (p *Autopilot) Stopped() error {
+	if why := p.unreadable(); why != "" {
+		return errors.New(why)
+	}
+	return p.Setting.stopped(p.Now())
 }
 
 // remember takes from the log what holds beyond this process: which cards have
@@ -211,28 +223,6 @@ func (p *Autopilot) pass(ctx context.Context) {
 		}
 	}
 	p.problem.Store(failing)
-}
-
-// act goes over the cards while the assistant is on, and otherwise only has none
-// wait for it.
-func (p *Autopilot) act(ctx context.Context) {
-	if p.setting.On {
-		p.pass(ctx)
-	} else if p.Inbox.AnyWaits(time.Now()) {
-		p.showAll(ctx)
-	}
-}
-
-// showAll has every card shown that waits for the assistant.
-func (p *Autopilot) showAll(ctx context.Context) {
-	l, err := p.Inbox.Items(ctx)
-	if err != nil {
-		p.Log.Info("the assistant could not list the cards that wait for it; each is shown once its time is up", "error", err)
-		return
-	}
-	for _, it := range l.Waiting {
-		p.show(ctx, it)
-	}
 }
 
 // show has it, which the assistant is done with for now, wait no longer.
@@ -360,15 +350,14 @@ func (p *Autopilot) over(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	switch s, err := p.Setting.Read(); {
-	case err != nil:
-		return fmt.Errorf("the assistant's setting can't be read: %w", err)
-	case !s.On:
-		return errors.New("the operator turned the assistant off")
-	case !s.same(p.setting):
-		return errors.New("the operator changed the assistant's setting")
+	if err := p.Setting.stopped(p.Now()); err != nil {
+		return err
 	}
-	return p.Sharing.holds()
+	s, err := p.Setting.Read()
+	if err == nil && !s.same(p.setting) {
+		err = errors.New("the operator changed the assistant's setting")
+	}
+	return err
 }
 
 // allows is asked right before an effect: whether the operator's permission

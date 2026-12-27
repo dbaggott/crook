@@ -1,6 +1,8 @@
 package assistant
 
 import (
+	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -8,15 +10,31 @@ import (
 	"github.com/dbaggott/crook/core/inbox"
 )
 
+// stopped is why the assistant answers nothing on this machine at now, or nil.
+func (f File) stopped(now time.Time) error {
+	s, err := f.Read()
+	if err != nil {
+		return fmt.Errorf("the assistant's setting can't be read: %w", err)
+	}
+	if !s.On {
+		return errors.New("the operator turned the assistant off")
+	}
+	l, err := f.local()
+	if err != nil {
+		return fmt.Errorf("whether this machine missed a change of the assistant's setting can't be read: %w", err)
+	}
+	if l.MissedAtMs != 0 || l.gap(now) {
+		return errors.New(waiting)
+	}
+	return nil
+}
+
 // WaitFor is how long it, a card that is new now, waits for the assistant
 // before it is shown: 0 for one that the assistant is not asked about, and while
-// it answers nothing on this machine, as when no server runs.
+// it answers nothing on this machine.
 func (f File) WaitFor(it inbox.Item, now time.Time) time.Duration {
 	s, err := f.Read()
-	if err != nil || !s.On || !asks(it) || s.outside(it) != "" {
-		return 0
-	}
-	if l, err := f.local(); err != nil || l.MissedAtMs != 0 || l.gap(now) {
+	if err != nil || f.stopped(now) != nil || !asks(it) || s.outside(it) != "" {
 		return 0
 	}
 	return time.Duration(s.WaitSeconds) * time.Second
