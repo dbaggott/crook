@@ -21,6 +21,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/dbaggott/crook/core/assistant"
 	"github.com/dbaggott/crook/core/config"
 	"github.com/dbaggott/crook/core/identity"
 	"github.com/dbaggott/crook/core/inbox"
@@ -237,7 +238,11 @@ func newServerWith(t *testing.T, hc *fakeHC, read presence.Reader, network http.
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(in, config.Server{Login: login, Host: host}, id, peers, push.NewPusher(phones, nil, host, relay.Held, log), browsers, read, relay, testVersion, time.Now, log)
+	helper := &assistant.Autopilot{
+		Inbox: in, Setting: assistant.File(filepath.Join(state, "assistant.json")), Now: time.Now, Log: log,
+		Judge: assistant.Command(func() ([]string, error) { return nil, errors.New("no judge here") }),
+	}
+	s, err := New(in, config.Server{Login: login, Host: host}, id, peers, push.NewPusher(phones, nil, host, relay.Held, log), browsers, read, relay, helper, testVersion, time.Now, log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -969,7 +974,7 @@ func TestBadRequestsFailInTheActResultForm(t *testing.T) {
 
 func TestNeedsALoginAndAHost(t *testing.T) {
 	for _, access := range []config.Server{{}, {Login: login}, {Host: host}} {
-		if _, err := New(nil, access, nil, nil, nil, nil, nil, nil, testVersion, time.Now, nil); err == nil || !strings.Contains(err.Error(), "crook setup --phone") {
+		if _, err := New(nil, access, nil, nil, nil, nil, nil, nil, nil, testVersion, time.Now, nil); err == nil || !strings.Contains(err.Error(), "crook setup --phone") {
 			t.Errorf("%+v: err = %v, want one naming the installer", access, err)
 		}
 	}

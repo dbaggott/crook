@@ -10,7 +10,7 @@ import {
   tickOf, toCards, undoneReason, unsentHeadline, unsentOn, unsettled, messageText, textPieces,
 } from "./inbox.js";
 import {
-  CAN_WAIT, HIDDEN_READ_MS, MACHINES_READ_MS, NO_ANSWER, READ_MS, SAVED_CARDS_MS, actBody, allAnswered, diagnose, fromBase64url, health, listToSave, machineLabel, nextMorning, pressOutcome, readList, registration, savedList, seenSince, settledSince,
+  CAN_WAIT, HIDDEN_READ_MS, MACHINES_READ_MS, NO_ANSWER, READ_MS, SAVED_CARDS_MS, actBody, allActs, allAnswered, assistantLine, diagnose, fromBase64url, health, listToSave, machineLabel, newestSetting, nextMorning, pressOutcome, readList, registration, reposIn, sameWords, savedList, seenSince, settledSince,
 } from "./page.js";
 import { ICONS } from "./icons.js";
 
@@ -770,8 +770,8 @@ function drawPairing() {
 
 // ---- The tabs
 
-const TABS = { inbox: "Inbox", machines: "Machines", settings: "Settings" };
-const PANELS = { inbox: "inbox", machines: "machine-panel", settings: "settings" };
+const TABS = { inbox: "Inbox", machines: "Machines", assistant: "Assistant", settings: "Settings" };
+const PANELS = { inbox: "inbox", machines: "machine-panel", assistant: "assistant", settings: "settings" };
 let tab = "inbox";
 // How far each tab was scrolled when it was left.
 const scrolled = {};
@@ -784,6 +784,7 @@ function showTab(name) {
   // First, since a tapped notification's card is then scrolled to.
   scrollTo(0, scrolled[tab] ?? 0);
   if (tab === "inbox") closeSpaces();
+  if (tab === "assistant") { drawAssistant(); readAssistants(); }
   render();
 }
 
@@ -798,7 +799,7 @@ function drawTabs(waiting) {
   const focused = document.activeElement?.dataset?.tab;
   redraw("tabs", [tab, waiting, bars, failed], () => Object.entries(TABS).map(([name, label]) =>
     el("button", { type: "button", title: label, "aria-current": name === tab ? "page" : "false", dataset: { tab: name }, onclick: () => showTab(name) },
-      el("span", { className: "face" }, icon(name)), el("span", { className: "label" }, label), more[name]())));
+      el("span", { className: "face" }, icon(name)), el("span", { className: "label" }, label), more[name]?.())));
   if (focused) document.querySelector(`[data-tab=${focused}]`).focus({ preventScroll: true });
 }
 
@@ -866,6 +867,115 @@ function find(shown) {
   element.scrollIntoView({ block: "start" });
   element.classList.add("found");
   setTimeout(() => element.classList.remove("found"), 2000);
+}
+
+// ---- The assistant
+
+// What each machine said last of its assistant, by name: its state, and an
+// error when the last request failed; and how many requests to it began.
+const assistants = new Map(), asked = new Map();
+// The instructions and repos the operator filled in and has not saved, or null.
+let draft = null, assistantError = null;
+// Ends the change being made, or null when none is.
+let changing = null;
+
+const shownSetting = () => newestSetting(machines.map((m) => assistants.get(m.name) ?? {}));
+
+// Has a machine say how its assistant is, once it has the change given, if
+// any. Only the request begun last counts, so that a read from before a change
+// does not undo what the page shows of it.
+async function askAssistant({ name }, change, signal) {
+  const turn = (asked.get(name) ?? 0) + 1;
+  asked.set(name, turn);
+  let next;
+  try {
+    const timeout = AbortSignal.timeout(READ_TIMEOUT_MS);
+    const answer = await fetch(`${urlOf(name)}/v3/assistant`, {
+      headers: { ...HEADERS, ...(change && { "Content-Type": "application/json" }) }, signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      ...(change && { method: "POST", body: JSON.stringify(change) }),
+    });
+    const body = await answer.json();
+    next = answer.ok ? { state: body } : { error: answer.status === 404 ? "its crook has no assistant yet; run crook self-upgrade there" : body.message, refused: answer.status === 400 };
+  } catch {
+    next = { error: "not reached, so it keeps the setting it has, on or off" };
+  }
+  if (asked.get(name) === turn) assistants.set(name, { state: assistants.get(name)?.state, ...next });
+  return next;
+}
+
+async function readAssistants() {
+  if (changing) return;
+  await Promise.all(machines.map(async (m) => { await askAssistant(m); drawAssistant(); }));
+}
+
+// Changes on every machine what `change` has of the setting. A change still being
+// made, as one a machine that sleeps holds up, gives way.
+async function changeAssistants(change) {
+  changing?.abort();
+  const mine = changing = new AbortController();
+  assistantError = null;
+  drawAssistant();
+  const answers = await Promise.all(machines.map(async (m) => {
+    const answer = await askAssistant(m, change, mine.signal);
+    drawAssistant();
+    return answer;
+  }));
+  if (changing !== mine) return;
+  changing = null;
+  // What one refuses, all do, and what is filled in stays to be put right.
+  assistantError = answers.find((a) => a.refused)?.error ?? null;
+  const now = shownSetting();
+  if (draft && now && sameWords(filled(now), now)) draft = null;
+  drawAssistant();
+}
+
+const fields = {
+  // Off is at once, whatever else is filled in.
+  on: el("input", { type: "checkbox", id: "assistant-on", disabled: true, onchange: (e) => changeAssistants(e.target.checked ? { on: true, ...filled(shownSetting()) } : { on: false }) }),
+  instructions: el("textarea", { id: "assistant-instructions", rows: 5, disabled: true, placeholder: "Use your judgment on naming and tests. Leave product choices to me.", oninput: edited }),
+  repos: el("textarea", { id: "assistant-repos", rows: 2, disabled: true, placeholder: "owner/name", autocapitalize: "off", spellcheck: false, oninput: edited }),
+  // Only the switch turns a machine's assistant on or off.
+  save: button("Save", () => changeAssistants(filled(shownSetting())), { className: "primary", hidden: true }),
+};
+
+function edited() {
+  draft = { instructions: fields.instructions.value, repos: fields.repos.value };
+  drawAssistant();
+}
+
+// The instructions and repos as the page has them filled in, over those shown.
+const filled = (shown) => ({ instructions: (draft?.instructions ?? shown.instructions).trim(), mergeRepos: draft ? reposIn(draft.repos) : shown.mergeRepos });
+
+$("assistant-form").append(
+  el("label", { className: "check" }, fields.on, "Answer my agents for me, on all my machines"),
+  el("label", { htmlFor: "assistant-instructions" }, "What it may answer, and how"), fields.instructions,
+  el("label", { htmlFor: "assistant-repos" }, "Repos where it may merge what an agent asks to merge, one on each line"), fields.repos,
+  el("p", { className: "where" }, "It answers a card only where your words cover it, and leaves the rest to you. Agents are told that the answer is not yours. Each card, with what the agent said, goes to Claude under your login and counts as your usage, unless you named another program in crook's config."),
+  fields.save, el("p", { className: "error", id: "assistant-error", role: "alert" }), el("ul", { id: "assistant-machines" }),
+);
+
+function drawAssistant() {
+  const now = machines.map((m) => ({ name: m.name, ...assistants.get(m.name) }));
+  const shown = shownSetting();
+  for (const f of Object.values(fields)) f.disabled = !shown;
+  if (shown) {
+    // One machine that is on is enough to need turning off.
+    if (!changing) fields.on.checked = now.some((a) => a.state?.setting.on);
+    const texts = draft ?? { instructions: shown.instructions, repos: shown.mergeRepos.join("\n") };
+    for (const name of ["instructions", "repos"]) if (fields[name].value !== texts[name]) fields[name].value = texts[name];
+    const words = filled(shown);
+    fields.save.hidden = now.every((a) => !a.state || sameWords(a.state.setting, words));
+    fields.save.disabled = Boolean(changing);
+  }
+  $("assistant-error").textContent = assistantError ?? "";
+  redraw("assistant-machines", now.map((a) => [a.name, assistantLine(a, shown)]), () => now.map((a) => el("li", {}, `${machineLabel(a.name)}: ${assistantLine(a, shown)}`)));
+  const acts = allActs(now.map((a) => [a.name, a]));
+  $("acts-title").hidden = acts.length === 0;
+  redraw("acts", acts, () => acts.map((a) => el("li", { className: a.did ? "" : "left" },
+    el("p", { className: "where" }, `${a.about} · ${machineLabel(a.machine)} · ${timeText(a.atMs)}`),
+    el("p", { className: "question" }, a.asked.join("\n")),
+    el("p", {}, el("strong", {}, a.did ? a.did : "Left for you")),
+    el("p", {}, a.why))));
 }
 
 // ---- Notifications
@@ -1042,6 +1152,7 @@ const scrollsAlone = (e) => { const context = e.target.closest?.(".context"); re
 for (const drag of ["wheel", "touchmove"]) addEventListener(drag, (e) => { if (!scrollsAlone(e)) closeSpaces(); }, { passive: true });
 // A peer can come or go while the page is open.
 setInterval(() => { if (!document.hidden) readMachines(); }, MACHINES_READ_MS);
+setInterval(() => { if (!document.hidden && tab === "assistant") readAssistants(); }, READ_MS);
 // Snoozes and what presses said end by time.
 setInterval(() => { if (!document.hidden) update(); }, 1000);
 drawSettings();

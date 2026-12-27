@@ -1,0 +1,32 @@
+{
+  "protocolVersion": 7,
+  "setting": {
+    "on": true,
+    "instructions": "Use your judgment on naming and tests. No product choices.",
+    "mergeRepos": [
+      "me/parser"
+    ],
+    "changedAtMs": 1798352616242
+  },
+  "acts": [
+    {
+      "decision": "1c1b79c",
+      "atMs": 1798352816242,
+      "about": "Fix the parser",
+      "asked": [
+        "parseTurn or readTurn?"
+      ],
+      "did": "readTurn",
+      "why": "You left naming to me, and it matches the others."
+    },
+    {
+      "decision": "0a23ffe",
+      "atMs": 1798352716242,
+      "about": "New landing page",
+      "asked": [
+        "which headline?"
+      ],
+      "why": "A product choice, which you kept."
+    }
+  ]
+}

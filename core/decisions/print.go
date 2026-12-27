@@ -26,10 +26,10 @@ func List(w io.Writer, ds []Decision) {
 		if d.From == store.FromStop {
 			asked = "The agent stopped without saying what it needs"
 		}
-		fmt.Fprintf(w, "%s  %s  %s\n", d.ID, clock(d.AskedAtMs), line(d.about()))
-		fmt.Fprintf(w, "         %s\n", line(asked))
+		fmt.Fprintf(w, "%s  %s  %s\n", d.ID, clock(d.AskedAtMs), OneLine(d.about()))
+		fmt.Fprintf(w, "         %s\n", OneLine(asked))
 		for _, c := range d.Came() {
-			fmt.Fprintf(w, "         %s%s\n", d.after(c), line(c.What))
+			fmt.Fprintf(w, "         %s%s\n", d.after(c), OneLine(c.What))
 		}
 		if len(d.Reactions) > 0 {
 			fmt.Fprintf(w, "         your reaction: %s\n", strings.Join(d.reacted(), ", "))
@@ -141,8 +141,8 @@ func (d Decision) after(c Came) string {
 
 func clock(ms int64) string { return time.UnixMilli(ms).Format("2006-01-02 15:04") }
 
-// line is s on one line, shortened.
-func line(s string) string {
+// OneLine is s on one line, shortened, without what a terminal may act on.
+func OneLine(s string) string {
 	s = strings.Join(strings.Fields(printable(s)), " ")
 	if r := []rune(s); len(r) > lineLength {
 		return strings.TrimSpace(string(r[:lineLength-1])) + "…"

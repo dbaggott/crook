@@ -141,3 +141,26 @@ export function registration(browser, subscription, jwk, quiet, skipKinds) {
 // The kinds of ask that can wait: the agent is finished, or at a limit that
 // ends by itself.
 export const CAN_WAIT = Object.keys(KIND_CATEGORY).filter((kind) => ["limited", "done"].includes(KIND_CATEGORY[kind]));
+
+// How a machine's assistant is doing, in words. `newest` is the setting that
+// the page shows, the last one made on any machine.
+export function assistantLine({ state, error }, newest) {
+  if (error) return error;
+  if (!state) return "asking it";
+  const { setting, problem } = state;
+  const is = setting.on ? "on" : "off";
+  if (problem) return `${is}, and it can't work: ${problem}`;
+  return sameWords(setting, newest) ? is : `${is}, with other instructions or repos; press Save to give it these`;
+}
+
+export const sameWords = (a, b) => a.instructions === b.instructions && String(a.mergeRepos) === String(b.mergeRepos);
+
+// The last setting made on any of the machines' assistants, or null when none
+// has answered.
+export const newestSetting = (assistants) => assistants.filter((a) => a.state).map((a) => a.state.setting)
+  .reduce((newest, s) => (!newest || s.changedAtMs > newest.changedAtMs ? s : newest), null);
+
+// What the assistants did on all machines, by name, the latest first.
+export const allActs = (byMachine) => [...byMachine].flatMap(([machine, a]) => (a.state?.acts ?? []).map((act) => ({ machine, ...act }))).sort((a, b) => b.atMs - a.atMs);
+
+export const reposIn = (text) => text.split(/[\s,]+/).filter(Boolean);

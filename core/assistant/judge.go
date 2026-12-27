@@ -1,4 +1,4 @@
-package away
+package assistant
 
 import (
 	"bytes"
@@ -32,7 +32,7 @@ const (
 // operator's limits.
 type Request struct {
 	Version int `json:"version"`
-	// Words are the operator's, on what is fine without them.
+	// Words are the operator's instructions.
 	Words string `json:"words"`
 	// MergeRepos are those the operator allowed merges in.
 	MergeRepos []string `json:"mergeRepos"`
@@ -83,7 +83,7 @@ type Answer struct {
 // request is what the assistant is asked about it.
 func (p *Autopilot) request(it inbox.Item) Request {
 	r := Request{
-		Version: Version, Words: p.Bounds.Words, MergeRepos: append([]string{}, p.Bounds.Repos...), May: []string{DoAnswer, DoLeave},
+		Version: Version, Words: p.setting.Instructions, MergeRepos: p.setting.MergeRepos, May: []string{DoAnswer, DoLeave},
 		Card:      Card{Title: it.Agent.Title, Folder: it.Agent.Folder, Context: it.Context},
 		Clarified: p.clarified[it.Agent.Name],
 	}
@@ -148,27 +148,65 @@ const (
 	complaint = 500
 )
 
-// Program is the Judge that runs the program at args[0] with the rest of args.
-// It gets the request on its standard input and prints the verdict.
-func Program(args ...string) func(context.Context, Request) (Verdict, error) {
-	return func(ctx context.Context, r Request) (Verdict, error) {
-		var v Verdict
-		in, err := json.Marshal(r)
-		if err != nil {
-			return v, err
+// Judge says what to do with a card.
+type Judge interface {
+	Judge(context.Context, Request) (Verdict, error)
+	// Missing is why it can't judge on this machine, or nil.
+	Missing() error
+}
+
+// Command is the Judge that is a program, with its arguments, or why there is
+// none.
+type Command func() ([]string, error)
+
+func (command Command) Missing() error {
+	_, err := command()
+	return err
+}
+
+// Judge has the program judge r, which it gets on its standard input, and reads
+// the verdict it prints.
+func (command Command) Judge(ctx context.Context, r Request) (Verdict, error) {
+	var v Verdict
+	args, err := command()
+	if err != nil {
+		return v, err
+	}
+	in, err := json.Marshal(r)
+	if err != nil {
+		return v, err
+	}
+	out, err := output(ctx, true, in, args...)
+	if err != nil {
+		return v, err
+	}
+	if err := json.Unmarshal(out, &v); err != nil {
+		return v, fmt.Errorf("it printed no verdict: %w", err)
+	}
+	return v, nil
+}
+
+// JudgeCommand is what `crook judge` is called.
+const JudgeCommand = "judge"
+
+// Judging is the operator's own program that judges, or else crook's, which
+// needs Claude Code.
+func Judging(own string) Command {
+	return func() ([]string, error) {
+		if own != "" {
+			path, err := exec.LookPath(own)
+			return []string{path}, err
 		}
-		out, err := output(ctx, true, in, args...)
-		if err != nil {
-			return v, err
+		if _, err := exec.LookPath("claude"); err != nil {
+			return nil, fmt.Errorf("crook's own assistant needs Claude Code; name another in crook's config: %w", err)
 		}
-		if err := json.Unmarshal(out, &v); err != nil {
-			return v, fmt.Errorf("it printed no verdict: %w", err)
-		}
-		return v, nil
+		exe, err := os.Executable()
+		return []string{exe, JudgeCommand}, err
 	}
 }
 
-// output runs args with in as its input, and returns what it prints. An agent
+// output runs args with in as its input, and returns what it prints, also when
+// it fails. An agent
 // that it starts gets no card. With group, all that it started ends with it.
 func output(ctx context.Context, group bool, in []byte, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, judgeTimeout)
@@ -188,7 +226,7 @@ func output(ctx context.Context, group bool, in []byte, args ...string) ([]byte,
 	}
 	if err != nil {
 		text := cmp.Or(complaints.String(), out.String())
-		return nil, fmt.Errorf("%w: %s", err, text[:min(len(text), complaint)])
+		return out.Bytes(), fmt.Errorf("%w: %s", err, text[:min(len(text), complaint)])
 	}
 	return out.Bytes(), nil
 }

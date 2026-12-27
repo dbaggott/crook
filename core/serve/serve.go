@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dbaggott/crook/core/assistant"
 	"github.com/dbaggott/crook/core/config"
 	"github.com/dbaggott/crook/core/identity"
 	"github.com/dbaggott/crook/core/inbox"
@@ -86,6 +87,9 @@ type Server struct {
 	// relay shares this machine's presence with its peers, and keeps theirs.
 	relay *peer.Relay
 
+	// assistant answers cards for the operator while they have it on.
+	assistant *assistant.Autopilot
+
 	// wake holds at most one pending recompute, and read at most one pending
 	// reading of the subjects in due.
 	wake, read chan struct{}
@@ -119,15 +123,16 @@ type press struct {
 
 // New returns the server for in, which answers only the requests access allows,
 // as crook version on the machine id names, which keeps its peers in peers. It
-// refuses an access with a part missing. Run runs pusher, browsers and relay too, and has
+// refuses an access with a part missing. Run runs pusher, browsers, relay and
+// helper, the operator's assistant, too, and has
 // each report that read gives of whether someone is at the machine published to
 // the phones and shared with the peers, unless read is nil.
-func New(in *inbox.Inbox, access config.Server, id *identity.Identity, peers *peer.Store, pusher *push.Pusher, browsers *webpush.Pusher, read presence.Reader, relay *peer.Relay, version string, now func() time.Time, log *slog.Logger) (*Server, error) {
+func New(in *inbox.Inbox, access config.Server, id *identity.Identity, peers *peer.Store, pusher *push.Pusher, browsers *webpush.Pusher, read presence.Reader, relay *peer.Relay, helper *assistant.Autopilot, version string, now func() time.Time, log *slog.Logger) (*Server, error) {
 	if access.Login == "" || access.Host == "" {
 		return nil, errors.New("no operator's Tailscale login and machine name are recorded; run crook setup --phone")
 	}
 	return &Server{
-		inbox: in, access: access, identity: id, peers: peers, pusher: pusher, browsers: browsers, presence: read, relay: relay, version: version, now: now, log: log,
+		inbox: in, access: access, identity: id, peers: peers, pusher: pusher, browsers: browsers, presence: read, relay: relay, assistant: helper, version: version, now: now, log: log,
 		wake:     make(chan struct{}, 1),
 		read:     make(chan struct{}, 1),
 		readings: map[inbox.SubjectRef]inbox.Reading{},
@@ -163,6 +168,7 @@ func (s *Server) Run(ctx context.Context, l net.Listener) error {
 	wg.Go(func() { s.pusher.Run(work) })
 	wg.Go(func() { s.browsers.Run(work) })
 	wg.Go(func() { s.relay.Run(work) })
+	wg.Go(func() { s.assistant.Run(work) })
 	if s.presence != nil {
 		wg.Go(func() { presence.Watch(work, s.presence, s.present, s.log) })
 	}
@@ -539,6 +545,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.unregister(w, r)
 	case "GET /v3/machines":
 		s.machines(w)
+	case "GET /v3/assistant":
+		s.assistantState(w)
+	case "POST /v3/assistant":
+		s.setAssistant(w, r)
 	case "POST /v3/web/register":
 		s.webRegister(w, r, from)
 	case "POST /v3/web/unregister":
@@ -654,6 +664,38 @@ func (s *Server) react(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer(w, http.StatusOK, ok())
+}
+
+// assistantState answers with the assistant's setting and what it did.
+func (s *Server) assistantState(w http.ResponseWriter) {
+	st, err := s.assistant.State()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	answer(w, http.StatusOK, st)
+}
+
+// setAssistant changes the assistant's setting as asked, and answers as
+// assistantState does.
+func (s *Server) setAssistant(w http.ResponseWriter, r *http.Request) {
+	var req inbox.AssistantRequest
+	if err := readBody(w, r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	setting, err := s.assistant.Setting.Change(req, s.now())
+	switch {
+	case errors.Is(err, assistant.ErrInvalid):
+		fail(w, http.StatusBadRequest, err)
+		return
+	case err != nil:
+		s.log.Warn("could not save the assistant's setting", "error", err)
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.log.Info("the assistant was set", "on", setting.On, "mergeRepos", setting.MergeRepos)
+	s.assistantState(w)
 }
 
 func (s *Server) register(w http.ResponseWriter, r *http.Request) {

@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/dbaggott/crook/core/inbox"
-	"github.com/dbaggott/crook/core/process"
 )
 
 // PRKind is the subject kind of a GitHub pull request, which actions on a PR
@@ -77,7 +76,6 @@ type ExecRunner struct{}
 
 func (ExecRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "gh", args...)
-	process.Place(ctx, cmd)
 	cmd.Env = slices.DeleteFunc(os.Environ(), isToken)
 	// A child gh leaves holding the pipes open would otherwise keep Output
 	// waiting past ctx's deadline.

@@ -189,7 +189,7 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 	if err != nil {
 		return Failed(err)
 	}
-	in.logPress(a, item, pressed, action.Label, logged, p.Standing.sign(came))
+	in.logPress(a, item, pressed, action.Label, logged, p.Standing.sign(came, item))
 	return ActResult{ProtocolVersion: ProtocolVersion, Result: ResultOK}
 }
 
@@ -349,7 +349,7 @@ func (in *Inbox) merge(ctx context.Context, a agent, item Item, button string, m
 		if i == len(events)-1 && len(logged) == 0 {
 			e.Sent = sent
 		}
-		in.logPress(a, item, pressed, "Merge", nil, p.Standing.sign(e))
+		in.logPress(a, item, pressed, "Merge", nil, p.Standing.sign(e, item))
 	}
 	if len(logged) > 0 {
 		in.logPress(a, item, pressed, button, logged, store.Event{Sent: sent})

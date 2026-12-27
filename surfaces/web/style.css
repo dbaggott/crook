@@ -76,6 +76,15 @@ input[type="checkbox"] { width: 1.125rem; height: 1.125rem; margin: 0 .125rem; a
 .panel p { margin: .4rem 0; }
 .panel button { margin: .4rem 0; }
 
+/* The assistant. */
+#assistant label:not(.check) { display: block; margin: .75rem 0 .25rem; font-size: .875rem; font-weight: 500; }
+#assistant .panel > ul { margin: .5rem 0; padding: 0; list-style: none; }
+#acts { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+#acts > li { background: var(--card); border-radius: .75rem; padding: .625rem 1rem .75rem; box-shadow: inset 4px 0 var(--accent); overflow-wrap: anywhere; }
+#acts > li.left { box-shadow: inset 4px 0 var(--waiting); }
+#acts p { margin: .35rem 0 0; font-size: .9375rem; white-space: pre-wrap; }
+#acts .question { display: block; color: var(--dim); }
+
 /* A card. */
 .card { background: var(--card); box-shadow: inset 4px 0 var(--waiting); border-radius: .75rem; padding: .625rem .75rem .75rem 1rem; margin-bottom: .75rem; overflow-wrap: anywhere; }
 .space { margin-bottom: .75rem; }

@@ -489,6 +489,51 @@ type Machine struct {
 	URL  string `json:"url"`
 }
 
+// AssistantSetting is what the operator set for their assistant on one machine.
+type AssistantSetting struct {
+	On bool `json:"on"`
+	// Instructions are the operator's words, on what it may answer for them.
+	Instructions string `json:"instructions"`
+	// MergeRepos are those, as owner/name, whose pull requests it may merge.
+	MergeRepos []string `json:"mergeRepos"`
+	// ChangedAtMs is when the operator last changed the instructions or repos, 0
+	// for never. Turning it on or off makes no older ones the latest.
+	ChangedAtMs int64 `json:"changedAtMs"`
+}
+
+// AssistantRequest is what a surface changes of the assistant's setting. What
+// it leaves out stays as it is.
+type AssistantRequest struct {
+	On           *bool     `json:"on,omitempty"`
+	Instructions *string   `json:"instructions,omitempty"`
+	MergeRepos   *[]string `json:"mergeRepos,omitempty"`
+}
+
+// AssistantState is what a surface shows of the assistant on one machine.
+type AssistantState struct {
+	ProtocolVersion int              `json:"protocolVersion"`
+	Setting         AssistantSetting `json:"setting"`
+	// Problem is why it can't work here, on or off, or empty.
+	Problem string `json:"problem,omitempty"`
+	// Acts are the last things it did, the latest first.
+	Acts []AssistantAct `json:"acts"`
+}
+
+// AssistantAct is one thing the assistant did with a decision.
+type AssistantAct struct {
+	// Decision is what the operator names the decision by.
+	Decision string `json:"decision"`
+	AtMs     int64  `json:"atMs"`
+	// About is the work it is about.
+	About string `json:"about"`
+	// Asked are the texts of what was asked.
+	Asked []string `json:"asked"`
+	// Did is what it answered or merged, empty when it left the decision to the
+	// operator.
+	Did string `json:"did,omitempty"`
+	Why string `json:"why"`
+}
+
 // Event kinds.
 const (
 	// EventCard is an agent's card that is another one than before.

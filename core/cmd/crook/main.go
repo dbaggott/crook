@@ -22,7 +22,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/dbaggott/crook/core/away"
+	"github.com/dbaggott/crook/core/assistant"
 	"github.com/dbaggott/crook/core/config"
 	"github.com/dbaggott/crook/core/github"
 	"github.com/dbaggott/crook/core/identity"
@@ -59,10 +59,11 @@ const usage = `usage: crook <command>
                 and what came of it: crook decisions [<words>...] [--last <n>]
                 [--reacted] [--json], or crook decisions <id> for all of one.
                 --reacted has those whose card you reacted to, and counts them
-  away          answers your agents while you are away, within what you say is
-                fine, until you press Ctrl-C: crook away "<your words>"
-                [--merge <owner/repo>]... [--for <duration>]
-                [--assistant <program>]
+  assistant     answers your agents for you, within what you tell it:
+                crook assistant on "<what it may answer>"
+                [--merge <owner/repo>]... turns it on for this machine,
+                crook assistant off turns it off, and crook assistant shows
+                what you set and what it did. on without words keeps them
   self-upgrade  upgrades crook and runs crook setup
   version       prints crook's version
 
@@ -98,9 +99,9 @@ Low-level commands, used by crook itself and by scripts:
   react <request>
       keeps a reaction to a card for crook decisions, and tells no agent: the
       JSON of protocol/react-request.schema.json
-  assistant
-      judges one card for crook away: a request on standard input, a verdict on
-      standard output, as protocol/assistant.md says
+  judge
+      judges one card for the assistant: a request on standard input, a verdict
+      on standard output, as protocol/assistant.md says
   serve
       serves the cards to your phone; setup runs it as a service
   report <pid> [--session <id>]
@@ -196,11 +197,11 @@ func run(ctx context.Context, in *inbox.Inbox, args []string, stdin io.Reader, s
 		return withdraw(ctx, in, args[1:], stderr)
 	case "decisions":
 		return lookBack(ctx, in, args[1:], stdout, stderr)
-	case "away":
-		return goAway(ctx, in, args[1:], stdout, stderr)
 	case "assistant":
-		if err := away.Claude(ctx, stdin, stdout); err != nil {
-			fmt.Fprintf(stderr, "crook assistant: %v\n", err)
+		return setAssistant(in, args[1:], stdout, stderr)
+	case assistant.JudgeCommand:
+		if err := assistant.Claude(ctx, stdin, stdout); err != nil {
+			fmt.Fprintf(stderr, "crook judge: %v\n", err)
 			return 1
 		}
 		return 0
@@ -539,7 +540,8 @@ func serveCards(ctx context.Context, in *inbox.Inbox, args []string, stderr io.W
 	if err != nil {
 		log.Warn("could not read the registered browsers; each registers again when its page is opened", "error", err)
 	}
-	srv, err := serve.New(in, c.Server, id, peers, pusher, browsers, presence.IOReg(), relay, version, time.Now, log)
+	helper := &assistant.Autopilot{Inbox: in, Setting: assistant.File(config.AssistantPath(os.Getenv, home)), Judge: assistant.Judging(c.Assistant), Now: time.Now, Log: log}
+	srv, err := serve.New(in, c.Server, id, peers, pusher, browsers, presence.IOReg(), relay, helper, version, time.Now, log)
 	if err != nil {
 		return failed(err)
 	}

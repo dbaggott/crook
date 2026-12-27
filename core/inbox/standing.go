@@ -1,9 +1,7 @@
 package inbox
 
 import (
-	"cmp"
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/dbaggott/crook/core/store"
@@ -12,7 +10,7 @@ import (
 // AssistantIntro precedes everything that the operator's assistant has an agent
 // told, so that no agent takes it for the operator's own.
 const AssistantIntro = "This is from the operator's assistant, through crook, and not from the operator. " +
-	"They are away, let it answer within limits they set, and have not seen this. " +
+	"They let it answer within limits they set, and have not seen this. " +
 	"It approves nothing beyond what it names, and no merge: those it makes itself.\n\n"
 
 // Standing is the permission the operator gave their assistant beforehand, as
@@ -35,24 +33,30 @@ func (s *Standing) allows(repo string) error {
 	return s.Allows(repo)
 }
 
-// sign is e, what a press did, as the assistant's when s is its permission.
-func (s *Standing) sign(e store.Event) store.Event {
+// sign is e, what a press on item did, as the assistant's when s is its
+// permission.
+func (s *Standing) sign(e store.Event, item Item) store.Event {
 	if s != nil {
-		e.By, e.Why = store.ByAssistant, s.Why
+		e.By, e.Why, e.Card = store.ByAssistant, s.Why, item.Dismissed()
 	}
 	return e
 }
 
-// LogHeld logs that the assistant left what item asks to the operator, and why.
-func (in *Inbox) LogHeld(item Item, why string, now time.Time) {
-	decision := item.Request
-	if name, _, _, err := ParseItemID(item.ID); err == nil {
+// logged is what the log of decisions calls what the item asks, or empty when
+// it has no name there.
+func (it *Item) logged() string {
+	if name, _, _, err := ParseItemID(it.ID); err == nil {
 		if id, ok := decisionOf(name); ok {
-			decision = store.LogName(id)
+			return store.LogName(id)
 		}
 	}
-	if decision != "" {
-		in.Store.Log(store.Event{TimeMs: now.UnixMilli(), Decision: decision, Kind: store.EventHeld, By: store.ByAssistant, Why: why})
+	return it.Request
+}
+
+// LogHeld logs that the assistant left what item asks to the operator, and why.
+func (in *Inbox) LogHeld(item Item, held store.HeldFor, why string, now time.Time) {
+	if decision := item.logged(); decision != "" {
+		in.Store.Log(store.Event{TimeMs: now.UnixMilli(), Decision: decision, Kind: store.EventHeld, By: store.ByAssistant, Held: held, Card: item.Dismissed(), Why: why})
 	}
 }
 
@@ -73,8 +77,3 @@ func (it *Item) Merge() (ask *Ask, action string, ok bool) {
 
 // Replies reports whether the item has Reply.
 func (it *Item) Replies() bool { return it.button("", ActReply) != nil }
-
-// About is the work the item is about, on one line.
-func (it *Item) About() string {
-	return strings.Join(strings.Fields(cmp.Or(it.Agent.Title, it.Agent.Folder, it.Agent.Where, it.Agent.Name)), " ")
-}
