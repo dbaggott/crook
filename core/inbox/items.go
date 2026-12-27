@@ -518,7 +518,8 @@ func (in *Inbox) blockedCard(ctx context.Context, a agent, prompt *Prompt) card 
 			s.waited = waits[0].ID
 			if s.prompt == nil {
 				s.asks[0].Key = c.asks[0].Key
-				if call := squash(waits[0].Call); call != "" && strings.Contains(squash(s.picker.Question), call) {
+				call := squash(waits[0].Call)
+				if call != "" && strings.Contains(squash(s.picker.Question), call) && strings.Contains(squash(c.asks[0].Text), call) {
 					// The screen has other lines around it.
 					s.asks[0].Text = c.asks[0].Text
 				}

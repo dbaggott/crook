@@ -199,6 +199,7 @@ be missing.
 | Agent → core | A decision, by `crook ask`, and how it was settled, by `crook wait` ("Decisions") | The command says why and exits 1; the decision stays as it was |
 | Agent → core | A report at each turn start and end, and with its `prompt` before a question prompt, by `crook report` or `crook hook` (`protocol/contract.md`) | No report, or one crook cannot read, which it refuses with why: the fallback card, or a prompt's card made from the screen |
 | Core → integration, which is Herdr | `hc` reads of terminals and screens; keys and text written, a terminal closed, `crook.changed` set | The cards that the records make stay, without the buttons that need Herdr, and the list says what could not be read and why; `act` fails and sends nothing more. Where Herdr is not installed and no running agent was seen in it, it only has no agents. A `crook.changed` that could not be set fails nothing |
+| Core → tmux | `tmux` finds the pane of an agent in no integration, reads its screen, and pastes text and presses keys there | The card has no buttons that need it, as where tmux is not installed; a press fails, and says whether anything was typed |
 | Core → GitHub | `gh` reads of a pull request's facts, its merge state, and the merge settings and rules of its repo and base branch; the merge | A fact says what could not be read; Merge's result says why nothing merged |
 | Server → app | The item list and a press's result, over Tailscale | The app keeps the last list, less the cards an event says are gone, its buttons off, marks its cards as from a machine it can't reach, and on the Machines tab says where the read most likely broke, and why; the line above the inbox marks the machine, and so does an empty inbox |
 | Server → server | Each presence report a server makes, signed with its key, to each of its peers, over Tailscale (`protocol/peer-presence-request.schema.json`) | A peer that is unreachable, or answers with a server error, is tried again with growing pauses until it takes the report or a newer one replaces it. One that refuses it, not knowing the sender or its signature, or runs a crook without the request, is not tried again until the next report, and is logged once. Either way the receiver keeps the last report it took, and the phone ends that report's quiet as it would its own: a failure ends in the card sounding within the 30-minute lease |
@@ -211,7 +212,7 @@ be missing.
 
 | Part | What it stores |
 | --- | --- |
-| crook's records (`core/store/`) | A file for each agent, in a folder beside the server's files, which only the user can read: its last report as written, the harness, title and session that its reports gave, what the agent said around the asks it waits on and before the prompt it shows, whether crook is off for it, whether its turn runs, stopped or failed, how many reports it made, the prompts that wait, the integration it was last seen in, what names the dismissed card, the id of the turn's card a press was last refused on as stale, when its asks are shown at the latest while they wait for the assistant, the replies that suggested as it left them, and what crook 6 called it, while a surface may still know that. Each write is made under the agent's lock and replaces the file whole. A record goes once its process has ended. In the same folder, for each decision, a file with what was asked and when it is shown at the latest, one with the replies it suggested, if any, once the assistant left it ("The assistant"), and once it is settled, one with how ("Decisions") |
+| crook's records (`core/store/`) | A file for each agent, in a folder beside the server's files, which only the user can read: its last report as written, the harness, title and session that its reports gave, what the agent said around the asks it waits on and before the prompt it shows, whether crook is off for it, whether its turn runs, stopped or failed, how many reports it made, the prompts that wait, the integration it was last seen in, the tmux pane it said it runs in, what names the dismissed card, the id of the turn's card a press was last refused on as stale, when its asks are shown at the latest while they wait for the assistant, the replies that suggested as it left them, and what crook 6 called it, while a surface may still know that. Each write is made under the agent's lock and replaces the file whole. A record goes once its process has ended. In the same folder, for each decision, a file with what was asked and when it is shown at the latest, one with the replies it suggested, if any, once the assistant left it ("The assistant"), and once it is settled, one with how ("Decisions") |
 | The log of decisions (`core/store/log.go`) | One file beside the records' folder, readable by its user only, with a line for each thing crook saw of a decision that an agent put to the operator ("Looking back"). Nothing drops a line of it |
 | Server | The assistant's setting, in a file of its own, and in another what the machine keeps of it by its own clock: when the server last ran, whether it may have missed a change, and since when it has its words ("The assistant"). Its identity, an id and a signing key pair, in a file of its own, made at its first start. Its peers, each with its id, public key, address and when it was added, in a file of their own, and its open invite, the SHA-256 of its secret, the address it gave, when it expires, and the machine it is bound to once one introduced itself, in another. The registered phones, in a file of their own. The browsers registered for notifications, each with its subscription, the key that signs its pushes, the peer whose page it was, and what it was last told of each agent, in another, with the last presence report of this machine and of each peer, so that a restart sends no browser what quiet holds back. Each file is readable by its user only. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, the refused reports it last logged, what its last read said of the Mac, and the latest presence report each peer sent it as cards carry it, all of it a copy it can lose |
 | Herdr mod | Its snoozes, the request of each agent's card the operator knows waits on them, the requests a press of runs, the reactions kept to the last card reacted to of each agent, and which of Herdr's spaces were already shown, in values Herdr keeps for it |
@@ -290,7 +291,9 @@ Any other workflow that writes the contract gets the same cards.
   (`bounded`), for the list, a press and a report alike, and one that hangs
   longer is one that can't be read. Everything but the definition and Herdr's
   own part, `crook setup` and the mod, names no integration, and
-  `TestOnlyHerdrsPartsKnowHerdr` holds that. One function, `carrier`, chooses
+  `TestOnlyHerdrsPartsKnowHerdr` holds that. tmux is none: it knows nothing of
+  an agent, so one in a tmux pane is an agent in no integration, and the pane is
+  only a way to answer it (`core/integration/tmux.go`). One function, `carrier`, chooses
   what carries out an ability for an agent.
 - **The core** is the `crook` command on the machine the agents run on: `core/`
   but the writer above. It owns whether an agent has a card and what it holds,
@@ -522,7 +525,12 @@ A card holds one ask or more. The cards, with the ask kind each carries:
 - **The blocked card of an agent in no integration** is made from what its
   harness's hooks told of its prompts: one `blocked` ask for each permission,
   with what is asked for, or else a prompt's card as above, for any number of
-  questions. A prompt leaves when it is answered through crook or refused, when
+  questions. Where nothing listens for the answers and the agent's tmux pane
+  shows a prompt that the core reads, the card is of that one, with the buttons
+  it would have in an integration, and stays the same card. It says what the hook
+  told, if one prompt waits and the screen shows the same call, and otherwise
+  what the screen shows.
+  A prompt leaves when it is answered through crook or refused, when
   the tool calls it was part of are done, when its subagent stops, or when the
   operator types a message.
   Claude Code tells no hook of a "Yes" in the terminal, so until then the card
@@ -554,7 +562,7 @@ One function builds every card's buttons, from its source, its asks' kinds and
 subjects, whether a merge ask names a head and a method, and what can be carried
 out for the agent: a button is there only when something can. So an agent in no
 integration, or whose integration can't be read, has Dismiss, Open and Merge, a
-decision's Reply, in no integration Exit agent, and while a hook or a window listens for it ("The press model"), Reply,
+decision's Reply, in no integration Exit agent, and while a hook or a window listens for it or its tmux pane takes it ("The press model"), Reply,
 Answer, or Allow, Deny and "Deny and say why" on a permission. An ask there that
 no button answers ends on a line that says to answer it in the terminal. One button waits on GitHub: Merge on an ask that
 leaves either open is added with what was read of its pull request ("The
@@ -910,7 +918,8 @@ crook serve
   Exit agent and Close terminal. A press names the card, the action, and for an ask's button, that
   ask's `key`.
 - **Dismiss is done once the record holds it**, and needs no integration.
-- **An agent in no integration is answered through a hook that listens.** Claude
+- **An agent in no integration is answered through what listens, a hook or a
+  window, and otherwise in its tmux pane.** Claude
   Code runs one beside the end of a turn, which wakes the agent with the
   operator's reply, and one as it shows a prompt, which gives it the answer
   while the terminal still shows the prompt (`core/inbox/handover.go`). The
@@ -938,6 +947,19 @@ crook serve
   one that the card would cut or that has characters which hide others, or for
   the input an MCP server asks for. OpenCode refuses all the permissions of one message
   together, so the press that refuses one of several says so.
+- **An agent in a tmux pane is typed to there**, where nothing listens. Its
+  hooks run with the pane's id and its server's socket in their environment, and
+  the record keeps them. That is only where to look: the pane counts while the
+  agent leads the foreground of its terminal, it takes input, and it doesn't
+  share its keys with other panes. This is checked before each key and text, as
+  the shell that an agent leaves behind would run what it gets, and once more
+  between a text and its Enter, so that a shell which has just come back holds
+  the text and does not run it. Only the moment between a check and its key is
+  left. The pane is first taken out of copy mode, which would take the keys and
+  have the text not marked as pasted. A draft in the agent's input box is sent
+  with the reply. A Reply is refused while the screen shows a prompt, which it
+  would answer. A press that answers a prompt is done once that has gone from
+  the screen.
 - **`act`** recomputes the pressed card first (`core/inbox/act.go`), and prints
   `"result":"stale"` without acting when the card, the ask, an answer's ask or
   the action is gone. A

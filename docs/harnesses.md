@@ -16,7 +16,26 @@ If an agent ends its turn without a closing line:
 * **Claude Code and Codex** ask the agent once to continue and declare whether it needs you.
 * If it still doesn't — or in **OpenCode** and **Antigravity CLI**, which cannot be prompted to continue — the card shows that the agent stopped without declaring next steps, along with the end of its last message.
 
-Outside Herdr, you can answer Claude Code directly from its card: **Reply** works for 24 hours after a turn ends, and prompts support **Allow**, **Deny**, or question options while the terminal still shows the prompt. OpenCode can be answered from its card too, for as long as its window shows what the card asks about: **Reply** after a turn ends, **Allow** or **Deny** on a permission to run a command, edit files or read a file, also a subagent's, and the options of a question. A draft in the window stays. Cards that can only be answered in the terminal (such as a permission of Claude Code's subagents, one of OpenCode's for an MCP tool or the web, or any prompt of Codex and Antigravity CLI) say so on the card. Claude Code only notifies crook after a terminal "Yes" tool run finishes, so the card remains until then. So it does for a tool of Codex that runs no command, such as an MCP tool.
+Outside Herdr, you can answer Claude Code directly from its card: **Reply** works for 24 hours after a turn ends, and prompts support **Allow**, **Deny**, or question options while the terminal still shows the prompt. OpenCode can be answered from its card too, for as long as its window shows what the card asks about: **Reply** after a turn ends, **Allow** or **Deny** on a permission to run a command, edit files or read a file, also a subagent's, and the options of a question. A draft in the window stays. Cards that can only be answered in the terminal (such as a permission of Claude Code's subagents, one of OpenCode's for an MCP tool or the web, or, outside tmux, any prompt of Codex and Antigravity CLI) say so on the card. Claude Code only notifies crook after a terminal "Yes" tool run finishes, so the card remains until then. So it does for a tool of Codex that runs no command, such as an MCP tool.
+
+### Answering an agent in tmux
+
+An agent that runs in a tmux pane on this machine can also be answered from its card where the harness itself takes no answer, by typing into its pane:
+
+| Harness in tmux | From its card |
+| :--- | :--- |
+| Codex, started with `--no-daemon` | **Reply**, and the options of a permission |
+| Antigravity CLI | **Reply**, the options of a permission, and its questions, several at once included |
+| Claude Code | As in any terminal, and also **Reply** once 24 hours have passed, and the permissions of its subagents |
+| OpenCode | As in any terminal |
+
+* The buttons come with the agent's first turn after crook is upgraded, and only while the agent is in the foreground of its pane. Once it has exited, is suspended or its pane is closed, nothing is typed, and a press says so.
+* **A draft in the agent's input box is sent together with your reply**, before it.
+* A pane in copy mode leaves it when you answer.
+* There are no such buttons while the pane's window has `synchronize-panes` on, or its input is off.
+* An agent on another machine, over ssh, is answered from that machine's crook.
+
+A prompt that gets no card outside Herdr gets none in tmux either.
 
 ### Ending an agent outside Herdr
 

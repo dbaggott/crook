@@ -137,6 +137,14 @@ func TestAPermissionIsAnsweredInTheAgentsPane(t *testing.T) {
 	if it.ID != unread.ID || len(it.Asks[0].Actions) != 3 || it.Asks[0].Text != "shell: touch x" || strings.Contains(it.Asks[0].Text, InTerminal) {
 		t.Fatalf("card = %+v, want the same one with the prompt's options", it)
 	}
+	f.aloneAt(300, func() store.Record {
+		r := waiting("permission-1")
+		r.Harness, r.Pane, r.Waiting[0].Text = "codex", "s,%1", "shell: touc…"
+		return r
+	}())
+	if cut := onlyCard(t, in); !strings.Contains(cut.Asks[0].Text, "$ touch x") {
+		t.Errorf("the card of a call that the hook cut = %+v, want what the screen shows", cut)
+	}
 	allow := Press{ItemID: it.ID, Ask: it.Asks[0].Key, ActionID: it.Asks[0].Actions[0].ID}
 	p.screen = strings.Replace(codexPermission, "touch x", "rm x", 1)
 	if res := in.Act(t.Context(), allow); res.Result != ResultStale || len(p.sent) > 0 {
