@@ -685,8 +685,8 @@ nothing: no card is listed or judged for it.
 - **It runs in `crook serve`**, so it is there whenever the server is, and
   without a server it answers nothing. The web and Android apps show the
   setting that was made last on any machine, give every machine what the
-  operator saves there, and say which they could not reach: such a machine
-  keeps the setting it has.
+  operator saves there, and say which gave no answer: such a machine may still
+  have the setting from before.
 - **A program judges, and crook acts.** The program gets one card and the
   operator's instructions, and prints a verdict: answer, merge, ask the agent to
   make something clear, or leave it

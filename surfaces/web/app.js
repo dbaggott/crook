@@ -904,9 +904,19 @@ async function askAssistant({ name }, change, signal) {
   return next;
 }
 
+// The machines whose assistant is being read. One that is slow to answer, or
+// asleep, takes longer than the time between reads, and another would discard
+// what comes of it.
+const reading = new Set();
+
 async function readAssistants() {
   if (changing) return;
-  await Promise.all(machines.map(async (m) => { await askAssistant(m); drawAssistant(); }));
+  await Promise.all(machines.filter((m) => !reading.has(m.name)).map(async (m) => {
+    reading.add(m.name);
+    await askAssistant(m);
+    reading.delete(m.name);
+    drawAssistant();
+  }));
 }
 
 // Changes on every machine what `change` has of the setting. A change still being
