@@ -2,6 +2,12 @@
 
 <!-- releases below -->
 
+## 7.29.0 — 2026-12-27
+
+- While your assistant is on, a question it leaves to you that came without
+  choices can show replies it suggests, in the Herdr mod, the web app and the
+  Android app. Pick one to fill the answer box, edit it if you like, and send it.
+
 ## 7.28.0 — 2026-12-27
 
 - The web app can pop out of the browser to a small window that stays above the others, in Chrome, Edge and Firefox 151 or later on a computer: press the icon at the top right of the Inbox, or **Pop out** in Settings.
