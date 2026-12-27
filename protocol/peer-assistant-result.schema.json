@@ -7,8 +7,7 @@
   "required": [
     "protocolVersion",
     "result",
-    "setting",
-    "sure"
+    "setting"
   ],
   "additionalProperties": false,
   "properties": {
@@ -24,10 +23,6 @@
     "setting": {
       "description": "The server's setting, with what was newer in the peer's.",
       "$ref": "assistant-state.schema.json#/properties/setting"
-    },
-    "sure": {
-      "description": "Whether the server can have missed no change of the setting: it was neither asleep nor stopped since it last knew it. A peer that was goes on once one that is sure answers, or once all of its peers did.",
-      "type": "boolean"
     }
   }
 }

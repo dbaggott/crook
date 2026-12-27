@@ -62,7 +62,7 @@ func (r *Relay) tellSetting(ctx context.Context, p Peer, body []byte) assistant.
 		return assistant.Heard{Err: fmt.Errorf("HTTP %d: %s", status, answer.Message)}
 	}
 	r.logOnce(p, AssistantPath, "", "")
-	return assistant.Heard{Setting: answer.Setting, Sure: answer.Sure}
+	return assistant.Heard{Setting: answer.Setting}
 }
 
 // Setting returns the setting that req gives, when its machine is a peer and

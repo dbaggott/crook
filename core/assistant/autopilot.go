@@ -60,6 +60,9 @@ type Autopilot struct {
 	// could not be read last.
 	setting Setting
 	unread  string
+	// wordsAt is since when this machine has the setting's words, by its clock
+	// as the log's times are.
+	wordsAt int64
 	cards   map[string]*card
 	// settled are the cards, by what they are dismissed as, that the log says
 	// there is nothing more to do about.
@@ -130,7 +133,11 @@ func (p *Autopilot) Run(ctx context.Context) {
 // the log that says what was done already, can't be read.
 func (p *Autopilot) follow() bool {
 	s, err := p.Setting.Read()
-	if err == nil && p.cards != nil && s.ChangedAtMs == p.setting.ChangedAtMs && s.same(p.setting) {
+	var l local
+	if err == nil {
+		l, err = p.Setting.local()
+	}
+	if err == nil && p.cards != nil && l.WordsAtMs == p.wordsAt && s.same(p.setting) {
 		return false
 	}
 	var events []store.Event
@@ -149,7 +156,7 @@ func (p *Autopilot) follow() bool {
 	}
 	p.unread = ""
 	p.problem.Store("")
-	p.setting, p.cards, p.settled, p.clarified = s, map[string]*card{}, map[string]bool{}, map[string]string{}
+	p.setting, p.wordsAt, p.cards, p.settled, p.clarified = s, l.WordsAtMs, map[string]*card{}, map[string]bool{}, map[string]string{}
 	p.remember(events)
 	return true
 }
@@ -166,7 +173,7 @@ func (p *Autopilot) remember(events []store.Event) {
 			continue
 		}
 		// Another setting may have it judge otherwise, but not send twice.
-		if e.Kind == store.EventPressed || e.Held == store.HeldHalfSent || (e.Held == store.HeldByJudgment && e.TimeMs >= p.setting.ChangedAtMs) {
+		if e.Kind == store.EventPressed || e.Held == store.HeldHalfSent || (e.Held == store.HeldByJudgment && e.TimeMs >= p.wordsAt) {
 			p.settled[e.Card] = true
 		}
 		switch {
@@ -345,7 +352,7 @@ func (p *Autopilot) over(ctx context.Context) error {
 	case !s.same(p.setting):
 		return errors.New("the operator changed the assistant's setting")
 	}
-	return p.Sharing.holds(p.setting)
+	return p.Sharing.holds()
 }
 
 // allows is asked right before an effect: whether the operator's permission

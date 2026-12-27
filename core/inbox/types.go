@@ -460,8 +460,6 @@ type PeerAssistantResult struct {
 	ActResult
 	// Setting is this machine's, with what was newer in the peer's.
 	Setting AssistantSetting `json:"setting"`
-	// Sure is whether this machine can have missed no change of it.
-	Sure bool `json:"sure"`
 }
 
 // UnregisterRequest is a phone that no longer wants this machine's events.
@@ -520,8 +518,8 @@ type AssistantSetting struct {
 	Instructions string `json:"instructions"`
 	// MergeRepos are those, as owner/name, whose pull requests it may merge.
 	MergeRepos []string `json:"mergeRepos"`
-	// ChangedAtMs is when the operator last changed the instructions or repos, 0
-	// for never. Turning it on or off makes no older ones the latest.
+	// ChangedAtMs is when the operator last gave the instructions or repos, 0
+	// for never. Turning it on or off alone makes no older ones the latest.
 	ChangedAtMs int64 `json:"changedAtMs"`
 }
 

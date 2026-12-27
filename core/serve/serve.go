@@ -794,14 +794,14 @@ func (s *Server) peerAssistant(w http.ResponseWriter, r *http.Request) {
 	if s.peerFailed(w, "assistant's setting", req.From, err) {
 		return
 	}
-	setting, sure, err := s.assistant.Sharing.Receive(theirs)
+	setting, err := s.assistant.Sharing.Receive(theirs)
 	switch {
 	case errors.Is(err, assistant.ErrInvalid):
 		fail(w, http.StatusBadRequest, err)
 	case err != nil:
 		fail(w, http.StatusInternalServerError, err)
 	default:
-		answer(w, http.StatusOK, inbox.PeerAssistantResult{ActResult: ok(), Setting: setting, Sure: sure})
+		answer(w, http.StatusOK, inbox.PeerAssistantResult{ActResult: ok(), Setting: setting})
 	}
 }
 

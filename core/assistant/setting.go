@@ -102,19 +102,40 @@ func (f File) Change(c inbox.AssistantRequest, now time.Time) (s Setting, err er
 	if err != nil {
 		return was, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
-	// Also when it was on or off already, since another machine may differ. Each
-	// time is later than the one it replaces, which a machine whose clock is
-	// ahead may have given.
+	// Also when it is as it was, since another machine may differ. Each time is
+	// later than the one it replaces, which a machine whose clock is ahead may
+	// have given.
 	if c.On != nil {
 		s.SwitchedAtMs = max(now.UnixMilli(), was.SwitchedAtMs+1)
 	}
-	if !was.sameWords(s) {
+	if c.Instructions != nil || c.MergeRepos != nil {
 		s.ChangedAtMs = max(now.UnixMilli(), was.ChangedAtMs+1)
 	}
 	if unread == nil && was.sameStamps(s) {
 		return was, nil
 	}
-	return s, statefile.Write(string(f), s)
+	// Turned on here and now, it holds whatever was missed before.
+	return s, f.write(was, s, now, c.On != nil && s.On)
+}
+
+// write keeps s in place of was, and in the local state, since when it has
+// other words, and with heard that nothing is missed any more. It needs the
+// lock.
+func (f File) write(was, s Setting, now time.Time, heard bool) error {
+	if err := statefile.Write(string(f), s); err != nil {
+		return err
+	}
+	l, err := f.local()
+	if err != nil {
+		l = local{}
+	}
+	if heard {
+		l.RanAtMs, l.MissedAtMs = now.UnixMilli(), 0
+	}
+	if !was.sameWords(s) {
+		l.WordsAtMs = now.UnixMilli()
+	}
+	return statefile.Write(f.localPath(), l)
 }
 
 // lock has two changes at once, of this process or another, both hold.
@@ -136,7 +157,7 @@ func (f File) lock() (unlock func(), err error) {
 // merge has the setting take what the operator set later in o, another
 // machine's: whether it is on, and the words with the repos, each on its own.
 // It returns the setting as it is kept, and whether that is another one.
-func (f File) merge(o Setting) (s Setting, changed bool, err error) {
+func (f File) merge(o Setting, now time.Time) (s Setting, changed bool, err error) {
 	unlock, err := f.lock()
 	if err != nil {
 		return s, false, err
@@ -164,7 +185,7 @@ func (f File) merge(o Setting) (s Setting, changed bool, err error) {
 	if was.same(s) && was.sameStamps(s) {
 		return was, false, nil
 	}
-	return s, true, statefile.Write(string(f), s)
+	return s, true, f.write(was, s, now, false)
 }
 
 // ErrInvalid is that a change makes no setting that can be.

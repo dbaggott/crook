@@ -35,8 +35,8 @@ func (m *machine) TellSetting(_ context.Context, s inbox.AssistantSetting) (hear
 			heard = append(heard, unreachable)
 			continue
 		}
-		set, sure, err := p.Receive(s)
-		heard = append(heard, Heard{Setting: set, Sure: sure, Err: err})
+		set, err := p.Receive(s)
+		heard = append(heard, Heard{Setting: set, Err: err})
 	}
 	return heard, nil
 }
@@ -53,7 +53,7 @@ func (m *machine) read(t *testing.T) Setting {
 func (m *machine) may(t *testing.T) bool {
 	t.Helper()
 	s := m.read(t)
-	return s.On && m.holds(s) == nil
+	return s.On && m.holds() == nil
 }
 
 // fleet is machines that all know each other, on one clock.
@@ -139,7 +139,7 @@ func TestASleeperLearnsOfTheChangeBeforeItActs(t *testing.T) {
 	}
 	server.awake = true
 	laptop.ask(t.Context())
-	if s := laptop.read(t); s.On || s.Instructions != words || laptop.holds(s) != nil {
+	if s := laptop.read(t); s.On || s.Instructions != words || laptop.holds() != nil {
 		t.Errorf("after the answer it has %+v", s)
 	}
 }
@@ -183,23 +183,55 @@ func TestTurningItOnAfterTheGapNeedsNoAnswer(t *testing.T) {
 	}
 }
 
-// Of three, one that also slept can't vouch, while one that did not can.
-func TestOneThatMayHaveMissedItTooIsNotEnough(t *testing.T) {
+// Any of them may be the one that knows, also when another was awake all along
+// but offline.
+func TestAllTheOthersHaveToAnswer(t *testing.T) {
 	f := newFleet(t, 3)
 	a, b, c := f.all[0], f.all[1], f.all[2]
-	a.awake, b.awake = false, false
+	a.awake = false
 	f.pass(time.Hour)
 	f.change(c, switched(false))
-	c.awake, a.awake, b.awake = false, true, true
-	f.pass(maxGap / 2)
-	f.round()
-	if a.may(t) || b.may(t) {
-		t.Error("two that slept take each other's word")
+	a.awake, c.awake = true, false
+	if a.ask(t.Context()) || a.may(t) {
+		t.Error("it acts on the word of one that did not hear of it")
 	}
-	c.awake, b.awake = true, false
-	a.ask(t.Context())
-	if s := a.read(t); s.On || a.holds(s) != nil {
-		t.Errorf("one that knows answered, and it has %+v", s)
+	c.awake = true
+	heard := a.ask(t.Context())
+	a.ask(t.Context()) // passes on what it heard
+	if !heard || a.read(t).On || b.read(t).On {
+		t.Errorf("all answered, and they have %+v and %+v", a.read(t), b.read(t))
+	}
+}
+
+// The time of a switch may be of a clock that is ahead, and says nothing of
+// this machine's gap.
+func TestASwitchFromAClockAheadCoversNoGap(t *testing.T) {
+	f := newFleet(t, 2)
+	laptop, server := f.all[0], f.all[1]
+	ahead := f.now.Add(2 * time.Hour)
+	if _, err := server.setting.Change(switched(true), ahead); err != nil {
+		t.Fatal(err)
+	}
+	f.round()
+	laptop.awake = false
+	f.pass(time.Hour)
+	laptop.awake, server.awake = true, false
+	if laptop.may(t) {
+		t.Error("it acts though it slept")
+	}
+}
+
+func TestWordsGivenAgainAreTheLatest(t *testing.T) {
+	f := newFleet(t, 2)
+	laptop, server := f.all[0], f.all[1]
+	laptop.awake = false
+	wide, repos := "everything", []string{"o/r", "o/s"}
+	f.change(server, inbox.AssistantRequest{Instructions: &wide, MergeRepos: &repos})
+	f.change(laptop, all(Setting{On: true, Instructions: words, MergeRepos: []string{"o/r"}}))
+	laptop.awake = true
+	f.round()
+	if s := server.read(t); s.Instructions != words || len(s.MergeRepos) != 1 {
+		t.Errorf("the older words are back: %+v", s)
 	}
 }
 
@@ -208,16 +240,16 @@ func TestAStoppedServerIsAGapAndAQuickRestartIsNot(t *testing.T) {
 	m := f.all[0]
 	again := func() *Sharing { return NewSharing(m.setting, m, m.now, m.log) }
 	f.now = f.now.Add(20 * time.Second)
-	if err := again().holds(m.read(t)); err != nil {
+	if err := again().holds(); err != nil {
 		t.Errorf("after a quick restart: %v", err)
 	}
 	f.now = f.now.Add(time.Hour)
-	if again().holds(m.read(t)) == nil {
+	if again().holds() == nil {
 		t.Error("it acts after an hour without a server")
 	}
 	// Another restart does not make it known.
 	f.now = f.now.Add(20 * time.Second)
-	if again().holds(m.read(t)) == nil {
+	if again().holds() == nil {
 		t.Error("a restart made it known")
 	}
 	st, err := State(m.setting, newTrip(t).Inbox.Store, &trip{})
@@ -232,7 +264,7 @@ func TestAnAnswerFromBeforeAnotherGapDoesNotCount(t *testing.T) {
 	f.now = f.now.Add(time.Hour)
 	m.others = tells(func(s inbox.AssistantSetting) []Heard {
 		f.now = f.now.Add(time.Hour)
-		return []Heard{{Setting: s, Sure: true}}
+		return []Heard{{Setting: s}}
 	})
 	m.ask(t.Context())
 	if m.may(t) {
@@ -263,10 +295,10 @@ func TestWhichSettingWins(t *testing.T) {
 		"a repo that is none is refused": {set(false, 1, 1, "a"), Setting{ChangedAtMs: 2, Instructions: "b", MergeRepos: []string{"--all"}}, set(false, 1, 1, "a")},
 	} {
 		m := newMachine(t, time.Now)
-		if _, _, err := m.setting.merge(c.mine); err != nil && c.mine.Instructions != "" {
+		if _, _, err := m.setting.merge(c.mine, time.Now()); err != nil && c.mine.Instructions != "" {
 			t.Fatal(err)
 		}
-		_, _ = m.take(inbox.AssistantSetting(c.theirs))
+		_, _ = m.Receive(inbox.AssistantSetting(c.theirs))
 		if got := m.read(t); !got.same(c.want) || !got.sameStamps(c.want) {
 			t.Errorf("%s: %+v, want %+v", name, got, c.want)
 		}
@@ -276,7 +308,7 @@ func TestWhichSettingWins(t *testing.T) {
 func TestASwitchIsLaterThanTheOneItReplaces(t *testing.T) {
 	m := newMachine(t, time.Now)
 	ahead := time.Now().Add(time.Hour).UnixMilli()
-	if _, err := m.take(inbox.AssistantSetting{On: true, SwitchedAtMs: ahead, Instructions: words, ChangedAtMs: ahead}); err != nil {
+	if _, err := m.Receive(inbox.AssistantSetting{On: true, SwitchedAtMs: ahead, Instructions: words, ChangedAtMs: ahead}); err != nil {
 		t.Fatal(err)
 	}
 	if s, err := m.setting.Change(switched(false), time.Now()); err != nil || s.On || s.SwitchedAtMs <= ahead {
@@ -301,7 +333,7 @@ func TestTheOthersAreAskedBeforeEachEffect(t *testing.T) {
 		tr.meanwhile = func() {
 			tr.others = func(s inbox.AssistantSetting) []Heard {
 				s.On, s.SwitchedAtMs = false, s.SwitchedAtMs+1
-				return []Heard{{Setting: s, Sure: true}}
+				return []Heard{{Setting: s}}
 			}
 		}
 		tr.look()
@@ -324,9 +356,47 @@ func TestACardWaitsForTheAnswerAndIsThenJudged(t *testing.T) {
 	if len(tr.asked) != 1 || len(tr.logged("held")) != 0 {
 		t.Fatalf("judged %d times before the answer", len(tr.asked))
 	}
-	tr.others = func(s inbox.AssistantSetting) []Heard { return []Heard{{Setting: s, Sure: true}} }
+	tr.others = func(s inbox.AssistantSetting) []Heard { return []Heard{{Setting: s}} }
 	tr.look()
 	if len(tr.asked) != 2 || len(tr.host.sent) != 2 {
+		t.Errorf("judged %d times, sent %q", len(tr.asked), tr.host.sent)
+	}
+}
+
+// Whoever turns it on where it was on already is told that this lets it go on.
+func TestTurningItOnAgainLetsTheAutopilotGoOn(t *testing.T) {
+	tr := newTrip(t, red)
+	tr.look()
+	tr.now = tr.now.Add(time.Hour)
+	tr.others = func(inbox.AssistantSetting) []Heard { return []Heard{unreachable} }
+	tr.asks(question)
+	tr.look()
+	if len(tr.asked) != 0 {
+		t.Fatal("judged before the answer")
+	}
+	if _, err := tr.Setting.Change(switched(true), tr.now); err != nil {
+		t.Fatal(err)
+	}
+	tr.look()
+	if len(tr.host.sent) != 1 {
+		t.Errorf("sent %q", tr.host.sent)
+	}
+}
+
+// A card left by the old words, after others were given elsewhere, is judged by
+// those once they are here.
+func TestACardLeftBeforeTheWordsCameIsJudgedAgain(t *testing.T) {
+	tr := newTrip(t, Verdict{Do: DoLeave, Why: "a product choice"}, red)
+	tr.asks(question)
+	given := tr.now.UnixMilli() + 1
+	tr.now = tr.now.Add(10 * time.Second)
+	tr.look()
+	tr.now = tr.now.Add(10 * time.Second)
+	if _, err := tr.Sharing.Receive(inbox.AssistantSetting{Instructions: "colours too", MergeRepos: []string{}, ChangedAtMs: given}); err != nil {
+		t.Fatal(err)
+	}
+	tr.look()
+	if len(tr.asked) != 2 || len(tr.host.sent) != 1 {
 		t.Errorf("judged %d times, sent %q", len(tr.asked), tr.host.sent)
 	}
 }
@@ -338,7 +408,7 @@ func TestAnUnkeptGapStopsIt(t *testing.T) {
 		t.Fatal("one alone does not act")
 	}
 	f.pass(readSetting)
-	if err := os.WriteFile(string(m.setting)+".attention", []byte("{"), 0o600); err != nil {
+	if err := os.WriteFile(string(m.setting)+".local", []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if m.may(t) {
@@ -359,9 +429,9 @@ func TestRunAsksAtAChangeAndUntilAnswered(t *testing.T) {
 			if len(told) < 4 {
 				return []Heard{unreachable}
 			}
-			return []Heard{{Setting: s, Sure: true}}
+			return []Heard{{Setting: s}}
 		})
-		if _, err := m.setting.Change(all(Setting{On: true, Instructions: words}), time.Now().Add(-time.Second)); err != nil {
+		if _, err := m.setting.Change(all(Setting{On: true, Instructions: words}), time.Now().Add(-time.Hour)); err != nil {
 			t.Fatal(err)
 		}
 		ctx, stop := context.WithCancel(t.Context())

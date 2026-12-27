@@ -19,7 +19,7 @@ func State(f File, log *store.Store, judge Judge) (inbox.AssistantState, error) 
 		st.Problem = "its setting can't be read, so it is off; set it again: " + err.Error()
 	} else if err := judge.Missing(); err != nil {
 		st.Problem = err.Error()
-	} else if a, err := f.attention(); setting.On && err == nil && !a.covers(setting) {
+	} else if l, err := f.local(); setting.On && err == nil && l.MissedAtMs != 0 {
 		st.Problem = waiting
 	}
 	events, _, err := log.Events()

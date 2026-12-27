@@ -46,7 +46,7 @@
           }
         },
         "changedAtMs": {
-          "description": "When the operator last changed the instructions or repos, by the clock of the machine where they did, 0 for never.",
+          "description": "When the operator last gave the instructions or repos, by the clock of the machine where they did, 0 for never.",
           "type": "integer",
           "minimum": 0
         }

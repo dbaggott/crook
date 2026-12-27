@@ -1346,9 +1346,6 @@ func TestThePeersShareTheAssistantsSetting(t *testing.T) {
 	if err != nil || len(heard) != 1 || heard[0].Err != nil || !heard[0].Setting.On || heard[0].Setting.Instructions != "naming is yours" {
 		t.Fatalf("heard %+v, %v", heard, err)
 	}
-	if heard[0].Sure {
-		t.Error("a machine that has yet to hear from its peers is sure")
-	}
 	off := heard[0].Setting
 	off.On, off.SwitchedAtMs = false, off.SwitchedAtMs+1
 	if _, err := enoki.relay.TellSetting(t.Context(), off); err != nil {
