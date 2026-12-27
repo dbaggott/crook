@@ -1,1 +1,0 @@
-- An agent that needs nothing from you no longer says that its session can be closed. Its card says what it did or answered and asks whether there is more to discuss or do, so you can reply, exit the agent or close the terminal.
