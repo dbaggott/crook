@@ -573,11 +573,28 @@ const unbarred = (cell) => cell.replaceAll("\\|", "|");
 const cellsOf = (row) => row.trim().replace(/^\||(?<!\\)\|$/g, "").split(/(?<!\\)\|/).map((c) => unbarred(c.trim()));
 
 // A table's rows as lines whose columns line up in a fixed-width font.
-function tableText([head, , ...body]) {
-  const rows = [head, ...body].map(cellsOf), width = [];
+function tableText(rows) {
+  const width = [];
   for (const row of rows) row.forEach((c, i) => { width[i] = Math.max(width[i] ?? 3, c.length); });
   const line = (row, fill) => width.map((w, i) => (row[i] ?? "").padEnd(w, fill)).join(" | ").trimEnd();
   return [line(rows[0], " "), line([], "-"), ...rows.slice(1).map((r) => line(r, " "))].join("\n");
+}
+
+// The longest line of a table, in characters, that a card on a phone has room for.
+const TABLE_WIDTH = 35;
+
+// A cell's text with its line breaks, which agents write as <br>, but for those in code.
+const brokenCell = (cell) => cell.replace(/(`+)[^`]+\1|\s*<br\s*\/?>\s*/gi, (found, ticks) => (ticks ? found : "\n"));
+
+// A table's blocks: one "table" where a phone has room for it. Any other has
+// each row as a text, its first cell, and an item for each further one, all
+// under their column's name, since those wrap.
+function tableBlocks([head, , ...body]) {
+  const rows = [head, ...body].map((row) => cellsOf(row).map(brokenCell)), text = tableText(rows);
+  if (body.length === 0 || (!rows.flat().some((c) => c.includes("\n")) && text.split("\n").every((l) => l.length <= TABLE_WIDTH))) return [{ kind: "table", text }];
+  const names = rows[0].map((n) => n.replaceAll("**", "").replaceAll("\n", " "));
+  return rows.slice(1).flatMap((row) => row.map((c, i) => (c && names[i] ? `**${names[i]}:** ${c}` : c)).filter((c) => c !== "")
+    .map((said, i) => (i === 0 ? { kind: "text", text: said } : { kind: "item", marker: "•", depth: 0, text: said })));
 }
 
 const FENCE = /^(\s*)(`{3,}(?=[^`]*$)|~{3,})/;
@@ -625,7 +642,7 @@ export function contextBlocks(text) {
       else if (line.includes("|") && lines[i + 1]?.includes("|") && TABLE_RULE.test(lines[i + 1])) {
         const from = i;
         while (lines[i + 1]?.includes("|")) i++;
-        blocks.push({ kind: "table", text: tableText(lines.slice(from, i + 1)) });
+        blocks.push(...tableBlocks(lines.slice(from, i + 1)));
         open = null;
       } else if (heading) {
         blocks.push({ kind: "heading", text: heading[1] });
