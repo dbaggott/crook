@@ -106,6 +106,8 @@ type trip struct {
 	turn   uint64
 	// request is the turn that first raised what is asked.
 	request uint64
+	// pane is the tmux pane that the agent reports from.
+	pane string
 }
 
 func newTrip(t *testing.T, verdicts ...Verdict) *trip {
@@ -186,7 +188,7 @@ func (tr *trip) take(rep inbox.Report) {
 	}
 	r, err := tr.Inbox.Reporter(tr.t.Context(), os.Getpid(), "")
 	if err == nil {
-		err = tr.Inbox.Take(tr.t.Context(), r, func(store.Record) (inbox.Told, error) { return inbox.Told{Report: string(report)}, nil })
+		err = tr.Inbox.Take(tr.t.Context(), r.In(tr.pane), func(store.Record) (inbox.Told, error) { return inbox.Told{Report: string(report)}, nil })
 	}
 	if err != nil {
 		tr.t.Fatal(err)
@@ -291,6 +293,35 @@ func TestWhatIsLeftToTheOperator(t *testing.T) {
 			}
 			if l, err := tr.Inbox.Items(t.Context()); err != nil || len(l.Items) != 1 {
 				t.Errorf("the card is gone: %+v, %v", l, err)
+			}
+		})
+	}
+}
+
+// panes is a tmux pane with the host's agent.
+type panes struct{ *host }
+
+func (p panes) At(context.Context, string, int) (integration.Agent, bool) { return p.agent(), true }
+func (p panes) Screen(context.Context, integration.Agent) (string, error) { return "", nil }
+
+func TestAnAgentInATmuxPaneIsLeftToTheOperator(t *testing.T) {
+	for name, ask := range map[string]inbox.ReportAsk{"question": question, "merge": merge} {
+		t.Run(name, func(t *testing.T) {
+			tr := newTrip(t, red, doMerge)
+			in := inbox.New(tr.Inbox.Store, nil)
+			in.Providers, in.Merger, in.Panes = tr.Inbox.Providers, tr.pulls, panes{tr.host}
+			tr.start(in, tr.Setting)
+			tr.pane = "s,%1"
+			tr.asks(ask)
+			tr.look()
+			tr.look()
+			l, err := in.Items(t.Context())
+			if err != nil || len(l.Items) != 1 || !slices.ContainsFunc(l.Items[0].Actions, func(a inbox.Action) bool { return a.ID == inbox.ActReply }) {
+				t.Fatalf("the operator can't reply: %+v, %v", l, err)
+			}
+			held := tr.logged(store.EventHeld)
+			if len(tr.asked)+len(tr.host.sent)+len(tr.pulls.merged) != 0 || len(held) != 1 || !strings.Contains(held[0].Why, "can't reply") {
+				t.Errorf("judged %d times, sent %q, merged %q, held %+v", len(tr.asked), tr.host.sent, tr.pulls.merged, held)
 			}
 		})
 	}

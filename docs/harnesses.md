@@ -16,7 +16,33 @@ If an agent ends its turn without a closing line:
 * **Claude Code and Codex** ask the agent once to continue and declare whether it needs you.
 * If it still doesn't — or in **OpenCode** and **Antigravity CLI**, which cannot be prompted to continue — the card shows that the agent stopped without declaring next steps, along with the end of its last message.
 
-Outside Herdr, you can answer Claude Code directly from its card: **Reply** works for 24 hours after a turn ends, and prompts support **Allow**, **Deny**, or question options while the terminal still shows the prompt. OpenCode can be answered from its card too, for as long as its window shows what the card asks about: **Reply** after a turn ends, **Allow** or **Deny** on a permission to run a command, edit files or read a file, also a subagent's, and the options of a question. A draft in the window stays. Cards that can only be answered in the terminal (such as a permission of Claude Code's subagents, one of OpenCode's for an MCP tool or the web, or any prompt of Codex and Antigravity CLI) say so on the card. Claude Code only notifies crook after a terminal "Yes" tool run finishes, so the card remains until then. So it does for a tool of Codex that runs no command, such as an MCP tool.
+Outside Herdr, you can answer Claude Code directly from its card: **Reply** works for 24 hours after a turn ends, and prompts support **Allow**, **Deny**, or question options while the terminal still shows the prompt. OpenCode can be answered from its card too, for as long as its window shows what the card asks about: **Reply** after a turn ends, **Allow** or **Deny** on a permission to run a command, edit files or read a file, also a subagent's, and the options of a question. A draft in the window stays. Cards that can only be answered in the terminal (such as a permission of Claude Code's subagents, one of OpenCode's for an MCP tool or the web, or, outside tmux, any prompt of Codex and Antigravity CLI) say so on the card. Claude Code only notifies crook after a terminal "Yes" tool run finishes, so the card remains until then. So it does for a tool of Codex that runs no command, such as an MCP tool.
+
+### What a card can do in a plain terminal, tmux and Herdr
+
+| | Plain terminal | tmux | Herdr |
+| :--- | :--- | :--- | :--- |
+| A card when an agent stops or waits | From crook's hooks | From crook's hooks | From the hooks and Herdr's own status |
+| **Reply** to Claude Code and OpenCode | Yes, to Claude Code for 24 hours | Yes, to Claude Code also later | Yes |
+| **Reply** to Codex and Antigravity CLI | No | Yes | Yes |
+| Permissions of Claude Code and OpenCode | Yes, with the exceptions above | As in a plain terminal | Yes |
+| Permissions of Codex and Antigravity CLI | No | To run a command | Yes |
+| Questions of Antigravity CLI | No | Yes, several at once too | Yes |
+| Replies by [the assistant](usage.md#the-assistant) to Codex and Antigravity CLI | No | No | Yes |
+| **Exit agent** | Claude Code and Antigravity CLI | Claude Code and Antigravity CLI | Every harness |
+| **Jump** and **Close terminal** | No | No | Yes |
+
+In tmux, crook types into the agent's pane where the harness itself takes no answer:
+
+* The buttons come with the agent's first turn after crook is upgraded, and only while the agent is in the foreground of its pane. Once it has exited, is suspended or its pane is closed, nothing is typed, and the press says that it did nothing.
+* **A draft in the agent's input box is sent together with your reply**, before it. That is why the assistant doesn't reply there. While something runs that you started in the agent since its turn ended, such as an editor, nothing is sent.
+* A permission has buttons only while the pane shows the whole command. One that doesn't fit the pane, or is for something else, such as an edit, is answered in the terminal.
+* A pane in copy mode leaves it when you answer.
+* There are no such buttons while the pane's window has `synchronize-panes` on, or its input is off.
+* Codex has cards only when started with `--no-daemon`, as in a plain terminal.
+* An agent on another machine, over ssh, is answered through that machine's crook.
+
+A prompt that gets no card outside Herdr gets none in tmux either.
 
 ### Ending an agent outside Herdr
 

@@ -25,7 +25,7 @@ func hook(t *testing.T, f *fakeHC, name store.Agent) func() string {
 	ctx, stop := context.WithCancel(t.Context())
 	in, took := New(f.store, nil), make(chan string, 1)
 	go func() {
-		text, err := in.Listen(ctx, Reporter{agent{name: name}}, func(r store.Record) string { return r.TurnListener() }, func() bool { return true })
+		text, err := in.Listen(ctx, Reporter{agent: agent{name: name}}, func(r store.Record) string { return r.TurnListener() }, func() bool { return true })
 		if err != nil {
 			t.Error(err)
 		}
@@ -142,7 +142,7 @@ func TestAReplyTheAgentStartsOnAtOnceIsSent(t *testing.T) {
 			t.Fatalf("no reply to take, %v", err)
 		}
 	}
-	if err := in.Take(t.Context(), Reporter{agent{name: name}}, func(store.Record) (Told, error) {
+	if err := in.Take(t.Context(), Reporter{agent: agent{name: name}}, func(store.Record) (Told, error) {
 		return Told{Report: writerReport(t, 8, false), Turn: store.Running}, nil
 	}); err != nil {
 		t.Fatal(err)
@@ -169,7 +169,7 @@ func TestAReplyNothingTakesIsWithdrawn(t *testing.T) {
 			if moves {
 				time.Sleep(200 * time.Millisecond)
 				in := New(f.store, nil)
-				if err := in.Take(t.Context(), Reporter{agent{name: alone}}, func(store.Record) (Told, error) { return Told{Report: writerReport(t, 8, false)}, nil }); err != nil {
+				if err := in.Take(t.Context(), Reporter{agent: agent{name: alone}}, func(store.Record) (Told, error) { return Told{Report: writerReport(t, 8, false)}, nil }); err != nil {
 					t.Fatal(err)
 				}
 			}

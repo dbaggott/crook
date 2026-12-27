@@ -141,6 +141,13 @@ func Within(pid int) []int {
 	return out
 }
 
+// Holds reports whether the process group that agent leads is in the foreground
+// of the terminal that the process with pid other runs in.
+func Holds(agent, other int) bool {
+	group, ok := Foreground(agent)
+	return ok && group == agent && sameTerminal(agent, other)
+}
+
 // InTerminal reports whether the process with pid runs in a terminal.
 func InTerminal(pid int) bool { return pid > 0 && inTerminal(pid) }
 

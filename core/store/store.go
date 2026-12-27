@@ -196,6 +196,9 @@ type Record struct {
 	// Turns is how many turns that integration had counted then, kept only
 	// while crook refuses the report, which then numbers no turn.
 	Turns uint64 `json:"turns,omitempty"`
+	// Pane is the tmux pane that the agent said it runs in, as integration's
+	// PaneOf has it, or empty. The agent may have left it.
+	Pane string `json:"pane,omitempty"`
 	// WaitsUntilMs is when the asks of the report are shown at the latest, having
 	// waited for the operator's assistant, or 0 when they wait no longer.
 	WaitsUntilMs int64 `json:"waitsUntilMs,omitempty"`

@@ -23,6 +23,7 @@ var ErrNotInstalled = errors.New("not installed")
 // Integration is a program that agents run in, each at a place of its own that
 // the integration has an address for, such as a terminal.
 type Integration interface {
+	Terminal
 	// Name names it on cards and in records.
 	Name() string
 	// Title is its name as the operator knows it.
@@ -48,18 +49,21 @@ type Integration interface {
 	Changed(ctx context.Context, a Agent) error
 	// Forget removes what a's Former has Kept.
 	Forget(ctx context.Context, a Agent) error
+	// Close ends what runs at a's place and removes the place.
+	Close(ctx context.Context, a Agent) error
+}
 
+// Terminal reads and types at the places of agents.
+type Terminal interface {
 	// Screen returns the text on a's screen.
 	Screen(ctx context.Context, a Agent) (string, error)
-	// Send gives the text to an agent that waits for its next prompt, and
-	// refuses one that is blocked.
+	// Send gives the text to an agent that waits for its next prompt. One that
+	// knows the agent's status refuses a blocked one.
 	Send(ctx context.Context, a Agent, text string) error
 	// Answer types text where a blocked agent's screen was seen to take it.
 	Answer(ctx context.Context, a Agent, text string) error
 	// Keys presses named keys.
 	Keys(ctx context.Context, a Agent, keys ...string) error
-	// Close ends what runs at a's place and removes the place.
-	Close(ctx context.Context, a Agent) error
 }
 
 // Ability is something an integration may be able to do for an agent.

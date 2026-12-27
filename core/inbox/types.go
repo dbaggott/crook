@@ -92,6 +92,11 @@ type Item struct {
 	// listener is where a hook listens for the answer to prompt, whose id is
 	// promptID, for an agent in no integration.
 	listener, promptID string
+	// inPane and waited are the card's.
+	inPane bool
+	waited string
+	// replyInPane is whether Reply types in the agent's tmux pane.
+	replyInPane bool
 }
 
 // Former is what crook 6 and earlier named a card: its id, or what that began

@@ -51,9 +51,58 @@ type Verdict struct {
 // send gives text to an agent that can take it.
 func (in *Inbox) send(ctx context.Context, a agent, text string) error {
 	if a.in != nil {
-		return a.in.Send(ctx, a.seen, text)
+		return a.terminal().Send(ctx, a.seen, text)
 	}
-	return in.give(ctx, a.name, a.record.TurnListener(), text)
+	if a.pane == nil || a.record.Listens(a.record.TurnListener()) {
+		return in.give(ctx, a.name, a.record.TurnListener(), text)
+	}
+	return in.sendInPane(ctx, a, text)
+}
+
+// errPrompted is why a text is not typed, which would answer the prompt.
+var errPrompted = errors.New("it was not sent, since the agent's terminal shows a prompt")
+
+// sendInPane gives text to an agent in its tmux pane, where tmux knows of
+// nothing else that would take it: a prompt, or an editor that the operator
+// opened in the agent. Of two replies to one turn it sends the first.
+func (in *Inbox) sendInPane(ctx context.Context, a agent, text string) error {
+	// Neither the hooks nor the screen reader know of every prompt.
+	if len(a.record.Waiting) > 0 {
+		return errPrompted
+	}
+	screen, err := a.pane.Screen(ctx, a.seen)
+	if err != nil {
+		return fmt.Errorf("it was not sent, since the agent's tmux pane could not be read: %w", err)
+	}
+	if layout := harnessOf(a.harness()).picker(); layout != nil {
+		if _, asks := layout.scan(screen); asks {
+			return errPrompted
+		}
+	}
+	if a.record.Turn != store.Stopped {
+		return a.pane.Send(ctx, a.seen, text)
+	}
+	if busy, err := in.busySinceTurn(ctx, a); err != nil {
+		return fmt.Errorf("it was not sent, since %w", err)
+	} else if busy {
+		return errors.New("it was not sent, since something was started in the agent after its turn, such as an editor, which still runs; look in its terminal")
+	}
+	id := a.record.TurnListener()
+	err = in.Store.Update(a.name, func(r *store.Record, _ bool) error {
+		if r.Reports != a.record.Reports || r.Listener(id) != nil {
+			return fmt.Errorf("it was not sent, since %w", errMovedOn)
+		}
+		r.Listening = append(r.Listening, store.Listener{ID: id, Answer: text, Taken: true})
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if err := a.pane.Send(ctx, a.seen, text); err != nil {
+		_ = in.Store.Update(a.name, func(r *store.Record, _ bool) error { r.StopListening(id); return nil })
+		return err
+	}
+	return nil
 }
 
 // give has what listens at id take answer, and fails, with nothing given to the

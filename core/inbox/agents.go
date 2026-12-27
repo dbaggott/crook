@@ -28,6 +28,9 @@ type agent struct {
 	// nil for an agent in none, and for one whose integration can't be read.
 	in   integration.Integration
 	seen integration.Agent
+	// pane, for an agent in no integration, is what reads and types at the tmux
+	// pane it runs in, which seen then names, or nil.
+	pane integration.Terminal
 	// unreadable is whether the integration it was last seen in can't be read.
 	unreadable bool
 	// overShell is whether a shell keeps the agent's terminal once the agent
@@ -104,6 +107,40 @@ func (a agent) wire() Agent {
 	return w
 }
 
+// answered reports whether the agent took a reply to the turn that its last
+// report ended, and has yet to start on it.
+func (a agent) answered() bool {
+	l := a.record.Listener(a.record.TurnListener())
+	return l != nil && l.Taken
+}
+
+// terminal is what reads and types at the agent's terminal, for an agent that
+// can has one of those abilities for.
+func (a agent) terminal() integration.Terminal {
+	if a.in != nil {
+		return a.in
+	}
+	return a.pane
+}
+
+// Panes are the tmux panes that agents may run in.
+type Panes interface {
+	integration.Terminal
+	// At returns the agent that pid names in the pane at address, or false when
+	// it is not in the foreground there or can't be answered there.
+	At(ctx context.Context, address string, pid int) (integration.Agent, bool)
+}
+
+// seat finds a in the tmux pane that it runs in, if it is in no integration.
+func (in *Inbox) seat(ctx context.Context, a *agent) {
+	if in.Panes == nil || !a.outside() || a.record.Pane == "" {
+		return
+	}
+	if seen, ok := in.Panes.At(ctx, a.record.Pane, a.name.Pid); ok {
+		a.pane, a.seen = in.Panes, seen
+	}
+}
+
 // former is what an earlier crook began the ids of the agent's cards with, or
 // empty once no surface needs it: from the agent's first report on, only its
 // record says so.
@@ -115,12 +152,15 @@ func (a agent) former() string {
 }
 
 // can reports whether ability can be carried out for the agent: by the
-// integration it is in, or else, for text, by what listens for a reply, and
-// for its end, by SIGTERM where that leaves its terminal in order and crook can
+// integration it is in, or else by its tmux pane, for text also by what listens
+// for a reply, and for its end, by SIGTERM where that leaves its terminal in order and crook can
 // tell that it ends no command of the operator's.
 func (a agent) can(ability integration.Ability) bool {
 	if a.in != nil {
 		return a.seen.Can&ability == ability
+	}
+	if a.pane != nil && a.seen.Can&ability == ability && (ability != integration.SendText || !a.answered()) {
+		return true
 	}
 	switch ability {
 	case integration.SendText:
@@ -320,7 +360,17 @@ func (in *Inbox) Hosted(getenv func(string) string) bool {
 }
 
 // Reporter is an agent that reports to crook.
-type Reporter struct{ agent }
+type Reporter struct {
+	agent
+	at string
+}
+
+// In returns r as an agent that says it runs in the tmux pane at address, or in
+// none when that is empty.
+func (r Reporter) In(address string) Reporter {
+	r.at = address
+	return r
+}
 
 // Reporter returns the agent that is session of the process with pid, session
 // being empty but in a process that runs several at once. It fails when no
@@ -339,7 +389,7 @@ func (in *Inbox) Reporter(ctx context.Context, pid int, session string) (Reporte
 		return Reporter{}, fmt.Errorf("no process with pid %d runs", pid)
 	}
 	a, err := in.find(ctx, name)
-	return Reporter{a}, err
+	return Reporter{agent: a}, err
 }
 
 // Name is the agent's name, empty when no such agent was found.
@@ -406,7 +456,7 @@ func (in *Inbox) Take(ctx context.Context, r Reporter, write func(last store.Rec
 		}
 		*rec = last
 		// Who tells this has crook on, whoever ran in the process before.
-		rec.Off = false
+		rec.Off, rec.Pane = false, r.at
 		if !told.Keep {
 			refused = take(rec, told.Report)
 			rec.Context = contextAfter(last, *rec, told.Context, told.ContextRead)

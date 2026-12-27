@@ -158,6 +158,7 @@ func main() {
 		os.Exit(1)
 	}
 	in := newInbox(store.Open(config.AgentsPath(os.Getenv, home)), integration.Integrations(), github.ExecRunner{})
+	in.Panes = integration.NewTmux()
 	setting := assistant.File(config.AssistantPath(os.Getenv, home))
 	in.WaitFor = func(it inbox.Item) time.Duration { return setting.WaitFor(it, time.Now()) }
 	os.Exit(run(context.Background(), in, os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
@@ -396,7 +397,7 @@ func report(ctx context.Context, in *inbox.Inbox, args []string, stdin io.Reader
 	if err != nil {
 		return failed(err)
 	}
-	if err := in.Take(ctx, r, func(store.Record) (inbox.Told, error) {
+	if err := in.Take(ctx, r.In(integration.PaneOf(os.Getenv)), func(store.Record) (inbox.Told, error) {
 		return inbox.Told{Report: strings.TrimSpace(string(text))}, nil
 	}); err != nil {
 		return failed(err)

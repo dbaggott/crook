@@ -103,6 +103,7 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 		}
 		return stale()
 	}
+	in.seat(ctx, &a)
 	// While the agent's integration can't be read, what its record alone does
 	// not offer may be there all the same.
 	refuse := func(hidden bool) ActResult {
@@ -116,6 +117,9 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 	dismissed := ok && a.record.Dismissed == item.Dismissed()
 	if !ok || item.ID != p.ItemID || dismissed {
 		return refuse(dismissed)
+	}
+	if p.Standing != nil && !item.AssistantReplies() {
+		return Failed(errNoReply)
 	}
 	if ask := item.ask(p.Ask); ask != nil && in.Merger != nil {
 		// Act reads no facts, so the recomputed ask lacks the Merge that
@@ -146,7 +150,7 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 		}
 		return in.merge(ctx, a, item, action.Label, merges, answers, p, pressed)
 	}
-	if a.in == nil && item.Asks[0].Kind == KindBlocked {
+	if a.in == nil && item.Asks[0].Kind == KindBlocked && !item.inPane {
 		said, err := in.answerPrompt(ctx, a, item, *action, p)
 		if err != nil {
 			return Failed(err)
@@ -186,11 +190,37 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 		logged = optionAnswer(item, o, p.Text)
 		err = in.pressOption(ctx, a, *item.picker, o, p.Text)
 	}
+	if err == nil && item.inPane {
+		err = in.answeredInPane(ctx, a, item)
+	}
 	if err != nil {
 		return Failed(err)
 	}
 	in.logPress(a, item, pressed, action.Label, logged, p.Standing.sign(came, item))
 	return ActResult{ProtocolVersion: ProtocolVersion, Result: ResultOK}
+}
+
+// answeredInPane returns once the prompt of item, which was answered in a's tmux
+// pane, has gone from there, and keeps that it waits no longer. No integration
+// says so, and the harness's hooks may only once the tool has run.
+func (in *Inbox) answeredInPane(ctx context.Context, a agent, item Item) error {
+	if item.picker != nil {
+		err := in.awaitScreen(ctx, a, func(screen string) bool {
+			p, ok := ReadPicker(a.harness(), screen)
+			return !ok || p.Digest != item.picker.Digest
+		})
+		if err != nil {
+			return fmt.Errorf("the option was chosen, but that the prompt went from the agent's terminal was %w; look there", err)
+		}
+	}
+	// The answer is given, whatever becomes of the record: hooks put that right.
+	_ = in.PromptsOver(Reporter{agent: a}, func(w store.Waiting) bool { return w.ID == item.waited })
+	if len(a.record.Shown()) > 1 {
+		// The next list is read right away, and nothing says when the next prompt
+		// is drawn.
+		_ = in.awaitScreen(ctx, a, func(screen string) bool { _, ok := ReadPicker(a.harness(), screen); return ok })
+	}
+	return nil
 }
 
 // dismiss has a's record name item, its card, as the one the operator
@@ -365,7 +395,7 @@ func (in *Inbox) merge(ctx context.Context, a agent, item Item, button string, m
 		return done
 	}
 	if err == nil {
-		err = in.tell(ctx, a.name, text)
+		err = in.tell(ctx, a.name, text, p.Standing == nil)
 	}
 	if errors.Is(err, errUntellable) {
 		return untold
@@ -415,7 +445,7 @@ func (in *Inbox) Tell(ctx context.Context, itemID, text string) ActResult {
 		err = errors.New("there is no text to tell the agent")
 	}
 	if err == nil {
-		err = in.tell(ctx, name, text)
+		err = in.tell(ctx, name, text, true)
 	}
 	if err != nil {
 		return Failed(err)
@@ -425,11 +455,16 @@ func (in *Inbox) Tell(ctx context.Context, itemID, text string) ActResult {
 
 // tell sends text to the agent, whatever its card is now. When it has gone,
 // there is no one to tell.
-func (in *Inbox) tell(ctx context.Context, name store.Agent, text string) error {
+// typed is whether text may be typed in the agent's tmux pane, which that of the
+// assistant may not, also when what listened for it ended during a merge.
+func (in *Inbox) tell(ctx context.Context, name store.Agent, text string, typed bool) error {
 	if !in.Processes.Runs(name.Process) {
 		return nil
 	}
 	a, err := in.find(ctx, name)
+	if typed {
+		in.seat(ctx, &a)
+	}
 	switch {
 	case a.in == nil && err != nil && !a.can(integration.SendText):
 		return err
@@ -489,7 +524,7 @@ func (it *Item) option(id string) (PickerOption, bool) {
 // as text.
 func (in *Inbox) pressOption(ctx context.Context, a agent, p Picker, o PickerOption, text string) error {
 	if p.Typing != 0 && p.Typing != o.Number {
-		if err := a.in.Keys(ctx, a.seen, p.leaveBox); err != nil {
+		if err := a.terminal().Keys(ctx, a.seen, p.leaveBox); err != nil {
 			return err
 		}
 		if err := in.awaitPicker(ctx, a, p.Digest, func(now Picker) bool { return now.Typing == 0 }); err != nil {
@@ -498,7 +533,7 @@ func (in *Inbox) pressOption(ctx context.Context, a agent, p Picker, o PickerOpt
 		p.Typing = 0
 	}
 	if p.Typing == 0 {
-		if err := a.in.Keys(ctx, a.seen, o.key()); err != nil {
+		if err := a.terminal().Keys(ctx, a.seen, o.key()); err != nil {
 			return err
 		}
 	}
@@ -510,7 +545,7 @@ func (in *Inbox) pressOption(ctx context.Context, a agent, p Picker, o PickerOpt
 	if err := in.awaitPicker(ctx, a, p.Digest, ready); err != nil {
 		return fmt.Errorf("the answer was not typed, since the agent's terminal did not show an empty text box for it: %w", err)
 	}
-	return a.in.Answer(ctx, a.seen, text)
+	return a.terminal().Answer(ctx, a.seen, text)
 }
 
 const (
@@ -534,7 +569,7 @@ func (in *Inbox) awaitPicker(ctx context.Context, a agent, digest string, ready 
 func (in *Inbox) awaitScreen(ctx context.Context, a agent, ready func(screen string) bool) error {
 	deadline := time.Now().Add(redrawTimeout)
 	for {
-		screen, err := a.in.Screen(ctx, a.seen)
+		screen, err := a.terminal().Screen(ctx, a.seen)
 		if err != nil {
 			return err
 		}
@@ -599,7 +634,7 @@ func (in *Inbox) exitAgent(ctx context.Context, a agent) error {
 			if !stopped(now.State) {
 				return errors.New("the agent was not ended, since it started to work")
 			}
-			if err := a.in.Keys(ctx, a.seen, key); err != nil {
+			if err := a.terminal().Keys(ctx, a.seen, key); err != nil {
 				return fmt.Errorf("the agent could not be asked to exit: %w", err)
 			}
 			pressed = time.Now()
@@ -626,24 +661,11 @@ const (
 // of a command that the operator runs in the agent itself, so an agent that
 // started a program since its turn ended is not ended.
 func (in *Inbox) exitOutside(ctx context.Context, a agent) error {
-	report, err := ParseReport(a.record.Report)
+	busy, err := in.busySinceTurn(ctx, a)
 	if err != nil {
-		return fmt.Errorf("the agent was not ended, since its report could not be read: %w", err)
+		return fmt.Errorf("the agent was not ended, since %w", err)
 	}
-	since := time.UnixMilli(report.Time).Add(turnEndSlack)
-	var unread error
-	idle, err := holdsWithin(ctx, passingFor, func() bool {
-		var busy bool
-		busy, unread = in.Processes.StartedSince(a.name.Pid, since)
-		return unread == nil && !busy
-	})
-	if err != nil {
-		return err
-	}
-	if unread != nil {
-		return fmt.Errorf("the agent was not ended, since it can't be told whether something runs in it: %w", unread)
-	}
-	if !idle {
+	if busy {
 		return errors.New("the agent was not ended, since something was started in it after it was done, which still runs; look in its terminal")
 	}
 	// Its turn may have started while that was waited for.
@@ -660,6 +682,26 @@ func (in *Inbox) exitOutside(ctx context.Context, a agent) error {
 		err = fmt.Errorf("the agent was asked to exit, but was still running after %s", exitTimeout)
 	}
 	return err
+}
+
+// busySinceTurn reports whether something that was started in a, an agent in no
+// integration, since its last turn ended still runs, a moment later too.
+func (in *Inbox) busySinceTurn(ctx context.Context, a agent) (bool, error) {
+	report, err := ParseReport(a.record.Report)
+	if err != nil {
+		return false, fmt.Errorf("its report could not be read: %w", err)
+	}
+	since := time.UnixMilli(report.Time).Add(turnEndSlack)
+	var unread error
+	idle, err := holdsWithin(ctx, passingFor, func() bool {
+		var busy bool
+		busy, unread = in.Processes.StartedSince(a.name.Pid, since)
+		return unread == nil && !busy
+	})
+	if err == nil && unread != nil {
+		err = fmt.Errorf("it can't be told whether something runs in it: %w", unread)
+	}
+	return !idle, err
 }
 
 // holdsWithin reports whether holds does within d.
