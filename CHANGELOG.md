@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 7.28.0 — 2026-12-27
+
+- The web app can pop out of the browser to a small window that stays above the others, in Chrome, Edge and Firefox 151 or later on a computer: press the icon at the top right of the Inbox, or **Pop out** in Settings.
+
 ## 7.27.2 — 2026-12-27
 
 - A question's choices are on its card to pick from also when the agent writes another sentence between the question and its list. A list beneath a line that ends in `:` stays part of the text.
