@@ -27,11 +27,7 @@ func waiting(name string, r store.Record) []store.Event {
 	}
 	var out []store.Event
 	if request, ok := rep.unanswered(); ok {
-		asks := rep.Asks
-		if !rep.Ended {
-			asks = rep.Open.Asks
-		}
-		if logged := loggedAsks(asks); len(logged) > 0 {
+		if logged := loggedAsks(rep.waiting()); len(logged) > 0 {
 			out = append(out, store.Event{Decision: RequestID(name, request), From: store.FromTurn, Asks: logged})
 		}
 	}

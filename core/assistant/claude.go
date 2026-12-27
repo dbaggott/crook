@@ -21,6 +21,7 @@ const claudeModel = "opus"
 const verdictSchema = `{"type":"object","additionalProperties":false,"required":["do","why"],"properties":{` +
 	`"do":{"enum":["answer","merge","clarify","leave"]},` +
 	`"answers":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["ask","text"],"properties":{"ask":{"type":"string"},"text":{"type":"string"}}}},` +
+	`"suggestions":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["ask","text"],"properties":{"ask":{"type":"string"},"text":{"type":"string"}}}},` +
 	`"text":{"type":"string"},"why":{"type":"string"}}}`
 
 // Claude is the assistant that crook ships, `crook judge`: it has Claude

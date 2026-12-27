@@ -171,6 +171,9 @@ type Ask struct {
 	// MultiSelect is whether an answer can be several of Options, and a text
 	// with them.
 	MultiSelect bool `json:"multiSelect,omitempty"`
+	// Suggestions are replies that the operator's assistant suggests, which an
+	// answer gives as its text.
+	Suggestions []string `json:"suggestions,omitempty"`
 	// Command is shown to the operator, never run.
 	Command string   `json:"command,omitempty"`
 	Subject *Subject `json:"subject,omitempty"`

@@ -5,7 +5,7 @@
 import {
   CATEGORIES, PRESS_HOLD_MS, SETTLE_MS, SNOOZE_LENGTHS, PRESS_TIMEOUT_MS, TURN_DELAY_MS,
   agentTitle, answerText, askKey, awake, canSend, cardLayout, cardsLeft, categoryOf, chooseOption, contextBlocks, contextPieces, contextText, debugInfo, dismissSaid, dismissUnsent,
-  filledIn, leftUnsent, liveSettled, liveSnoozes, needsHold, actionWeight, openAction, placeCards, placeLine, pressEnded, pressStarted,
+  SUGGESTS, filledIn, leftUnsent, liveSettled, liveSnoozes, needsHold, actionWeight, openAction, pickSuggestion, placeCards, placeLine, pressEnded, pressStarted,
   reactArgs, reactionsTo, reactFailure, requestKey, saidAt, sayDone, sendLabel, sendOf, setReaction, settledBy, shownFacts, snoozeFor, snoozeOf, subjectLine,
   tickOf, toCards, undoneReason, unsentHeadline, unsentOn, unsettled, messageText, textPieces,
 } from "./inbox.js";
@@ -475,9 +475,20 @@ function typed(card, ask, action) {
     if (tickOf(card, ask)) unticked.add(key);
     render(card.key);
   }
+  if (!action) markSuggestions(card, ask);
   drawSend(card);
   keepFilled();
 }
+
+// Marks the suggestion that the ask's box holds, on the card as it is drawn, so
+// that the box stays in place while it is typed in.
+function markSuggestions(card, ask) {
+  for (const reply of ask.suggestions ?? []) {
+    drawn.get(card.key)?.element.querySelector(`[data-press="${CSS.escape(suggestionName(card, ask, reply))}"]`)?.setAttribute("aria-pressed", texts.get(askKey(card, ask)) === reply);
+  }
+}
+
+const suggestionName = (card, ask, reply) => pressName(card, ask, `suggestion ${reply}`);
 
 function emptyBox(card, ask) {
   if (!ask.multiSelect) clearText(askKey(card, ask));
@@ -600,6 +611,13 @@ function drawAsk(card, ask, layout, off) {
     options: () => el("ul", {}, ask.options.map((o) => el("li", {}, o.label, o.description && el("span", { className: "description" }, o.description)))),
     command: () => el("div", { className: "command" }, el("pre", {}, ask.command), copyButton(ask.command, pressName(card, ask, "copy"))),
     facts: () => el("dl", { className: "facts" }, shownFacts(ask.subject).flatMap((f) => [el("dt", {}, f.name), el("dd", {}, f.value)])),
+    suggestions: () => el("div", { className: "choices", role: "group", "aria-label": SUGGESTS }, el("p", { className: "where" }, SUGGESTS), ask.suggestions.map((reply) =>
+      button([el("span", { className: "pick" }), el("span", {}, reply)], steady(() => {
+        const text = pickSuggestion(texts.get(key) ?? "", reply);
+        box(card, ask).value = text;
+        texts.set(key, text);
+        typed(card, ask);
+      }), { "aria-pressed": texts.get(key) === reply, disabled: off, dataset: { press: suggestionName(card, ask, reply) } }))),
     tick: () => el("label", { className: "check" }, el("input", {
       type: "checkbox", checked: !unticked.has(key), disabled: off, dataset: { press: pressName(card, ask, "tick") },
       onchange: (e) => {

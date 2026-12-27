@@ -53,10 +53,17 @@ func (it *Item) logged() string {
 	return it.Request
 }
 
-// LogHeld logs that the assistant left what item asks to the operator, and why.
-func (in *Inbox) LogHeld(item Item, held store.HeldFor, why string, now time.Time) {
+// LogHeld logs that the assistant left what item asks to the operator, and why,
+// with the replies that the card shows as its suggestions, by the asks' keys.
+func (in *Inbox) LogHeld(item Item, held store.HeldFor, why string, replies map[string][]string, now time.Time) {
 	if decision := item.logged(); decision != "" {
-		in.Store.Log(store.Event{TimeMs: now.UnixMilli(), Decision: decision, Kind: store.EventHeld, By: store.ByAssistant, Held: held, Card: item.Dismissed(), Why: why})
+		var suggested []store.LoggedAnswer
+		for _, a := range item.Asks {
+			for _, text := range replies[a.Key] {
+				suggested = append(suggested, store.LoggedAnswer{Ask: a.Text, Text: text})
+			}
+		}
+		in.Store.Log(store.Event{TimeMs: now.UnixMilli(), Decision: decision, Kind: store.EventHeld, By: store.ByAssistant, Held: held, Card: item.Dismissed(), Why: why, Suggested: suggested})
 	}
 }
 

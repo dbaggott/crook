@@ -18,3 +18,10 @@ The verdicts:
 When in doubt, leave it: a question that waits costs little, and a wrong answer costs work. A condition that is plainly unmet, or a review that is asked of the operator, is `leave` and not `clarify`.
 
 `why` is for the operator to read later: one or two plain sentences on what in their words covers this, or why it does not.
+
+With `leave`, you can add `suggestions`: replies that the operator picks on their phone instead of typing, each to an ask of kind `question` that has no `options`, by its key. They see them as yours, and nothing is sent until they press.
+
+- Decide the verdict first, as if there were no suggestions. What you can answer you answer, and never leave with your answer as a suggestion.
+- Suggest what this operator would plausibly type, in their voice and in few words, so that it makes sense to the agent by itself: "Yes, file all six", not "Yes".
+- Give the likely answers, three at most, that differ in what they decide, the likeliest first. A question that offers its choices only in its text gets those.
+- Suggest nothing for what only the operator knows or has to go and see, such as a fact, a name, a file or how something looked, and nothing to fill the space. No suggestion is better than a poor one.

@@ -225,11 +225,15 @@ func (p *Autopilot) pass(ctx context.Context) {
 	p.problem.Store(failing)
 }
 
-// show has it, which the assistant is done with for now, wait no longer.
-func (p *Autopilot) show(ctx context.Context, it inbox.Item) {
-	if err := p.Inbox.EndWait(ctx, it); err != nil {
+// show has it, which the assistant is done with for now, wait no longer, with
+// the replies suggested to its asks, by their keys. It reports whether the card
+// shows those.
+func (p *Autopilot) show(ctx context.Context, it inbox.Item, replies map[string][]string) bool {
+	suggested, err := p.Inbox.EndWait(ctx, it, replies)
+	if err != nil {
 		p.Log.Warn("could not have a card shown that the assistant left; it is once its time is up", "card", it.ID, "error", err)
 	}
+	return suggested
 }
 
 // done keeps that c is settled as the assistant said.
@@ -244,7 +248,7 @@ func (p *Autopilot) done(c *card) {
 func (p *Autopilot) later(ctx context.Context, c *card, d time.Duration) {
 	c.next = p.Now().Add(d)
 	if !c.item.WaitsPast(c.next) {
-		p.show(ctx, c.item)
+		p.show(ctx, c.item, nil)
 	}
 }
 
@@ -300,7 +304,7 @@ func (p *Autopilot) handle(ctx context.Context, c *card) {
 	c.failing = ""
 	switch v.Do {
 	case DoLeave:
-		p.hold(ctx, c, v.Why)
+		p.leave(ctx, c, v.Why, v.Suggestions)
 	case DoMerge:
 		c.merge = &v
 		p.merge(ctx, c)
@@ -317,8 +321,8 @@ func (p *Autopilot) failed(ctx context.Context, c *card, why string) {
 	c.failing = why
 	if c.tries++; c.tries >= maxTries {
 		c.settled = true
-		p.show(ctx, c.item)
-		p.Inbox.LogHeld(c.item, store.HeldByFailure, "the assistant failed, and gave up on it: "+why, p.Now())
+		p.show(ctx, c.item, nil)
+		p.Inbox.LogHeld(c.item, store.HeldByFailure, "the assistant failed, and gave up on it: "+why, nil, p.Now())
 		return
 	}
 	wait := tryAgain
@@ -327,7 +331,7 @@ func (p *Autopilot) failed(ctx context.Context, c *card, why string) {
 	}
 	p.later(ctx, c, wait)
 	if c.tries == 2 {
-		p.Inbox.LogHeld(c.item, store.HeldByFailure, "the assistant failed, and tries again later: "+why, p.Now())
+		p.Inbox.LogHeld(c.item, store.HeldByFailure, "the assistant failed, and tries again later: "+why, nil, p.Now())
 	}
 }
 
@@ -472,18 +476,27 @@ func (p *Autopilot) merge(ctx context.Context, c *card) {
 }
 
 // hold leaves c to the operator.
-func (p *Autopilot) hold(ctx context.Context, c *card, why string) {
+func (p *Autopilot) hold(ctx context.Context, c *card, why string) { p.leave(ctx, c, why, nil) }
+
+// leave leaves c to the operator with suggested replies.
+func (p *Autopilot) leave(ctx context.Context, c *card, why string, suggested []Answer) {
 	c.settled = true
-	p.show(ctx, c.item)
-	p.Inbox.LogHeld(c.item, store.HeldByJudgment, clean(why), p.Now())
+	replies := map[string][]string{}
+	for _, s := range suggested {
+		replies[s.Ask] = append(replies[s.Ask], s.Text)
+	}
+	if !p.show(ctx, c.item, replies) {
+		replies = nil
+	}
+	p.Inbox.LogHeld(c.item, store.HeldByJudgment, clean(why), replies, p.Now())
 }
 
 // halfSent leaves c to the operator for good, since its agent may have got what
 // was sent, or a part of it.
 func (p *Autopilot) halfSent(ctx context.Context, c *card, why string) {
 	c.settled = true
-	p.show(ctx, c.item)
-	p.Inbox.LogHeld(c.item, store.HeldHalfSent, clean(why), p.Now())
+	p.show(ctx, c.item, nil)
+	p.Inbox.LogHeld(c.item, store.HeldHalfSent, clean(why), nil, p.Now())
 }
 
 // State returns what a surface shows of the assistant, as the server that runs

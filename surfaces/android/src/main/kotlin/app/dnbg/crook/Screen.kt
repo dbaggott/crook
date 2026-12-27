@@ -1701,6 +1701,16 @@ private fun AskBlock(card: Card, ask: Ask, layout: AskLayout, buttons: ButtonMov
     val title = ask.subject?.facts.orEmpty().find { it.name == "title" }
     val open = openAction(ask.actions)
 
+    // What the box holds, if anything, takes the place of the ask's tick, and of an option where the ask takes one answer.
+    fun type(text: String) {
+        filling.texts[ask.key] = text
+        if (text.isNotBlank()) {
+            filling.unticked += ask.key
+            if (!ask.multiSelect) filling.chosen.remove(ask.key)
+        }
+        filled()
+    }
+
     @Composable
     fun part(part: AskPart) {
         when (part) {
@@ -1847,16 +1857,25 @@ private fun AskBlock(card: Card, ask: Ask, layout: AskLayout, buttons: ButtonMov
                     }
                 }
             }
+            AskPart.SUGGESTIONS -> Column {
+                Muted("Your assistant suggests")
+                ask.suggestions.forEachIndexed { i, reply ->
+                    val text = filling.texts[ask.key].orEmpty()
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .then(buttons.button("${ask.key}/suggestion-$i"))
+                            .selectable(text == reply, enabled = card.enabled, role = Role.RadioButton) { type(pickSuggestion(text, reply)) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(text == reply, onClick = null, enabled = card.enabled)
+                        Text(reply, Modifier.padding(start = 8.dp, top = 4.dp, bottom = 4.dp), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
             AskPart.BOX -> OutlinedTextField(
                 value = filling.texts[ask.key].orEmpty(),
-                onValueChange = {
-                    filling.texts[ask.key] = it
-                    if (it.isNotBlank()) {
-                        filling.unticked += ask.key
-                        if (!ask.multiSelect) filling.chosen.remove(ask.key)
-                    }
-                    filled()
-                },
+                onValueChange = ::type,
                 modifier = Modifier.fillMaxWidth().then(rememberAboveKeyboard(if (last) SEND_ROW else 0.dp)),
                 label = { Text(if (ask.options.isNotEmpty()) "Another answer" else "Answer") },
                 maxLines = 8,

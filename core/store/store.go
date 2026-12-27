@@ -199,6 +199,9 @@ type Record struct {
 	// WaitsUntilMs is when the asks of the report are shown at the latest, having
 	// waited for the operator's assistant, or 0 when they wait no longer.
 	WaitsUntilMs int64 `json:"waitsUntilMs,omitempty"`
+	// Suggested are the replies that the assistant suggested to each of those
+	// asks, in the order of their card, as it left them.
+	Suggested [][]string `json:"suggested,omitempty"`
 	// Dismissed names the one card the operator dismissed.
 	Dismissed string `json:"dismissed,omitempty"`
 	// Refused is the id of the turn's card that a press was last refused on

@@ -136,6 +136,12 @@
         "text": { "type": "string" },
         "options": { "description": "The answers to choose from. Under a card action whose input is answers or choices, an answer can be one of them, or several where multiSelect is true. Without such an action nothing here can give the answer, and a surface shows them as text.", "type": "array", "items": { "$ref": "#/$defs/option" } },
         "multiSelect": { "description": "True when an answer can be several of the options, and a text with them.", "type": "boolean" },
+        "suggestions": {
+          "description": "Replies that the operator's assistant suggests to a question it left to them, never one of the options. A surface marks them as the assistant's, and puts the one picked in the ask's answer box, where it is sent as the text of the answer.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
         "command": { "description": "Shown to the operator, never run.", "type": "string" },
         "subject": { "$ref": "#/$defs/subject" },
         "actions": { "description": "The buttons of this ask alone.", "type": "array", "items": { "$ref": "#/$defs/action" } }

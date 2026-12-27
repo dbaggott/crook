@@ -10,7 +10,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover, ScrollHandle, Textarea, TextareaState, TextView } from "gpui-base";
 import { appHome, exec, readTextFile, run, panes, machines as herdrMachines, terminals, theme, setBadge, checking, home, window, props, layout, shared, setShared, settings, spaces } from "herdr";
-import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, askPieces, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, contextMarkdown, contextText, debugInfo, dismissSaid, dismissUnsent, fencedParts, filledIn, hasChoices, HOLD_MS, leftUnsent, linkedPiece, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, newSpace, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, plainMarkdown, pressEnded, pressStarted, pruneMarks, reactArgs, reactFailure, reactionsTo, requestKey, saidAt, sayDone, ScrollArea, sendLabel, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, setReaction, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, tickOf, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder, viewPieces, withoutEnter } from "./inbox.js";
+import { aboveKey, actArgs, actionWeight, actOutcome, agentsKey, agentTitle, answerText, askKey, askPieces, awake, badgeText, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, categoryColor, categoryOf, chooseOption, contextMarkdown, contextText, debugInfo, dismissSaid, dismissUnsent, fencedParts, filledIn, hasChoices, HOLD_MS, leftUnsent, linkedPiece, messageText, liveSettled, liveSnoozes, knownMachines, machineKey, machinesToAsk, messageColor, modVersion, moveFormer, navigation, needsAll, needsHold, newSpace, nextAsk, notifierFor, openAction, orderActions, outside, PANEL_ID, panelState, panelsWithInbox, parseBannerList, parseItemList, part, placeCards, placeLine, placeSlots, PRESS_HOLD_MS, PRESS_TIMEOUT_MS, plainMarkdown, pressEnded, pressStarted, pruneMarks, reactArgs, reactFailure, reactionsTo, requestKey, saidAt, sayDone, ScrollArea, sendLabel, sendOf, SETTLE_MS, shownFacts, settledBy, settledDue, setReaction, showCommand, showShellCommand, SNOOZE_LENGTHS, snoozeFor, STRIP_SHARE, subjectLine, subjectRef, tellArgs, textMarkdown, tickOf, toCards, toldOutcome, unavailableText, unaware, unsentHeadline, unsentOn, unsettled, versionReminder, viewPieces, withoutEnter, pickSuggestion, SUGGESTS } from "./inbox.js";
 
 // For the facts the core reads from GitHub, which no terminal change announces.
 const SLOW_REFRESH_MS = 60000;
@@ -643,16 +643,29 @@ export default class Inbox extends View {
     const { make, free } = boxPlan(this.boxes, this.listed);
     for (const key of free) { this.boxes.get(key).release(); this.boxes.delete(key); this.choices.delete(key); this.unticked.delete(key); }
     for (const { key, card, ask } of make) {
-      const box = new Box({ placeholder: hasChoices(card, ask) ? "Another answer" : "Answer" }, (cx) => this.sendFrom(cx, card.key, ask.key), (cx) => {
-        if (box.value().trim()) {
-          this.unticked.add(key);
-          if (!ask.multiSelect) this.choices.delete(key);
-        }
-        cx.notify();
-      });
+      const box = new Box({ placeholder: hasChoices(card, ask) ? "Another answer" : "Answer" }, (cx) => this.sendFrom(cx, card.key, ask.key), (cx) => this.typed(cx, key, ask));
       this.boxes.set(key, box);
     }
     cx.notify();
+  }
+
+  // Has what an ask's box holds, if anything, take the place of its tick, and
+  // of a choice where the ask takes one answer.
+  typed(cx, key, ask) {
+    if (this.boxes.get(key)?.value().trim()) {
+      this.unticked.add(key);
+      if (!ask.multiSelect) this.choices.delete(key);
+    }
+    cx.notify();
+  }
+
+  // Fills an ask's box with what the operator's assistant suggests, to edit or
+  // to send, or empties it of that.
+  suggest(cx, card, ask, reply) {
+    const key = askKey(card, ask), box = this.boxes.get(key);
+    if (!box) return;
+    box.set_value(pickSuggestion(box.value(), reply));
+    this.typed(cx, key, ask);
   }
 
   // What is filled in on a card, by filledIn.
@@ -1172,6 +1185,7 @@ export default class Inbox extends View {
           .child(div().flex_1().min_w_0().text_color(t.muted).child(plainText(`${key}-fact-${f.name}`, subjectRef(f.value)))))),
       tick: () => this.choiceRow(`${key}-tick`, key, card, { label: tickOf(card, ask).label }, this.ticked(card, ask), true, (cx) => this.toggleTick(cx, card, ask)),
       buttons: () => this.buttons(key, card, ask, layout.buttons.map((id) => ask.actions.find((a) => a.id === id))),
+      suggestions: () => this.suggestions(key, card, ask),
       box: () => (box === undefined ? null : h_flex().child(this.box(box))),
     };
     const beside = (part) => part === "subject" || part === "text";
@@ -1200,6 +1214,14 @@ export default class Inbox extends View {
   options(key, card, ask) {
     return v_flex().gap(2).children((ask.options ?? []).map((option, i) => this.choiceRow(`${key}-option-${i}`, key, card, option,
       (this.choices.get(key) ?? []).includes(option.label), ask.multiSelect, (cx) => this.choose(cx, card, ask, option.label))));
+  }
+
+  // The replies that the operator's assistant suggests, under whose they are,
+  // the one that the box holds marked.
+  suggestions(key, card, ask) {
+    const t = theme(), text = this.boxes.get(key)?.value();
+    return v_flex().gap(2).child(div().text_size(11.5).text_color(t.muted).child(SUGGESTS))
+      .children(ask.suggestions.map((reply, i) => this.choiceRow(`${key}-suggestion-${i}`, key, card, { label: reply }, text === reply, false, (cx) => this.suggest(cx, card, ask, reply))));
   }
 
   // One row to choose, in the block `key` of a card, marked when chosen.

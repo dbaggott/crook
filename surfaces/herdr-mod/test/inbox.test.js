@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   sendLabel, tickOf, askPieces, contextBlocks, contextMarkdown, contextPieces, linkedPiece, plainMarkdown, viewPieces, aboveKey, actArgs, actionWeight, actOutcome, agentMachines, agentTitle, answerText, askKey, awake, badgeText, bannerArgs, bannerGroup, bannerMachines, bannerPlan, boxPlan, buttonBlock, canSend, CARD_GAP, cardLayout, cardsLeft, CATEGORIES, chooseOption, contextText, debugInfo, categoryColor, categoryOf, needsHold, outside, dismissSaid, dismissUnsent, filledIn, inView, leftUnsent, listPlaces, messageText, needsAll, liveSettled, liveSnoozes, knownMachines, machineOf, machinesToAsk, messageColor, movedBlocks, moveFormer, navigation, nextAsk,
-  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, placeCards, placeSlots, pressEnded, pressStarted, pruneMarks, reactArgs, reactionsTo, setReaction, SAID_MS, saidAt, sayDone, ScrollArea, subjectLine, newSpace, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, tellArgs, textMarkdown, textPieces, toCards, toldOutcome, TURN_DELAY_MS, unaware, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
+  notifierFailure, notifierFor, notifierValue, notifyArgs, openAction, orderActions, sendOf, part, pickSuggestion, placeCards, placeSlots, pressEnded, pressStarted, pruneMarks, reactArgs, reactionsTo, setReaction, SAID_MS, saidAt, sayDone, ScrollArea, subjectLine, newSpace, panelState, panelsWithInbox, parseBannerList, parseItemList, showCommand, settledBy, settledDue, showShellCommand, SNOOZE_LENGTHS, snoozeFor, subjectRef, tellArgs, textMarkdown, textPieces, toCards, toldOutcome, TURN_DELAY_MS, unaware, undoneReason, unsentHeadline, unsentOn, unsettled, versionReminder, whereLine, modVersion, unavailableText,
 } from "../inbox.js";
 
 const examples = fileURLToPath(new URL("../../../protocol/examples/", import.meta.url));
@@ -238,6 +238,13 @@ test("a question that takes several answers takes options and a text together, a
   assert.deepEqual(actArgs(c.item.id, { action: sendOf(c), answers: given }),
     ["act", c.item.id, "answer", "--choose", `${toppings.key}=Cheese`, "--choose", `${toppings.key}=Basil`, "--answer", `${toppings.key}=Capers`, "--choose", `${layout.key}=Stacked`]);
   assert.equal(answerText(given[0]), "Cheese\nBasil\nCapers");
+});
+
+test("a suggestion fills an ask's box, and is sent as what is typed", () => {
+  const c = card("item-list.suggestions.json"), [name] = asksOf(c), [reply] = c.item.asks[0].suggestions;
+  assert.equal(pickSuggestion("half an ans", reply), reply);
+  assert.equal(pickSuggestion(reply, reply), "");
+  assert.deepEqual(filledIn(c, new Map(), new Map([[name, reply]])), [{ ask: "decision", text: reply }]);
 });
 
 test("a card's merges are ticked until the operator takes a tick off or answers otherwise", () => {

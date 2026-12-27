@@ -32,7 +32,10 @@ type Decision struct {
 	// WaitsUntilMs is when it is shown at the latest, having waited for the
 	// operator's assistant, or 0 when it waits no longer.
 	WaitsUntilMs int64 `json:"waitsUntilMs,omitempty"`
-	Asker        Asker `json:"asker"`
+	// Suggested are the replies that the assistant suggested as it left it,
+	// which only OpenDecisions reads.
+	Suggested []string `json:"-"`
+	Asker     Asker    `json:"asker"`
 	// Settlement is empty but for its State while the decision is open.
 	Settlement
 }
@@ -93,8 +96,8 @@ var ErrNoDecision = errors.New("there is none, or it was settled long ago")
 const settledKept = 30 * 24 * time.Hour
 
 // A decision is a file that is written once, and its settlement another, so
-// that the first to settle it wins without a lock. A third, which holds nothing,
-// says that it waits for the assistant no longer. No agent's name begins as
+// that the first to settle it wins without a lock. A third, a leaving, says that
+// it waits for the assistant no longer. No agent's name begins as
 // theirs do, so they are no records.
 const (
 	decisionPrefix = "decision-"
@@ -116,13 +119,19 @@ func (s *Store) leftFile(id string) string {
 	return filepath.Join(s.dir, decisionPrefix+id+leftSuffix)
 }
 
-// EndWait keeps that the decision with id waits for the assistant no longer.
-func (s *Store) EndWait(id string) error {
-	err := s.create(s.leftFile(id), struct{}{})
+// leaving is what the assistant left of a decision.
+type leaving struct {
+	Suggested []string `json:"suggested,omitempty"`
+}
+
+// EndWait keeps that the decision with id waits for the assistant no longer,
+// which suggested these replies to it, and reports whether it waited until now.
+func (s *Store) EndWait(id string, suggested []string) (ended bool, err error) {
+	err = s.create(s.leftFile(id), leaving{suggested})
 	if errors.Is(err, fs.ErrExist) {
-		return nil
+		return false, nil
 	}
-	return err
+	return err == nil, err
 }
 
 // create writes v as the file at path, whole, and fails with fs.ErrExist when
@@ -296,6 +305,10 @@ func (s *Store) OpenDecisions(now time.Time) (open []Decision, unread []error, e
 		}
 		if left[id] {
 			d.WaitsUntilMs = 0
+			var l leaving
+			// Without its suggestions it can be answered all the same.
+			_ = readJSON(s.leftFile(id), &l)
+			d.Suggested = l.Suggested
 		}
 		open = append(open, d)
 	}

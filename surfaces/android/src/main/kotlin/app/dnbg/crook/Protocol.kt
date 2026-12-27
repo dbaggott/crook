@@ -105,6 +105,8 @@ data class Ask(
     val options: List<Option> = emptyList(),
     /** Whether an answer can be several of [options], and a text with them. */
     val multiSelect: Boolean = false,
+    /** Replies that the operator's assistant suggests, never one of [options]. */
+    val suggestions: List<String> = emptyList(),
     val command: String? = null,
     val subject: Subject? = null,
     /** The buttons of this ask alone. */

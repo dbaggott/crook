@@ -185,7 +185,7 @@ func (d Decision) Came() []Came {
 		case e.Kind == store.EventLeft:
 			left = true
 		case e.Kind != store.EventSaid || !sent(e.Said):
-			out = append(out, Came{e.TimeMs, outcome(e)})
+			out = append(out, Came{e.TimeMs, outcome(e) + d.suggested(e)})
 		}
 	}
 	var untimed []Came
@@ -217,6 +217,34 @@ func (d Decision) Came() []Came {
 	return append(out, untimed...)
 }
 
+// suggested says that an answer of the operator's in e is one that their
+// assistant had suggested, or nothing.
+func (d Decision) suggested(e store.Event) string {
+	if e.By == store.ByAssistant {
+		return ""
+	}
+	given := e.Answers
+	if s := e.Settlement; s != nil && s.SettledBy == store.ByOperator && s.State == store.Answered {
+		// It has one ask, whose card says more than the ask does.
+		given = []store.LoggedAnswer{{Text: s.Answer}}
+	}
+	n := 0
+	for _, a := range given {
+		if slices.ContainsFunc(d.Events, func(h store.Event) bool {
+			return slices.ContainsFunc(h.Suggested, func(s store.LoggedAnswer) bool { return s.Text == a.Text && (a.Ask == "" || s.Ask == a.Ask) })
+		}) {
+			n++
+		}
+	}
+	switch {
+	case n == 0:
+		return ""
+	case n == len(given):
+		return " (suggested by your assistant)"
+	}
+	return fmt.Sprintf(" (%d of these suggested by your assistant)", n)
+}
+
 // outcome is what e says came of its decision.
 func outcome(e store.Event) string {
 	switch e.Kind {
@@ -228,7 +256,11 @@ func outcome(e store.Event) string {
 		}
 		return "the next message to the agent: " + e.Said
 	case store.EventHeld:
-		return "your assistant left it to you" + because(e.Why)
+		text := "your assistant left it to you" + because(e.Why)
+		if len(e.Suggested) > 0 {
+			text += ", and suggested: " + answers(e.Suggested)
+		}
+		return text
 	case store.EventSettled:
 		s := e.Settlement
 		by := s.SettledBy

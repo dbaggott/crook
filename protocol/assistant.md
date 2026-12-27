@@ -51,11 +51,19 @@ A program ignores a field it does not know.
 
 ```json
 {"do": "answer", "answers": [{"ask": "a1", "text": "readTurn"}], "why": "You left naming to me, and it matches the others."}
+{"do": "leave", "suggestions": [{"ask": "a2", "text": "Yes, but keep the old flag"}], "why": "Whether to drop a flag is a product choice."}
 ```
+
+It is one of these, not both:
 
 - `do` is one of `may`:
   - `answer`, with `answers`: one for each ask, by its `key`.
   - `merge`: merge the pull request that the card asks to merge.
   - `clarify`, with `text`: what to ask the agent.
-  - `leave`: the operator decides.
+  - `leave`: the operator decides. With it can come `suggestions`, replies for
+    the operator to pick from, each with the `key` of an ask of the kind
+    `question` as its `ask`, and a `text`. The card shows the first 3 to each
+    ask as the assistant's, apart from the ask's `options`. crook drops one that
+    is over 200 characters, or the same as an option or an earlier one, and all
+    of them when the card may be shown already.
 - `why` is the reason, which the operator reads. It is always needed.

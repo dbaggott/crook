@@ -135,6 +135,35 @@ test("every example card has each part of its golden layout, in order, but Jump,
   await open();
 });
 
+test("a suggestion fills the box in place of a choice, can be edited, and is sent as typed", { skip }, async () => {
+  await open(question(1, "Which?", { ...options, suggestions: ["Green, as before"] }));
+  await settle();
+  const text = () => page.js(`${card(1)}.querySelector("textarea").value`);
+  assert.match(await page.js(`${card(1)}.querySelector("[data-part=suggestions]").innerText`), /^Your assistant suggests\s+Green, as before$/);
+  await click(1, "Red");
+  await click(1, "Green");
+  assert.deepEqual([await chosen(1), await text()], ["Green, as before", "Green, as before"]);
+  await page.js(`window.held = ${card(1)}.querySelector("textarea").closest(".card")`);
+  await type(1, "Green");
+  assert.equal(await chosen(1), "");
+  assert.equal(await page.js(`held === ${card(1)}`), true, "the box stays in place while it is typed in");
+  await click(1, "Green");
+  await click(1, "Green");
+  assert.deepEqual([await chosen(1), await text()], ["", ""]);
+  await click(1, "Green");
+  await type(1, "");
+  assert.equal(await chosen(1), "");
+  await click(1, "Green");
+  await click(1, "Blue");
+  assert.deepEqual([await chosen(1), await text()], ["Blue", ""]);
+  await click(1, "Green");
+  assert.equal(machines[0].presses.length, 0);
+  await settle();
+  await click(1, "Send");
+  await page.until(`!${card(1)}`);
+  assert.deepEqual(machines[0].presses[0].answers, [{ ask: "a", text: "Green, as before" }]);
+});
+
 test("a card's own link shows in its corner", { skip }, async () => {
   const item = question(1, "Which?");
   item.actions.unshift({ id: "docs", label: "Docs", kind: "navigate", target: { url: "https://example.com/docs" } });

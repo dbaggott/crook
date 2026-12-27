@@ -298,6 +298,27 @@ class ScreenTest {
     }
 
     @Test
+    fun `a suggestion fills the box in place of a choice, and is sent as typed`() {
+        show("item-list.suggestions.json", "decision")
+        val item = Examples.list("item-list.suggestions.json").items.last().also { list(it) }
+        closeSpaces()
+        settle()
+        val reply = "Neither, keep it in memory"
+        fun suggestion() = screen.onNode(hasText(reply) and !hasSetTextAction())
+        screen.onNodeWithText("Your assistant suggests").assertExists()
+        click("Files")
+        suggestion().performScrollTo().performClick()
+        suggestion().assertIsSelected()
+        screen.onNodeWithText("Files").assertIsNotSelected()
+        assertEquals(emptyList<Any>(), presses)
+        suggestion().performClick()
+        suggestion().assertIsNotSelected()
+        suggestion().performClick()
+        click("Send")
+        assertEquals(listOf(listOf(item.id, null, "reply", listOf(Answer("decision", reply)))), presses)
+    }
+
+    @Test
     fun `what is typed stays while the list changes`() {
         val item = show("item-list.json", "turn")
         box(1).performTextInput("Drop it")

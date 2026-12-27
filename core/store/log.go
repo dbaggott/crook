@@ -116,6 +116,8 @@ type Event struct {
 	Why string `json:"why,omitempty"`
 	// Held is why the assistant left the decision, for EventHeld.
 	Held HeldFor `json:"held,omitempty"`
+	// Suggested are the replies that its card then showed as the assistant's.
+	Suggested []LoggedAnswer `json:"suggested,omitempty"`
 	// Settlement is that of a settled one.
 	Settlement *Settlement `json:"settlement,omitempty"`
 }
