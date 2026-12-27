@@ -13,9 +13,13 @@ export const chromePath = () => process.env.CHROME ?? PATHS.find(existsSync);
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Chrome keeps notifications itself rather than hand them to macOS, where they
+// would show on the screen, and be lost to a page that lists them too soon.
+const OWN_NOTIFICATIONS = "--disable-features=NativeNotifications";
+
 export async function openChrome() {
   const dir = mkdtempSync(join(tmpdir(), "crook-web-"));
-  const child = spawn(chromePath(), ["--headless=new", "--remote-debugging-pipe", `--user-data-dir=${dir}`, "--no-first-run", ...(process.env.CI ? ["--no-sandbox"] : []), "about:blank"],
+  const child = spawn(chromePath(), ["--headless=new", "--remote-debugging-pipe", `--user-data-dir=${dir}`, "--no-first-run", OWN_NOTIFICATIONS, ...(process.env.CI ? ["--no-sandbox"] : []), "about:blank"],
     { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
   let last = 0, rest = "";
   const waiting = new Map(), thrown = [];

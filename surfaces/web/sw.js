@@ -59,13 +59,18 @@ async function show(data) {
   }
   const agent = `${notice.machine}/${notice.agent}`;
   // Safari does not replace a notification by its tag.
-  for (const n of await self.registration.getNotifications()) if (n.data?.agent === agent) n.close();
+  const others = [];
+  for (const n of await self.registration.getNotifications()) {
+    if (n.data?.agent === agent) n.close();
+    else others.push(n);
+  }
   const machine = notice.machine.split(".")[0];
   await self.registration.showNotification(notice.title, {
     body: machine ? `${notice.body}\n${machine}` : notice.body, tag: agent, icon: "/icon-192.png", data: { agent, machine: notice.machine, card: `${notice.machine}/${notice.card}`, at: Date.now() },
   });
-  const waiting = await self.registration.getNotifications();
-  await self.navigator.setAppBadge?.(waiting.length).catch(() => {});
+  // Counted before the new one was shown: on a Mac, Chrome never again lists a
+  // notification that it is asked for before macOS has stored it.
+  await self.navigator.setAppBadge?.(others.length + 1).catch(() => {});
 }
 
 self.addEventListener("notificationclick", (e) => {
