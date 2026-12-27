@@ -38,14 +38,14 @@ private val CODE_OR_BREAK = Regex("""(`+)[^`]+\1|\s*<br\s*/?>\s*""", RegexOption
 private fun brokenCell(cell: String) = CODE_OR_BREAK.replace(cell) { if (it.groupValues[1].isEmpty()) "\n" else it.value }
 
 /**
- * A table's blocks: one [ContextBlock.Table] where a phone has room for it. Any
- * other has each row as a paragraph, its first cell, and an item for each
+ * A table's blocks: one [ContextBlock.Table] where a phone has room for it, or
+ * it is empty. Any other has each row as a paragraph, its first cell, and an item for each
  * further one, all under their column's name, since those wrap.
  */
 private fun tableBlocks(lines: List<String>): List<ContextBlock> {
     val rows = lines.filterIndexed { i, _ -> i != 1 }.map { row -> cellsOf(row).map(::brokenCell) }
     val text = tableText(rows)
-    if (rows.size == 1 || (rows.flatten().none { "\n" in it } && text.lines().all { it.length <= TABLE_WIDTH })) return listOf(ContextBlock.Table(text))
+    if (rows.drop(1).flatten().all { it.isEmpty() } || (rows.flatten().none { "\n" in it } && text.lines().all { it.length <= TABLE_WIDTH })) return listOf(ContextBlock.Table(text))
     val names = rows.first().map { it.replace("**", "").replace("\n", " ") }
     return rows.drop(1).flatMap { row ->
         row.mapIndexed { i, c -> if (c.isEmpty() || names.getOrElse(i) { "" }.isEmpty()) c else "**${names[i]}:** $c" }

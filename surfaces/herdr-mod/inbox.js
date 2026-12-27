@@ -586,12 +586,12 @@ const TABLE_WIDTH = 35;
 // A cell's text with its line breaks, which agents write as <br>, but for those in code.
 const brokenCell = (cell) => cell.replace(/(`+)[^`]+\1|\s*<br\s*\/?>\s*/gi, (found, ticks) => (ticks ? found : "\n"));
 
-// A table's blocks: one "table" where a phone has room for it. Any other has
-// each row as a text, its first cell, and an item for each further one, all
-// under their column's name, since those wrap.
+// A table's blocks: one "table" where a phone has room for it, or it is empty.
+// Any other has each row as a text, its first cell, and an item for each further
+// one, all under their column's name, since those wrap.
 function tableBlocks([head, , ...body]) {
   const rows = [head, ...body].map((row) => cellsOf(row).map(brokenCell)), text = tableText(rows);
-  if (body.length === 0 || (!rows.flat().some((c) => c.includes("\n")) && text.split("\n").every((l) => l.length <= TABLE_WIDTH))) return [{ kind: "table", text }];
+  if (rows.slice(1).flat().every((c) => c === "") || (!rows.flat().some((c) => c.includes("\n")) && text.split("\n").every((l) => l.length <= TABLE_WIDTH))) return [{ kind: "table", text }];
   const names = rows[0].map((n) => n.replaceAll("**", "").replaceAll("\n", " "));
   return rows.slice(1).flatMap((row) => row.map((c, i) => (c && names[i] ? `**${names[i]}:** ${c}` : c)).filter((c) => c !== "")
     .map((said, i) => (i === 0 ? { kind: "text", text: said } : { kind: "item", marker: "•", depth: 0, text: said })));

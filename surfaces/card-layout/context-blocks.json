@@ -19,5 +19,5 @@
   { "text": "| A | B |\n|---|---|\n| 1 | two<br>three `<br>` |", "blocks": [["text", "{bold:A:} 1"], ["item 0 •", "{bold:B:} two\nthree `{copy:<br>}`"]] },
   { "text": "| A | B |\n|---|---|\n| 1 | as wide as a phone has room f |", "blocks": [["table", "A   | B\n--- | -----------------------------\n1   | as wide as a phone has room f"]] },
   { "text": "| A | B |\n|---|---|\n| 1 | as wide as a phone has room fo |", "blocks": [["text", "{bold:A:} 1"], ["item 0 \u2022", "{bold:B:} as wide as a phone has room fo"]] },
-  { "text": "| A heading wider than any phone has | room for |\n|---|---|", "blocks": [["table", "A heading wider than any phone has | room for\n---------------------------------- | --------"]] }
+  { "text": "| A heading wider than any phone has | room for |\n|---|---|\n| | |", "blocks": [["table", "A heading wider than any phone has | room for\n---------------------------------- | --------\n                                   |"]] }
 ]
