@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 7.22.3 — 2026-12-27
+
+- An agent that needs nothing from you no longer says that its session can be closed. Its card says what it did or answered and asks whether there is more to discuss or do, so you can reply, exit the agent or close the terminal.
+
 ## 7.22.2 — 2026-12-26
 
 - A card gets its Merge button however the agent words the request, as long as it links one pull request and says "merge". It can now also appear when the agent asks you to hold a merge, so read the card before you press.
