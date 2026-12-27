@@ -734,6 +734,20 @@ test("the page pops out to a window above the others and comes back, with what i
   await page.until(`${pip} && ${inPip(card(4))}`);
 });
 
+test("a second press on Pop out leaves the page in one window, and its cards close up there with no pointer over it", { skip }, async () => {
+  await open(question(1, "Which?"), question(2, "Second?"));
+  const pip = "documentPictureInPicture.window";
+  await page.js(`window.popOut = document.querySelector("#pop-out"); popOut.click()`);
+  await page.js(`popOut.click()`);
+  await sleep(500);
+  const at = (n) => `${pip}.document.querySelectorAll(".card")[${n}]`;
+  assert.deepEqual(await page.js(`[${pip}.document.querySelectorAll(".card").length, document.querySelectorAll(".card").length, document.querySelector("#popped").hidden]`), [2, 0, false]);
+  const first = await page.js(`${at(0)}.getBoundingClientRect().top`);
+  machines[0].items = [question(2, "Second?")];
+  await page.until(`${pip}.document.querySelectorAll(".card").length === 1 && ${at(0)}.getBoundingClientRect().top === ${first}`);
+  await page.js(`${pip}.document.querySelector("[data-tab=settings]").click()`);
+});
+
 test("a browser that can't keep a window above the others offers no pop-out", { skip }, async () => {
   machines[0].items = [];
   page = await chrome.open("about:blank");
