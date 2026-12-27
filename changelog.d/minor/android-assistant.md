@@ -1,1 +1,0 @@
-- The Android app has the **Assistant** tab too: turn the assistant on or off for all your machines from your phone, say what it may answer and where it may merge, and see what it did, and why.

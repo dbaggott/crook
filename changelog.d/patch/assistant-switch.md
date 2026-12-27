@@ -1,1 +1,0 @@
-- In the web app's **Assistant** tab, a machine that was on and now gives no answer no longer keeps the switch on, so the others can be turned on again; an edit you take back no longer hides what is set elsewhere; and empty instructions are refused by every machine.
