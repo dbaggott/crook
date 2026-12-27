@@ -1,0 +1,1 @@
+- The web app can pop out of the browser to a small window that stays above the others, in Chrome, Edge and Firefox 151 or later on a computer: press the icon at the top right of the Inbox, or **Pop out** in Settings.

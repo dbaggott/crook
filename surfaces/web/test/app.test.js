@@ -13,6 +13,8 @@ import { chromePath, openChrome, sleep } from "./chrome.js";
 const root = new URL("../", import.meta.url);
 const json = (path) => JSON.parse(readFileSync(new URL(path, root), "utf8"));
 const TYPES = { html: "text/html", css: "text/css", js: "text/javascript", png: "image/png", webmanifest: "application/manifest+json" };
+// The server's own policy, but that the stand-ins have no https.
+const POLICY = readFileSync(new URL("../../core/serve/web.go", root), "utf8").match(/"Content-Security-Policy", "([^"]+)"/)[1].replace("https:", "http:");
 // How often the page under test reads its machines.
 const READ_MS = 100;
 
@@ -72,7 +74,7 @@ function machine(name) {
       data = data.toString().replace(/\bREAD_MS = 3000/, `READ_MS = ${READ_MS}`).replace("MACHINES_READ_MS = 30000", `MACHINES_READ_MS = ${READ_MS}`);
       assert.equal(data.split(`READ_MS = ${READ_MS}`).length, 3);
     }
-    res.writeHead(200, { "Content-Type": TYPES[file.split(".").pop()] }).end(data);
+    res.writeHead(200, { "Content-Type": TYPES[file.split(".").pop()], "Content-Security-Policy": POLICY }).end(data);
   });
   return new Promise((r) => m.server.listen(0, "127.0.0.1", () => { m.url = `http://127.0.0.1:${m.server.address().port}`; r(m); }));
 }
@@ -704,6 +706,43 @@ test("a wide window has a card's context beside its asks, and a narrow one behin
   assert.ok(await top(3) < third);
   await page.js(`${card(1)}.querySelector("[data-part=context]").click()`);
   assert.equal(await page.js(context(1)), null);
+});
+
+test("the page pops out to a window above the others and comes back, with what is typed and its presses", { skip }, async () => {
+  await open(question(1, "Which?", options), question(2, "Second?"));
+  await type(1, "half an answer");
+  const pip = "documentPictureInPicture.window";
+  const inPip = (code) => code.replaceAll("document.", `${pip}.document.`);
+  await page.js(`document.querySelector("#pop-out").click()`);
+  await page.until(`${pip} && ${inPip(card(1))}`);
+  assert.equal(await page.js(`${pip}.document.compatMode`), "CSS1Compat");
+  assert.equal(await page.js(`${inPip(card(1))}.querySelector("textarea").value`), "half an answer");
+  assert.deepEqual(await page.js(`[document.querySelectorAll(".card").length, document.querySelector("#popped").hidden, ${pip}.document.querySelector("#pop-out").hidden]`), [0, false, true]);
+  assert.equal(await page.js(`${pip}.getComputedStyle(${inPip(card(1))}).borderRadius`), "12px");
+  await settle();
+  await page.js(`${inPip(named(2, "Dismiss"))}.click()`);
+  await page.until(`!${inPip(card(2))}`);
+  assert.equal(machines[0].presses.length, 1);
+  machines[0].items = [...machines[0].items, question(3, "Third?")];
+  await page.until(inPip(card(3)));
+  await page.js(`document.querySelector("#pop-in").click()`);
+  await page.until(`!${pip} && ${card(1)} && ${card(3)}`);
+  assert.deepEqual(await page.js(`[${card(1)}.querySelector("textarea").value, document.querySelector("#popped").hidden, document.querySelector("#pop-out").hidden]`), ["half an answer", true, false]);
+  machines[0].items = [question(4, "Fourth?")];
+  await page.until(card(4));
+  await page.js(`document.querySelector("#pop-out").click()`);
+  await page.until(`${pip} && ${inPip(card(4))}`);
+});
+
+test("a browser that can't keep a window above the others offers no pop-out", { skip }, async () => {
+  machines[0].items = [];
+  page = await chrome.open("about:blank");
+  await page.on("Page.addScriptToEvaluateOnNewDocument", { source: "delete window.documentPictureInPicture" });
+  await page.on("Page.navigate", { url: machines[0].url });
+  await page.until(`document.querySelector("#tabs button")`);
+  assert.equal(await page.js(`document.querySelector("#pop-out").hidden`), true);
+  await page.js(`document.querySelector("[data-tab=settings]").click()`);
+  assert.doesNotMatch(await page.js(`document.querySelector("#settings").innerText`), /Pop out/);
 });
 
 test("Settings offers to install the page as an app, by the browser's own offer where it makes one", { skip }, async () => {

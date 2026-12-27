@@ -14,7 +14,11 @@
 
 ### In a window of its own
 
-On a computer, install the page as an app to have it in a window without tabs or an address bar, which you can put beside your terminal or editor: in Chrome or Edge with **Install** in the address bar, or in **Settings** on the page; in Safari on a Mac with **File**, then **Add to Dock**. A browser can't keep such a window above the others.
+On a computer, install the page as an app to have it in a window without tabs or an address bar, which you can put beside your terminal or editor: in Chrome or Edge with **Install** in the address bar, or in **Settings** on the page; in Safari on a Mac with **File**, then **Add to Dock**. A browser can't keep such a window above the others, but it can pop the page out to one that is.
+
+### Above your other windows
+
+On a computer, in Chrome or Edge, or in Firefox 151 or later, press the pop-out icon at the top right of the **Inbox**, or **Pop out** in **Settings**. Crook moves to a small window that stays above the others, with all its tabs and what you typed. Close that window, or press **Bring it back here** on the page, to have it back. It lasts only while the page it came from is open, and a browser opens it only when you press. Safari has no such window.
 
 ## Using it
 

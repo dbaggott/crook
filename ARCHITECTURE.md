@@ -358,7 +358,9 @@ Any other workflow that writes the contract gets the same cards.
   bottom right, and the first list of cards is by machine and then by the
   agent's address. The web app is laid out as the Android app in a window of any
   device, and only one 64rem wide or more has more: the tabs at its left, and a
-  card's context open beside its asks. When no card is waiting, both surfaces
+  card's context open beside its asks. Popped out above the other windows, it is
+  the same page moved there whole, not a second one, so that a card and what is
+  typed on it are in one place. When no card is waiting, both surfaces
   show the same empty screen:
   the app's icon, `Baa-ram-ewe, baa-ram-ewe` over `There are no messages for
   you`, and how many machines did not answer. The Herdr mod prints its version

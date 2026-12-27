@@ -18,7 +18,14 @@ const HEADERS = { "Crook-Client": "web" };
 const READ_TIMEOUT_MS = 15000;
 // How long a machine may take to show that anything answers there.
 const REACH_TIMEOUT_MS = 5000;
-const $ = (id) => document.getElementById(id);
+// The window that the page is in: the browser's own, or the one it is popped out
+// to. Whatever a window has its own of, such as focus, scrolling and timers, is
+// this one's.
+let view = window;
+const $ = (id) => view.document.getElementById(id);
+// Popped out, the page is over every other window, whatever a browser says of
+// it while another tab is in front.
+const isHidden = () => view === window && document.hidden;
 
 // What the page keeps across visits, as far as the browser lets it. Each
 // machine's last list, which can be large, gives way to all else.
@@ -121,7 +128,7 @@ const answersOf = (card) => filledIn(card, choices, texts, unticked);
 
 // Whether the window is wide enough for a card's context beside its asks, as
 // style.css has it.
-const wide = matchMedia("(min-width: 64rem)");
+let wide;
 const showsContext = (card) => contextOpen.get(requestKey(card)) ?? (wide.matches && Boolean(card.item.context));
 
 // ---- Reading the machines
@@ -129,8 +136,8 @@ const showsContext = (card) => contextOpen.get(requestKey(card)) ?? (wide.matche
 const timers = new Map();
 
 function schedule(machine, wait) {
-  clearTimeout(timers.get(machine.name));
-  timers.set(machine.name, setTimeout(() => read(machine), wait));
+  view.clearTimeout(timers.get(machine.name));
+  timers.set(machine.name, view.setTimeout(() => read(machine), wait));
 }
 
 // Whether anything answers at a machine. The page may not read what, but the
@@ -139,7 +146,7 @@ function schedule(machine, wait) {
 const reaches = (machine) => fetch(`${machine.url}/v3/machines`, { mode: "no-cors", cache: "no-store", signal: AbortSignal.timeout(REACH_TIMEOUT_MS) }).then(() => true, () => false);
 
 async function read(machine, fresh = false) {
-  clearTimeout(timers.get(machine.name));
+  view.clearTimeout(timers.get(machine.name));
   const began = Date.now(), was = reads.get(machine.name) ?? { failures: 0 };
   // A read asked for since is the newer one.
   was.latest = began;
@@ -162,7 +169,7 @@ async function read(machine, fresh = false) {
   trying.delete(machine.name);
   if (returning.delete(machine.name) && returning.size === 0) closeSpaces();
   update();
-  schedule(machine, document.hidden ? HIDDEN_READ_MS : READ_MS);
+  schedule(machine, isHidden() ? HIDDEN_READ_MS : READ_MS);
 }
 
 async function readMachines() {
@@ -172,7 +179,7 @@ async function readMachines() {
     const now = (await answer.json()).machines, before = machines;
     kept.set("machines", now);
     machines = now;
-    for (const m of before) if (!now.some((n) => n.name === m.name)) { lists.delete(m.name); reads.delete(m.name); returning.delete(m.name); trying.delete(m.name); registerErrors.delete(m.name); registered.delete(m.name); unfiltered.delete(m.name); forgetList(m.name); forgetTap(m.name); clearTimeout(timers.get(m.name)); }
+    for (const m of before) if (!now.some((n) => n.name === m.name)) { lists.delete(m.name); reads.delete(m.name); returning.delete(m.name); trying.delete(m.name); registerErrors.delete(m.name); registered.delete(m.name); unfiltered.delete(m.name); forgetList(m.name); forgetTap(m.name); view.clearTimeout(timers.get(m.name)); }
     for (const m of now) if (!before.some((b) => b.name === m.name)) read(m, true);
     update();
   } catch { /* the reads of the cards say how the machine is doing */ }
@@ -336,7 +343,7 @@ const steady = (run) => (e) => {
 // Where each named control is on the page, however far that is scrolled.
 const places = () => new Map([...$("cards").querySelectorAll("[data-press]")].map((b) => {
   const { left, top } = b.getBoundingClientRect();
-  return [b.dataset.press, `${Math.round(left + scrollX)},${Math.round(top + scrollY)}`];
+  return [b.dataset.press, `${Math.round(left + view.scrollX)},${Math.round(top + view.scrollY)}`];
 }));
 
 // The control in `element`, a card drawn anew, that takes the focus of `active`,
@@ -382,7 +389,7 @@ function render(chosen = null) {
       if (!spaces.has(key)) spaces.set(key, el("div", { className: "space" }));
       element = spaces.get(key);
     } else if (was?.signature !== from) {
-      const active = document.activeElement, held = was?.element.contains(active);
+      const active = view.document.activeElement, held = was?.element.contains(active);
       element = drawCard(card);
       const read = was?.element.querySelector(".context")?.scrollTop;
       if (was) was.element.replaceWith(element);
@@ -402,7 +409,7 @@ function render(chosen = null) {
   drawTabs(shown.length);
   drawUnsent();
   drawSnoozed();
-  said = saidAt(said, () => !document.hidden, now);
+  said = saidAt(said, () => !isHidden(), now);
   drawSaid();
   const after = places(), until = performance.now() + SETTLE_MS;
   for (const name of [...restless.keys()]) if (!after.has(name)) restless.delete(name);
@@ -624,15 +631,15 @@ function holdButton(label, run, props) {
     const tapped = pointer && e.detail !== 0;
     pointer = false;
     if (tapped) return;
-    if (confirm("Close the terminal? This ends the agent, and can't be undone.")) run();
+    if (view.confirm("Close the terminal? This ends the agent, and can't be undone.")) run();
   }), { ...props, className: "hold", title: "Hold to close", "aria-label": label[0].textContent });
-  const stop = () => { clearTimeout(timer); b.classList.remove("holding"); };
+  const stop = () => { view.clearTimeout(timer); b.classList.remove("holding"); };
   const hint = () => {
     if (!b.classList.contains("holding")) return;
     b.dataset.hint = "Hold to close";
     setTimeout(() => { delete b.dataset.hint; }, HINT_MS);
   };
-  b.onpointerdown = (e) => { pointer = true; steady(() => { b.classList.add("holding"); timer = setTimeout(() => {
+  b.onpointerdown = (e) => { pointer = true; steady(() => { b.classList.add("holding"); timer = view.setTimeout(() => {
       stop();
       // A card drawn anew meanwhile has another button, and this one no longer
       // learns that it was let go.
@@ -655,9 +662,9 @@ function pressable({ text, press, url = text }, name) {
   }
   const code = el("span", { className: "copy", role: "button", tabIndex: 0, title: "Copy", dataset: { press: name } }, text, icon("copy"));
   code.onclick = steady(async (e) => {
-    if (e.detail !== 0 && !getSelection().isCollapsed) return;
+    if (e.detail !== 0 && !view.getSelection().isCollapsed) return;
     const say = (title, name) => { code.title = title; code.className = `copy ${name}`; code.lastChild.replaceWith(icon(name === "copied" ? "copied" : "copy")); };
-    try { await navigator.clipboard.writeText(text); say("Copied", "copied"); } catch { say("Could not copy", "failed"); }
+    try { await view.navigator.clipboard.writeText(text); say("Copied", "copied"); } catch { say("Could not copy", "failed"); }
     setTimeout(() => say("Copy", ""), 2000);
   });
   code.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); code.click(); } };
@@ -667,7 +674,7 @@ function pressable({ text, press, url = text }, name) {
 function copyButton(text, name) {
   const b = iconButton("copy", "Copy", async () => {
     const say = (label, face) => { b.title = label; b.setAttribute("aria-label", label); b.replaceChildren(face); };
-    try { await navigator.clipboard.writeText(text); say("Copied", icon("copied")); } catch { say("Could not copy", "Could not copy"); }
+    try { await view.navigator.clipboard.writeText(text); say("Copied", icon("copied")); } catch { say("Could not copy", "Could not copy"); }
     setTimeout(() => say("Copy", icon("copy")), 2000);
   }, name ? { dataset: { press: name } } : {});
   return b;
@@ -695,7 +702,7 @@ function drawMachines() {
   for (const { at, ...of } of doing) {
     const from = JSON.stringify(of), was = machineRows.get(of.name);
     if (was?.from !== from) {
-      const row = drawMachine(of), focused = was?.row.contains(document.activeElement);
+      const row = drawMachine(of), focused = was?.row.contains(view.document.activeElement);
       was?.row.replaceWith(row);
       if (focused) row.querySelector("button").focus({ preventScroll: true });
       machineRows.set(of.name, { row, from });
@@ -778,11 +785,11 @@ const scrolled = {};
 
 function showTab(name) {
   if (name === tab) return;
-  scrolled[tab] = scrollY;
+  scrolled[tab] = view.scrollY;
   tab = name;
   for (const [t, id] of Object.entries(PANELS)) $(id).hidden = t !== tab;
   // First, since a tapped notification's card is then scrolled to.
-  scrollTo(0, scrolled[tab] ?? 0);
+  view.scrollTo(0, scrolled[tab] ?? 0);
   if (tab === "inbox") closeSpaces();
   if (tab === "assistant") { drawAssistant(); readAssistants(); }
   render();
@@ -796,11 +803,11 @@ function drawTabs(waiting) {
     machines: () => el("span", { className: "bars", "aria-hidden": "true" }, bars.map((c) => el("i", { className: c }))),
     settings: () => failed && el("span", { className: "badge" }, "!", el("span", { className: "spoken" }, " notifications have a problem")),
   };
-  const focused = document.activeElement?.dataset?.tab;
+  const focused = view.document.activeElement?.dataset?.tab;
   redraw("tabs", [tab, waiting, bars, failed], () => Object.entries(TABS).map(([name, label]) =>
     el("button", { type: "button", title: label, "aria-current": name === tab ? "page" : "false", dataset: { tab: name }, onclick: () => showTab(name) },
       el("span", { className: "face" }, icon(name)), el("span", { className: "label" }, label), more[name]?.())));
-  if (focused) document.querySelector(`[data-tab=${focused}]`).focus({ preventScroll: true });
+  if (focused) view.document.querySelector(`[data-tab=${focused}]`).focus({ preventScroll: true });
 }
 
 function drawEmpty(count) {
@@ -1127,8 +1134,8 @@ async function startNotifications() {
 // Whoever looks at the cards has seen what its notifications say, once their
 // machines answered.
 async function tidyNotifications() {
-  if (!worker || document.hidden) return;
-  const looking = document.hasFocus() && tab === "inbox";
+  if (!worker || isHidden()) return;
+  const looking = view.document.hasFocus() && tab === "inbox";
   for (const n of await worker.getNotifications()) if (looking ? seenSince(n.data, machines, reads) : settledSince(n.data, reads, cards)) n.close();
 }
 
@@ -1150,9 +1157,16 @@ function drawInstall() {
       : el("p", { className: "where" }, "In Chrome or Edge, use Install in the address bar or the browser's menu. In Safari on a Mac, use File, then Add to Dock."))];
 }
 
+function drawPopOut() {
+  if (!canPopOut || view !== window) return [];
+  return [el("h1", {}, "Above your other windows"), el("div", { className: "panel" },
+    el("p", {}, "Pop Crook out to a small window that stays above the others, for as long as this page is open."),
+    button("Pop out", popOut, { className: "primary" }))];
+}
+
 function drawSettings() {
   render();
-  $("settings").replaceChildren(el("h1", {}, "Notifications"), el("div", { className: "panel" }, drawNotifications()), ...drawInstall());
+  $("settings").replaceChildren(el("h1", {}, "Notifications"), el("div", { className: "panel" }, drawNotifications()), ...drawPopOut(), ...drawInstall());
 }
 
 function drawNotifications() {
@@ -1176,20 +1190,70 @@ function drawNotifications() {
 }
 
 $("machines").onclick = () => showTab("machines");
-wide.onchange = () => render();
 
 // ---- Start
 
-document.addEventListener("visibilitychange", () => { if (document.hidden) return; cameAt = Date.now(); readAll(); resume(); });
+document.addEventListener("visibilitychange", () => { if (isHidden()) return; cameAt = Date.now(); readAll(); resume(); });
 // Dragging the list moves it under the finger anyway, but a context that scrolls
 // by itself does not move it.
 const scrollsAlone = (e) => { const context = e.target.closest?.(".context"); return context && context.scrollHeight > context.clientHeight; };
-for (const drag of ["wheel", "touchmove"]) addEventListener(drag, (e) => { if (!scrollsAlone(e)) closeSpaces(); }, { passive: true });
-// A peer can come or go while the page is open.
-setInterval(() => { if (!document.hidden) readMachines(); }, MACHINES_READ_MS);
-setInterval(() => { if (!document.hidden && tab === "assistant") readAssistants(); }, READ_MS);
-// Snoozes and what presses said end by time.
-setInterval(() => { if (!document.hidden) update(); }, 1000);
+const dragged = (e) => { if (!scrollsAlone(e)) closeSpaces(); };
+let beats = [];
+
+// Has the page follow the window it is in.
+function follow() {
+  wide = view.matchMedia("(min-width: 64rem)");
+  wide.onchange = () => render();
+  for (const drag of ["wheel", "touchmove"]) view.addEventListener(drag, dragged, { passive: true });
+  const every = (ms, run) => view.setInterval(() => { if (!isHidden()) run(); }, ms);
+  beats = [
+    // A peer can come or go while the page is open.
+    every(MACHINES_READ_MS, readMachines),
+    every(READ_MS, () => { if (tab === "assistant") readAssistants(); }),
+    // Snoozes and what presses said end by time.
+    every(1000, update),
+  ];
+}
+
+// ---- Popping out
+
+const canPopOut = "documentPictureInPicture" in window;
+const popped = $("popped"), parts = [...document.body.children].filter((e) => e !== popped);
+
+// Takes the page to another window, with all that it shows and has filled in.
+function moveTo(next) {
+  const top = view.scrollY;
+  for (const id of timers.values()) view.clearTimeout(id);
+  timers.clear();
+  for (const id of beats) view.clearInterval(id);
+  wide.onchange = null;
+  view = next;
+  view.document.body.append(...parts);
+  popped.hidden = view === window;
+  $("pop-out").hidden = !canPopOut || view !== window;
+  follow();
+  drawSettings();
+  view.scrollTo(0, top);
+  readAll();
+}
+
+async function popOut() {
+  const next = await documentPictureInPicture.requestWindow({ width: 400, height: 640 });
+  // Copied rather than linked, so that it needs no answer from the machine.
+  const style = new next.CSSStyleSheet();
+  style.replaceSync([...document.styleSheets].flatMap((s) => [...s.cssRules]).map((r) => r.cssText).join("\n"));
+  next.document.adoptedStyleSheets = [style];
+  next.document.documentElement.lang = document.documentElement.lang;
+  next.addEventListener("pagehide", () => moveTo(window), { once: true });
+  moveTo(next);
+}
+
+$("pop-out").append(icon("pop-out"));
+$("pop-out").onclick = popOut;
+$("pop-out").hidden = !canPopOut;
+$("pop-in").onclick = () => view.close();
+
+follow();
 drawSettings();
 startNotifications().catch((error) => { notifyError = error.message; drawSettings(); });
 setTimeout(() => { overdue = true; render(); }, SAVED_CARDS_MS);
