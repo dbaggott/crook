@@ -20,11 +20,11 @@ crook tells your harnesses' agents about `crook ask` at session start.
 
 ## The assistant
 
-Have your agents go on without you: turn the assistant on, and say what it may answer. In the [web app](web-app.md) and the [Android app](android-app.md), the **Assistant** tab sets it for all your machines at once, and shows what it did on each. On one machine:
+Have your agents go on without you: turn the assistant on, and say what it may answer. In the [web app](web-app.md) and the [Android app](android-app.md), the **Assistant** tab sets it for all your machines at once, and shows what it did on each. So does a terminal on any of them, once each is introduced to each of the others with [`crook peer`](android-app.md#peering):
 
 ```bash
 crook assistant on "use your judgment on naming and tests; no product choices" --merge owner/repo
-crook assistant        # what you set, and what it did last
+crook assistant        # what you set, and what it did last on this machine
 crook assistant off
 ```
 
@@ -32,7 +32,8 @@ crook assistant off
 
 * **What it does:** it reads each card, also those already waiting, and answers what your words clearly cover, also while you are at your desk. It merges a pull request only in a repo you named, only when the agent plainly asks for that merge and nothing else, and only while GitHub calls it clean and it goes into the default branch. When something is unclear, it asks the agent once.
 * **What waits for you:** everything else, on its card as always. That includes question prompts and permissions in an agent's terminal, and anything you are asked to check or review.
-* **Turning it off** takes effect at once: also what it was about to do does not happen. A machine that is asleep or offline then keeps the setting it has, and goes on by it when it wakes, until you turn it off there. The tab names such a machine.
+* **Turning it off** takes effect at once: also what it was about to do does not happen.
+* **A machine that was asleep, or whose server was stopped,** does nothing for you until all your other machines have told it what you changed meanwhile. Until then, its cards wait for you, and the tab says so; `crook assistant on` there has it go on without them. For this, each machine has to be introduced to each of the others with `crook peer`, and each needs a crook that shares the setting; remove one that is gone for good with `crook peer remove`. One that was awake but offline asks them before each answer or merge, but goes on if they can't be reached.
 * **To change something it did**, tell the agent, on its next card or in its terminal. A merge has to be reverted. `crook decisions` keeps all of it.
 * **What it needs:** crook's server (`crook setup --phone`), and [Claude Code](https://code.claude.com), signed in. Each card, with what the agent said before it, goes to Claude under your login and counts as your usage. To use a program of your own instead ([`protocol/assistant.md`](../protocol/assistant.md)), set `"assistant": "<program>"` in `~/.config/crook/config.json` and run `crook setup`.
 

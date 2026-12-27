@@ -82,6 +82,8 @@ func TestExamples(t *testing.T) {
 		"peer-introduce-result":  func() any { return &PeerIntroduceResult{} },
 		"peer-confirm-request":   func() any { return &PeerConfirmRequest{} },
 		"peer-presence-request":  func() any { return &PeerPresenceRequest{} },
+		"peer-assistant-request": func() any { return &PeerAssistantRequest{} },
+		"peer-assistant-result":  func() any { return &PeerAssistantResult{} },
 	}
 	files, err := filepath.Glob(filepath.Join(protocolDir, "examples", "*.json"))
 	if err != nil || len(files) == 0 {

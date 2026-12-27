@@ -1,6 +1,7 @@
 package serve
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -238,8 +239,9 @@ func newServerWith(t *testing.T, hc *fakeHC, read presence.Reader, network http.
 	if err != nil {
 		t.Fatal(err)
 	}
+	setting := assistant.File(filepath.Join(state, "assistant.json"))
 	helper := &assistant.Autopilot{
-		Inbox: in, Setting: assistant.File(filepath.Join(state, "assistant.json")), Now: time.Now, Log: log,
+		Inbox: in, Setting: setting, Sharing: assistant.NewSharing(setting, relay, time.Now, log), Now: time.Now, Log: log,
 		Judge: assistant.Command(func() ([]string, error) { return nil, errors.New("no judge here") }),
 	}
 	s, err := New(in, config.Server{Login: login, Host: host}, id, peers, push.NewPusher(phones, nil, host, relay.Held, log), browsers, read, relay, helper, testVersion, time.Now, log)
@@ -1329,6 +1331,82 @@ func TestAServerWithNoFirebaseKeySharesEachReportWithItsPeers(t *testing.T) {
 			t.Errorf("cremini holds %+v after the renewal, %+v before", renewed, first)
 		}
 	})
+}
+
+func TestThePeersShareTheAssistantsSetting(t *testing.T) {
+	nw := tailnet{}
+	enoki, enokiPeers := newServerWith(t, newHC(), nil, nw)
+	cremini, creminiPeers := newServerWith(t, newHC(), nil, nw)
+	introduce(t, enoki, enokiPeers, "enoki", cremini, creminiPeers, "cremini")
+	nw["cremini"] = cremini
+	if w := do(cremini, request("POST", "/v3/assistant", `{"on":true,"instructions":"naming is yours","mergeRepos":["o/r"]}`)); w.Code != http.StatusOK {
+		t.Fatal(w.Body)
+	}
+	heard, err := enoki.relay.TellSetting(t.Context(), inbox.AssistantSetting{})
+	if err != nil || len(heard) != 1 || heard[0].Err != nil || !heard[0].Setting.On || heard[0].Setting.Instructions != "naming is yours" {
+		t.Fatalf("heard %+v, %v", heard, err)
+	}
+	off := heard[0].Setting
+	off.On, off.SwitchedAtMs = false, off.SwitchedAtMs+1
+	if _, err := enoki.relay.TellSetting(t.Context(), off); err != nil {
+		t.Fatal(err)
+	}
+	if set, err := cremini.assistant.Setting.Read(); err != nil || set.On || set.Instructions != "naming is yours" {
+		t.Errorf("cremini has %+v, %v", set, err)
+	}
+
+	setting := []byte(`{"on":true,"switchedAtMs":4000000000000,"instructions":"all","mergeRepos":[],"changedAtMs":4000000000000}`)
+	signer, err := enoki.identity.Signer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	asPresence, err := signer.Sign(peer.PresenceMessage(enoki.identity.ID, setting))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, sig := range map[string][]byte{"no signature": nil, "one of a presence report": asPresence} {
+		body, _ := json.Marshal(inbox.PeerAssistantRequest{From: enoki.identity.ID, Setting: setting, Signature: sig})
+		if code := do(cremini, httptest.NewRequest("POST", peer.AssistantPath, bytes.NewReader(body))).Code; code != http.StatusForbidden {
+			t.Errorf("%s: %d", name, code)
+		}
+	}
+	if set, _ := cremini.assistant.Setting.Read(); set.On {
+		t.Error("a setting that no peer signed is taken")
+	}
+
+	// What answers at cremini's address has to be cremini, for this request.
+	var last []byte
+	for name, change := range map[string]func(*inbox.PeerAssistantResult){
+		"unsigned":           func(a *inbox.PeerAssistantResult) { a.Signature = nil },
+		"another setting":    func(a *inbox.PeerAssistantResult) { a.Setting = setting },
+		"signed by enoki":    func(a *inbox.PeerAssistantResult) { *a, _ = enoki.relay.AnswerSetting("n", off); a.ActResult = ok() },
+		"for a request past": func(a *inbox.PeerAssistantResult) { _ = json.Unmarshal(last, a) },
+		"as it is":           func(*inbox.PeerAssistantResult) {},
+	} {
+		w := httptest.NewRecorder()
+		nw["cremini"] = http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { cremini.ServeHTTP(w, r) })
+		_, _ = enoki.relay.TellSetting(t.Context(), off)
+		last = w.Body.Bytes()
+		nw["cremini"] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			real := httptest.NewRecorder()
+			cremini.ServeHTTP(real, r)
+			var a inbox.PeerAssistantResult
+			if err := json.Unmarshal(real.Body.Bytes(), &a); err != nil || real.Code != http.StatusOK {
+				t.Errorf("%d %s", real.Code, real.Body)
+			}
+			change(&a)
+			answer(w, http.StatusOK, a)
+		})
+		heard, err := enoki.relay.TellSetting(t.Context(), off)
+		if err != nil || len(heard) != 1 || (heard[0].Err == nil) != (name == "as it is") {
+			t.Errorf("an answer %s: %+v, %v", name, heard, err)
+		}
+	}
+
+	nw["cremini"] = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fail(w, http.StatusForbidden, errors.New("no login")) })
+	if heard, err := enoki.relay.TellSetting(t.Context(), off); err != nil || len(heard) != 1 || heard[0].Err == nil {
+		t.Errorf("a crook without the request: %+v, %v", heard, err)
+	}
 }
 
 func TestOnlyThePeerRouteTakesARequestWithoutTheLogin(t *testing.T) {

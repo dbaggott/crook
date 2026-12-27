@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dbaggott/crook/protocol/peer-assistant-request.schema.json",
+  "title": "crook peer assistant request",
+  "description": "The body of POST /v3/peer/assistant on `crook serve`: the setting of the operator's assistant that a peer has, and a request for the server's own. The server takes it only from a machine among its peers, signed with that machine's key, and takes from it what the operator set later: whether the assistant is on, by `switchedAtMs`, where of two of the same time off holds, and the instructions with the repos, by `changedAtMs`. It answers with a peer assistant result, or with an act result: 403 when the machine is not a peer or the signature fails, 400 when the setting can't be kept.",
+  "type": "object",
+  "required": [
+    "from",
+    "nonce",
+    "setting",
+    "signature"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "from": {
+      "description": "The sending machine's id.",
+      "type": "string",
+      "minLength": 1
+    },
+    "nonce": {
+      "description": "Made anew for each request. The answer's signature covers it, so that no other answer fits this request.",
+      "type": "string",
+      "minLength": 1
+    },
+    "setting": {
+      "description": "The sending machine's setting. The signature covers its JSON exactly as sent.",
+      "$ref": "assistant-state.schema.json#/properties/setting"
+    },
+    "signature": {
+      "description": "The sending machine's signature, with its key, over these lines joined by `\\n`: `crook peer assistant`, `from`, `nonce`, and then the JSON of `setting` exactly as sent, in base64.",
+      "type": "string",
+      "contentEncoding": "base64",
+      "minLength": 1
+    }
+  }
+}

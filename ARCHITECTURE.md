@@ -202,6 +202,7 @@ be missing.
 | Core → GitHub | `gh` reads of a pull request's facts, its merge state, and the merge settings and rules of its repo and base branch; the merge | A fact says what could not be read; Merge's result says why nothing merged |
 | Server → app | The item list and a press's result, over Tailscale | The app keeps the last list, less the cards an event says are gone, its buttons off, marks its cards as from a machine it can't reach, and on the Machines tab says where the read most likely broke, and why; the line above the inbox marks the machine, and so does an empty inbox |
 | Server → server | Each presence report a server makes, signed with its key, to each of its peers, over Tailscale (`protocol/peer-presence-request.schema.json`) | A peer that is unreachable, or answers with a server error, is tried again with growing pauses until it takes the report or a newer one replaces it. One that refuses it, not knowing the sender or its signature, or runs a crook without the request, is not tried again until the next report, and is logged once. Either way the receiver keeps the last report it took, and the phone ends that report's quiet as it would its own: a failure ends in the card sounding within the 30-minute lease |
+| Server → server | The assistant's setting, signed with the sender's key, answered with the receiver's, signed with its own for that request (`protocol/peer-assistant-request.schema.json`, "The assistant") | All are asked again, after 2 seconds and then longer and longer waits, up to a minute, until each has answered. A peer that refuses it, runs a crook without the request, or does not prove that the answer is its own counts as one that gave no answer, and is logged once |
 | Server → web app | The item list, a press's result and the list of peers, over Tailscale, from the page's own machine or, by the browser's leave, a peer | As for the app, but that the saved cards of a machine that did not answer since the page was opened show only after a few seconds, so that those of one that is awake never do. Where the browser keeps no list there are none, and the line above them says that the machine did not answer. The Machines panel says what is likely wrong, less exactly than the app |
 | Server → a browser maker's push service → web app | A notice of one card, encrypted for that browser | Tried again with growing pauses, as long as the card waits. A machine whose crook is too old to skip what can wait sends everything, and the page says so. A browser that the service no longer knows is dropped, and one it refuses for another reason is logged and not tried again for that card |
 | Server → Google → app | Sealed events, each card event carrying the server's latest report of whether someone is at it, and the latest it holds from each peer, and the phone's registration with each server | No key on the machine: no events, though it still shares its presence with its peers. An idle phone holds back `presence` events, which go at normal priority, but not card events, which go at high, so a card's sound is decided from the reports it carries. A card that does not fit with every peer's report goes without the oldest, rather than not at all. Google keeps an event until the phone can take it, and if it discards some, the app says that cards may have been missed, and keeps the cards a lost event would have taken away until the next read |
@@ -212,7 +213,7 @@ be missing.
 | --- | --- |
 | crook's records (`core/store/`) | A file for each agent, in a folder beside the server's files, which only the user can read: its last report as written, the harness, title and session that its reports gave, what the agent said around the asks it waits on and before the prompt it shows, whether crook is off for it, whether its turn runs, stopped or failed, how many reports it made, the prompts that wait, the integration it was last seen in, what names the dismissed card, the id of the turn's card a press was last refused on as stale, and what crook 6 called it, while a surface may still know that. Each write is made under the agent's lock and replaces the file whole. A record goes once its process has ended. In the same folder, for each decision, a file with what was asked, and once it is settled, one with how ("Decisions") |
 | The log of decisions (`core/store/log.go`) | One file beside the records' folder, readable by its user only, with a line for each thing crook saw of a decision that reached the operator ("Looking back"). Nothing drops a line of it |
-| Server | The assistant's setting, in a file of its own ("The assistant"). Its identity, an id and a signing key pair, in a file of its own, made at its first start. Its peers, each with its id, public key, address and when it was added, in a file of their own, and its open invite, the SHA-256 of its secret, the address it gave, when it expires, and the machine it is bound to once one introduced itself, in another. The registered phones, in a file of their own. The browsers registered for notifications, each with its subscription, the key that signs its pushes, the peer whose page it was, and what it was last told of each agent, in another, with the last presence report of this machine and of each peer, so that a restart sends no browser what quiet holds back. Each file is readable by its user only. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, the refused reports it last logged, what its last read said of the Mac, and the latest presence report each peer sent it as cards carry it, all of it a copy it can lose |
+| Server | The assistant's setting, in a file of its own, and in another what the machine keeps of it by its own clock: when the server last ran, whether it may have missed a change, and since when it has its words ("The assistant"). Its identity, an id and a signing key pair, in a file of its own, made at its first start. Its peers, each with its id, public key, address and when it was added, in a file of their own, and its open invite, the SHA-256 of its secret, the address it gave, when it expires, and the machine it is bound to once one introduced itself, in another. The registered phones, in a file of their own. The browsers registered for notifications, each with its subscription, the key that signs its pushes, the peer whose page it was, and what it was last told of each agent, in another, with the last presence report of this machine and of each peer, so that a restart sends no browser what quiet holds back. Each file is readable by its user only. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, the refused reports it last logged, what its last read said of the Mac, and the latest presence report each peer sent it as cards carry it, all of it a copy it can lose |
 | Herdr mod | Its snoozes, the request of each agent's card the operator knows waits on them, the requests a press of runs, the reactions kept to the last card reacted to of each agent, and which of Herdr's spaces were already shown, in values Herdr keeps for it |
 | `crook notify`, on Linux | `$XDG_RUNTIME_DIR/crook/notify/`: a file for each banner posted and not yet closed, an expired one included, named for its group (escaped), holding the notification's id and the pid and bus name of the `crook` process that waits on it, the one process the notification service lets close it. Cleared at logout, with the notifications |
 | Web app | In the browser's storage for its page: its machines, their last lists, each with when it was read, its snoozes, when a notification was tapped of each machine that has not answered since, the reactions kept, what is filled in, with its cards, and what was not sent, its id, the key its subscription was made for, and whether to notify, of what can wait too, and be quiet |
@@ -679,14 +680,28 @@ nothing: no card is listed or judged for it.
 
 - **The operator's setting is all it may do**: on or off, their instructions,
   and the repos it may merge in. It is one file on each machine, which `crook
-  assistant` and `/v3/assistant` write and the assistant never does. One that
-  can't be read is off. An agent can change the file, as it can press a card's
+  assistant`, `/v3/assistant` and what a peer's server gives write, and the
+  assistant never does. One that can't be read is off. An agent can change the file, as it can press a card's
   buttons, so it guards against no program that sets out to get round it.
 - **It runs in `crook serve`**, so it is there whenever the server is, and
   without a server it answers nothing. The web and Android apps show the
   setting that was made last on any machine, give every machine what the
-  operator saves there, and say which gave no answer: such a machine may still
-  have the setting from before.
+  operator saves there, and say which gave no answer.
+- **Peers have one setting.** Each part of it, whether it is on, and the
+  instructions with the repos, has the time the operator last set it, and the
+  later one wins (`core/assistant/sharing.go`). A server gives its setting to
+  its peers when it changed, right before each effect, and every 5 minutes, and
+  takes what is newer in theirs. So a peer can turn the assistant on or widen
+  what it may do, as a page from a peer already could.
+- **A machine that may have missed a change does nothing until it knows.** That
+  is one whose server was still, asleep or stopped, for over a minute, by a time
+  it keeps in a file every 10 seconds. It goes on once all its peers have
+  answered, since any of them may be the one that knows, or once the operator
+  turns the assistant on there. Its cards stay with the operator meanwhile, and
+  the surfaces say why. One that never slept goes on while its peers sleep. It
+  can't tell that they are out of reach for another reason, so one that was
+  awake but offline learns of a change only if a peer that knows of it answers
+  before its next effect.
 - **A program judges, and crook acts.** The program gets one card and the
   operator's instructions, and prints a verdict: answer, merge, ask the agent to
   make something clear, or leave it
@@ -715,7 +730,7 @@ nothing: no card is listed or judged for it.
   fails, or says what it can't, and a card stays pressable all the while:
   whoever is first, the other's press is stale. One that failed is asked again,
   after longer and longer waits, up to 6 times. What it left it judges again only
-  once the instructions or repos change. An agent is asked back once, until something of its
+  once it has other instructions or repos. An agent is asked back once, until something of its
   is answered or merged. A card it sent anything for, or may have, it leaves
   alone under any setting. It knows all this from the log of decisions.
 
@@ -1015,10 +1030,12 @@ crook serve
   browser run no script but theirs. They may send requests to any https address,
   so that a peer added while the page is open can be read; which pages may read a
   machine is that machine's own decision, as above. A program on the agents' own machine can reach the localhost port and
-  forge all three, so every local user and process is trusted. Three requests
+  forge all three, so every local user and process is trusted. Four requests
   are the exception. `POST /v3/peer/presence` comes from a peer's server,
   which has neither the login nor this machine's name: it is taken only when
-  signed by that peer's key, as this machine keeps it. And `POST /v3/peer/introduce` and `POST /v3/peer/confirm`
+  signed by that peer's key, as this machine keeps it. So is `POST
+  /v3/peer/assistant`, whose answer the peer takes only when this machine signed
+  it for that request, as it may turn the assistant on. And `POST /v3/peer/introduce` and `POST /v3/peer/confirm`
   come from another machine's `crook peer add`, which has neither the login
   nor this machine's name. The secret of this machine's open invite
   authorizes them, within its 10 minutes, and once the introduce has bound
@@ -1038,7 +1055,9 @@ request it refuses or fails included, and takes a press as
 `protocol/peer-introduce-result.schema.json`, and its confirm
 `protocol/peer-confirm-request.schema.json`, with the invite and the
 handshake of `protocol/peer-invite.md`. A peer's presence report is
-`protocol/peer-presence-request.schema.json`.
+`protocol/peer-presence-request.schema.json`, and its setting of the assistant
+`protocol/peer-assistant-request.schema.json`, answered as
+`protocol/peer-assistant-result.schema.json`.
 
 ## The merge
 

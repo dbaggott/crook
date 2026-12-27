@@ -19,7 +19,8 @@ import (
 // noRepo is the --merge that takes every repo back.
 const noRepo = "none"
 
-// setAssistant shows this machine's assistant, or turns it on or off.
+// setAssistant shows this machine's assistant, or turns it on or off, which the
+// server passes on to the other machines.
 func setAssistant(in *inbox.Inbox, args []string, stdout, stderr io.Writer) int {
 	failed := func(err error) int {
 		fmt.Fprintf(stderr, "crook assistant: %v\n", err)
@@ -50,8 +51,8 @@ func setAssistant(in *inbox.Inbox, args []string, stdout, stderr io.Writer) int 
 		return failed(err)
 	}
 	showAssistant(st, stdout)
-	if st.Setting.On && !serverRuns() {
-		fmt.Fprintln(stdout, "\nIt answers nothing yet: it runs in crook's server, which does not run here. crook setup --phone starts it.")
+	if (st.Setting.On || len(args) > 0) && !serverRuns() {
+		fmt.Fprintln(stdout, "\ncrook's server does not run here, so it answers nothing here, and your other machines don't learn what you set here. crook setup --phone starts it.")
 	}
 	return 0
 }

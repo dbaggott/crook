@@ -615,7 +615,9 @@ func TestServeAnswersWhatTheCommandsPrint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv, err := serve.New(in, config.Server{Login: "me@example.com", Host: "mac.example.ts.net"}, nil, nil, push.NewPusher(&push.Phones{}, nil, "mac.example.ts.net", nil, log), browsers, nil, peer.NewRelay(nil, "", nil, nil, 0, log), &assistant.Autopilot{Inbox: in, Setting: assistant.File(filepath.Join(t.TempDir(), "assistant.json")), Now: time.Now, Log: log}, version, time.Now, log)
+	relay := peer.NewRelay(peer.Open(filepath.Join(t.TempDir(), "peers.json"), ""), "", nil, nil, 0, log)
+	setting := assistant.File(filepath.Join(t.TempDir(), "assistant.json"))
+	srv, err := serve.New(in, config.Server{Login: "me@example.com", Host: "mac.example.ts.net"}, nil, nil, push.NewPusher(&push.Phones{}, nil, "mac.example.ts.net", nil, log), browsers, nil, relay, &assistant.Autopilot{Inbox: in, Setting: setting, Sharing: assistant.NewSharing(setting, relay, time.Now, log), Now: time.Now, Log: log}, version, time.Now, log)
 	if err != nil {
 		t.Fatal(err)
 	}

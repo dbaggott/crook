@@ -101,7 +101,9 @@ type trip struct {
 	verdicts  []Verdict
 	asked     []Request
 	now       time.Time
-	turn      uint64
+	// others is what the operator's other machines say, when there are any.
+	others func(inbox.AssistantSetting) []Heard
+	turn   uint64
 	// request is the turn that first raised what is asked.
 	request uint64
 }
@@ -117,7 +119,8 @@ func newTrip(t *testing.T, verdicts ...Verdict) *trip {
 
 // start has a new autopilot take over, as when the server starts again.
 func (tr *trip) start(in *inbox.Inbox, f File) {
-	tr.Autopilot = &Autopilot{Inbox: in, Setting: f, Judge: tr, Now: func() time.Time { return tr.now }, Log: slog.New(slog.DiscardHandler)}
+	now, log := func() time.Time { return tr.now }, slog.New(slog.DiscardHandler)
+	tr.Autopilot = &Autopilot{Inbox: in, Setting: f, Sharing: NewSharing(f, tr, now, log), Judge: tr, Now: now, Log: log}
 }
 
 // set makes s the setting, a moment later than any before.
@@ -135,6 +138,13 @@ func all(s Setting) inbox.AssistantRequest {
 }
 
 func (tr *trip) Missing() error { return nil }
+
+func (tr *trip) TellSetting(_ context.Context, s inbox.AssistantSetting) ([]Heard, error) {
+	if tr.others == nil {
+		return nil, nil
+	}
+	return tr.others(s), nil
+}
 
 func (tr *trip) Judge(_ context.Context, r Request) (Verdict, error) {
 	tr.meanwhile()
@@ -179,6 +189,7 @@ func (tr *trip) reports(asks []inbox.ReportAsk) {
 
 func (tr *trip) look() {
 	tr.t.Helper()
+	tr.Sharing.ask(tr.t.Context())
 	if tr.follow(); tr.setting.On {
 		tr.pass(tr.t.Context())
 	}
@@ -602,9 +613,6 @@ func TestASettingIsKeptOnlyWhenItCanBe(t *testing.T) {
 	s := Setting{On: true, Instructions: words}
 	if _, err := f.Change(all(s), now); err != nil {
 		t.Fatal(err)
-	}
-	if again, err := f.Change(all(s), now.Add(time.Hour)); err != nil || again.ChangedAtMs != 5 {
-		t.Errorf("the same setting again is %+v, %v", again, err)
 	}
 	none := ""
 	if _, err := f.Change(inbox.AssistantRequest{Instructions: &none}, now); !errors.Is(err, ErrInvalid) {

@@ -444,6 +444,30 @@ type PeerPresenceRequest struct {
 	Signature []byte `json:"signature"`
 }
 
+// PeerAssistantRequest is a peer giving its assistant's setting, signed with
+// its key, and asking for this machine's.
+type PeerAssistantRequest struct {
+	// From is the sending machine's id.
+	From string `json:"from"`
+	// Nonce is made anew for each request, so that no other answer fits it.
+	Nonce string `json:"nonce"`
+	// Setting is an AssistantSetting, as the JSON that Signature covers.
+	Setting json.RawMessage `json:"setting"`
+	// Signature is the sending machine's key's over the setting's message.
+	Signature []byte `json:"signature"`
+}
+
+// PeerAssistantResult is the server's answer to a setting it took.
+type PeerAssistantResult struct {
+	ActResult
+	// Setting is this machine's AssistantSetting, with what was newer in the
+	// peer's, as the JSON that Signature covers.
+	Setting json.RawMessage `json:"setting"`
+	// Signature is this machine's key's over the answer's message, which has the
+	// request's nonce.
+	Signature []byte `json:"signature"`
+}
+
 // UnregisterRequest is a phone that no longer wants this machine's events.
 type UnregisterRequest struct {
 	Phone string `json:"phone"`
@@ -489,15 +513,19 @@ type Machine struct {
 	URL  string `json:"url"`
 }
 
-// AssistantSetting is what the operator set for their assistant on one machine.
+// AssistantSetting is what the operator set for their assistant, as one machine
+// has it.
 type AssistantSetting struct {
 	On bool `json:"on"`
+	// SwitchedAtMs is when the operator last turned it on or off, 0 for never or
+	// by a crook that did not keep it.
+	SwitchedAtMs int64 `json:"switchedAtMs,omitempty"`
 	// Instructions are the operator's words, on what it may answer for them.
 	Instructions string `json:"instructions"`
 	// MergeRepos are those, as owner/name, whose pull requests it may merge.
 	MergeRepos []string `json:"mergeRepos"`
-	// ChangedAtMs is when the operator last changed the instructions or repos, 0
-	// for never. Turning it on or off makes no older ones the latest.
+	// ChangedAtMs is when the operator last gave the instructions or repos, 0
+	// for never. Turning it on or off alone makes no older ones the latest.
 	ChangedAtMs int64 `json:"changedAtMs"`
 }
 

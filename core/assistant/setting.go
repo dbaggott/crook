@@ -45,6 +45,14 @@ func (s Setting) sameWords(o Setting) bool {
 	return s.Instructions == o.Instructions && slices.Equal(s.MergeRepos, o.MergeRepos)
 }
 
+// sameStamps reports whether neither part of s and o was set at another time.
+func (s Setting) sameStamps(o Setting) bool {
+	return s.SwitchedAtMs == o.SwitchedAtMs && s.ChangedAtMs == o.ChangedAtMs
+}
+
+// never reports whether the operator never set anything.
+func (s Setting) never() bool { return s.sameStamps(Setting{}) }
+
 func (s Setting) allowsMerge(repo string) bool {
 	return slices.ContainsFunc(s.MergeRepos, func(r string) bool { return strings.EqualFold(r, repo) })
 }
@@ -68,18 +76,11 @@ func (f File) Read() (Setting, error) {
 // Change changes what c has of the setting, now, and returns it as it is kept,
 // or an error of ErrInvalid when c makes none that can be.
 func (f File) Change(c inbox.AssistantRequest, now time.Time) (s Setting, err error) {
-	if err := os.MkdirAll(filepath.Dir(string(f)), 0o700); err != nil {
-		return s, err
-	}
-	// Two changes at once, of this process or another, both hold.
-	lock, err := os.OpenFile(string(f)+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	unlock, err := f.lock()
 	if err != nil {
 		return s, err
 	}
-	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		return s, err
-	}
+	defer unlock()
 	// One that can't be read is as one never made, and is replaced.
 	was, unread := f.Read()
 	s = was
@@ -101,13 +102,90 @@ func (f File) Change(c inbox.AssistantRequest, now time.Time) (s Setting, err er
 	if err != nil {
 		return was, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
-	if unread == nil && was.same(s) {
+	// Also when it is as it was, since another machine may differ. Each time is
+	// later than the one it replaces, which a machine whose clock is ahead may
+	// have given.
+	if c.On != nil {
+		s.SwitchedAtMs = max(now.UnixMilli(), was.SwitchedAtMs+1)
+	}
+	if c.Instructions != nil || c.MergeRepos != nil {
+		s.ChangedAtMs = max(now.UnixMilli(), was.ChangedAtMs+1)
+	}
+	if unread == nil && was.sameStamps(s) {
 		return was, nil
 	}
-	if !was.sameWords(s) {
-		s.ChangedAtMs = now.UnixMilli()
+	// Turned on here and now, it holds whatever was missed before.
+	return s, f.write(was, s, now, c.On != nil && s.On)
+}
+
+// write keeps s in place of was, and in the local state, since when it has
+// other words, and with heard that nothing is missed any more. It needs the
+// lock.
+func (f File) write(was, s Setting, now time.Time, heard bool) error {
+	if err := statefile.Write(string(f), s); err != nil {
+		return err
 	}
-	return s, statefile.Write(string(f), s)
+	l, err := f.local()
+	if err != nil {
+		l = local{}
+	}
+	if heard {
+		l.RanAtMs, l.MissedAtMs = now.UnixMilli(), 0
+	}
+	if !was.sameWords(s) {
+		l.WordsAtMs = now.UnixMilli()
+	}
+	return statefile.Write(f.localPath(), l)
+}
+
+// lock has two changes at once, of this process or another, both hold.
+func (f File) lock() (unlock func(), err error) {
+	if err := os.MkdirAll(filepath.Dir(string(f)), 0o700); err != nil {
+		return nil, err
+	}
+	lock, err := os.OpenFile(string(f)+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		lock.Close()
+		return nil, err
+	}
+	return func() { lock.Close() }, nil
+}
+
+// merge has the setting take what the operator set later in o, another
+// machine's: whether it is on, and the words with the repos, each on its own.
+// It returns the setting as it is kept, and whether that is another one.
+func (f File) merge(o Setting, now time.Time) (s Setting, changed bool, err error) {
+	unlock, err := f.lock()
+	if err != nil {
+		return s, false, err
+	}
+	defer unlock()
+	was, err := f.Read()
+	if err != nil {
+		return was, false, err
+	}
+	s = was
+	// A setting from before switches had a time has 0 there. Of two such, off
+	// holds.
+	if o.SwitchedAtMs > s.SwitchedAtMs || (o.SwitchedAtMs == s.SwitchedAtMs && !o.never() && (was.never() || !o.On)) {
+		s.On, s.SwitchedAtMs = o.On, o.SwitchedAtMs
+	}
+	if o.ChangedAtMs > s.ChangedAtMs {
+		s.Instructions, s.MergeRepos, s.ChangedAtMs = o.Instructions, append([]string{}, o.MergeRepos...), o.ChangedAtMs
+	}
+	if err := s.check(); err != nil {
+		return was, false, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	if s.On && s.Instructions == "" {
+		return was, false, fmt.Errorf("%w: it is on with no instructions", ErrInvalid)
+	}
+	if was.same(s) && was.sameStamps(s) {
+		return was, false, nil
+	}
+	return s, true, f.write(was, s, now, false)
 }
 
 // ErrInvalid is that a change makes no setting that can be.

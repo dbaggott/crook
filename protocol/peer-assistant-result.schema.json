@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dbaggott/crook/protocol/peer-assistant-result.schema.json",
+  "title": "crook peer assistant result",
+  "description": "What `crook serve` answers to a POST /v3/peer/assistant it took. The sender takes it only when that peer signed it for this request.",
+  "type": "object",
+  "required": [
+    "protocolVersion",
+    "result",
+    "setting",
+    "signature"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "protocolVersion": {
+      "const": 7
+    },
+    "result": {
+      "const": "ok"
+    },
+    "message": {
+      "type": "string"
+    },
+    "setting": {
+      "description": "The server's setting, with what was newer in the peer's. The signature covers its JSON exactly as sent.",
+      "$ref": "assistant-state.schema.json#/properties/setting"
+    },
+    "signature": {
+      "description": "The server's signature, with its key, over these lines joined by `\\n`: `crook peer assistant answer`, the server's id, the request's `nonce`, and then the JSON of `setting` exactly as sent, in base64.",
+      "type": "string",
+      "contentEncoding": "base64",
+      "minLength": 1
+    }
+  }
+}

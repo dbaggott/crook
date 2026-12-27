@@ -29,8 +29,10 @@ data class AssistantSetting(
     val instructions: String,
     /** The repos, as owner/name, whose pull requests it may merge. */
     val mergeRepos: List<String>,
-    /** When the instructions or repos last changed, by that machine's clock, 0 for never. */
+    /** When the operator last gave the instructions or repos, by the clock of the machine where they did, 0 for never. */
     val changedAtMs: Long,
+    /** When they last turned it on or off, by such a clock, or null when no machine kept that. */
+    val switchedAtMs: Long? = null,
 ) {
     val words get() = AssistantWords(instructions, mergeRepos)
 }
