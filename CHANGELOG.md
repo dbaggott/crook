@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 7.23.0 — 2026-12-27
+
+- `crook away "<what is fine without you>"` answers your agents while you are away, until you press Ctrl-C. An assistant reads each card and answers what your words cover, and merges pull requests in the repos you name with `--merge`. Everything else waits for you as before, agents are told that the answer is not your own, and you get a list of what was done and why. It uses Claude Code, or a program of yours with `--assistant`.
+
 ## 7.22.3 — 2026-12-27
 
 - An agent that needs nothing from you no longer says that its session can be closed. Its card says what it did or answered and asks whether there is more to discuss or do, so you can reply, exit the agent or close the terminal.
