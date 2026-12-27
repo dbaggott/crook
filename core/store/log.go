@@ -31,6 +31,8 @@ const (
 	// EventReacted is a reaction of the operator to its card, which says
 	// nothing of how it was decided.
 	EventReacted EventKind = "reacted"
+	// EventHeld is that the operator's assistant left the decision to them.
+	EventHeld EventKind = "held"
 )
 
 // How a decision reached the operator.
@@ -94,6 +96,10 @@ type Event struct {
 	// Reaction is the id of one, and On whether it was set or taken back.
 	Reaction string `json:"reaction,omitempty"`
 	On       bool   `json:"on,omitempty"`
+	// By is ByAssistant when the operator's assistant did this, and Why its
+	// reason.
+	By  string `json:"by,omitempty"`
+	Why string `json:"why,omitempty"`
 	// Settlement is that of a settled one.
 	Settlement *Settlement `json:"settlement,omitempty"`
 }

@@ -1,0 +1,423 @@
+package away
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dbaggott/crook/core/inbox"
+	"github.com/dbaggott/crook/core/integration"
+	"github.com/dbaggott/crook/core/store"
+)
+
+// host is an integration with one agent, this test's process, which keeps what
+// it is sent.
+type host struct {
+	integration.Integration
+	sent []string
+	fail error
+}
+
+func (h *host) agent() integration.Agent {
+	return integration.Agent{Address: "t1", Title: "Fix the build", Pid: os.Getpid(), Harness: "claude-code", State: "idle", Turn: 1, Can: integration.SendText}
+}
+func (h *host) Name() string                   { return "host" }
+func (h *host) Title() string                  { return "Host" }
+func (h *host) Hosts(func(string) string) bool { return false }
+func (h *host) Agents(context.Context) ([]integration.Agent, []integration.Unread, error) {
+	return []integration.Agent{h.agent()}, nil, nil
+}
+func (h *host) Find(context.Context, int) (integration.Agent, bool, error) {
+	return h.agent(), true, nil
+}
+func (h *host) At(context.Context, integration.Agent) (integration.Agent, bool, error) {
+	return h.agent(), true, nil
+}
+func (h *host) Changed(context.Context, integration.Agent) error { return nil }
+func (h *host) Send(_ context.Context, _ integration.Agent, text string) error {
+	if h.fail == nil {
+		h.sent = append(h.sent, text)
+	}
+	return h.fail
+}
+
+const (
+	pull = "https://github.com/o/r/pull/1"
+	sha  = "1111111111111111111111111111111111111111"
+)
+
+// pulls claims pull requests and merges them, or says why not.
+type pulls struct {
+	head string
+	why  string
+	// never is that why does not pass.
+	never  bool
+	merged []string
+}
+
+func (p *pulls) Claim(url string) (string, []inbox.Action, bool) {
+	return inbox.SubjectGitHubPR, nil, strings.Contains(url, "/pull/")
+}
+func (p *pulls) Facts(context.Context, string) []inbox.Fact { return nil }
+func (p *pulls) Merged(context.Context, string) (string, time.Time, error) {
+	return "", time.Time{}, nil
+}
+func (p *pulls) Compose(context.Context, string, inbox.MergePin) (inbox.MergeCommand, error) {
+	return inbox.MergeCommand{Form: "plain", Pin: inbox.MergePin{Head: p.head, Method: "squash"}}, nil
+}
+func (p *pulls) Merge(_ context.Context, url string, pin inbox.MergePin, standing *inbox.Standing) (inbox.MergeResult, error) {
+	if err := standing.Allows("o/r"); err != nil {
+		return inbox.MergeResult{Why: err.Error()}, nil
+	}
+	if p.why != "" {
+		return inbox.MergeResult{Why: p.why, Later: !p.never}, nil
+	}
+	p.merged = append(p.merged, url+"@"+pin.Head)
+	return inbox.MergeResult{State: inbox.MergeDone, Base: "main"}, nil
+}
+
+// trip is an autopilot whose assistant gives verdicts in turn.
+type trip struct {
+	*Autopilot
+	t        *testing.T
+	host     *host
+	pulls    *pulls
+	out      *bytes.Buffer
+	verdicts []Verdict
+	asked    []Request
+	now      time.Time
+	turn     uint64
+	// request is the turn that first raised what is asked.
+	request uint64
+}
+
+func newTrip(t *testing.T, verdicts ...Verdict) *trip {
+	tr := &trip{t: t, host: &host{}, pulls: &pulls{head: sha}, out: &bytes.Buffer{}, verdicts: verdicts, now: time.Now()}
+	in := inbox.New(store.Open(t.TempDir()+"/agents"), []integration.Integration{tr.host})
+	in.Providers, in.Merger = []inbox.SubjectProvider{tr.pulls}, tr.pulls
+	tr.Autopilot = &Autopilot{
+		Inbox: in, Bounds: Bounds{Words: "naming is yours", Repos: []string{"O/R"}, Until: tr.now.Add(time.Hour)},
+		Judge: func(_ context.Context, r Request) (Verdict, error) {
+			tr.asked = append(tr.asked, r)
+			if len(tr.verdicts) == 0 {
+				return Verdict{}, errors.New("boom")
+			}
+			v := tr.verdicts[0]
+			tr.verdicts = tr.verdicts[1:]
+			return v, nil
+		},
+		Out: tr.out, Now: func() time.Time { return tr.now },
+		cards: map[string]*card{}, clarified: map[string]string{},
+	}
+	return tr
+}
+
+// asks has the agent end a turn on asks.
+func (tr *trip) asks(asks ...inbox.ReportAsk) {
+	tr.t.Helper()
+	tr.turn++
+	tr.request = tr.turn
+	tr.reports(asks)
+}
+
+// repeats has it end another turn on asks it raised before.
+func (tr *trip) repeats(asks ...inbox.ReportAsk) {
+	tr.t.Helper()
+	tr.turn++
+	tr.reports(asks)
+}
+
+func (tr *trip) reports(asks []inbox.ReportAsk) {
+	tr.t.Helper()
+	report, err := json.Marshal(inbox.Report{Version: inbox.ReportVersion, Writer: "test", Time: tr.now.UnixMilli(), Turn: tr.turn, Ended: true, Asks: asks, Request: &tr.request})
+	if err != nil {
+		tr.t.Fatal(err)
+	}
+	r, err := tr.Inbox.Reporter(tr.t.Context(), os.Getpid(), "")
+	if err == nil {
+		err = tr.Inbox.Take(tr.t.Context(), r, func(store.Record) (inbox.Told, error) { return inbox.Told{Report: string(report)}, nil })
+	}
+	if err != nil {
+		tr.t.Fatal(err)
+	}
+}
+
+func (tr *trip) look() { tr.t.Helper(); tr.pass(tr.t.Context()) }
+
+// logged are the events of the kind that say the assistant did them.
+func (tr *trip) logged(kind store.EventKind) []store.Event {
+	events, _, err := tr.Inbox.Store.Events()
+	if err != nil {
+		tr.t.Fatal(err)
+	}
+	return slices.DeleteFunc(events, func(e store.Event) bool { return e.Kind != kind || e.By != store.ByAssistant })
+}
+
+var (
+	question = inbox.ReportAsk{Kind: inbox.KindQuestion, Text: "red or blue?", ID: "q", Options: []string{"red", "blue"}}
+	merge    = inbox.ReportAsk{Kind: inbox.KindMerge, Text: "merge " + pull, ID: "m", Subject: pull}
+	red      = Verdict{Do: DoAnswer, Answers: []Answer{{Ask: "q", Text: "red"}}, Why: "naming"}
+	doMerge  = Verdict{Do: DoMerge, Why: "ready"}
+)
+
+func TestAnAnswerIsTheAssistants(t *testing.T) {
+	tr := newTrip(t, red)
+	tr.asks(question)
+	tr.look()
+	tr.look()
+	if want := []string{inbox.AssistantIntro + "red"}; !slices.Equal(tr.host.sent, want) {
+		t.Errorf("sent %q, want %q", tr.host.sent, want)
+	}
+	if len(tr.asked) != 1 || tr.asked[0].Words != "naming is yours" || !slices.Equal(tr.asked[0].May, []string{DoAnswer, DoLeave, DoClarify}) {
+		t.Errorf("asked %+v, want once", tr.asked)
+	}
+	if e := tr.logged(store.EventPressed); len(e) != 1 || e[0].Why != "naming" || e[0].Answers[0].Text != "red" {
+		t.Errorf("logged %+v", e)
+	}
+}
+
+func TestSeveralAnswersSayWhoseTheyAre(t *testing.T) {
+	two := inbox.ReportAsk{Kind: inbox.KindQuestion, Text: "how big?", ID: "s"}
+	tr := newTrip(t, Verdict{Do: DoAnswer, Why: "w", Answers: []Answer{{"q", "red"}, {"s", "small"}}})
+	tr.asks(question, two)
+	tr.look()
+	if len(tr.host.sent) != 1 || strings.Contains(tr.host.sent[0], "operator's answer") || strings.Count(tr.host.sent[0], "The assistant's answer:") != 2 {
+		t.Errorf("sent %q", tr.host.sent)
+	}
+}
+
+func TestADecisionIsSettledByTheAssistant(t *testing.T) {
+	tr := newTrip(t, Verdict{Do: DoAnswer, Answers: []Answer{{"decision", "red"}}, Why: "naming"})
+	id, err := tr.Inbox.Ask(t.Context(), inbox.Reporter{}, store.Decision{Question: "red?", About: "x"}, tr.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr.look()
+	d, err := tr.Inbox.Store.Decision(id, tr.now)
+	if err != nil || d.State != store.Answered || d.Answer != "red" || d.SettledBy != store.ByAssistant || d.Why != "naming" {
+		t.Errorf("decision = %+v, %v", d, err)
+	}
+	if slices.Contains(tr.asked[0].May, DoClarify) {
+		t.Error("a decision can be asked back, which would settle it")
+	}
+}
+
+func TestWhatIsLeftToTheOperator(t *testing.T) {
+	other := merge
+	other.Subject, other.Text = "https://github.com/o/other/pull/1", "merge https://github.com/o/other/pull/1"
+	for name, c := range map[string]struct {
+		asks     []inbox.ReportAsk
+		verdicts []Verdict
+		judged   int
+		why      string
+	}{
+		"left by the assistant": {[]inbox.ReportAsk{question}, []Verdict{{Do: DoLeave, Why: "a product choice"}}, 1, "a product choice"},
+		"another repo":          {[]inbox.ReportAsk{other}, nil, 0, "you did not allow merges in o/other"},
+		"a merge and more":      {[]inbox.ReportAsk{merge, question}, nil, 0, "together with something else"},
+		"a check":               {[]inbox.ReportAsk{{Kind: inbox.KindCheck, Text: "look at it"}}, nil, 0, "check something"},
+		"a failing assistant":   {[]inbox.ReportAsk{question}, nil, 2, "the assistant failed: boom"},
+		"no reason":             {[]inbox.ReportAsk{question}, []Verdict{{Do: DoLeave}, {Do: DoLeave}}, 2, "no reason"},
+		"merging a question":    {[]inbox.ReportAsk{question}, []Verdict{doMerge, doMerge}, 2, "not possible here"},
+		"half an answer":        {[]inbox.ReportAsk{question}, []Verdict{{Do: DoAnswer, Why: "w"}, {Do: DoAnswer, Why: "w"}}, 2, "did not answer everything"},
+		"answering a merge":     {[]inbox.ReportAsk{merge}, []Verdict{red, red}, 2, "not possible here"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tr := newTrip(t, c.verdicts...)
+			tr.asks(c.asks...)
+			for range 4 {
+				tr.look()
+			}
+			held := tr.logged(store.EventHeld)
+			if len(tr.host.sent)+len(tr.pulls.merged) != 0 || len(tr.asked) != c.judged || len(held) != 1 || !strings.Contains(held[0].Why, c.why) {
+				t.Errorf("sent %q, merged %q, judged %d times, held %+v", tr.host.sent, tr.pulls.merged, len(tr.asked), held)
+			}
+			if l, err := tr.Inbox.Items(t.Context()); err != nil || len(l.Items) != 1 {
+				t.Errorf("the card is gone: %+v, %v", l, err)
+			}
+		})
+	}
+}
+
+func TestAMergeTellsTheAgentWhoMerged(t *testing.T) {
+	tr := newTrip(t, doMerge)
+	tr.asks(merge)
+	tr.look()
+	if want := []string{pull + "@" + sha}; !slices.Equal(tr.pulls.merged, want) {
+		t.Errorf("merged %q, want %q", tr.pulls.merged, want)
+	}
+	if want := []string{inbox.AssistantIntro + "I merged " + pull + "."}; !slices.Equal(tr.host.sent, want) {
+		t.Errorf("sent %q, want %q", tr.host.sent, want)
+	}
+	if e := tr.logged(store.EventPressed); len(e) != 1 || e[0].Merged != pull {
+		t.Errorf("logged %+v", e)
+	}
+}
+
+func TestAMergeWaitsForGitHubAndKeepsItsCommit(t *testing.T) {
+	tr := newTrip(t, doMerge)
+	tr.pulls.why = "checks run"
+	tr.asks(merge)
+	tr.look()
+	tr.look()
+	// A commit pushed since is not what was judged.
+	tr.pulls.why, tr.pulls.head = "", strings.Repeat("2", 40)
+	tr.look()
+	if len(tr.pulls.merged) != 0 {
+		t.Fatalf("merged %q before it was time to try again", tr.pulls.merged)
+	}
+	tr.now = tr.now.Add(mergeAgain)
+	tr.look()
+	if want := []string{pull + "@" + sha}; !slices.Equal(tr.pulls.merged, want) || len(tr.asked) != 1 {
+		t.Errorf("merged %q, want %q, judged %d times", tr.pulls.merged, want, len(tr.asked))
+	}
+}
+
+func TestARepeatedAskIsJudgedAgain(t *testing.T) {
+	// The agent's own background work ends while the assistant judges, and it
+	// repeats itself.
+	tr := newTrip(t, red, red)
+	tr.asks(question)
+	judge := tr.Judge
+	tr.Judge = func(ctx context.Context, r Request) (Verdict, error) {
+		if len(tr.asked) == 0 {
+			tr.repeats(question)
+		}
+		return judge(ctx, r)
+	}
+	tr.look()
+	if len(tr.host.sent) != 0 {
+		t.Fatalf("sent %q for a card that changed", tr.host.sent)
+	}
+	tr.look()
+	if len(tr.host.sent) != 1 || len(tr.asked) != 2 {
+		t.Errorf("sent %q, judged %d times", tr.host.sent, len(tr.asked))
+	}
+}
+
+func TestAWaitingMergeIsJudgedAgainOnceRepeated(t *testing.T) {
+	tr := newTrip(t, doMerge, doMerge)
+	tr.pulls.why = "checks failed"
+	tr.asks(merge)
+	tr.look()
+	tr.pulls.why, tr.pulls.head = "", strings.Repeat("2", 40)
+	tr.repeats(merge)
+	tr.look()
+	if want := []string{pull + "@" + tr.pulls.head}; !slices.Equal(tr.pulls.merged, want) || len(tr.asked) != 2 {
+		t.Errorf("merged %q, want %q, judged %d times", tr.pulls.merged, want, len(tr.asked))
+	}
+}
+
+func TestAMergeTheAgentWasNotToldOfIsDone(t *testing.T) {
+	tr := newTrip(t, doMerge)
+	tr.host.fail = errors.New("no")
+	tr.asks(merge)
+	tr.look()
+	tr.host.fail, tr.now = nil, tr.now.Add(mergeAgain)
+	tr.look()
+	if len(tr.did) != 1 || len(tr.held) != 1 || len(tr.host.sent) != 0 || len(tr.pulls.merged) != 1 {
+		t.Errorf("did %q, held %q, sent %q, merged %q, want it told of once", tr.did, tr.held, tr.host.sent, tr.pulls.merged)
+	}
+}
+
+func TestAMergeThatCanNeverWorkIsLeft(t *testing.T) {
+	tr := newTrip(t, doMerge)
+	tr.pulls.why, tr.pulls.never = "head-moved", true
+	tr.asks(merge)
+	tr.look()
+	if held := tr.logged(store.EventHeld); len(held) != 1 || !strings.Contains(held[0].Why, "head-moved") {
+		t.Errorf("held %+v", held)
+	}
+}
+
+func TestTheEndNamesWhatWasNotReached(t *testing.T) {
+	tr := newTrip(t)
+	tr.asks(question)
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	tr.Run(ctx)
+	if out := tr.out.String(); !strings.Contains(out, "Left for you (1)") || strings.Contains(out, "No agent asked") {
+		t.Errorf("printed:\n%s", out)
+	}
+}
+
+func TestAnAgentIsAskedBackOnce(t *testing.T) {
+	unclear := Verdict{Do: DoClarify, Text: "is it installed?", Why: "a condition"}
+	tr := newTrip(t, unclear, unclear, unclear)
+	tr.asks(merge)
+	tr.look()
+	again := merge
+	again.Text += " now"
+	tr.asks(again)
+	tr.look()
+	tr.look()
+	if want := []string{inbox.AssistantIntro + "is it installed?" + restate}; !slices.Equal(tr.host.sent, want) {
+		t.Errorf("sent %q, want %q", tr.host.sent, want)
+	}
+	if last := tr.asked[len(tr.asked)-1]; last.Clarified != "is it installed?" || slices.Contains(last.May, DoClarify) {
+		t.Errorf("then asked %+v", last)
+	}
+}
+
+func TestNothingHappensOncePermissionEnded(t *testing.T) {
+	for name, asked := range map[string]struct {
+		ask     inbox.ReportAsk
+		verdict Verdict
+	}{"answer": {question, red}, "merge": {merge, doMerge}} {
+		tr := newTrip(t, asked.verdict)
+		tr.asks(asked.ask)
+		judge := tr.Judge
+		tr.Judge = func(ctx context.Context, r Request) (Verdict, error) {
+			tr.now = tr.Bounds.Until
+			return judge(ctx, r)
+		}
+		tr.look()
+		if len(tr.host.sent)+len(tr.pulls.merged) != 0 {
+			t.Errorf("%s: sent %q, merged %q", name, tr.host.sent, tr.pulls.merged)
+		}
+	}
+}
+
+func TestRunEndsWithWhatWasDoneAndWhatWaits(t *testing.T) {
+	tr := newTrip(t, red)
+	tr.asks(question)
+	ctx, stop := context.WithCancel(t.Context())
+	judge := tr.Judge
+	tr.Judge = func(ctx context.Context, r Request) (Verdict, error) {
+		time.AfterFunc(200*time.Millisecond, stop)
+		return judge(ctx, r)
+	}
+	tr.Run(ctx)
+	if out := tr.out.String(); !strings.Contains(out, "Done for you (1)") || !strings.Contains(out, "why: naming") {
+		t.Errorf("printed:\n%s", out)
+	}
+}
+
+func TestProgram(t *testing.T) {
+	r := Request{Version: Version, Words: "w"}
+	sh := func(script string) (Verdict, error) { return Program("/bin/sh", "-c", script)(t.Context(), r) }
+	if v, err := sh(`grep -q '"words":"w"' && [ "$CROOK_OFF" = 1 ] && echo '{"do":"leave","why":"x"}'`); err != nil || v.Do != DoLeave {
+		t.Errorf("verdict = %+v, %v", v, err)
+	}
+	if _, err := sh(`echo sorry >&2; exit 3`); err == nil || !strings.Contains(err.Error(), "sorry") {
+		t.Errorf("a failure is %v", err)
+	}
+	short, stop := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer stop()
+	left := t.TempDir() + "/left"
+	if _, err := Program("/bin/sh", "-c", "(sleep 1; touch "+left+") & wait")(short, r); err == nil {
+		t.Error("one that hangs is no error")
+	}
+	time.Sleep(1200 * time.Millisecond)
+	if _, err := os.Stat(left); err == nil {
+		t.Error("what it started outlived it")
+	}
+	if _, err := sh(`echo hello`); err == nil {
+		t.Error("no verdict is no error")
+	}
+}

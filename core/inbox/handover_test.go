@@ -70,9 +70,9 @@ type movingMerger struct {
 	move func()
 }
 
-func (m *movingMerger) Merge(ctx context.Context, url string, pin MergePin) (MergeResult, error) {
+func (m *movingMerger) Merge(ctx context.Context, url string, pin MergePin, standing *Standing) (MergeResult, error) {
 	m.move()
-	return m.fakeMerger.Merge(ctx, url, pin)
+	return m.fakeMerger.Merge(ctx, url, pin, standing)
 }
 
 func TestAMergeThatOutlastsTheWaitingHookIsUntold(t *testing.T) {

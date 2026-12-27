@@ -163,10 +163,20 @@ func (in *Inbox) pressDecision(ctx context.Context, id string, p Press) ActResul
 		return stale()
 	}
 	as := store.Settlement{State: store.Withdrawn, SettledBy: store.ByOperator}
+	if p.Standing != nil {
+		if p.ActionID != ActReply {
+			return Failed(errNotStanding)
+		}
+		if err := p.Standing.allows(""); err != nil {
+			return Failed(err)
+		}
+		as.SettledBy, as.Why = store.ByAssistant, p.Standing.Why
+	}
 	switch p.ActionID {
 	case ActReply:
 		as.State = store.Answered
-		if as.Answer, err = replyText(item.Asks, p.Answers); err != nil {
+		// Who settled it says whose answer it is.
+		if as.Answer, err = (Press{}).replyText(item.Asks, p.Answers); err != nil {
 			return Failed(err)
 		}
 	case ActDismiss:

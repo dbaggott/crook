@@ -44,8 +44,10 @@ type Merger interface {
 	// Merge merges a pull request when the operator presses Merge, as pin
 	// says, which leaves nothing open, if the merge works now, and returns
 	// what came of it. It fails when it could not tell whether the pull
-	// request merged.
-	Merge(ctx context.Context, prURL string, pin MergePin) (MergeResult, error)
+	// request merged. With a standing, which is nil when the operator pressed,
+	// it merges only what GitHub calls clean, now, into the repo's default
+	// branch, once the standing allows the repo.
+	Merge(ctx context.Context, prURL string, pin MergePin, standing *Standing) (MergeResult, error)
 }
 
 // MergeState is what came of a merge, as GitHub has it.
@@ -66,11 +68,13 @@ const (
 )
 
 // MergeResult is what came of a merge: its state, the branch the pull request
-// merges into, and for MergeNone, why.
+// merges into, and for MergeNone, why, and whether the same merge may work
+// later with nothing done to it but waiting.
 type MergeResult struct {
 	State MergeState
 	Base  string
 	Why   string
+	Later bool
 }
 
 // MergeCommand is what the Merger composes for a pull request: its form, the

@@ -12,9 +12,9 @@ import (
 // answers one, types into the agent's terminal: the one ask's answer, as it was
 // typed or as the label of the option chosen, and for a card with several asks,
 // each answer beneath the whole text of its ask, so that the agent can't take
-// it for another's. It fails without an answer, and on one that does not fit
-// its ask.
-func replyText(asks []Ask, answers []Answer) (string, error) {
+// it for another's. It says so when the operator's assistant answers. It fails
+// without an answer, and on one that does not fit its ask.
+func (p Press) replyText(asks []Ask, answers []Answer) (string, error) {
 	given, err := askAnswers(asks, answers)
 	if err != nil {
 		return "", err
@@ -22,17 +22,22 @@ func replyText(asks []Ask, answers []Answer) (string, error) {
 	if !slices.ContainsFunc(given, func(a askAnswer) bool { return !a.empty() }) {
 		return "", errors.New("Reply needs an answer")
 	}
-	if len(asks) == 1 {
-		return given[0].typed(asks[0]), nil
-	}
 	var b strings.Builder
-	b.WriteString("These are the operator's answers to what you asked. Each one is beneath your own words, which are quoted with \">\".")
+	whose := "operator's"
+	if p.Standing != nil {
+		b.WriteString(AssistantIntro)
+		whose = "assistant's"
+	}
+	if len(asks) == 1 {
+		return b.String() + given[0].typed(asks[0]), nil
+	}
+	b.WriteString("These are the " + whose + " answers to what you asked. Each one is beneath your own words, which are quoted with \">\".")
 	for i, ask := range asks {
 		if given[i].empty() {
 			continue
 		}
 		same := slices.ContainsFunc(slices.Delete(slices.Clone(asks), i, i+1), func(o Ask) bool { return quotable(o.Text) == quotable(ask.Text) })
-		fmt.Fprintf(&b, "\n\n%s\n\nThe operator's answer:\n%s", quoted(ask, same), given[i].typed(ask))
+		fmt.Fprintf(&b, "\n\n%s\n\nThe %s answer:\n%s", quoted(ask, same), whose, given[i].typed(ask))
 	}
 	return b.String(), nil
 }

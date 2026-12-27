@@ -23,7 +23,7 @@ const (
 // repoJSON is the answer to `gh api graphql` for a repo that allows every
 // method and auto-merge, with no classic protection on the branch asked about,
 // for an operator who squashes there.
-const repoJSON = `{"data":{"repository":{"viewerPermission":"WRITE","viewerDefaultMergeMethod":"SQUASH","squashMergeAllowed":true,"mergeCommitAllowed":true,"rebaseMergeAllowed":true,"autoMergeAllowed":true,"ref":{"refUpdateRule":null}}}}`
+const repoJSON = `{"data":{"repository":{"viewerPermission":"WRITE","viewerDefaultMergeMethod":"SQUASH","squashMergeAllowed":true,"mergeCommitAllowed":true,"rebaseMergeAllowed":true,"autoMergeAllowed":true,"defaultBranchRef":{"name":"main"},"ref":{"refUpdateRule":null}}}}`
 
 // repoWith is repoJSON with each old, new pair of edits replaced.
 func repoWith(edits ...string) string {
@@ -214,7 +214,7 @@ func TestComposeRepoUnreadable(t *testing.T) {
 			if got, err := (Merger{Runner: g}).Compose(t.Context(), mergeURL, squashPin); err == nil {
 				t.Errorf("Compose = %+v, want an error", got)
 			}
-			if res, err := (Merger{Runner: g}).Merge(t.Context(), mergeURL, squashPin); err != nil || res.State != inbox.MergeNone || len(g.merges()) != 0 {
+			if res, err := (Merger{Runner: g}).Merge(t.Context(), mergeURL, squashPin, nil); err != nil || res.State != inbox.MergeNone || len(g.merges()) != 0 {
 				t.Errorf("Merge = %+v, %v, merges %q, want nothing merged", res, err, g.merges())
 			}
 		})
@@ -312,7 +312,7 @@ func TestNotOpenReadsNoRules(t *testing.T) {
 	if got, err := (Merger{Runner: g}).Compose(t.Context(), mergeURL, inbox.MergePin{}); err != nil || got != want {
 		t.Errorf("Compose = %+v, %v, want %+v", got, err, want)
 	}
-	if res, err := (Merger{Runner: g}).Merge(t.Context(), mergeURL, squashPin); err != nil || res.State != inbox.MergeAlready {
+	if res, err := (Merger{Runner: g}).Merge(t.Context(), mergeURL, squashPin, nil); err != nil || res.State != inbox.MergeAlready {
 		t.Errorf("Merge = %+v, %v, want already merged", res, err)
 	}
 }
@@ -339,12 +339,12 @@ func TestMergeKeepsTheMethodShown(t *testing.T) {
 		t.Fatalf("Compose = %+v, %v, want %s", shown, err, plainCmd)
 	}
 	g.repo = repoWith(`"viewerDefaultMergeMethod":"SQUASH"`, `"viewerDefaultMergeMethod":"REBASE"`)
-	if _, err := (Merger{Runner: g}).Merge(t.Context(), mergeURL, shown.Pin); err != nil || !reflect.DeepEqual(g.merges(), [][]string{strings.Fields(plainCmd)[1:]}) {
+	if _, err := (Merger{Runner: g}).Merge(t.Context(), mergeURL, shown.Pin, nil); err != nil || !reflect.DeepEqual(g.merges(), [][]string{strings.Fields(plainCmd)[1:]}) {
 		t.Errorf("merges = %q, %v, want %s", g.merges(), err, plainCmd)
 	}
 	g = gh(pr("CLEAN"))
 	g.repo = repoWith(`"squashMergeAllowed":true`, `"squashMergeAllowed":false`)
-	res, err := Merger{Runner: g}.Merge(t.Context(), mergeURL, shown.Pin)
+	res, err := Merger{Runner: g}.Merge(t.Context(), mergeURL, shown.Pin, nil)
 	if err != nil || res.State != inbox.MergeNone || !strings.Contains(res.Why, "method-not-allowed") || len(g.merges()) != 0 {
 		t.Errorf("Merge = %+v, %v, merges %q, want method-not-allowed and none", res, err, g.merges())
 	}
@@ -416,7 +416,7 @@ func TestMergePress(t *testing.T) {
 				g.repo = c.repo
 			}
 			g.mergeErr, g.afterErr = c.mergeErr, c.readErr
-			got, err := Merger{Runner: g}.Merge(t.Context(), mergeURL, squashPin)
+			got, err := Merger{Runner: g}.Merge(t.Context(), mergeURL, squashPin, nil)
 			if got != c.want || (err != nil) != (c.wantErr != nil) {
 				t.Errorf("Merge = %+v, %v, want %+v, %v", got, err, c.want, c.wantErr)
 			}
@@ -450,7 +450,7 @@ func TestMergeReadBackStalls(t *testing.T) {
 	defer cancel()
 	g := gh(pr("CLEAN"))
 	g.stall = true
-	res, err := Merger{Runner: g}.Merge(ctx, mergeURL, squashPin)
+	res, err := Merger{Runner: g}.Merge(ctx, mergeURL, squashPin, nil)
 	if err != nil || res.State != inbox.MergeAccepted || ctx.Err() != nil {
 		t.Errorf("result = %+v, %v, press's context %v, want accepted with time left", res, err, ctx.Err())
 	}
@@ -461,7 +461,7 @@ func TestMergeReadBackStalls(t *testing.T) {
 func TestMergeNeedsAFullPin(t *testing.T) {
 	for _, pin := range []inbox.MergePin{{}, {Head: head}, {Method: "squash"}} {
 		g := gh(pr("CLEAN"))
-		if res, err := (Merger{Runner: g}).Merge(t.Context(), mergeURL, pin); err != nil || res.State != inbox.MergeNone || len(g.calls) != 0 {
+		if res, err := (Merger{Runner: g}).Merge(t.Context(), mergeURL, pin, nil); err != nil || res.State != inbox.MergeNone || len(g.calls) != 0 {
 			t.Errorf("%+v: result = %+v, %v, calls %q", pin, res, err, g.calls)
 		}
 	}
@@ -479,7 +479,7 @@ func settleFast(t *testing.T, window time.Duration) {
 func TestMergeSettlesIndeterminate(t *testing.T) {
 	settleFast(t, time.Minute)
 	g := gh(pr("UNKNOWN"), pr("UNKNOWN"), pr("CLEAN"), merged(pr("CLEAN")))
-	if res, err := (Merger{Runner: g}).Merge(t.Context(), mergeURL, squashPin); err != nil || res.State != inbox.MergeDone || len(g.merges()) != 1 {
+	if res, err := (Merger{Runner: g}).Merge(t.Context(), mergeURL, squashPin, nil); err != nil || res.State != inbox.MergeDone || len(g.merges()) != 1 {
 		t.Errorf("result = %+v, %v, merges %q", res, err, g.merges())
 	}
 
@@ -493,7 +493,7 @@ func TestMergeSettlesIndeterminate(t *testing.T) {
 func TestMergeIndeterminateGivesUp(t *testing.T) {
 	settleFast(t, 20*time.Millisecond)
 	g := gh(pr("UNKNOWN"))
-	res, err := Merger{Runner: g}.Merge(t.Context(), mergeURL, squashPin)
+	res, err := Merger{Runner: g}.Merge(t.Context(), mergeURL, squashPin, nil)
 	if err != nil || res.State != inbox.MergeNone || !strings.Contains(res.Why, "reason indeterminate") || len(g.merges()) != 0 {
 		t.Errorf("result = %+v, %v, merges %q", res, err, g.merges())
 	}
@@ -517,5 +517,35 @@ func TestWhoMerged(t *testing.T) {
 	}
 	if _, _, err := (Merger{Runner: answers(`{}`)}).Merged(t.Context(), "--web"); err == nil {
 		t.Error("asked GitHub about what is no pull request")
+	}
+}
+
+// A merge that the operator did not press takes more than a press does.
+func TestAStandingMergeIsClean(t *testing.T) {
+	allowed := func(string) error { return nil }
+	for name, c := range map[string]struct {
+		pr            prState
+		repo          string
+		allows        func(string) error
+		merges, later bool
+	}{
+		"clean":                  {pr("CLEAN"), repoJSON, allowed, true, false},
+		"a failing check":        {pr("UNSTABLE"), repoJSON, allowed, false, true},
+		"checks still run":       {pr("BLOCKED"), repoJSON, allowed, false, true},
+		"another branch":         {pr("CLEAN"), repoWith(`{"name":"main"}`, `{"name":"trunk"}`), allowed, false, false},
+		"unknown default branch": {pr("CLEAN"), repoWith(`{"name":"main"}`, `null`), allowed, false, false},
+		"not allowed":            {pr("CLEAN"), repoJSON, func(repo string) error { return errors.New("no " + repo) }, false, false},
+		"a conflict":             {pr("DIRTY"), repoJSON, allowed, false, false},
+		"closed":                 {pr("BLOCKED").with(func(s *prState) { s.State = "CLOSED" }), repoJSON, allowed, false, false},
+		"head moved, checks run": {pr("BLOCKED").with(func(s *prState) { s.HeadRefOid = otherSHA }), repoJSON, allowed, false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := gh(c.pr, merged(c.pr))
+			g.repo = c.repo
+			res, err := Merger{Runner: g}.Merge(t.Context(), mergeURL, squashPin, &inbox.Standing{Allows: c.allows})
+			if err != nil || (len(g.merges()) == 1) != c.merges || (res.State == inbox.MergeDone) != c.merges || res.Later != c.later {
+				t.Errorf("Merge = %+v, %v, merges %q", res, err, g.merges())
+			}
+		})
 	}
 }

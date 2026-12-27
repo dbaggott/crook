@@ -367,7 +367,19 @@ type ActResult struct {
 	Message         string `json:"message,omitempty"`
 	// Untold is what the agent has yet to be told of a press with TellLater.
 	Untold string `json:"untold,omitempty"`
+	// merged is that a merge went through although the result is an error, since
+	// the agent could not be told.
+	merged bool
+	// later is that a merge did not go through, or can't be confirmed, and
+	// that the same press may work later.
+	later bool
 }
+
+// Merged reports whether a merge went through although the result is an error.
+func (r ActResult) Merged() bool { return r.merged }
+
+// Later reports whether a merge that failed may work when pressed again later.
+func (r ActResult) Later() bool { return r.later }
 
 // RegisterRequest is a phone asking the server for this machine's events.
 type RegisterRequest struct {

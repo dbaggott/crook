@@ -59,6 +59,9 @@ const (
 const (
 	ByOperator = "operator"
 	ByTime     = "time"
+	// ByAssistant is the operator's assistant, which answers while they are
+	// away.
+	ByAssistant = "assistant"
 	// ByUnknownAgent is an agent that crook does not know.
 	ByUnknownAgent = "agent"
 )
@@ -66,10 +69,11 @@ const (
 // Settlement is what became of a decision.
 type Settlement struct {
 	State DecisionState `json:"state"`
-	// Answer is the operator's, the label of an option or their own words, of
-	// an Answered one.
-	Answer      string `json:"answer,omitempty"`
-	SettledBy   string `json:"settledBy,omitempty"`
+	// Answer is the label of an option or other words, of an Answered one.
+	Answer    string `json:"answer,omitempty"`
+	SettledBy string `json:"settledBy,omitempty"`
+	// Why is the assistant's reason, of one it settled.
+	Why         string `json:"why,omitempty"`
 	SettledAtMs int64  `json:"settledAtMs,omitempty"`
 }
 

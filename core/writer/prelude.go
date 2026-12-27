@@ -163,11 +163,12 @@ type openCall struct {
 	said int
 }
 
-// crookReply matches the start of the operator's reply through crook, which
+// crookReply matches the start of a reply through crook, the operator's or their
+// assistant's, which
 // Claude Code takes from the hook that awaits it as it does a task's
 // notification (observed with 2.1.357).
 var crookReply = regexp.MustCompile(`^<task-notification>\s*<summary>Stop hook feedback</summary>\s*</task-notification>\s*` +
-	`<system-reminder>\s*Stop hook blocking error from command "Stop": ` + regexp.QuoteMeta(strings.TrimSpace(replyIntro)))
+	`<system-reminder>\s*Stop hook blocking error from command "Stop": ` + `(?:` + regexp.QuoteMeta(strings.TrimSpace(replyIntro)) + `|` + regexp.QuoteMeta(strings.TrimSpace(inbox.AssistantIntro)) + `)`)
 
 // answered has what was said until now count no more, since the operator sent a
 // message or answered a picker after it. Calls made before that can still wait.

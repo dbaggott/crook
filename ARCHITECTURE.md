@@ -24,6 +24,7 @@ A decision has several ways in and out:
 | **In** | An agent runs `crook ask`, and keeps working | The agent choosing to |
 | **Out** | The operator types in the terminal, and a hook sees it | The harness |
 | **Out** | The operator answers on a card, and crook tells the agent | A way to reach that agent |
+| **Out** | The operator's assistant answers while they are away ("While the operator is away") | A way to reach that agent |
 
 What a change keeps true, beyond the [principles](#principles):
 
@@ -32,9 +33,10 @@ What a change keeps true, beyond the [principles](#principles):
 - **Talking to an agent directly always works.** Whoever works in the terminal
   can ignore crook, and its cards clear as they type.
 - **Who may answer is the operator's to say.** An answer given for them is never
-  presented as their own. Code has to enforce it before anyone else may answer,
-  and doesn't yet ([Decisions](#decisions)):
-  https://github.com/dbaggott/crook/issues/175.
+  presented as their own, and code checks the limits they set
+  ([While the operator is away](#while-the-operator-is-away)). It can't tell who
+  presses otherwise: any program that runs as the operator can press a card's
+  buttons, or start `crook away` itself.
 
 crook doesn't start or direct agents, and doesn't follow transcripts to notice
 decisions: hooks say when something happened, and Claude Code writes a reply to
@@ -597,7 +599,8 @@ has ended, and any agent that has its id can read how it was settled.
   command ends waits so, and any other looks when it can.
 - **It is `open` until it is settled, once**: `answered` or `withdrawn` by the
   operator, `withdrawn` by an agent with `crook withdraw`, or `expired` by time.
-  It says which, and who settled it: `operator`, `time`, or the agent's name.
+  It says which, and who settled it: `operator`, `assistant`, with why, `time`,
+  or the agent's name.
   That is a record and no proof, since any process of the user can press.
 - **The first to settle it wins.** What was asked is a file written once, and
   how it was settled another, which can be made only once (`core/store/`), so it
@@ -626,7 +629,9 @@ it. The log is of one machine, as its records are.
 - **It holds what was seen, as events, and no conclusion.** What was asked, by
   whom and in which words; then a press that did what it does, the answers a
   harness says its prompt got, the operator's next message to the agent, how a
-  `crook ask` decision was settled, or that the agent no longer asks.
+  `crook ask` decision was settled, that the operator's assistant left it to
+  them, or that the agent no longer asks. What the assistant did says so, and
+  why.
 - **One function finds what waits on the operator in a record** (`waiting` in
   `core/inbox/log.go`): the asks of a request, but `done` and `limited`, which
   want nothing decided; a prompt; and a turn that ended without saying what it
@@ -663,6 +668,43 @@ it. The log is of one machine, as its records are.
 - **It decides nothing.** No card, button or dismissal comes from it, and one
   that can't be written stops neither a hook nor a press, and is told in the
   program's log.
+
+## While the operator is away
+
+`crook away "<words>"` (`core/away/`) answers this machine's cards for the
+operator until they end it or its time is up.
+
+- **Its limits are in the running process alone**: the operator's words, the
+  repos it may merge in, and when it ends. So no file that an agent could write
+  changes them, ending the process takes the permission back, and without it
+  nothing about any card differs. One runs on a machine at a time.
+- **An assistant judges, and crook acts.** The assistant is a program that gets
+  one card and the operator's words, and prints a verdict: answer, merge, ask
+  the agent to make something clear, or leave it
+  ([`protocol/assistant.md`](protocol/assistant.md)). crook's own, `crook
+  assistant`, has Claude Code judge with no tools. It has nothing that another
+  lacks, and `--assistant` names another. crook does not confine it: it runs as
+  the operator, as any program they start.
+- **Code decides what a verdict can do.** It is a press like the operator's,
+  with a `Standing` (`core/inbox/standing.go`), and `act` takes only Reply and
+  the Merge of a card's only ask with one. Right before the effect it checks
+  that the permission still holds, and for a merge, that the repo is allowed.
+  Such a merge also needs GitHub to call the pull request clean and its base to
+  be the repo's default branch, and never turns on auto-merge. One that only
+  has to wait, as for its checks, is tried again each minute, always at the
+  commit that was judged, and any other failure leaves the card. An agent
+  that repeats its ask meanwhile is judged again, by what it says then.
+- **What it does is never the operator's.** Each message to an agent begins by
+  saying whose it is, a decision is settled by `assistant`, and the log has it
+  as the assistant's, with why.
+- **Some cards are never judged**: a prompt in the agent's terminal, since what
+  answers one reaches the agent as the operator's own, a `check`, a merge asked
+  for with something else, and a card made from a status.
+- **A doubt leaves the card where it is.** So does an assistant that is slow,
+  fails twice, or says what it can't, and a card stays pressable all the while:
+  whoever is first, the other's press is stale. An agent is asked back once,
+  until something of its is answered or merged. A reply that failed, also one
+  that tells of a merge, is not sent again.
 
 ## Card identity and hiding
 
@@ -767,6 +809,7 @@ crook ls [--json]
 crook act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]... [--tell-later]
 crook tell <item-id> <text>
 crook react <request>
+crook away <words> [--merge <owner/repo>]... [--for <duration>] [--assistant <program>]
 crook serve
 ```
 

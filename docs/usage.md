@@ -14,9 +14,25 @@ crook withdraw <id>
 
 * `crook ask` prints a decision id at once and creates a card beside the agent's regular one. The card shows what the agent recommends and whether it is waiting or going ahead with that recommendation (`--go-ahead`).
 * **Reply** answers the decision; **Dismiss** withdraws it without an answer. Unless `--expires` was given, the card stays open even after the agent exits.
-* `crook wait` blocks until the decision is settled and prints JSON with `state` (`answered`, `withdrawn`, or `expired`), `answer`, and `settledBy`. With `--timeout`, it returns earlier, prints the `open` decision, and exits `3`. Any agent can wait on an id for 30 days after it settles.
+* `crook wait` blocks until the decision is settled and prints JSON with `state` (`answered`, `withdrawn`, or `expired`), `answer`, and `settledBy`, which is `assistant` for one that [`crook away`](#while-you-are-away-crook-away) answered, with its reason as `why`. With `--timeout`, it returns earlier, prints the `open` decision, and exits `3`. Any agent can wait on an id for 30 days after it settles.
 
 crook tells your harnesses' agents about `crook ask` at session start.
+
+## While you are away (`crook away`)
+
+To have your agents go on without you, say what is fine, and leave it running in a terminal:
+
+```bash
+crook away "use your judgment on naming and tests; no product choices" --merge owner/repo --for 10h
+```
+
+* **What it does:** an assistant reads each card, also those already waiting, and answers what your words clearly cover. It merges a pull request only in a repo you named with `--merge` (give it once for each), only when the agent plainly asks for that merge and nothing else, and only while GitHub calls it clean and it goes into the default branch. When something is unclear, it asks the agent once.
+* **What waits for you:** everything else, on its card as always. That includes question prompts and permissions in an agent's terminal, and anything you are asked to check or review.
+* **Ending it:** press Ctrl-C when you are back. It also ends after `--for` (12 hours unless you say), or when its terminal closes. It then lists what was done for you and why, and what was left. To change something, tell the agent, on its next card or in its terminal; a merge has to be reverted. `crook decisions` keeps all of it.
+* **One machine each:** run it on every machine whose agents should go on. It stops while the machine sleeps, and your phone still notifies you of each card.
+* **What it needs:** [Claude Code](https://code.claude.com), signed in. Each card, with what the agent said before it, goes to Claude under your login and counts as your usage. `--assistant <program>` uses a program of your own instead ([`protocol/assistant.md`](../protocol/assistant.md)).
+
+The agents are told each time that the answer is the assistant's and not yours. The limits on the merges it makes are checked by code. Whether your words cover a question is the assistant's judgment, which can be wrong, and an answer can lead an agent to do something you would not have wanted, so keep your words narrow where that matters.
 
 ## Looking back (`crook decisions`) and reactions
 

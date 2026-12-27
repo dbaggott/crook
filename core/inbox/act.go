@@ -28,6 +28,8 @@ type Press struct {
 	// TellLater has a press that merged return at once, with what the agent
 	// has yet to be told as the result's Untold, for Tell.
 	TellLater bool
+	// Standing is set on a press that the operator's assistant makes for them.
+	Standing *Standing
 }
 
 // Press checks a request and returns the press it asks for.
@@ -88,6 +90,9 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 		in.picking.Lock()
 		defer in.picking.Unlock()
 	}
+	if p.Standing != nil && p.ActionID != ActReply && !isMergeID(p.ActionID) || p.Standing != nil && p.ticks() {
+		return Failed(errNotStanding)
+	}
 	if !in.Processes.Runs(name.Process) {
 		return stale()
 	}
@@ -116,7 +121,7 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 		// Act reads no facts, so the recomputed ask lacks the Merge that
 		// WithReadings adds.
 		if pin, ok := ask.pressedMerge(p.ActionID); ok {
-			return in.merge(ctx, a, item, "Merge", []askedMerge{{*ask, pin}}, nil, p.TellLater, pressed)
+			return in.merge(ctx, a, item, "Merge", []askedMerge{{*ask, pin}}, nil, p, pressed)
 		}
 	}
 	action := item.button(p.Ask, p.ActionID)
@@ -139,7 +144,7 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 		if !ok || action.ID != ActReply || in.Merger == nil {
 			return refuse(false)
 		}
-		return in.merge(ctx, a, item, action.Label, merges, answers, p.TellLater, pressed)
+		return in.merge(ctx, a, item, action.Label, merges, answers, p, pressed)
 	}
 	if a.in == nil && item.Asks[0].Kind == KindBlocked {
 		said, err := in.answerPrompt(ctx, a, item, *action, p)
@@ -160,10 +165,12 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 		}
 	case ActReply:
 		var text string
-		if text, err = replyText(item.Asks, item.withUnmerged(p.Answers, nil)); err == nil {
+		if text, err = p.replyText(item.Asks, item.withUnmerged(p.Answers, nil)); err == nil {
 			given, _ := askAnswers(item.Asks, p.Answers)
 			logged, came.Sent = loggedAnswers(item.Asks, given), text
-			err = in.send(ctx, a, text)
+			if err = p.Standing.allows(""); err == nil {
+				err = in.send(ctx, a, text)
+			}
 		}
 	case ActDismiss:
 		err = in.dismiss(ctx, a, item)
@@ -182,7 +189,7 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 	if err != nil {
 		return Failed(err)
 	}
-	in.logPress(a, item, pressed, action.Label, logged, came)
+	in.logPress(a, item, pressed, action.Label, logged, p.Standing.sign(came))
 	return ActResult{ProtocolVersion: ProtocolVersion, Result: ResultOK}
 }
 
@@ -270,9 +277,9 @@ const (
 // pressed at the time pressed, one after the other. The first that
 // GitHub does not take, or that can't be confirmed, is the last it tries.
 // Unless nothing went through, it sends the agent what came of each, with the
-// operator's other answers, as one reply, or with tellLater leaves that to the
-// caller. An agent that nothing can tell is not told, which the result says.
-func (in *Inbox) merge(ctx context.Context, a agent, item Item, button string, merges []askedMerge, answers []Answer, tellLater bool, pressed time.Time) ActResult {
+// operator's other answers, as one reply, or with p's TellLater leaves that to
+// the caller. An agent that nothing can tell is not told, which the result says.
+func (in *Inbox) merge(ctx context.Context, a agent, item Item, button string, merges []askedMerge, answers []Answer, p Press, pressed time.Time) ActResult {
 	given, err := askAnswers(item.Asks, answers)
 	if err != nil {
 		return Failed(err)
@@ -295,16 +302,20 @@ func (in *Inbox) merge(ctx context.Context, a agent, item Item, button string, m
 		if i > 0 {
 			mergeCtx, cancel = context.WithDeadline(ctx, pressed.Add(mergesEnd))
 		}
-		res, err := in.Merger.Merge(mergeCtx, url, m.pin)
+		res, err := in.Merger.Merge(mergeCtx, url, m.pin, p.Standing)
 		cancel()
 		var operator, agent string
 		switch {
 		case err != nil && i == 0:
-			return Failed(fmt.Errorf("could not confirm the merge%s: %w", ofMore(len(merges)+len(answers), url), err))
+			res := Failed(fmt.Errorf("could not confirm the merge%s: %w", ofMore(len(merges)+len(answers), url), err))
+			res.later = true
+			return res
 		case err != nil:
 			operator, agent = "Could not confirm the merge: "+err.Error(), "I asked GitHub to merge "+url+", but crook could not confirm whether it merged."
 		case res.State == MergeNone && i == 0:
-			return Failed(fmt.Errorf("Not merged%s: %s", ofMore(len(merges)+len(answers), url), res.Why))
+			failed := Failed(fmt.Errorf("Not merged%s: %s", ofMore(len(merges)+len(answers), url), res.Why))
+			failed.later = res.Later
+			return failed
 		case res.State == MergeNone:
 			operator, agent = "Not merged: "+res.Why, "I tried to merge "+url+", but it was not merged."
 		default:
@@ -326,7 +337,7 @@ func (in *Inbox) merge(ctx context.Context, a agent, item Item, button string, m
 		}
 		operator = strings.Join(said, ".\n")
 	}
-	text, err := replyText(item.Asks, item.withUnmerged(answers, made))
+	text, err := p.replyText(item.Asks, item.withUnmerged(answers, made))
 	untellable := !a.unreadable && !a.can(integration.SendText)
 	sent := text
 	if untellable {
@@ -338,7 +349,7 @@ func (in *Inbox) merge(ctx context.Context, a agent, item Item, button string, m
 		if i == len(events)-1 && len(logged) == 0 {
 			e.Sent = sent
 		}
-		in.logPress(a, item, pressed, "Merge", nil, e)
+		in.logPress(a, item, pressed, "Merge", nil, p.Standing.sign(e))
 	}
 	if len(logged) > 0 {
 		in.logPress(a, item, pressed, button, logged, store.Event{Sent: sent})
@@ -349,7 +360,7 @@ func (in *Inbox) merge(ctx context.Context, a agent, item Item, button string, m
 	if untellable {
 		return untold
 	}
-	if err == nil && tellLater {
+	if err == nil && p.TellLater {
 		done.Untold = text
 		return done
 	}
@@ -360,7 +371,9 @@ func (in *Inbox) merge(ctx context.Context, a agent, item Item, button string, m
 		return untold
 	}
 	if err != nil {
-		return Failed(fmt.Errorf("%s, but the agent could not be told: %w", operator, err))
+		res := Failed(fmt.Errorf("%s, but the agent could not be told: %w", operator, err))
+		res.merged = true
+		return res
 	}
 	return done
 }

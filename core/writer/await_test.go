@@ -320,3 +320,21 @@ func TestAReplyIsTheOperatorSpeaking(t *testing.T) {
 		}
 	}
 }
+
+func TestTheAssistantsReplyIsNotTheOperators(t *testing.T) {
+	f := newPlain(t)
+	start, _, end := claude(t)
+	f.run(t, "claude", start)
+	w := f.await(t, "claude", end("**Your move:** red or blue?"))
+	f.run(t, "claude", end("**Your move:** red or blue?"))
+	it := f.cards(t)[0]
+	in := inbox.New(f.store, []integration.Integration{integration.NewHerdr(f)})
+	in.Processes = f
+	res := in.Act(t.Context(), inbox.Press{
+		ItemID: it.ID, ActionID: inbox.ActReply, Answers: []inbox.Answer{{Ask: it.Asks[0].Key, Text: "red"}},
+		Standing: &inbox.Standing{Why: "w", Allows: func(string) error { return nil }},
+	})
+	if exit, said := w.ended(t); res.Result != inbox.ResultOK || exit != ReplyExit || said != inbox.AssistantIntro+"red\n" {
+		t.Errorf("act = %+v, exit %d, said %q", res, exit, said)
+	}
+}

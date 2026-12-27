@@ -29,8 +29,13 @@ func calls(tool, id string) string {
 
 const byTheTask = `{"type":"user","origin":{"kind":"task-notification"},"message":{"role":"user","content":"<task-notification>\n<task-id>x</task-id>"}}`
 
-var throughCrook = `{"type":"user","origin":{"kind":"task-notification"},"message":{"role":"user","content":` + quoted("<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>\n<system-reminder>\n"+
-	`Stop hook blocking error from command "Stop": `+replyIntro+"Red\n\n</system-reminder>") + `}}`
+var throughCrook, byTheAssistant = crookSaid(replyIntro), crookSaid(inbox.AssistantIntro)
+
+// crookSaid is a reply through crook that starts with intro.
+func crookSaid(intro string) string {
+	return `{"type":"user","origin":{"kind":"task-notification"},"message":{"role":"user","content":` + quoted("<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>\n<system-reminder>\n"+
+		`Stop hook blocking error from command "Stop": `+intro+"Red\n\n</system-reminder>") + `}}`
+}
 
 func result(id string, failed bool) string {
 	is := ""
@@ -87,6 +92,7 @@ func TestWhatTheOperatorHasNotAnsweredIsWhatWasSaid(t *testing.T) {
 		"only an answered call is":      {[]string{fromOperator("go"), fromAgent("Look."), calls("Bash", "b1"), result("b1", false), fromAgent("This removes x.")}, bash, "", false},
 		"through a task's notification": {[]string{fromOperator("go"), fromAgent("Red is louder."), byTheTask, fromAgent("Tests pass.")}, nil, "Red is louder.\n\nTests pass.", true},
 		"after a reply through crook":   {[]string{fromOperator("go"), fromAgent("Red is louder."), throughCrook, fromAgent("Red it is.")}, nil, "Red it is.", true},
+		"after the assistant's reply":   {[]string{fromOperator("go"), fromAgent("Red is louder."), byTheAssistant, fromAgent("Red it is.")}, nil, "Red it is.", true},
 		"through a task that quotes one": {[]string{fromOperator("go"), fromAgent("Red is louder."),
 			strings.Replace(throughCrook, "Stop hook feedback", "A search ended", 1)}, nil, "Red is louder.", true},
 		"through a denied permission": {[]string{fromOperator("go"), fromAgent("This removes x."), calls("Bash", "b1"), result("b1", true), fromAgent("Then I'll keep it.")}, nil, "This removes x.\n\nThen I'll keep it.", true},
