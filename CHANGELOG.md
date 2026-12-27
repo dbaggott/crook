@@ -2,6 +2,12 @@
 
 <!-- releases below -->
 
+## 7.25.0 — 2026-12-27
+
+- The Android app has the **Assistant** tab too: turn the assistant on or off for all your machines from your phone, say what it may answer and where it may merge, and see what it did, and why.
+
+- In the web app's **Assistant** tab, a machine that was on and now gives no answer no longer keeps the switch on, so the others can be turned on again; an edit you take back no longer hides what is set elsewhere; and empty instructions are refused by every machine.
+
 ## 7.24.0 — 2026-12-27
 
 - The assistant that answers your agents is now a setting, on or off, in place of `crook away`: turn it on for all your machines from the web app's new **Assistant** tab, or on one with `crook assistant on "<what it may answer>"`. The tab also shows what it did, and why. It runs in crook's server, and stays on until you turn it off.
