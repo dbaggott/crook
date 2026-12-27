@@ -44,6 +44,13 @@ func (tr *trip) came() string {
 	return strings.Join(out, "\n")
 }
 
+// starts has the agent start a turn, its asks answered.
+func (tr *trip) starts() {
+	tr.t.Helper()
+	tr.turn++
+	tr.take(inbox.Report{Version: inbox.ReportVersion, Writer: "test", Time: tr.now.UnixMilli(), Turn: tr.turn, Asks: []inbox.ReportAsk{}})
+}
+
 func TestASuggestionIsAnsweredAsTheOperator(t *testing.T) {
 	for name, c := range map[string]struct{ text, came string }{
 		"picked": {"readTurn", "pressed Reply on its card: readTurn (suggested by your assistant)"},
@@ -97,9 +104,14 @@ func TestSuggestionsStayWithTheirCard(t *testing.T) {
 		then func(*trip)
 		want []string
 	}{
-		"repeated":              {func(tr *trip) { tr.repeats(open) }, names},
+		"repeated":                   {func(tr *trip) { tr.repeats(open) }, names},
+		"repeated with other spaces": {func(tr *trip) { tr.repeats(inbox.ReportAsk{Kind: open.Kind, Text: "what\nname?"}) }, names},
+		"repeated without a request": {func(tr *trip) { tr.asks(open) }, names},
+		"the same asked again once answered": {func(tr *trip) {
+			tr.starts()
+			tr.asks(open)
+		}, nil},
 		"another question":      {func(tr *trip) { tr.asks(inbox.ReportAsk{Kind: inbox.KindQuestion, Text: "which file?", ID: "o"}) }, nil},
-		"the same asked anew":   {func(tr *trip) { tr.asks(open) }, nil},
 		"changed in the repeat": {func(tr *trip) { tr.repeats(inbox.ReportAsk{Kind: inbox.KindQuestion, Text: "which file?", ID: "o"}) }, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -112,6 +124,19 @@ func TestSuggestionsStayWithTheirCard(t *testing.T) {
 				t.Errorf("suggestions %q, want %q", ask.Suggestions, c.want)
 			}
 		})
+	}
+}
+
+func TestSuggestionsToAsksThatChangedMeanwhileAreDropped(t *testing.T) {
+	tr := newTrip(t, suggests)
+	tr.asks(open)
+	tr.meanwhile = func() { tr.repeats(inbox.ReportAsk{Kind: open.Kind, Text: "which file?", ID: "o"}) }
+	tr.look()
+	if _, ask := tr.card(); len(ask.Suggestions) != 0 {
+		t.Errorf("suggestions %q to another question", ask.Suggestions)
+	}
+	if held := tr.logged(store.EventHeld); len(held) != 1 || len(held[0].Suggested) != 0 {
+		t.Errorf("the log has %+v", held)
 	}
 }
 

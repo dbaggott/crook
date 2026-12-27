@@ -143,8 +143,10 @@ test("a suggestion fills the box in place of a choice, can be edited, and is sen
   await click(1, "Red");
   await click(1, "Green");
   assert.deepEqual([await chosen(1), await text()], ["Green, as before", "Green, as before"]);
+  await page.js(`window.held = ${card(1)}.querySelector("textarea").closest(".card")`);
   await type(1, "Green");
   assert.equal(await chosen(1), "");
+  assert.equal(await page.js(`held === ${card(1)}`), true, "the box stays in place while it is typed in");
   await click(1, "Green");
   await click(1, "Green");
   assert.deepEqual([await chosen(1), await text()], ["", ""]);

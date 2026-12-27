@@ -440,12 +440,11 @@ function render(chosen = null) {
   if (wanted && tab === "inbox") find(shown);
 }
 
-// Everything a card is drawn from. Of what is typed, that is which suggestion it
-// is.
+// Everything a card is drawn from but what is typed.
 function signature(card) {
   return JSON.stringify([
     card.item, listOf(card).reactions, disabled(card), unreached(card) && timeText(lastRead(card.machine)), running.has(card.key), infoOpen.has(card.key), showsContext(card), wide.matches, health(reads.get(card.machine)), reactFailed.get(card.key) ?? null,
-    card.item.asks.map((a) => [choices.get(askKey(card, a)) ?? [], unticked.has(askKey(card, a)), a.suggestions?.indexOf(texts.get(askKey(card, a)))]),
+    card.item.asks.map((a) => [choices.get(askKey(card, a)) ?? [], unticked.has(askKey(card, a))]),
     unsent.filter((e) => e.on === card.key).map((e) => [e.ask, e.reason]), reactionsTo(reacted, card),
   ]);
 }
@@ -475,10 +474,21 @@ function typed(card, ask, action) {
     if (!ask.multiSelect) choices.delete(key);
     if (tickOf(card, ask)) unticked.add(key);
     render(card.key);
-  } else if (!action && ask.suggestions) render(card.key);
+  }
+  if (!action) markSuggestions(card, ask);
   drawSend(card);
   keepFilled();
 }
+
+// Marks the suggestion that the ask's box holds, on the card as it is drawn, so
+// that the box stays in place while it is typed in.
+function markSuggestions(card, ask) {
+  for (const reply of ask.suggestions ?? []) {
+    drawn.get(card.key)?.element.querySelector(`[data-press="${CSS.escape(suggestionName(card, ask, reply))}"]`)?.setAttribute("aria-pressed", texts.get(askKey(card, ask)) === reply);
+  }
+}
+
+const suggestionName = (card, ask, reply) => pressName(card, ask, `suggestion ${reply}`);
 
 function emptyBox(card, ask) {
   if (!ask.multiSelect) clearText(askKey(card, ask));
@@ -607,7 +617,7 @@ function drawAsk(card, ask, layout, off) {
         box(card, ask).value = text;
         texts.set(key, text);
         typed(card, ask);
-      }), { "aria-pressed": texts.get(key) === reply, disabled: off, dataset: { press: pressName(card, ask, `suggestion ${reply}`) } }))),
+      }), { "aria-pressed": texts.get(key) === reply, disabled: off, dataset: { press: suggestionName(card, ask, reply) } }))),
     tick: () => el("label", { className: "check" }, el("input", {
       type: "checkbox", checked: !unticked.has(key), disabled: off, dataset: { press: pressName(card, ask, "tick") },
       onchange: (e) => {

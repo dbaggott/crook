@@ -431,6 +431,7 @@ func (in *Inbox) Take(ctx context.Context, r Reporter, write func(last store.Rec
 			now := r.agent
 			now.record = *rec
 			rec.WaitsUntilMs = in.waitAfter(now, last, time.Now())
+			rec.Suggested = suggestedAfter(*rec, last)
 		}
 		before, after = last, *rec
 		return nil
@@ -581,4 +582,12 @@ func (r Report) unanswered() (uint64, bool) {
 		return r.Open.Request, true
 	}
 	return 0, false
+}
+
+// waiting are the asks that r says the operator has not answered.
+func (r Report) waiting() []ReportAsk {
+	if !r.Ended && r.Open != nil {
+		return r.Open.Asks
+	}
+	return r.Asks
 }

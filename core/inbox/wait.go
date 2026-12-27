@@ -32,13 +32,11 @@ func (in *Inbox) waitUntil(item Item, now time.Time) int64 {
 // waitAfter is until when the asks in a's record wait, which it had after last.
 // Asks that an agent repeats don't wait anew, nor do those already shown.
 func (in *Inbox) waitAfter(a agent, last store.Record, now time.Time) int64 {
-	_, was, wasErr := readReport(last)
 	state, is, err := readReport(a.record)
 	if _, asks := is.unanswered(); err != nil || !asks {
 		return 0
 	}
-	if _, had := was.unanswered(); wasErr == nil && had &&
-		(goesOn(was, is) || was.Ended && AsksDigest(was.Asks) == AsksDigest(is.Asks)) {
+	if repeats(a.record, last) {
 		return last.WaitsUntilMs
 	}
 	if state != reportEnded {
@@ -50,6 +48,29 @@ func (in *Inbox) waitAfter(a agent, last store.Record, now time.Time) int64 {
 // suggestsBefore is how long before its time is up a card still takes
 // suggestions: later, a surface may show it before they are written.
 const suggestsBefore = time.Second
+
+// repeats reports whether the asks that wait by now, the record after last,
+// waited by last already: they belong to the same request, or a writer that
+// names none gave the same ones again.
+func repeats(now, last store.Record) bool {
+	_, was, wasErr := readReport(last)
+	_, is, err := readReport(now)
+	_, had := was.unanswered()
+	_, has := is.unanswered()
+	return err == nil && wasErr == nil && had && has &&
+		(goesOn(was, is) || was.Ended && AsksDigest(was.Asks) == AsksDigest(is.Asks))
+}
+
+// suggestedAfter are the replies suggested to the asks in now, which are those
+// in last while it repeats the same asks.
+func suggestedAfter(now, last store.Record) [][]string {
+	_, was, _ := readReport(last)
+	_, is, _ := readReport(now)
+	if !repeats(now, last) || AsksDigest(was.waiting()) != AsksDigest(is.waiting()) {
+		return nil
+	}
+	return last.Suggested
+}
 
 // EndWait has item shown, if it is still what its agent asks and waits for the
 // assistant, with the replies suggested to its asks, by their keys. It reports
@@ -76,8 +97,12 @@ func (in *Inbox) EndWait(ctx context.Context, item Item, replies map[string][]st
 		return ended && len(replies) > 0, nil
 	}
 	ended, err := in.waitTo(name, item, func(r *store.Record) {
-		if len(replies) > 0 && waits(r.WaitsUntilMs, time.Now().Add(suggestsBefore)) {
-			r.Suggested, suggested = store.Suggested{To: item.Dismissed(), Replies: replies}, true
+		_, rep, _ := readReport(*r)
+		if len(replies) > 0 && AsksDigest(rep.waiting()) == item.Digest && waits(r.WaitsUntilMs, time.Now().Add(suggestsBefore)) {
+			suggested, r.Suggested = true, nil
+			for _, a := range item.Asks {
+				r.Suggested = append(r.Suggested, replies[a.Key])
+			}
 		}
 		r.WaitsUntilMs = 0
 	})

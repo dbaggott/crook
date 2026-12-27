@@ -710,9 +710,8 @@ flowchart LR
 - **It can suggest replies to a question as it leaves it**, for the operator to
   pick instead of typing. They are written in the same step that ends the wait,
   and dropped when the card may show by then, so no card changes in the
-  operator's sight. They name the card they were made for by what it is
-  dismissed as, its request and its asks, so they stay when the agent repeats
-  itself, and no other card shows them. On a card they are apart from the
+  operator's sight. They are kept beside the asks as the wait is, so they stay when the agent
+  repeats the same asks, and go with them, and no other card shows them. On a card they are apart from the
   agent's options, under whose they are. One that is picked fills the ask's
   answer box, to be edited or sent, so the press is that of any typed answer and
   the answer is the operator's own. What the card showed is in the log of

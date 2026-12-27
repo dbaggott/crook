@@ -160,15 +160,6 @@ type Prelude struct {
 	Read bool `json:"read,omitempty"`
 }
 
-// Suggested are replies that the operator's assistant suggested to a card's
-// asks.
-type Suggested struct {
-	// To is what that card is dismissed as, and no other card shows them.
-	To string `json:"to"`
-	// Replies are those to each ask, by its key.
-	Replies map[string][]string `json:"replies"`
-}
-
 // Record is what crook keeps of one agent.
 type Record struct {
 	// Off is whether crook is turned off for the agent, which then has no card.
@@ -208,9 +199,9 @@ type Record struct {
 	// WaitsUntilMs is when the asks of the report are shown at the latest, having
 	// waited for the operator's assistant, or 0 when they wait no longer.
 	WaitsUntilMs int64 `json:"waitsUntilMs,omitempty"`
-	// Suggested are the replies that the assistant suggested to those asks as it
-	// left them.
-	Suggested Suggested `json:"suggested,omitzero"`
+	// Suggested are the replies that the assistant suggested to each of those
+	// asks, in the order of their card, as it left them.
+	Suggested [][]string `json:"suggested,omitempty"`
 	// Dismissed names the one card the operator dismissed.
 	Dismissed string `json:"dismissed,omitempty"`
 	// Refused is the id of the turn's card that a press was last refused on

@@ -175,7 +175,12 @@ func (tr *trip) repeats(asks ...inbox.ReportAsk) {
 
 func (tr *trip) reports(asks []inbox.ReportAsk) {
 	tr.t.Helper()
-	report, err := json.Marshal(inbox.Report{Version: inbox.ReportVersion, Writer: "test", Time: tr.now.UnixMilli(), Turn: tr.turn, Ended: true, Asks: asks, Request: &tr.request})
+	tr.take(inbox.Report{Version: inbox.ReportVersion, Writer: "test", Time: tr.now.UnixMilli(), Turn: tr.turn, Ended: true, Asks: asks, Request: &tr.request})
+}
+
+func (tr *trip) take(rep inbox.Report) {
+	tr.t.Helper()
+	report, err := json.Marshal(rep)
 	if err != nil {
 		tr.t.Fatal(err)
 	}
