@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 7.24.0 — 2026-12-27
+
+- The assistant that answers your agents is now a setting, on or off, in place of `crook away`: turn it on for all your machines from the web app's new **Assistant** tab, or on one with `crook assistant on "<what it may answer>"`. The tab also shows what it did, and why. It runs in crook's server, and stays on until you turn it off.
+
 ## 7.23.1 — 2026-12-27
 
 - **Wide tables in a card's context can be read in the web app and the Android app.** A table too wide for a phone shows each of its rows, on a computer too, as a short list under the columns' names, wrapped to the card, instead of running off its side.
