@@ -1,0 +1,1 @@
+- A question's choices are on its card to pick from also when the agent writes another sentence between the question and its list. A list beneath a line that ends in `:` stays part of the text.

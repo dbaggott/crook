@@ -121,7 +121,7 @@ var (
 	spokenOf   = regexp.MustCompile(`(?i)^[*_]*` + space + `+(?:it|(?:(?:the|this|that)` + space + `+)?(?:pr|pull request))(?:$|[*_.,;:!?)(–—]|` + space + `)`)
 
 	questionMark = regexp.MustCompile(`\?($|` + space + `|[)*_` + tick + `"])`)
-	questionEnd  = regexp.MustCompile(`\?[)*_` + tick + `"]*$`)
+	colonEnd     = regexp.MustCompile(`:[)*_` + tick + `"]*$`)
 	questionVerb = regexp.MustCompile(`(?i)^[*_]*(answer|approve|confirm|choose|decide|pick|reply|say|sign off|tell me)` + wordEnd)
 	pullRequest  = regexp.MustCompile(prURL)
 )
@@ -340,7 +340,8 @@ func command(lines []line) string {
 func actionAsks(lines []line) []inbox.ReportAsk {
 	lines[0].text = listItem.ReplaceAllString(lines[0].text, "")
 	cmd := command(lines)
-	if from, to := listIn(lines, lines); questionEnd.MatchString(prose(lines[:from])) {
+	from, to := listIn(lines, lines)
+	if above := prose(lines[:from]); questionMark.MatchString(above) && !colonEnd.MatchString(above) {
 		asks := textAsks(prose(slices.Concat(lines[:from], lines[to:])), cmd)
 		if options := choices(lines[from:to]); len(options) > 0 && asks[0].Kind == inbox.KindQuestion {
 			asks[0].Options = options
