@@ -1,1 +1,0 @@
-- The assistant that answers your agents is now a setting, on or off, in place of `crook away`: turn it on for all your machines from the web app's new **Assistant** tab, or on one with `crook assistant on "<what it may answer>"`. The tab also shows what it did, and why. It runs in crook's server, and stays on until you turn it off.
