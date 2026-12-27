@@ -61,9 +61,10 @@ const usage = `usage: crook <command>
                 --reacted has those whose card you reacted to, and counts them
   assistant     answers your agents for you, within what you tell it:
                 crook assistant on "<what it may answer>"
-                [--merge <owner/repo>]... turns it on for this machine,
-                crook assistant off turns it off, and crook assistant shows
-                what you set and what it did. on without words keeps them
+                [--merge <owner/repo>]... turns it on, crook assistant off
+                turns it off, both on all your machines that crook peer
+                introduced, and crook assistant shows what you set and what it
+                did here. on without words keeps them
   self-upgrade  upgrades crook and runs crook setup
   version       prints crook's version
 
@@ -540,7 +541,8 @@ func serveCards(ctx context.Context, in *inbox.Inbox, args []string, stderr io.W
 	if err != nil {
 		log.Warn("could not read the registered browsers; each registers again when its page is opened", "error", err)
 	}
-	helper := &assistant.Autopilot{Inbox: in, Setting: assistant.File(config.AssistantPath(os.Getenv, home)), Judge: assistant.Judging(c.Assistant), Now: time.Now, Log: log}
+	setting := assistant.File(config.AssistantPath(os.Getenv, home))
+	helper := &assistant.Autopilot{Inbox: in, Setting: setting, Sharing: assistant.NewSharing(setting, relay, time.Now, log), Judge: assistant.Judging(c.Assistant), Now: time.Now, Log: log}
 	srv, err := serve.New(in, c.Server, id, peers, pusher, browsers, presence.IOReg(), relay, helper, version, time.Now, log)
 	if err != nil {
 		return failed(err)

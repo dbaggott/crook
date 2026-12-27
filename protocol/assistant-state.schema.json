@@ -28,6 +28,11 @@
           "description": "Whether it answers cards. It needs instructions then.",
           "type": "boolean"
         },
+        "switchedAtMs": {
+          "description": "When the operator last turned it on or off, by the clock of the machine where they did. Absent for never, or when a crook that did not keep it did.",
+          "type": "integer",
+          "minimum": 1
+        },
         "instructions": {
           "description": "The operator's own words on what it may answer for them.",
           "type": "string"
@@ -41,7 +46,7 @@
           }
         },
         "changedAtMs": {
-          "description": "When the operator last changed the instructions or repos, by that machine's clock, 0 for never.",
+          "description": "When the operator last changed the instructions or repos, by the clock of the machine where they did, 0 for never.",
           "type": "integer",
           "minimum": 0
         }

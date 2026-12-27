@@ -1,7 +1,7 @@
 // Package assistant answers agents for the operator, within what they set. An
 // assistant, which is another program, says what to do with each card, and this
-// package alone does it, once it has checked the setting. Only the operator's
-// surfaces and `crook assistant` write that, and nothing here does.
+// package alone does it, once it has checked the setting. Only what the operator
+// set, on this machine or another of theirs, changes that.
 package assistant
 
 import (
@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode"
@@ -49,6 +50,8 @@ const (
 type Autopilot struct {
 	Inbox   *inbox.Inbox
 	Setting File
+	// Sharing keeps Setting as it is on the operator's other machines.
+	Sharing *Sharing
 	Judge   Judge
 	Now     func() time.Time
 	Log     *slog.Logger
@@ -99,6 +102,9 @@ func (p *Autopilot) Run(ctx context.Context) {
 		default:
 		}
 	})
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	wg.Go(func() { p.Sharing.run(ctx) })
 	setting, look := time.NewTicker(readSetting), time.NewTicker(lookAgain)
 	defer setting.Stop()
 	defer look.Stop()
@@ -325,7 +331,8 @@ func (p *Autopilot) outside(it inbox.Item) string {
 }
 
 // over is why what was judged is not carried out any more, or nil: the setting
-// it was judged by must still be the operator's.
+// it was judged by must still be the operator's, as far as this machine can
+// know.
 func (p *Autopilot) over(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -338,7 +345,7 @@ func (p *Autopilot) over(ctx context.Context) error {
 	case !s.same(p.setting):
 		return errors.New("the operator changed the assistant's setting")
 	}
-	return nil
+	return p.Sharing.holds(p.setting)
 }
 
 // allows is asked right before an effect: whether the operator's permission
@@ -362,6 +369,8 @@ func (p *Autopilot) allows(ctx context.Context) func(repo string) error {
 // press makes press on c for the reason why, and reports whether its effect may
 // have begun. It is not cut short once begun, so that what came of it is known.
 func (p *Autopilot) press(ctx context.Context, c *card, press inbox.Press, why string) (res inbox.ActResult, begun bool) {
+	// A machine that was awake but offline did not hear of a change either.
+	p.Sharing.ask(ctx)
 	allows := p.allows(ctx)
 	press.ItemID, press.Standing = c.item.ID, &inbox.Standing{Why: why, Allows: func(repo string) error {
 		err := allows(repo)

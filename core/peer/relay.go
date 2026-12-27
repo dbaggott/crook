@@ -25,10 +25,10 @@ const (
 	maxPause   = 5 * time.Minute
 )
 
-// Errors of a presence report that the receiver refuses.
+// Errors of what a peer signed that the receiver refuses.
 var (
-	ErrUnknownPeer  = errors.New("the report's machine is not a peer of this one")
-	ErrBadSignature = errors.New("the report's signature is not its machine's")
+	ErrUnknownPeer  = errors.New("the sending machine is not a peer of this one")
+	ErrBadSignature = errors.New("the signature is not the sending machine's")
 )
 
 // PresenceMessage is what the machine from signs to send report, a
@@ -62,8 +62,8 @@ type Relay struct {
 	latest int
 	// held is the latest report from each peer, by its id.
 	held map[string]inbox.PresenceEntry
-	// logged is the kind of failure last logged of each peer, by its id, so
-	// that a peer that keeps failing alike is logged once.
+	// logged is the kind of failure last logged of each peer, by its id and the
+	// path sent to, so that a peer that keeps failing alike is logged once.
 	logged map[string]string
 }
 
@@ -149,16 +149,17 @@ func (r *Relay) deliver(ctx context.Context, s send) {
 		if !r.isLatest(s) {
 			return
 		}
-		status, answer, err := r.post(ctx, s)
+		var answer inbox.ActResult
+		status, err := r.post(ctx, s.to, PresencePath, s.body, &answer)
 		switch {
 		case err == nil && status == http.StatusOK:
-			r.logOnce(s.to, "", "")
+			r.logOnce(s.to, PresencePath, "", "")
 			return
 		case err == nil && status < 500:
 			// A crook older than the peer presence refuses it as it refuses
 			// any request without the operator's login.
-			r.logOnce(s.to, fmt.Sprint(status), "a peer refused this machine's presence: upgrade crook on it, or, if crook peer ls on either machine lacks the other, introduce them again",
-				"status", status, "answer", answer)
+			r.logOnce(s.to, PresencePath, fmt.Sprint(status), "a peer refused this machine's presence: upgrade crook on it, or, if crook peer ls on either machine lacks the other, introduce them again",
+				"status", status, "answer", answer.Message)
 			return
 		case err == nil:
 			err = fmt.Errorf("HTTP %d", status)
@@ -166,7 +167,7 @@ func (r *Relay) deliver(ctx context.Context, s send) {
 		if ctx.Err() != nil {
 			return
 		}
-		r.logOnce(s.to, "unreachable", "could not send this machine's presence to a peer; trying again", "error", err)
+		r.logOnce(s.to, PresencePath, "unreachable", "could not send this machine's presence to a peer; trying again", "error", err)
 		select {
 		case <-ctx.Done():
 			return
@@ -176,13 +177,13 @@ func (r *Relay) deliver(ctx context.Context, s send) {
 	}
 }
 
-// logOnce logs msg of peer p, with args, unless the last send to p that
-// failed was logged with the same kind. An empty kind is a send that worked,
-// which logs nothing.
-func (r *Relay) logOnce(p Peer, kind, msg string, args ...any) {
+// logOnce logs msg of peer p, with args, unless the last send to path on p
+// that failed was logged with the same kind. An empty kind is a send that
+// worked, which logs nothing.
+func (r *Relay) logOnce(p Peer, path, kind, msg string, args ...any) {
 	r.mu.Lock()
-	logged := r.logged[p.ID] == kind
-	r.logged[p.ID] = kind
+	logged := r.logged[p.ID+path] == kind
+	r.logged[p.ID+path] = kind
 	r.mu.Unlock()
 	if logged || kind == "" {
 		return
@@ -195,22 +196,21 @@ func (r *Relay) logOnce(p Peer, kind, msg string, args ...any) {
 	}
 }
 
-// post sends s once, and returns the status of the peer's answer and its
-// message, if it gave one.
-func (r *Relay) post(ctx context.Context, s send) (int, string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, BaseURL(s.to.Address, r.port)+PresencePath, bytes.NewReader(s.body))
+// post sends body to path on p once, and returns the status of its answer,
+// which it reads into answer where it can.
+func (r *Relay) post(ctx context.Context, p Peer, path string, body []byte, answer any) (int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, BaseURL(p.Address, r.port)+path, bytes.NewReader(body))
 	if err != nil {
-		return 0, "", err
+		return 0, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := r.client.Do(req)
 	if err != nil {
-		return 0, "", err
+		return 0, err
 	}
 	defer resp.Body.Close()
-	var answer inbox.ActResult
-	_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&answer)
-	return resp.StatusCode, answer.Message, nil
+	_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(answer)
+	return resp.StatusCode, nil
 }
 
 // isLatest reports whether s is still to be sent: the latest report, for a
@@ -226,19 +226,28 @@ func (r *Relay) isLatest(s send) bool {
 	return err == nil && found && p.Address == s.to.Address
 }
 
-// Receive keeps the report in req when its machine is a peer, it is signed
-// with that peer's key, and it is newer than the report held from that peer.
-// A report that is not newer changes nothing, and is not refused, so that a
-// retry of one whose answer was lost ends.
-func (r *Relay) Receive(req inbox.PeerPresenceRequest) error {
-	p, found, err := r.store.Get(req.From)
+// verify returns why message is not one that the peer whose id is from signed
+// with signature, or nil.
+func (r *Relay) verify(from string, signature, message []byte) error {
+	p, found, err := r.store.Get(from)
 	switch {
 	case err != nil:
 		return err
 	case !found:
 		return ErrUnknownPeer
-	case verify(p.PublicKey, req.Signature, PresenceMessage(req.From, req.Report)) != nil:
+	case verify(p.PublicKey, signature, message) != nil:
 		return ErrBadSignature
+	}
+	return nil
+}
+
+// Receive keeps the report in req when its machine is a peer, it is signed
+// with that peer's key, and it is newer than the report held from that peer.
+// A report that is not newer changes nothing, and is not refused, so that a
+// retry of one whose answer was lost ends.
+func (r *Relay) Receive(req inbox.PeerPresenceRequest) error {
+	if err := r.verify(req.From, req.Signature, PresenceMessage(req.From, req.Report)); err != nil {
+		return err
 	}
 	var e inbox.PresenceEntry
 	dec := json.NewDecoder(bytes.NewReader(req.Report))

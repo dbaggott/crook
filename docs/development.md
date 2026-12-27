@@ -8,7 +8,7 @@
   * `item-list.schema.json`, `act-request.schema.json`, `act-result.schema.json`, `react-request.schema.json`: Card list, button presses, and reactions across CLI and `crook serve`.
   * `register-request.schema.json`, `register-result.schema.json`, `unregister-request.schema.json`, `event.schema.json`: Phone registration and sealed push events.
   * `machine-list.schema.json`, `web-register-request.schema.json`, `web-unregister-request.schema.json`: The web app's machines and browser registration.
-  * `peer-introduce-request.schema.json`, `peer-introduce-result.schema.json`, `peer-confirm-request.schema.json`, `peer-presence-request.schema.json`: Peer handshake and signed presence sharing.
+  * `peer-introduce-request.schema.json`, `peer-introduce-result.schema.json`, `peer-confirm-request.schema.json`, `peer-presence-request.schema.json`, `peer-assistant-request.schema.json`, `peer-assistant-result.schema.json`: Peer handshake, and what peers share, signed: presence and the assistant's setting.
 * `surfaces/`: [`herdr-mod/`](herdr-mod.md), [`web/`](web-app.md), [`android/`](android-app.md), and shared `card-layout/` golden files.
 
 ## Versions

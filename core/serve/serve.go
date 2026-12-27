@@ -494,8 +494,8 @@ func (s *Server) publish(time int64) {
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Server", ServerName(s.version))
 	// Another machine has neither the operator's login nor this machine's
-	// name: the invite's secret, and the confirm's and the report's
-	// signatures, authorize it.
+	// name: the invite's secret, and the signatures of what the others send,
+	// authorize it.
 	if r.Method == http.MethodPost {
 		switch r.URL.Path {
 		case peer.IntroducePath:
@@ -506,6 +506,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		case peer.PresencePath:
 			s.peerPresence(w, r)
+			return
+		case peer.AssistantPath:
+			s.peerAssistant(w, r)
 			return
 		}
 	}
@@ -774,11 +777,42 @@ func (s *Server) peerPresence(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	switch err := s.relay.Receive(req); {
-	case err == nil:
+	if !s.peerFailed(w, "presence", req.From, s.relay.Receive(req)) {
 		answer(w, http.StatusOK, ok())
+	}
+}
+
+// peerAssistant takes what is newer in a peer's setting of the assistant, when
+// it is signed with that peer's key, and answers with this machine's.
+func (s *Server) peerAssistant(w http.ResponseWriter, r *http.Request) {
+	var req inbox.PeerAssistantRequest
+	if err := readBody(w, r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	theirs, err := s.relay.Setting(req)
+	if s.peerFailed(w, "assistant's setting", req.From, err) {
+		return
+	}
+	setting, sure, err := s.assistant.Sharing.Receive(theirs)
+	switch {
+	case errors.Is(err, assistant.ErrInvalid):
+		fail(w, http.StatusBadRequest, err)
+	case err != nil:
+		fail(w, http.StatusInternalServerError, err)
+	default:
+		answer(w, http.StatusOK, inbox.PeerAssistantResult{ActResult: ok(), Setting: setting, Sure: sure})
+	}
+}
+
+// peerFailed answers a request signed by the peer from that err refused or
+// failed, and reports whether it did.
+func (s *Server) peerFailed(w http.ResponseWriter, what, from string, err error) bool {
+	switch {
+	case err == nil:
+		return false
 	case errors.Is(err, peer.ErrUnknownPeer), errors.Is(err, peer.ErrBadSignature):
-		s.log.Info("refused a peer's presence", "peer", req.From, "error", err)
+		s.log.Info("refused a peer's "+what, "peer", from, "error", err)
 		fail(w, http.StatusForbidden, err)
 	case errors.Is(err, peer.ErrInvalid):
 		fail(w, http.StatusBadRequest, err)
@@ -786,6 +820,7 @@ func (s *Server) peerPresence(w http.ResponseWriter, r *http.Request) {
 		s.log.Warn("could not read this machine's peers", "error", err)
 		fail(w, http.StatusInternalServerError, err)
 	}
+	return true
 }
 
 // handshakeFailed answers a step of the handshake that err refused or failed,

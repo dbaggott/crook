@@ -444,6 +444,26 @@ type PeerPresenceRequest struct {
 	Signature []byte `json:"signature"`
 }
 
+// PeerAssistantRequest is a peer giving its assistant's setting, signed with
+// its key, and asking for this machine's.
+type PeerAssistantRequest struct {
+	// From is the sending machine's id.
+	From string `json:"from"`
+	// Setting is an AssistantSetting, as the JSON that Signature covers.
+	Setting json.RawMessage `json:"setting"`
+	// Signature is the sending machine's key's over the setting's message.
+	Signature []byte `json:"signature"`
+}
+
+// PeerAssistantResult is the server's answer to a setting it took.
+type PeerAssistantResult struct {
+	ActResult
+	// Setting is this machine's, with what was newer in the peer's.
+	Setting AssistantSetting `json:"setting"`
+	// Sure is whether this machine can have missed no change of it.
+	Sure bool `json:"sure"`
+}
+
 // UnregisterRequest is a phone that no longer wants this machine's events.
 type UnregisterRequest struct {
 	Phone string `json:"phone"`
@@ -489,9 +509,13 @@ type Machine struct {
 	URL  string `json:"url"`
 }
 
-// AssistantSetting is what the operator set for their assistant on one machine.
+// AssistantSetting is what the operator set for their assistant, as one machine
+// has it.
 type AssistantSetting struct {
 	On bool `json:"on"`
+	// SwitchedAtMs is when the operator last turned it on or off, 0 for never or
+	// by a crook that did not keep it.
+	SwitchedAtMs int64 `json:"switchedAtMs,omitempty"`
 	// Instructions are the operator's words, on what it may answer for them.
 	Instructions string `json:"instructions"`
 	// MergeRepos are those, as owner/name, whose pull requests it may merge.
