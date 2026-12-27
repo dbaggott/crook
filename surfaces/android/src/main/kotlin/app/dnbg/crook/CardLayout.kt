@@ -54,6 +54,7 @@ enum class AskPart {
     @SerialName("facts") FACTS,
     @SerialName("tick") TICK,
     @SerialName("buttons") BUTTONS,
+    @SerialName("suggestions") SUGGESTIONS,
     @SerialName("box") BOX,
 }
 
@@ -91,6 +92,7 @@ fun cardLayout(item: Item): CardLayout {
                     AskPart.FACTS.takeIf { shownFacts(ask.subject).isNotEmpty() },
                     AskPart.TICK.takeIf { tickOf(item, ask) != null },
                     AskPart.BUTTONS.takeIf { buttons.isNotEmpty() },
+                    AskPart.SUGGESTIONS.takeIf { send != null && ask.suggestions.isNotEmpty() },
                     AskPart.BOX.takeIf { send != null },
                 ),
                 buttons = buttons,

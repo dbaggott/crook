@@ -273,6 +273,13 @@ export function chooseOption(ask, chosen, label) {
   return ask.options.map((o) => o.label).filter((o) => o === label || chosen.includes(o));
 }
 
+// What marks the replies the operator's assistant suggests to an ask.
+export const SUGGESTS = "Your assistant suggests";
+
+// The text of an ask's box, which holds `text`, once the suggestion `reply` is
+// pressed: that, or nothing when it was picked already.
+export const pickSuggestion = (text, reply) => (text === reply ? "" : reply);
+
 // An answer as the operator reads it: its options, then its text.
 export const answerText = ({ options, text, tick }) => [...(tick === undefined ? [] : ["Merge"]), ...(options ?? []), ...(text === undefined ? [] : [text])].join("\n");
 
@@ -1175,6 +1182,7 @@ export function cardLayout(item) {
       shownFacts(a.subject).length > 0 && "facts",
       tickOf(card, a) && "tick",
       buttons.length > 0 && "buttons",
+      send && a.suggestions?.length > 0 && "suggestions",
       send && "box",
     ].filter(Boolean);
     return { key: a.key, ...(several && { number: i + 1 }), parts, ...(buttons.length > 0 && { buttons }) };

@@ -177,6 +177,9 @@ fun filledIn(item: Item, chosen: Map<String, List<String>>, texts: Map<String, S
     if (options.isEmpty() && text == null) null else Answer(ask.key, text, options)
 }
 
+/** The text of an ask's box, which holds [text], once the suggestion [reply] is pressed: that, or nothing when it was picked already. */
+fun pickSuggestion(text: String, reply: String): String = if (text == reply) "" else reply
+
 /**
  * The options [chosen] for [ask], by label, once the option [label] is pressed:
  * it is taken back when it was chosen, and otherwise chosen, beside the others,

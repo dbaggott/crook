@@ -5,7 +5,7 @@
 import {
   CATEGORIES, PRESS_HOLD_MS, SETTLE_MS, SNOOZE_LENGTHS, PRESS_TIMEOUT_MS, TURN_DELAY_MS,
   agentTitle, answerText, askKey, awake, canSend, cardLayout, cardsLeft, categoryOf, chooseOption, contextBlocks, contextPieces, contextText, debugInfo, dismissSaid, dismissUnsent,
-  filledIn, leftUnsent, liveSettled, liveSnoozes, needsHold, actionWeight, openAction, placeCards, placeLine, pressEnded, pressStarted,
+  SUGGESTS, filledIn, leftUnsent, liveSettled, liveSnoozes, needsHold, actionWeight, openAction, pickSuggestion, placeCards, placeLine, pressEnded, pressStarted,
   reactArgs, reactionsTo, reactFailure, requestKey, saidAt, sayDone, sendLabel, sendOf, setReaction, settledBy, shownFacts, snoozeFor, snoozeOf, subjectLine,
   tickOf, toCards, undoneReason, unsentHeadline, unsentOn, unsettled, messageText, textPieces,
 } from "./inbox.js";
@@ -440,11 +440,12 @@ function render(chosen = null) {
   if (wanted && tab === "inbox") find(shown);
 }
 
-// Everything a card is drawn from but what is typed.
+// Everything a card is drawn from. Of what is typed, that is which suggestion it
+// is.
 function signature(card) {
   return JSON.stringify([
     card.item, listOf(card).reactions, disabled(card), unreached(card) && timeText(lastRead(card.machine)), running.has(card.key), infoOpen.has(card.key), showsContext(card), wide.matches, health(reads.get(card.machine)), reactFailed.get(card.key) ?? null,
-    card.item.asks.map((a) => [choices.get(askKey(card, a)) ?? [], unticked.has(askKey(card, a))]),
+    card.item.asks.map((a) => [choices.get(askKey(card, a)) ?? [], unticked.has(askKey(card, a)), a.suggestions?.indexOf(texts.get(askKey(card, a)))]),
     unsent.filter((e) => e.on === card.key).map((e) => [e.ask, e.reason]), reactionsTo(reacted, card),
   ]);
 }
@@ -474,7 +475,7 @@ function typed(card, ask, action) {
     if (!ask.multiSelect) choices.delete(key);
     if (tickOf(card, ask)) unticked.add(key);
     render(card.key);
-  }
+  } else if (!action && ask.suggestions) render(card.key);
   drawSend(card);
   keepFilled();
 }
@@ -600,6 +601,13 @@ function drawAsk(card, ask, layout, off) {
     options: () => el("ul", {}, ask.options.map((o) => el("li", {}, o.label, o.description && el("span", { className: "description" }, o.description)))),
     command: () => el("div", { className: "command" }, el("pre", {}, ask.command), copyButton(ask.command, pressName(card, ask, "copy"))),
     facts: () => el("dl", { className: "facts" }, shownFacts(ask.subject).flatMap((f) => [el("dt", {}, f.name), el("dd", {}, f.value)])),
+    suggestions: () => el("div", { className: "choices", role: "group", "aria-label": SUGGESTS }, el("p", { className: "where" }, SUGGESTS), ask.suggestions.map((reply) =>
+      button([el("span", { className: "pick" }), el("span", {}, reply)], steady(() => {
+        const text = pickSuggestion(texts.get(key) ?? "", reply);
+        box(card, ask).value = text;
+        texts.set(key, text);
+        typed(card, ask);
+      }), { "aria-pressed": texts.get(key) === reply, disabled: off, dataset: { press: pressName(card, ask, `suggestion ${reply}`) } }))),
     tick: () => el("label", { className: "check" }, el("input", {
       type: "checkbox", checked: !unticked.has(key), disabled: off, dataset: { press: pressName(card, ask, "tick") },
       onchange: (e) => {

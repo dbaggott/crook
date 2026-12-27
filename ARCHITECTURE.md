@@ -211,7 +211,7 @@ be missing.
 
 | Part | What it stores |
 | --- | --- |
-| crook's records (`core/store/`) | A file for each agent, in a folder beside the server's files, which only the user can read: its last report as written, the harness, title and session that its reports gave, what the agent said around the asks it waits on and before the prompt it shows, whether crook is off for it, whether its turn runs, stopped or failed, how many reports it made, the prompts that wait, the integration it was last seen in, what names the dismissed card, the id of the turn's card a press was last refused on as stale, when its asks are shown at the latest while they wait for the assistant, and what crook 6 called it, while a surface may still know that. Each write is made under the agent's lock and replaces the file whole. A record goes once its process has ended. In the same folder, for each decision, a file with what was asked and when it is shown at the latest, an empty one once the assistant left it ("The assistant"), and once it is settled, one with how ("Decisions") |
+| crook's records (`core/store/`) | A file for each agent, in a folder beside the server's files, which only the user can read: its last report as written, the harness, title and session that its reports gave, what the agent said around the asks it waits on and before the prompt it shows, whether crook is off for it, whether its turn runs, stopped or failed, how many reports it made, the prompts that wait, the integration it was last seen in, what names the dismissed card, the id of the turn's card a press was last refused on as stale, when its asks are shown at the latest while they wait for the assistant, the replies that suggested as it left them, and what crook 6 called it, while a surface may still know that. Each write is made under the agent's lock and replaces the file whole. A record goes once its process has ended. In the same folder, for each decision, a file with what was asked and when it is shown at the latest, one with the replies it suggested, if any, once the assistant left it ("The assistant"), and once it is settled, one with how ("Decisions") |
 | The log of decisions (`core/store/log.go`) | One file beside the records' folder, readable by its user only, with a line for each thing crook saw of a decision that an agent put to the operator ("Looking back"). Nothing drops a line of it |
 | Server | The assistant's setting, in a file of its own, and in another what the machine keeps of it by its own clock: when the server last ran, whether it may have missed a change, and since when it has its words ("The assistant"). Its identity, an id and a signing key pair, in a file of its own, made at its first start. Its peers, each with its id, public key, address and when it was added, in a file of their own, and its open invite, the SHA-256 of its secret, the address it gave, when it expires, and the machine it is bound to once one introduced itself, in another. The registered phones, in a file of their own. The browsers registered for notifications, each with its subscription, the key that signs its pushes, the peer whose page it was, and what it was last told of each agent, in another, with the last presence report of this machine and of each peer, so that a restart sends no browser what quiet holds back. Each file is readable by its user only. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, the refused reports it last logged, what its last read said of the Mac, and the latest presence report each peer sent it as cards carry it, all of it a copy it can lose |
 | Herdr mod | Its snoozes, the request of each agent's card the operator knows waits on them, the requests a press of runs, the reactions kept to the last card reacted to of each agent, and which of Herdr's spaces were already shown, in values Herdr keeps for it |
@@ -688,7 +688,7 @@ flowchart LR
     A[Agent asks] --> R[Its record, with the time it is shown at the latest]
     R --> S[Assistant, in crook serve]
     S -->|answers or merges| N[Agent told, and logged]
-    S -->|leaves it: ends the wait| C[Card shown and notified, once]
+    S -->|leaves it, perhaps with suggested replies: ends the wait| C[Card shown and notified, once]
     R -->|that time is up| C
     R -->|never judged, or the assistant is off| C
 ```
@@ -707,6 +707,16 @@ flowchart LR
   answers right before its time is up gets some seconds more, for the agent to
   start its turn. An agent's wait ends in its record, and a decision's by
   a file beside it.
+- **It can suggest replies to a question as it leaves it**, for the operator to
+  pick instead of typing. They are written in the same step that ends the wait,
+  and dropped when the card may show by then, so no card changes in the
+  operator's sight. They name the card they were made for by what it is
+  dismissed as, its request and its asks, so they stay when the agent repeats
+  itself, and no other card shows them. On a card they are apart from the
+  agent's options, under whose they are. One that is picked fills the ask's
+  answer box, to be edited or sent, so the press is that of any typed answer and
+  the answer is the operator's own. What the card showed is in the log of
+  decisions, whose reader says when an answer is word for word one of those.
 - **An ask waits once.** One that its agent repeats keeps its time, also when a
   writer gives the repeat no `request`, so none waits longer for that, and one
   already shown is not hidden again. A setting changes no card's time but that of

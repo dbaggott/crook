@@ -1,0 +1,97 @@
+{
+  "protocolVersion": 7,
+  "crookVersion": "7.2.0",
+  "items": [
+    {
+      "id": "0-1766490000001:0:decision",
+      "agent": {
+        "name": "0-1766490000001",
+        "integration": "herdr",
+        "folder": "/home/dan/git/app",
+        "title": "Name the parser",
+        "harness": "claude-code",
+        "status": "idle",
+        "pid": 4242,
+        "turn": 0
+      },
+      "asks": [
+        {
+          "key": "decision",
+          "kind": "question",
+          "text": "What should the parser be called?\n\nThe agent waits for your answer.",
+          "suggestions": [
+            "parseTurn, like the other parsers",
+            "readTurn"
+          ],
+          "subject": {
+            "url": "https://example.com/work/12"
+          },
+          "actions": []
+        }
+      ],
+      "actions": [
+        {
+          "id": "reply",
+          "label": "Reply",
+          "kind": "effect",
+          "input": "answers"
+        },
+        {
+          "id": "dismiss",
+          "label": "Dismiss",
+          "kind": "effect"
+        }
+      ],
+      "source": "report"
+    },
+    {
+      "id": "0-1766490000002:0:decision",
+      "agent": {
+        "name": "0-1766490000002",
+        "integration": "herdr",
+        "folder": "/home/dan/git/app",
+        "title": "Cache the search results",
+        "harness": "claude-code",
+        "status": "idle",
+        "pid": 4242,
+        "turn": 0
+      },
+      "asks": [
+        {
+          "key": "decision",
+          "kind": "question",
+          "text": "Where should the cache live?\n\nThe agent waits for your answer.",
+          "options": [
+            {
+              "label": "SQLite"
+            },
+            {
+              "label": "Files"
+            }
+          ],
+          "suggestions": [
+            "Neither, keep it in memory"
+          ],
+          "subject": {
+            "url": "https://example.com/work/12"
+          },
+          "actions": []
+        }
+      ],
+      "actions": [
+        {
+          "id": "reply",
+          "label": "Reply",
+          "kind": "effect",
+          "input": "answers"
+        },
+        {
+          "id": "dismiss",
+          "label": "Dismiss",
+          "kind": "effect"
+        }
+      ],
+      "source": "report"
+    }
+  ]
+}

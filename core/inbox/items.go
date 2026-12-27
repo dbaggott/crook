@@ -293,6 +293,11 @@ func (in *Inbox) AgentItem(ctx context.Context, a agent) (Item, bool) {
 	ofTurn := func(c card) (Item, bool) {
 		it, ok := made(c)
 		it.waitsUntilMs = a.record.WaitsUntilMs
+		if s := a.record.Suggested; s.To == it.Dismissed() {
+			for i := range it.Asks {
+				it.Asks[i].Suggestions = s.Replies[it.Asks[i].Key]
+			}
+		}
 		return it, ok
 	}
 	switch s, message := a.status(); {

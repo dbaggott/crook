@@ -10,8 +10,10 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dbaggott/crook/core/inbox"
 	"github.com/dbaggott/crook/core/writer"
@@ -72,6 +74,9 @@ type Verdict struct {
 	Text string `json:"text,omitempty"`
 	// Why is the reason, for the operator.
 	Why string `json:"why"`
+	// Suggestions are replies that the operator may pick on a card that
+	// DoLeave leaves them, any number to each ask.
+	Suggestions []Answer `json:"suggestions,omitempty"`
 }
 
 // Answer is the answer to the ask with the key Ask.
@@ -118,6 +123,9 @@ func (v Verdict) checked(r Request) (Verdict, error) {
 		return v, errors.New("it gave no reason")
 	case v.Do == DoClarify && v.Text == "":
 		return v, errors.New("it did not say what is unclear")
+	case v.Do == DoLeave:
+		v.Suggestions = suggestions(v.Suggestions, r.Card.Asks)
+		return v, nil
 	case v.Do != DoAnswer:
 		return v, nil
 	}
@@ -139,6 +147,39 @@ func (v Verdict) checked(r Request) (Verdict, error) {
 		}
 	}
 	return v, nil
+}
+
+const (
+	// maxSuggestions is how many replies are suggested to one ask, and
+	// maxSuggestion how many characters one has: more is slower to read than an
+	// answer is to type.
+	maxSuggestions = 3
+	maxSuggestion  = 200
+)
+
+// suggestions are those of given that a card with asks can show, cleaned. One
+// that it can't is left out, and spoils no verdict.
+func suggestions(given []Answer, asks []Ask) []Answer {
+	var out []Answer
+	for _, s := range given {
+		s.Text = clean(s.Text)
+		i := slices.IndexFunc(asks, func(a Ask) bool { return a.Key == s.Ask })
+		if i < 0 || asks[i].Kind != inbox.KindQuestion || s.Text == "" || utf8.RuneCountInString(s.Text) > maxSuggestion {
+			continue
+		}
+		same := func(text string) bool { return strings.EqualFold(text, s.Text) }
+		of := 0
+		for _, o := range out {
+			if o.Ask == s.Ask {
+				of++
+			}
+		}
+		if of < maxSuggestions && !slices.ContainsFunc(asks[i].Options, same) &&
+			!slices.ContainsFunc(out, func(o Answer) bool { return o.Ask == s.Ask && same(o.Text) }) {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 const (

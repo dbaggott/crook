@@ -85,7 +85,9 @@ func TestOnlyDecisionsSettledLongAgoAreDropped(t *testing.T) {
 	if err := s.Settle(settled, Settlement{State: Withdrawn}, askedAt); err != nil {
 		t.Fatal(err)
 	}
-	if err := errors.Join(s.EndWait(settled), s.EndWait(settled)); err != nil {
+	first, err1 := s.EndWait(settled, nil)
+	again, err2 := s.EndWait(settled, []string{"late"})
+	if err := errors.Join(err1, err2); err != nil || !first || again {
 		t.Fatal(err)
 	}
 	for _, c := range []struct {

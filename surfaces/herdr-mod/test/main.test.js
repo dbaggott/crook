@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { readFileSync } from "node:fs";
-import { agentTitle, askPieces, bannerGroup, cardLayout, parseItemList, plainMarkdown, toCards } from "../inbox.js";
+import { agentTitle, askKey, askPieces, bannerGroup, cardLayout, parseItemList, plainMarkdown, toCards } from "../inbox.js";
 
 // What main.js imports from Herdr, for plain Node: an element keeps what it is
 // given to draw and its event handlers, and ignores its styling.
@@ -298,6 +298,25 @@ test("an option to choose shows its description beneath its label, and one witho
     const options = inbox().options("ask", card, ask).drawn;
     assert.deepEqual(options.map(columns), [[["Cheese", "Melted"]], [["Olives"]]]);
   }
+});
+
+test("a suggestion shows as the assistant's, and pressing it fills the box in place of a choice", () => {
+  const [, both] = toCards([{ machine: null, items: parseItemList(readFileSync(new URL("../../../protocol/examples/item-list.suggestions.json", import.meta.url), "utf8")).items }]);
+  const [ask] = both.item.asks, key = askKey(both, ask);
+  const box = { text: "", value: () => box.text, set_value: (text) => { box.text = text; } };
+  const view = Object.assign(inbox(), { boxes: new Map([[key, box]]), unticked: new Set(), unsent: [], pending: null, movedAt: new Map() });
+  const cx = { notify() {} };
+  const drawn = () => view.suggestions(key, both, ask).drawn;
+  const press = () => drawn()[1].on.on_click({}, { ...cx, stop_propagation() {} });
+  assert.deepEqual(drawn().flatMap(texts), ["Your assistant suggests", "Neither, keep it in memory"]);
+  view.choose(cx, both, ask, "Files");
+  press();
+  assert.deepEqual(view.given(both), [{ ask: "decision", text: "Neither, keep it in memory" }]);
+  view.choose(cx, both, ask, "Files");
+  assert.deepEqual(view.given(both), [{ ask: "decision", options: ["Files"] }]);
+  press();
+  press();
+  assert.deepEqual(view.given(both), []);
 });
 
 test("a picker option's button shows its description beneath its label, and one without a description its label alone", () => {

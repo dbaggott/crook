@@ -377,7 +377,7 @@ func (s *Server) free(ctx context.Context, waiting []inbox.Item) {
 		return
 	}
 	for _, it := range waiting {
-		if err := s.inbox.EndWait(ctx, it); err != nil {
+		if _, err := s.inbox.EndWait(ctx, it, nil); err != nil {
 			s.log.Warn("could not show a card that waits for the assistant; it shows once its time is up", "card", it.ID, "error", err)
 		}
 	}
