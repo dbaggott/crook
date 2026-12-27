@@ -337,7 +337,8 @@ Any other workflow that writes the contract gets the same cards.
   included, from the mod's `inbox.js`, and what is said of the mod's cards and presses
   below holds for it where it follows from that file. It holds the spaces of cards
   that left as the app does, until the list is dragged, its Inbox tab is chosen,
-  or the page comes to the front and has read every machine. A surface owns the drawing, the badge, which notifications show and which sound (on the
+  or the page comes to the front and has read every machine, and popped out, while
+  no pointer is over it. A surface owns the drawing, the badge, which notifications show and which sound (on the
   phone, from the machines' presence), when to list again, the navigate actions,
   such as Jump and Open, and snoozes, which reach no core. It decides no card
   and runs no effect. Each card says which integration its agent is in, if any,
@@ -358,7 +359,9 @@ Any other workflow that writes the contract gets the same cards.
   bottom right, and the first list of cards is by machine and then by the
   agent's address. The web app is laid out as the Android app in a window of any
   device, and only one 64rem wide or more has more: the tabs at its left, and a
-  card's context open beside its asks. When no card is waiting, both surfaces
+  card's context open beside its asks. Popped out above the other windows, it is
+  the same page moved there whole, not a second one, so that a card and what is
+  typed on it are in one place. When no card is waiting, both surfaces
   show the same empty screen:
   the app's icon, `Baa-ram-ewe, baa-ram-ewe` over `There are no messages for
   you`, and how many machines did not answer. The Herdr mod prints its version

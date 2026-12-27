@@ -16,7 +16,10 @@
 </head>
 <body>
 <main id="inbox">
-  <button id="machines" type="button" title="Show the machines"></button>
+  <div id="top">
+    <button id="machines" type="button" title="Show the machines"></button>
+    <button id="pop-out" class="tool quiet" type="button" title="Pop out above other windows" aria-label="Pop out above other windows" hidden></button>
+  </div>
   <div id="cards"></div>
   <div id="empty" hidden></div>
   <div id="trouble" role="status"></div>
@@ -37,5 +40,9 @@
 <main id="settings" aria-label="Settings" hidden></main>
 <div id="said" role="status"></div>
 <nav id="tabs" aria-label="Crook"></nav>
+<main id="popped" hidden>
+  <p>Crook is in a window above the others.</p>
+  <button id="pop-in" type="button">Bring it back here</button>
+</main>
 </body>
 </html>

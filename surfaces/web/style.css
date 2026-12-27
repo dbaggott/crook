@@ -52,6 +52,7 @@ button.tool::after { content: ""; position: absolute; inset: -.25rem 0; }
 @media (hover: hover) { .tool:hover, #tabs button:hover .face, .choices button:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 10%, transparent); } }
 
 /* The machines, above the cards and as a list of their own. */
+#top { display: flex; align-items: center; }
 #machines { display: flex; flex-wrap: wrap; gap: .25rem 1rem; width: 100%; padding: .625rem .5rem; border-radius: .5rem; background: transparent; font-size: .8125rem; font-weight: 400; color: var(--dim); }
 .mark { display: inline-block; width: 1.375em; font-weight: 700; }
 .up { --health: var(--up); }
@@ -171,6 +172,8 @@ textarea:focus, input[type="number"]:focus { outline: 2px solid var(--accent); o
 .note .row { flex: none; gap: 0; }
 #said { position: fixed; inset: auto 0 calc(.5rem + var(--under)); margin: auto; max-width: 46rem; padding: 0 .5rem; }
 #said .note { background: var(--tonal); }
+
+#popped { text-align: center; padding: 35dvh 1rem 0; color: var(--dim); }
 
 /* The tabs. */
 #tabs { position: fixed; inset: auto 0 0; display: flex; justify-content: center; height: var(--under); padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: var(--bar); }
