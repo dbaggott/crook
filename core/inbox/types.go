@@ -500,11 +500,12 @@ type AssistantSetting struct {
 	ChangedAtMs int64 `json:"changedAtMs"`
 }
 
-// AssistantRequest is the setting a surface wants the assistant to have.
+// AssistantRequest is what a surface changes of the assistant's setting. What
+// it leaves out stays as it is.
 type AssistantRequest struct {
-	On           bool     `json:"on"`
-	Instructions string   `json:"instructions"`
-	MergeRepos   []string `json:"mergeRepos"`
+	On           *bool     `json:"on,omitempty"`
+	Instructions *string   `json:"instructions,omitempty"`
+	MergeRepos   *[]string `json:"mergeRepos,omitempty"`
 }
 
 // AssistantState is what a surface shows of the assistant on one machine.

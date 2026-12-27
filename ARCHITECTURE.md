@@ -666,9 +666,10 @@ it. The log is of one machine, as its records are.
   same. Only the reader shows and counts them later. A reaction to a prompt
   crook read off the screen is not tied to the permission its harness logged,
   since nothing says that they are the same, as with a press on its card.
-- **It decides nothing.** No card, button or dismissal comes from it, and one
-  that can't be written stops neither a hook nor a press, and is told in the
-  program's log.
+- **It decides no card.** No card, button or dismissal comes from it, and one
+  that can't be written stops neither a hook nor the operator's press, and is
+  told in the program's log. Only the operator's assistant goes by it, for what
+  it did already, and it does nothing while it can't read or write the log.
 
 ## The assistant
 
@@ -714,9 +715,8 @@ nothing: no card is listed or judged for it.
   whoever is first, the other's press is stale. One that failed is asked again,
   after longer and longer waits, up to 6 times. What it left it judges again only
   once the setting changes. An agent is asked back once, until something of its
-  is answered or merged. A reply that failed, also one that tells of a merge, is
-  not sent again under any setting. The log of decisions is what it knows this
-  from after a restart.
+  is answered or merged. A card it sent anything for, or may have, it leaves
+  alone under any setting. It knows all this from the log of decisions.
 
 ## Card identity and hiding
 

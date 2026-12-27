@@ -124,9 +124,14 @@ func (tr *trip) start(in *inbox.Inbox, f File) {
 func (tr *trip) set(s Setting) {
 	tr.t.Helper()
 	tr.now = tr.now.Add(time.Millisecond)
-	if _, err := tr.Setting.Write(s, tr.now); err != nil {
+	if _, err := tr.Setting.Change(all(s), tr.now); err != nil {
 		tr.t.Fatal(err)
 	}
+}
+
+// all is the change that makes s the setting, whatever it was.
+func all(s Setting) inbox.AssistantRequest {
+	return inbox.AssistantRequest{On: &s.On, Instructions: &s.Instructions, MergeRepos: &s.MergeRepos}
 }
 
 func (tr *trip) Missing() error { return nil }
@@ -420,6 +425,56 @@ func TestWhatMayHaveBeenSentIsNeverSentAgain(t *testing.T) {
 	}
 }
 
+func TestWhatWasSentIsNotSentAgainWhileItsCardStays(t *testing.T) {
+	for name, asked := range map[string]struct {
+		ask     inbox.ReportAsk
+		verdict Verdict
+	}{"answer": {question, red}, "merge": {merge, doMerge}} {
+		tr := newTrip(t, asked.verdict, asked.verdict, asked.verdict)
+		tr.asks(asked.ask)
+		tr.look()
+		tr.start(tr.Inbox, tr.Setting)
+		tr.look()
+		tr.set(Setting{On: true, Instructions: "more", MergeRepos: []string{"o/r"}})
+		tr.look()
+		if len(tr.host.sent) != 1 || len(tr.asked) != 1 {
+			t.Errorf("%s: sent %q, judged %d times", name, tr.host.sent, len(tr.asked))
+		}
+	}
+}
+
+func TestGivingUpLeavesNoProblem(t *testing.T) {
+	tr := newTrip(t)
+	tr.asks(question)
+	for range maxTries {
+		tr.look()
+		tr.now = tr.now.Add(24 * time.Hour)
+	}
+	if st, _ := tr.State(); len(tr.asked) != maxTries || st.Problem != "" || !strings.Contains(st.Acts[0].Why, "gave up") {
+		t.Errorf("judged %d times, state %+v", len(tr.asked), st)
+	}
+}
+
+func TestNothingIsDoneWithoutTheLog(t *testing.T) {
+	tr := newTrip(t, red, red)
+	tr.asks(question)
+	log := tr.Inbox.Store.LogFile()
+	if err := os.Chmod(log, 0o200); err != nil {
+		t.Fatal(err)
+	}
+	tr.look()
+	if st, _ := tr.State(); len(tr.asked) != 0 || st.Problem == "" {
+		t.Errorf("judged %d times without what it did, problem %q", len(tr.asked), st.Problem)
+	}
+	if err := os.Chmod(log, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	tr.look()
+	if len(tr.asked) != 1 || len(tr.host.sent) != 0 {
+		t.Errorf("judged %d times, sent %q, with a log that takes no line", len(tr.asked), tr.host.sent)
+	}
+}
+
 func TestAnAgentIsAskedBackOnce(t *testing.T) {
 	unclear := Verdict{Do: DoClarify, Text: "is it installed?", Why: "a condition"}
 	tr := newTrip(t, unclear, unclear, unclear)
@@ -519,7 +574,7 @@ func TestRunFollowsTheSetting(t *testing.T) {
 	defer stop()
 	tr.meanwhile = func() { time.AfterFunc(200*time.Millisecond, stop) }
 	time.AfterFunc(100*time.Millisecond, func() {
-		if _, err := tr.Setting.Write(Setting{On: true, Instructions: words}, time.Now().Add(time.Second)); err != nil {
+		if _, err := tr.Setting.Change(all(Setting{On: true, Instructions: words}), time.Now().Add(time.Second)); err != nil {
 			t.Error(err)
 		}
 	})
@@ -537,7 +592,7 @@ func TestASettingIsKeptOnlyWhenItCanBe(t *testing.T) {
 		"no repo":          {Instructions: words, MergeRepos: []string{"--all"}},
 		"too long":         {Instructions: strings.Repeat("a", maxInstructions+1)},
 	} {
-		if _, err := f.Write(s, now); err == nil {
+		if _, err := f.Change(all(s), now); err == nil {
 			t.Errorf("%s: kept", name)
 		}
 	}
@@ -545,10 +600,10 @@ func TestASettingIsKeptOnlyWhenItCanBe(t *testing.T) {
 		t.Errorf("read %+v, %v", s, err)
 	}
 	s := Setting{On: true, Instructions: words}
-	if _, err := f.Write(s, now); err != nil {
+	if _, err := f.Change(all(s), now); err != nil {
 		t.Fatal(err)
 	}
-	if again, err := f.Write(s, now.Add(time.Hour)); err != nil || again.ChangedAtMs != 5 {
+	if again, err := f.Change(all(s), now.Add(time.Hour)); err != nil || again.ChangedAtMs != 5 {
 		t.Errorf("the same setting again is %+v, %v", again, err)
 	}
 }

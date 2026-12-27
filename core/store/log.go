@@ -103,7 +103,8 @@ type Event struct {
 	Answers []LoggedAnswer `json:"answers,omitempty"`
 	Said    string         `json:"said,omitempty"`
 	// Card is the id of the card of a decision FromScreen, and of the card
-	// reacted to, and for EventHeld, what the card is dismissed as.
+	// reacted to. For what the assistant did, it is what the card is dismissed
+	// as.
 	Card string `json:"card,omitempty"`
 	// Reaction is the id of one, and On whether it was set or taken back.
 	Reaction string `json:"reaction,omitempty"`

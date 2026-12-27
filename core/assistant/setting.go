@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/dbaggott/crook/core/github"
@@ -20,8 +22,8 @@ const maxInstructions = 8000
 // Setting is what the operator set for the assistant on one machine.
 type Setting inbox.AssistantSetting
 
-// Check returns why s can't be a setting, or nil.
-func (s Setting) Check() error {
+// check returns why s can't be a setting, or nil.
+func (s Setting) check() error {
 	if s.On && strings.TrimSpace(s.Instructions) == "" {
 		return errors.New("say what the assistant may answer for you before you turn it on")
 	}
@@ -61,19 +63,43 @@ func (f File) Read() (Setting, error) {
 	return s, nil
 }
 
-// Write makes s the setting, changed now, and returns it as it is kept. One
-// that changes nothing keeps its time, as each change has every card judged
-// again.
-func (f File) Write(s Setting, now time.Time) (Setting, error) {
-	s.Instructions = strings.TrimSpace(s.Instructions)
-	s.MergeRepos = append([]string{}, s.MergeRepos...)
-	if err := s.Check(); err != nil {
+// Change changes what c has of the setting, now, and returns it as it is kept,
+// or an error of ErrInvalid when c makes none that can be. One that changes
+// nothing keeps its time, as each change has every card judged again.
+func (f File) Change(c inbox.AssistantRequest, now time.Time) (s Setting, err error) {
+	if err := os.MkdirAll(filepath.Dir(string(f)), 0o700); err != nil {
 		return s, err
 	}
-	// One that can't be read is replaced.
-	if was, err := f.Read(); err == nil && was.same(s) && was.ChangedAtMs != 0 {
+	// Two changes at once, of this process or another, both hold.
+	lock, err := os.OpenFile(string(f)+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return s, err
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return s, err
+	}
+	// One that can't be read is as one never made, and is replaced.
+	was, _ := f.Read()
+	s = was
+	if c.On != nil {
+		s.On = *c.On
+	}
+	if c.Instructions != nil {
+		s.Instructions = strings.TrimSpace(*c.Instructions)
+	}
+	if c.MergeRepos != nil {
+		s.MergeRepos = append([]string{}, *c.MergeRepos...)
+	}
+	if err := s.check(); err != nil {
+		return was, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	if was.same(s) && was.ChangedAtMs != 0 {
 		return was, nil
 	}
 	s.ChangedAtMs = now.UnixMilli()
 	return s, statefile.Write(string(f), s)
 }
+
+// ErrInvalid is that a change makes no setting that can be.
+var ErrInvalid = errors.New("the setting was not changed")

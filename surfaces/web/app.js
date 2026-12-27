@@ -881,18 +881,18 @@ let changing = null;
 
 const shownSetting = () => newestSetting(machines.map((m) => assistants.get(m.name) ?? {}));
 
-// Has a machine say how its assistant is, once it has the setting given, if
+// Has a machine say how its assistant is, once it has the change given, if
 // any. Only the request begun last counts, so that a read from before a change
 // does not undo what the page shows of it.
-async function askAssistant({ name }, setting, signal) {
+async function askAssistant({ name }, change, signal) {
   const turn = (asked.get(name) ?? 0) + 1;
   asked.set(name, turn);
   let next;
   try {
     const timeout = AbortSignal.timeout(READ_TIMEOUT_MS);
     const answer = await fetch(`${urlOf(name)}/v3/assistant`, {
-      headers: { ...HEADERS, ...(setting && { "Content-Type": "application/json" }) }, signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-      ...(setting && { method: "POST", body: JSON.stringify(setting) }),
+      headers: { ...HEADERS, ...(change && { "Content-Type": "application/json" }) }, signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      ...(change && { method: "POST", body: JSON.stringify(change) }),
     });
     const body = await answer.json();
     next = answer.ok ? { state: body } : { error: answer.status === 404 ? "its crook has no assistant yet; run crook self-upgrade there" : body.message, refused: answer.status === 400 };
@@ -908,39 +908,34 @@ async function readAssistants() {
   await Promise.all(machines.map(async (m) => { await askAssistant(m); drawAssistant(); }));
 }
 
-// Gives each machine the setting that `of` makes for it, unless that is null. A
-// change still being made, as one a machine that sleeps holds up, gives way.
-async function changeAssistants(of) {
+// Changes on every machine what `change` has of the setting. A change still being
+// made, as one a machine that sleeps holds up, gives way.
+async function changeAssistants(change) {
   changing?.abort();
   const mine = changing = new AbortController();
   assistantError = null;
   drawAssistant();
   const answers = await Promise.all(machines.map(async (m) => {
-    const setting = of(assistants.get(m.name)?.state?.setting);
-    const answer = setting && await askAssistant(m, setting, mine.signal);
+    const answer = await askAssistant(m, change, mine.signal);
     drawAssistant();
     return answer;
   }));
   if (changing !== mine) return;
   changing = null;
   // What one refuses, all do, and what is filled in stays to be put right.
-  assistantError = answers.find((a) => a?.refused)?.error ?? null;
+  assistantError = answers.find((a) => a.refused)?.error ?? null;
   const now = shownSetting();
   if (draft && now && sameWords(filled(now), now)) draft = null;
   drawAssistant();
 }
 
 const fields = {
-  on: el("input", { type: "checkbox", id: "assistant-on", disabled: true, onchange: (e) => {
-    const shown = shownSetting(), on = e.target.checked;
-    // Off is at once, whatever else is filled in.
-    const words = on ? filled(shown) : { instructions: shown.instructions, mergeRepos: shown.mergeRepos };
-    changeAssistants(() => ({ on, ...words }));
-  } }),
+  // Off is at once, whatever else is filled in.
+  on: el("input", { type: "checkbox", id: "assistant-on", disabled: true, onchange: (e) => changeAssistants(e.target.checked ? { on: true, ...filled(shownSetting()) } : { on: false }) }),
   instructions: el("textarea", { id: "assistant-instructions", rows: 5, disabled: true, placeholder: "Use your judgment on naming and tests. Leave product choices to me.", oninput: edited }),
   repos: el("textarea", { id: "assistant-repos", rows: 2, disabled: true, placeholder: "owner/name", autocapitalize: "off", spellcheck: false, oninput: edited }),
   // Only the switch turns a machine's assistant on or off.
-  save: button("Save", () => { const words = filled(shownSetting()); changeAssistants((has) => has && { on: has.on, ...words }); }, { className: "primary", hidden: true }),
+  save: button("Save", () => changeAssistants(filled(shownSetting())), { className: "primary", hidden: true }),
 };
 
 function edited() {

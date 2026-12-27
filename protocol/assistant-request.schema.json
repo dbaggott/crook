@@ -2,13 +2,8 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dbaggott/crook/protocol/assistant-request.schema.json",
   "title": "crook assistant request",
-  "description": "The body of POST /v3/assistant on `crook serve`: the setting that the operator's assistant is to have on that machine, whole. The answer is an assistant state, or an act result with the error.",
+  "description": "The body of POST /v3/assistant on `crook serve`: what to change of the setting of the operator's assistant on that machine. What is left out stays as it is. The answer is an assistant state, or an act result with the error.",
   "type": "object",
-  "required": [
-    "on",
-    "instructions",
-    "mergeRepos"
-  ],
   "additionalProperties": false,
   "properties": {
     "on": {
@@ -27,5 +22,6 @@
         "pattern": "^[^/]+/[^/]+$"
       }
     }
-  }
+  },
+  "minProperties": 1
 }

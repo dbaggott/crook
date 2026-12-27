@@ -36,10 +36,7 @@ func setAssistant(in *inbox.Inbox, args []string, stdout, stderr io.Writer) int 
 			fmt.Fprint(stderr, usage)
 			return 2
 		}
-		// One that can't be read is as one never made, and is replaced.
-		s, _ := file.Read()
-		change(&s)
-		if _, err := file.Write(s, time.Now()); err != nil {
+		if _, err := file.Change(change, time.Now()); err != nil {
 			return failed(err)
 		}
 	}
@@ -61,7 +58,7 @@ func setAssistant(in *inbox.Inbox, args []string, stdout, stderr io.Writer) int 
 
 // assistantChange is what args, `on` or `off` and what follows, change of a
 // setting.
-func assistantChange(args []string, stderr io.Writer) (func(*assistant.Setting), bool) {
+func assistantChange(args []string, stderr io.Writer) (c inbox.AssistantRequest, ok bool) {
 	fs := flag.NewFlagSet("assistant "+args[0], flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	var repos []string
@@ -72,25 +69,21 @@ func assistantChange(args []string, stderr io.Writer) (func(*assistant.Setting),
 		})
 	}
 	pos, ok := parse(fs, args[1:])
-	switch {
-	case !ok:
-		return nil, false
-	case args[0] == "off" && len(pos) == 0:
-		return func(s *assistant.Setting) { s.On = false }, true
-	case args[0] != "on" || len(pos) > 1:
-		return nil, false
+	on := args[0] == "on"
+	if !ok || (!on && args[0] != "off") || (on && len(pos) > 1) || (!on && len(pos) > 0) {
+		return c, false
 	}
-	return func(s *assistant.Setting) {
-		s.On = true
-		if len(pos) == 1 {
-			s.Instructions = pos[0]
-		}
-		if len(repos) == 1 && repos[0] == noRepo {
-			s.MergeRepos = nil
-		} else if len(repos) > 0 {
-			s.MergeRepos = repos
-		}
-	}, true
+	c.On = &on
+	if len(pos) == 1 {
+		c.Instructions = &pos[0]
+	}
+	if len(repos) == 1 && repos[0] == noRepo {
+		repos = []string{}
+	}
+	if repos != nil {
+		c.MergeRepos = &repos
+	}
+	return c, true
 }
 
 // shownActs is how many of the assistant's acts the command shows.

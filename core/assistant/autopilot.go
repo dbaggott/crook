@@ -53,16 +53,16 @@ type Autopilot struct {
 	Now     func() time.Time
 	Log     *slog.Logger
 
-	// setting is what the cards are judged by, and unread why the setting could
-	// not be read last.
+	// setting is what the cards are judged by, and unread why it or the log
+	// could not be read last.
 	setting Setting
 	unread  string
 	cards   map[string]*card
-	// left are the cards, by what they are dismissed as, that the log says are
-	// the operator's.
-	left map[string]bool
-	// failing is why the assistant could not judge last, or empty.
-	failing atomic.Pointer[string]
+	// settled are the cards, by what they are dismissed as, that the log says
+	// there is nothing more to do about.
+	settled map[string]bool
+	// problem is what keeps cards from being judged now, or empty.
+	problem atomic.Value
 	// clarified is what each agent, by name, was last asked to make clear, until
 	// it is answered or its pull request merged.
 	clarified map[string]string
@@ -76,6 +76,8 @@ type card struct {
 	// tries and changes are how often the assistant failed, and how often the
 	// card was another by the time of the press.
 	tries, changes int
+	// failing is why the assistant failed last, while it is to be asked again.
+	failing string
 	// merge is the verdict to merge, and action the one that merges the commit
 	// it was given for.
 	merge  *Verdict
@@ -118,49 +120,51 @@ func (p *Autopilot) Run(ctx context.Context) {
 }
 
 // follow takes the setting as it is now, and reports whether it is another one,
-// by which every card that still waits is judged anew.
+// by which every card that still waits is judged anew. It is off while it, or
+// the log that says what was done already, can't be read.
 func (p *Autopilot) follow() bool {
 	s, err := p.Setting.Read()
-	unread := ""
-	if err != nil {
-		// It is off then.
-		unread = err.Error()
-	}
-	if unread != "" && unread != p.unread {
-		p.Log.Warn("could not read the assistant's setting, so the assistant is off; set it again", "error", err)
-	}
-	p.unread = unread
-	if p.cards != nil && s.ChangedAtMs == p.setting.ChangedAtMs && s.same(p.setting) {
+	if err == nil && p.cards != nil && s.ChangedAtMs == p.setting.ChangedAtMs && s.same(p.setting) {
 		return false
 	}
-	p.setting, p.cards, p.left = s, map[string]*card{}, map[string]bool{}
-	p.clarified = map[string]string{}
-	if !s.On {
-		return true
+	var events []store.Event
+	if err == nil && s.On {
+		events, _, err = p.Inbox.Store.Events()
 	}
-	events, _, err := p.Inbox.Store.Events()
 	if err != nil {
-		p.Log.Warn("could not read the log of decisions, so the assistant judges again what it left to the operator", "error", err)
+		// Read again at the next look.
+		p.setting, p.cards = Setting{}, nil
+		if why := err.Error(); why != p.unread {
+			p.Log.Warn("the assistant answers nothing, since what it goes by can't be read", "error", err)
+			p.unread = why
+		}
+		p.problem.Store("what it goes by can't be read, so it answers nothing: " + err.Error())
+		return false
 	}
+	p.unread = ""
+	p.problem.Store("")
+	p.setting, p.cards, p.settled, p.clarified = s, map[string]*card{}, map[string]bool{}, map[string]string{}
 	p.remember(events)
 	return true
 }
 
-// remember takes from the log what holds beyond this process: which cards are
-// the operator's, and what each agent was asked to make clear.
+// remember takes from the log what holds beyond this process: which cards have
+// nothing more to do, and what each agent was asked to make clear.
 func (p *Autopilot) remember(events []store.Event) {
 	agents := map[string]string{}
 	for _, e := range events {
 		if e.Asker != nil {
 			agents[e.Decision] = e.Asker.Agent
 		}
+		if e.By != store.ByAssistant {
+			continue
+		}
+		// Another setting may have it judge otherwise, but not send twice.
+		if e.Kind == store.EventPressed || e.Held == store.HeldHalfSent || (e.Held == store.HeldByJudgment && e.TimeMs >= p.setting.ChangedAtMs) {
+			p.settled[e.Card] = true
+		}
 		switch {
-		case e.Kind == store.EventHeld:
-			// Another setting may have it judge otherwise, but not send twice.
-			if e.Held == store.HeldHalfSent || (e.Held == store.HeldByJudgment && e.TimeMs >= p.setting.ChangedAtMs) {
-				p.left[e.Card] = true
-			}
-		case e.Kind != store.EventPressed || e.By != store.ByAssistant:
+		case e.Kind != store.EventPressed:
 		case strings.HasSuffix(e.Sent, restate):
 			p.clarified[agents[e.Decision]] = strings.TrimSuffix(strings.TrimPrefix(e.Sent, inbox.AssistantIntro), restate)
 		default:
@@ -178,14 +182,20 @@ func (p *Autopilot) pass(ctx context.Context) {
 		}
 		return
 	}
+	failing := ""
 	for _, it := range l.Items {
 		if p.over(ctx) != nil {
 			return
 		}
-		if c := p.card(it); !c.settled && !p.Now().Before(c.next) {
+		c := p.card(it)
+		if !c.settled && !p.Now().Before(c.next) {
 			p.handle(ctx, c)
 		}
+		if !c.settled && c.failing != "" {
+			failing = "it could not judge a card, and tries again: " + c.failing
+		}
 	}
+	p.problem.Store(failing)
 }
 
 // card returns how far the autopilot is with it. Asks that an agent repeats are
@@ -194,7 +204,7 @@ func (p *Autopilot) pass(ctx context.Context) {
 func (p *Autopilot) card(it inbox.Item) *card {
 	c := p.cards[it.Dismissed()]
 	if c == nil {
-		c = &card{settled: p.left[it.Dismissed()]}
+		c = &card{settled: p.settled[it.Dismissed()]}
 		p.cards[it.Dismissed()] = c
 	}
 	if c.item.ID != it.ID {
@@ -242,7 +252,7 @@ func (p *Autopilot) handle(ctx context.Context, c *card) {
 		p.failed(c, clean(err.Error()))
 		return
 	}
-	p.failing.Store(nil)
+	c.failing = ""
 	switch v.Do {
 	case DoLeave:
 		p.hold(c, v.Why)
@@ -259,9 +269,12 @@ func (p *Autopilot) handle(ctx context.Context, c *card) {
 // failed has the assistant asked about c again later, up to a point: what keeps
 // it from judging, such as a usage limit, may pass.
 func (p *Autopilot) failed(c *card, why string) {
-	p.failing.Store(&why)
-	c.tries++
-	c.settled = c.tries >= maxTries
+	c.failing = why
+	if c.tries++; c.tries >= maxTries {
+		c.settled = true
+		p.Inbox.LogHeld(c.item, store.HeldByFailure, "the assistant failed, and gave up on it: "+why, p.Now())
+		return
+	}
 	wait := tryAgain
 	for range c.tries - 1 {
 		wait *= slower
@@ -337,6 +350,10 @@ func (p *Autopilot) allows(ctx context.Context) func(repo string) error {
 		}
 		if repo != "" && !p.setting.allowsMerge(repo) {
 			return fmt.Errorf("the operator did not allow merges in %s", repo)
+		}
+		// With no line of it, it could be done again after a restart.
+		if err := p.Inbox.Store.Append(); err != nil {
+			return fmt.Errorf("the log of decisions can't be written: %w", err)
 		}
 		return nil
 	}
@@ -450,8 +467,8 @@ func (p *Autopilot) halfSent(c *card, why string) {
 // it knows it.
 func (p *Autopilot) State() (inbox.AssistantState, error) {
 	st, err := State(p.Setting, p.Inbox.Store, p.Judge)
-	if why := p.failing.Load(); why != nil && st.Problem == "" {
-		st.Problem = "it could not judge a card, and tries again: " + *why
+	if why, _ := p.problem.Load().(string); st.Setting.On && st.Problem == "" {
+		st.Problem = why
 	}
 	return st, err
 }

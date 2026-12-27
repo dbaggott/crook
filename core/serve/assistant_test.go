@@ -34,5 +34,8 @@ func TestTheAssistantIsSetAndShown(t *testing.T) {
 	if got := state(do(s, request("GET", "/v3/assistant", ""))); got.Setting.Instructions != "naming is yours" {
 		t.Errorf("a refused one changed it: %+v", got)
 	}
+	if got := state(do(s, request("POST", "/v3/assistant", `{"on":false}`))); got.Setting.On || got.Setting.Instructions != "naming is yours" {
+		t.Errorf("only off made it %+v", got)
+	}
 	wantFailure(t, do(s, from(request("POST", "/v3/assistant", on), "https://evil.example.com")), http.StatusForbidden, "not a peer")
 }

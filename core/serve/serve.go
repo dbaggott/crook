@@ -676,7 +676,7 @@ func (s *Server) assistantState(w http.ResponseWriter) {
 	answer(w, http.StatusOK, st)
 }
 
-// setAssistant makes the assistant's setting the one asked for, and answers as
+// setAssistant changes the assistant's setting as asked, and answers as
 // assistantState does.
 func (s *Server) setAssistant(w http.ResponseWriter, r *http.Request) {
 	var req inbox.AssistantRequest
@@ -684,17 +684,17 @@ func (s *Server) setAssistant(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	setting := assistant.Setting{On: req.On, Instructions: req.Instructions, MergeRepos: req.MergeRepos}
-	if err := setting.Check(); err != nil {
+	setting, err := s.assistant.Setting.Change(req, s.now())
+	switch {
+	case errors.Is(err, assistant.ErrInvalid):
 		fail(w, http.StatusBadRequest, err)
 		return
-	}
-	if _, err := s.assistant.Setting.Write(setting, s.now()); err != nil {
+	case err != nil:
 		s.log.Warn("could not save the assistant's setting", "error", err)
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	s.log.Info("the assistant was set", "on", req.On, "mergeRepos", req.MergeRepos)
+	s.log.Info("the assistant was set", "on", setting.On, "mergeRepos", setting.MergeRepos)
 	s.assistantState(w)
 }
 

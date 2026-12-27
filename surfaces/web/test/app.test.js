@@ -43,8 +43,8 @@ function machine(name) {
         for await (const part of req) body += part;
         if (m.holds) return;
         const set = JSON.parse(body);
-        if (set.mergeRepos.includes("bad")) return res.writeHead(400, { ...headers, "Content-Type": "application/json" }).end(JSON.stringify({ protocolVersion: 7, result: "error", message: '"bad" is no repo' }));
-        m.assistant.setting = { ...set, changedAtMs: Date.now() };
+        if (set.mergeRepos?.includes("bad")) return res.writeHead(400, { ...headers, "Content-Type": "application/json" }).end(JSON.stringify({ protocolVersion: 7, result: "error", message: '"bad" is no repo' }));
+        m.assistant.setting = { ...m.assistant.setting, ...set, changedAtMs: Date.now() };
       }
       return answer(m.assistant);
     }
@@ -731,16 +731,16 @@ test("the assistant is one setting on every machine, and shows what it did on ea
   assert.match(acts[0], /Fix the parser · birch[^]*parseTurn or readTurn[^]*<b>readTurn<\/b>[^]*You left naming to me/);
   assert.match(acts[1], /New landing page · alder[^]*Left for you[^]*A product choice/);
 
-  const fill = (id, text) => page.js(`(() => { const t = document.querySelector("#assistant-${id}"); t.focus(); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  const fill = (id, text) => page.js(`(() => { const t = document.querySelector("#assistant-${id}"); t.focus(); t.value = "${text}"; t.dispatchEvent(new Event("input", { bubbles: true })); })()`);
   const flip = () => page.js(`document.querySelector("#assistant-on").click()`);
   const save = `[...document.querySelectorAll("#assistant button")].find((b) => b.innerText === "Save")`;
   await fill("instructions", "naming is yours");
   await fill("repos", "bad");
   await flip();
   await page.until(`document.querySelector("#assistant-error").innerText.includes("no repo") && !document.querySelector("#assistant-on").checked`);
-  await fill("repos", "o/r\no/s");
+  await fill("repos", "o/r o/s");
   await sleep(READ_MS * 3);
-  assert.equal(await page.js(`document.querySelector("#assistant-repos").value`), "o/r\no/s", "a read empties what is typed");
+  assert.equal(await page.js(`document.querySelector("#assistant-repos").value`), "o/r o/s", "a read empties what is typed");
   await flip();
   await page.until(`${lines}.startsWith("alder: on\\nbirch: on")`);
   for (const m of [alder, birch]) assert.deepEqual({ ...m.assistant.setting, changedAtMs: 0 }, { on: true, instructions: "naming is yours", mergeRepos: ["o/r", "o/s"], changedAtMs: 0 });
@@ -759,9 +759,13 @@ test("the assistant is one setting on every machine, and shows what it did on ea
   await page.until(`${lines}.includes("birch: on, with other instructions") && document.querySelector("#assistant-on").checked && ${save}.checkVisibility()`);
   await fill("instructions", "tests are yours ");
   await fill("repos", "o/r, o/s");
+  // Turned off elsewhere since the page last read it.
+  birch.assistant.setting.on = false;
   await page.js(`${save}.click()`);
-  await page.until(`${lines}.startsWith("alder: off\\nbirch: on\\n")`);
-  assert.deepEqual([alder, birch].map((m) => m.assistant.setting.on), [false, true], "Save turns nothing on or off");
+  await page.until(`${lines}.startsWith("alder: off\\nbirch: off\\n") && !${save}.checkVisibility()`);
+  assert.deepEqual([alder, birch].map((m) => m.assistant.setting.on), [false, false], "Save turned one on");
+  await flip();
+  await page.until(`${lines}.startsWith("alder: on\\nbirch: on")`);
   alder.assistant.setting = { ...alder.assistant.setting, instructions: "set elsewhere", changedAtMs: Date.now() + 1000 };
   await page.until(`document.querySelector("#assistant-instructions").value === "set elsewhere"`);
 

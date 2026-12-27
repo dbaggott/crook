@@ -33,10 +33,11 @@ func (s *Standing) allows(repo string) error {
 	return s.Allows(repo)
 }
 
-// sign is e, what a press did, as the assistant's when s is its permission.
-func (s *Standing) sign(e store.Event) store.Event {
+// sign is e, what a press on item did, as the assistant's when s is its
+// permission.
+func (s *Standing) sign(e store.Event, item Item) store.Event {
 	if s != nil {
-		e.By, e.Why = store.ByAssistant, s.Why
+		e.By, e.Why, e.Card = store.ByAssistant, s.Why, item.Dismissed()
 	}
 	return e
 }
