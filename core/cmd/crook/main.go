@@ -22,6 +22,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dbaggott/crook/core/away"
 	"github.com/dbaggott/crook/core/config"
 	"github.com/dbaggott/crook/core/github"
 	"github.com/dbaggott/crook/core/identity"
@@ -58,6 +59,10 @@ const usage = `usage: crook <command>
                 and what came of it: crook decisions [<words>...] [--last <n>]
                 [--reacted] [--json], or crook decisions <id> for all of one.
                 --reacted has those whose card you reacted to, and counts them
+  away          answers your agents while you are away, within what you say is
+                fine, until you press Ctrl-C: crook away "<your words>"
+                [--merge <owner/repo>]... [--for <duration>]
+                [--assistant <program>]
   self-upgrade  upgrades crook and runs crook setup
   version       prints crook's version
 
@@ -93,6 +98,9 @@ Low-level commands, used by crook itself and by scripts:
   react <request>
       keeps a reaction to a card for crook decisions, and tells no agent: the
       JSON of protocol/react-request.schema.json
+  assistant
+      judges one card for crook away: a request on standard input, a verdict on
+      standard output, as protocol/assistant.md says
   serve
       serves the cards to your phone; setup runs it as a service
   report <pid> [--session <id>]
@@ -188,6 +196,14 @@ func run(ctx context.Context, in *inbox.Inbox, args []string, stdin io.Reader, s
 		return withdraw(ctx, in, args[1:], stderr)
 	case "decisions":
 		return lookBack(ctx, in, args[1:], stdout, stderr)
+	case "away":
+		return goAway(ctx, in, args[1:], stdout, stderr)
+	case "assistant":
+		if err := away.Claude(ctx, stdin, stdout); err != nil {
+			fmt.Fprintf(stderr, "crook assistant: %v\n", err)
+			return 1
+		}
+		return 0
 	case "serve":
 		return serveCards(ctx, in, args[1:], stderr)
 	case "setup":

@@ -70,6 +70,7 @@ func TestWhatCameIsOnlyWhatWasSeen(t *testing.T) {
 		"left":                          {store.FromTurn, []store.Event{left}, []string{"no answer seen, and the agent no longer asks"}},
 		"a permission":                  {store.FromPermission, nil, []string{"answer not known: the harness doesn't say, and one given on a card is listed apart"}},
 		"time":                          {store.FromAsk, []store.Event{settled(store.Settlement{State: store.Expired, SettledBy: store.ByTime})}, []string{"after 5m, expired"}},
+		"the assistant":                 {store.FromAsk, []store.Event{settled(store.Settlement{State: store.Answered, Answer: "B", SettledBy: store.ByAssistant, Why: "naming"})}, []string{"after 5m, answered by your assistant: B (why: naming)"}},
 		"an agent":                      {store.FromAsk, []store.Event{settled(store.Settlement{State: store.Withdrawn, SettledBy: "1-2"})}, []string{"after 5m, withdrawn by agent 1-2"}},
 		"a prompt known from its press": {store.FromScreen, []store.Event{press(0, "Yes")}, []string{"pressed Yes on its card"}},
 	} {

@@ -4,6 +4,7 @@ When an agent on any of your machines needs you, crook puts a card in one queue.
 
 * **Any agent, any workspace:** Cards from Claude Code, Codex, OpenCode, and Antigravity CLI, in a terminal, an IDE, or Herdr. Outside Herdr, [some agents have limits](docs/harnesses.md).
 * **Only what needs you:** One card for each agent that needs you, and one for each open decision. Nothing when an agent is waiting on its own work.
+* **Away from it all:** Say what is fine without you, and [`crook away`](docs/usage.md#while-you-are-away-crook-away) answers that much until you are back.
 * **Your terminal still works:** Type to an agent directly and its card clears.
 * **Your machines only:** No crook account and no central server. The phone and web apps connect over your own Tailscale network.
 
@@ -53,3 +54,4 @@ crook setup
 | [Development and releasing](docs/development.md) | Building, testing, and versions |
 | [Architecture](ARCHITECTURE.md) | The design and its principles |
 | [The contract](protocol/contract.md) | Making cards from your own workflow |
+| [The assistant](protocol/assistant.md) | Judging cards with your own program while you are away |

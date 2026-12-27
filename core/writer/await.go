@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
+	"github.com/dbaggott/crook/core/inbox"
 	"github.com/dbaggott/crook/core/store"
 )
 
@@ -34,7 +36,11 @@ func AwaitReply(ctx context.Context, env Env, args []string) (exit int) {
 	if reply == "" {
 		return 0
 	}
-	fmt.Fprintf(env.Err, "%s%s\n", replyIntro, reply)
+	intro := replyIntro
+	if strings.HasPrefix(reply, inbox.AssistantIntro) {
+		intro = ""
+	}
+	fmt.Fprintf(env.Err, "%s%s\n", intro, reply)
 	return ReplyExit
 }
 

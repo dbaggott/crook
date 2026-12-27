@@ -55,7 +55,12 @@ func (m *fakeMerger) Compose(_ context.Context, url string, pin MergePin) (Merge
 	return m.compose, m.err
 }
 
-func (m *fakeMerger) Merge(_ context.Context, url string, pin MergePin) (MergeResult, error) {
+func (m *fakeMerger) Merge(_ context.Context, url string, pin MergePin, standing *Standing) (MergeResult, error) {
+	if standing != nil {
+		if err := standing.Allows("o/r"); err != nil {
+			return MergeResult{Why: err.Error()}, nil
+		}
+	}
 	m.merged = append(m.merged, at(url, pin))
 	if m.during != nil {
 		m.during()
@@ -502,7 +507,7 @@ func (echoMerger) Compose(_ context.Context, _ string, pin MergePin) (MergeComma
 	return MergeCommand{Form: "plain", Command: pin.Method, Pin: pin}, nil
 }
 
-func (echoMerger) Merge(context.Context, string, MergePin) (MergeResult, error) {
+func (echoMerger) Merge(context.Context, string, MergePin, *Standing) (MergeResult, error) {
 	return MergeResult{}, nil
 }
 
@@ -520,7 +525,7 @@ type eachMerger struct {
 	hangs string
 }
 
-func (m *eachMerger) Merge(ctx context.Context, url string, pin MergePin) (MergeResult, error) {
+func (m *eachMerger) Merge(ctx context.Context, url string, pin MergePin, standing *Standing) (MergeResult, error) {
 	time.Sleep(m.took)
 	m.merged = append(m.merged, url)
 	if url == m.hangs {

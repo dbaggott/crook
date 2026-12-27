@@ -484,7 +484,7 @@ func (p *fakePRs) Facts(ctx context.Context, _ string) []inbox.Fact {
 func (*fakePRs) Compose(context.Context, string, inbox.MergePin) (inbox.MergeCommand, error) {
 	return inbox.MergeCommand{Form: inbox.FormNone, Reason: "head-moved"}, nil
 }
-func (p *fakePRs) Merge(context.Context, string, inbox.MergePin) (inbox.MergeResult, error) {
+func (p *fakePRs) Merge(context.Context, string, inbox.MergePin, *inbox.Standing) (inbox.MergeResult, error) {
 	if p.during != nil {
 		p.during()
 	}

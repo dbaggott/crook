@@ -227,6 +227,8 @@ func outcome(e store.Event) string {
 			return "the agent was sent a message, which crook wasn't told"
 		}
 		return "the next message to the agent: " + e.Said
+	case store.EventHeld:
+		return "your assistant left it to you" + because(e.Why)
 	case store.EventSettled:
 		s := e.Settlement
 		by := s.SettledBy
@@ -235,6 +237,8 @@ func outcome(e store.Event) string {
 			by = "on its card"
 		case store.ByTime:
 			return "expired"
+		case store.ByAssistant:
+			return "answered by your assistant: " + s.Answer + because(s.Why)
 		default:
 			by = "by agent " + by
 		}
@@ -244,13 +248,24 @@ func outcome(e store.Event) string {
 		return string(s.State) + " " + by
 	}
 	text := "pressed " + e.Button + " on its card"
+	if e.By == store.ByAssistant {
+		text = "your assistant " + text
+	}
 	switch {
 	case len(e.Answers) > 0:
-		return text + ": " + answers(e.Answers)
+		text += ": " + answers(e.Answers)
 	case e.Result != "":
-		return text + ": " + e.Result
+		text += ": " + e.Result
 	}
-	return text
+	return text + because(e.Why)
+}
+
+// because is why the operator's assistant did something, to go after what.
+func because(why string) string {
+	if why == "" {
+		return ""
+	}
+	return " (why: " + why + ")"
 }
 
 // answers are given as one text, each with its question when there are several.

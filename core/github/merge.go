@@ -51,6 +51,9 @@ const (
 	stateMerged = "MERGED"
 )
 
+// statusClean is the merge status of a PR that nothing holds back.
+const statusClean = "clean"
+
 // statusIndeterminate is the merge status GitHub answers while it recomputes
 // mergeability.
 const statusIndeterminate = "indeterminate"
@@ -82,8 +85,9 @@ func (m Merger) Compose(ctx context.Context, prURL string, pin inbox.MergePin) (
 // login, when its merge is plain or auto now, and returns what GitHub says came
 // of it. Any other form merges nothing. GitHub refuses the merge if the PR's
 // head is no longer pin's. It fails when it could not tell whether the PR
-// merged.
-func (m Merger) Merge(ctx context.Context, prURL string, pin inbox.MergePin) (inbox.MergeResult, error) {
+// merged. standing holds a merge that the operator did not press to more, per
+// inbox.Merger.
+func (m Merger) Merge(ctx context.Context, prURL string, pin inbox.MergePin, standing *inbox.Standing) (inbox.MergeResult, error) {
 	if pin.Head == "" || pin.Method == "" {
 		return notMerged("the press names no commit or no method (%q, %q)", pin.Head, pin.Method), nil
 	}
@@ -97,6 +101,17 @@ func (m Merger) Merge(ctx context.Context, prURL string, pin inbox.MergePin) (in
 		return inbox.MergeResult{State: inbox.MergeAlready, Base: mg.base}, nil
 	default:
 		return notMerged("form %s, reason %s", mg.form, orNone(mg.reason)), nil
+	}
+	if standing != nil {
+		switch {
+		case mg.status != statusClean:
+			return notMerged("GitHub does not call it clean, but %s", orNone(cmp.Or(mg.reason, mg.status))), nil
+		case mg.base == "" || mg.base != mg.defaultBranch:
+			return notMerged("it merges into %q, which is not the repo's default branch", mg.base), nil
+		}
+		if err := standing.Allows(mg.repo); err != nil {
+			return notMerged("%v", err), nil
+		}
 	}
 	_, mergeErr := m.Runner.Run(ctx, mg.args()...)
 	mergeErr = whyStopped(ctx, "gh pr merge", mergeErr)
@@ -132,6 +147,8 @@ type merge struct {
 	// base is the branch the PR merges into.
 	base         string
 	form, reason string
+	// status is mergeStatus's, and defaultBranch the repo's.
+	status, defaultBranch string
 }
 
 func (mg merge) url() string { return "https://github.com/" + mg.repo + "/pull/" + mg.number }
@@ -181,7 +198,8 @@ func (m Merger) read(ctx context.Context, pull string, pin inbox.MergePin, press
 		}
 		mg.form, mg.reason = choose(repo, pr, mg.pin)
 	}
-	mg.base = pr.BaseRefName
+	mg.base, mg.defaultBranch = pr.BaseRefName, repo.defaultBranch
+	mg.status, _ = pr.mergeStatus()
 	return mg, nil
 }
 
@@ -207,7 +225,7 @@ func choose(repo repoSettings, pr prView, pin inbox.MergePin) (form, reason stri
 	}
 	status, cause := pr.mergeStatus()
 	switch {
-	case status == "clean" || status == "unstable":
+	case status == statusClean || status == "unstable":
 		return formPlain, ""
 	case status == "blocked" && (cause == "checks_running" || cause == "checks_expected"):
 		if repo.autoMerge {
@@ -228,7 +246,7 @@ func choose(repo repoSettings, pr prView, pin inbox.MergePin) (form, reason stri
 func (pr prView) mergeStatus() (status, cause string) {
 	switch pr.MergeStateStatus {
 	case "CLEAN", "HAS_HOOKS":
-		return "clean", ""
+		return statusClean, ""
 	case "UNSTABLE":
 		return "unstable", ""
 	case "DIRTY":
@@ -279,6 +297,8 @@ type repoSettings struct {
 	// preferred is the operator's own method on GitHub, allowed or not.
 	preferred string
 	autoMerge bool
+	// defaultBranch is the repo's.
+	defaultBranch string
 }
 
 // method is the one for a merge that names none.
@@ -309,6 +329,7 @@ const repoQuery = `query($owner: String!, $name: String!, $base: String!) {
     mergeCommitAllowed
     rebaseMergeAllowed
     autoMergeAllowed
+    defaultBranchRef { name }
     ref(qualifiedName: $base) { refUpdateRule { requiresLinearHistory } }
   }
 }`
@@ -335,7 +356,10 @@ func (m Merger) readRepo(ctx context.Context, repo string, pr prView) (repoSetti
 				Merge      bool   `json:"mergeCommitAllowed"`
 				Rebase     bool   `json:"rebaseMergeAllowed"`
 				AutoMerge  bool   `json:"autoMergeAllowed"`
-				Ref        *struct {
+				Default    struct {
+					Name string `json:"name"`
+				} `json:"defaultBranchRef"`
+				Ref *struct {
 					// Rule is null where no classic protection applies.
 					Rule *struct {
 						LinearHistory bool `json:"requiresLinearHistory"`
@@ -354,7 +378,7 @@ func (m Merger) readRepo(ctx context.Context, repo string, pr prView) (repoSetti
 	if !slices.Contains([]string{"WRITE", "MAINTAIN", "ADMIN"}, w.Permission) {
 		return fail(fmt.Errorf("your gh login has no push access to %s", repo))
 	}
-	r := repoSettings{preferred: strings.ToLower(w.Preferred), autoMerge: w.AutoMerge}
+	r := repoSettings{preferred: strings.ToLower(w.Preferred), autoMerge: w.AutoMerge, defaultBranch: w.Default.Name}
 	for _, method := range []struct {
 		name    string
 		allowed bool
