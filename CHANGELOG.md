@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 7.31.0 — 2026-12-27
+
+- An agent that runs in tmux can now be answered from its card outside Herdr. Codex, started with `--no-daemon`, and Antigravity CLI take a reply and the options of a permission to run a command, and Antigravity CLI also the answers to its questions. A draft in the agent's input box is sent together with the reply. Nothing is typed once the agent has exited or is suspended. The buttons come with the agent's first turn after the upgrade.
+
 ## 7.30.0 — 2026-12-27
 
 - The card of an agent that is done now offers Exit agent outside Herdr too, for Claude Code and Antigravity CLI. It ends the agent and leaves its terminal open at the shell you started it from. Codex has no such button there, since it leaves its terminal unusable when another program ends it, nor has OpenCode, since crook can't tell whether a command of yours still runs in it. Neither does an agent that no shell started. Nothing is ended while something still runs that you started in the agent since its last turn ended, such as a `!` command of Claude Code.
