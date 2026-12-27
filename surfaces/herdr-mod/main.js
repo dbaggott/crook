@@ -853,10 +853,14 @@ export default class Inbox extends View {
   }
 
   // A Send, which Tab reaches from the boxes, and Enter or Space then presses.
+  // Its focus ring stands clear of it, since the accent hardly shows against a
+  // solid button, and takes no room in the layout.
   sendButton(id, label, onClick, disabled) {
     const t = theme();
-    return this.button(id, label, onClick, disabled, "primary")
-      .when(!disabled, (el) => el.tab_index(0).border_1().border_color(t.solid).focus((s) => s.border_color(t.accent)));
+    if (disabled) return this.button(id, label, onClick, true, "primary");
+    return div().id(`${id}-ring`).m(-4).p(2).max_w_full().min_w_0().rounded(10).border_2().border_color("#00000000")
+      .tab_index(0).focus((s) => s.border_color(t.accent)).on_click(onClick)
+      .child(this.button(id, label, () => {}, false, "primary").border_1().border_color(t.solid));
   }
 
   // A button of the block `key` that runs `onHeld` once held for
