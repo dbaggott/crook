@@ -35,14 +35,17 @@ func (in *Inbox) Outside(ctx context.Context) (string, error) {
 		if !in.Processes.Runs(name.Process) {
 			continue
 		}
-		if waits(r.WaitsUntilMs, now) {
-			cards[name.String()] = nil
-			continue
-		}
 		if r.Integration != "" {
+			if waits(r.WaitsUntilMs, now) {
+				cards[name.String()] = nil
+			}
 			continue
 		}
-		if it, ok := in.card(ctx, agent{name: name, record: r, recorded: true}); ok {
+		it, ok := in.card(ctx, agent{name: name, record: r, recorded: true})
+		switch {
+		case ok && it.WaitsPast(now):
+			cards[it.ID] = nil
+		case ok:
 			cards[it.ID] = &it
 		}
 	}

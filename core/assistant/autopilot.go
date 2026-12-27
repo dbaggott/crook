@@ -123,11 +123,8 @@ func (p *Autopilot) Run(ctx context.Context) {
 		}
 		on := p.setting.On
 		another := p.follow()
-		switch {
-		case p.setting.On && (another || due):
-			p.pass(ctx)
-		case on && !p.setting.On:
-			p.showAll(ctx)
+		if another || due || on != p.setting.On {
+			p.act(ctx)
 		}
 	}
 }
@@ -216,7 +213,17 @@ func (p *Autopilot) pass(ctx context.Context) {
 	p.problem.Store(failing)
 }
 
-// showAll has every card shown that waits for the assistant, which is off.
+// act goes over the cards while the assistant is on, and otherwise only has none
+// wait for it.
+func (p *Autopilot) act(ctx context.Context) {
+	if p.setting.On {
+		p.pass(ctx)
+	} else if p.Inbox.AnyWaits(time.Now()) {
+		p.showAll(ctx)
+	}
+}
+
+// showAll has every card shown that waits for the assistant.
 func (p *Autopilot) showAll(ctx context.Context) {
 	l, err := p.Inbox.Items(ctx)
 	if err != nil {
@@ -232,6 +239,14 @@ func (p *Autopilot) showAll(ctx context.Context) {
 func (p *Autopilot) show(ctx context.Context, it inbox.Item) {
 	if err := p.Inbox.EndWait(ctx, it); err != nil {
 		p.Log.Warn("could not have a card shown that the assistant left; it is once its time is up", "card", it.ID, "error", err)
+	}
+}
+
+// done keeps that c is settled as the assistant said.
+func (p *Autopilot) done(c *card) {
+	c.settled = true
+	if err := p.Inbox.Answered(c.item); err != nil {
+		p.Log.Info("a card that the assistant settled may show until its agent goes on", "card", c.item.ID, "error", err)
 	}
 }
 
@@ -406,7 +421,7 @@ func (p *Autopilot) reply(ctx context.Context, c *card, answers []inbox.Answer, 
 	res, begun := p.press(ctx, c, inbox.Press{ActionID: inbox.ActReply, Answers: answers}, why)
 	switch res.Result {
 	case inbox.ResultOK:
-		c.settled = true
+		p.done(c)
 		return true
 	case inbox.ResultStale:
 		p.changed(ctx, c)
@@ -450,7 +465,7 @@ func (p *Autopilot) merge(ctx context.Context, c *card) {
 	res, _ := p.press(ctx, c, inbox.Press{ActionID: c.action, Ask: ask.Key}, c.merge.Why)
 	switch res.Result {
 	case inbox.ResultOK:
-		c.settled = true
+		p.done(c)
 		delete(p.clarified, c.item.Agent.Name)
 	case inbox.ResultStale:
 		p.changed(ctx, c)

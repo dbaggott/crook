@@ -62,11 +62,14 @@ data class AssistantWords(val instructions: String, val mergeRepos: List<String>
         (waitSeconds == null || other.waitSeconds == null || waitSeconds == other.waitSeconds)
 }
 
-/** The words as the operator types them, not saved yet. */
-data class AssistantDraft(val instructions: String, val repos: String, val wait: String = "") {
+/** The most seconds that a card can wait, as crook has it. */
+const val MAX_WAIT = 600
+
+/** The words as the operator types them, not saved yet, with a null [wait] while they typed none. */
+data class AssistantDraft(val instructions: String, val repos: String, val wait: String? = null) {
     constructor(words: AssistantWords) : this(words.instructions, words.mergeRepos.joinToString("\n"), words.waitSeconds?.toString().orEmpty())
 
-    val words get() = AssistantWords(instructions.trim(), repos.split(Regex("[\\s,]+")).filter { it.isNotEmpty() }, wait.toIntOrNull())
+    val words get() = AssistantWords(instructions.trim(), repos.split(Regex("[\\s,]+")).filter { it.isNotEmpty() }, wait?.toIntOrNull())
 }
 
 /** The part of a machine's server that is about the assistant. */
@@ -123,7 +126,7 @@ class Assistants(private val scope: CoroutineScope, private val hosts: () -> Lis
     val on get() = changing?.on ?: hosts().map(::answer).filter { it.state != null }.let { known -> known.filter { it.error == null }.ifEmpty { known } }.any { it.state!!.setting.on }
 
     /** What the fields show. */
-    val draft get() = typed ?: words?.let(::AssistantDraft)
+    val draft get() = words?.let(::AssistantDraft).let { shown -> typed?.let { it.copy(wait = it.wait ?: shown?.wait) } ?: shown }
 
     /** Whether some machine that answered has other words than the fields. */
     val unsaved get() = draft?.words.let { words -> settings().any { !it.words.same(words) } }
@@ -135,7 +138,8 @@ class Assistants(private val scope: CoroutineScope, private val hosts: () -> Lis
 
     fun type(draft: AssistantDraft) {
         // What is as it was follows the setting again.
-        typed = draft.takeIf { it != words?.let(::AssistantDraft) }
+        val shown = words?.let(::AssistantDraft)
+        typed = draft.takeIf { it != shown }?.let { it.copy(wait = it.wait.takeIf { wait -> wait != shown?.wait }) }
     }
 
     /** Turns it on with the words in the fields, or off, at once and whatever they are, on every machine. */
@@ -153,6 +157,11 @@ class Assistants(private val scope: CoroutineScope, private val hosts: () -> Lis
 
     // A change still on its way, as one that a sleeping machine holds up, gives way.
     private fun change(change: AssistantRequest) {
+        // Checked here too, since a crook that has no wait takes the rest of a change that the others refuse.
+        if ((change.waitSeconds ?: 0) > MAX_WAIT) {
+            refused = "A card can wait 0 to $MAX_WAIT seconds"
+            return
+        }
         job?.cancel()
         changing = change
         refused = null
@@ -160,7 +169,7 @@ class Assistants(private val scope: CoroutineScope, private val hosts: () -> Lis
             // What one refuses, all do, and what was typed stays to be put right.
             refused = askAll(change).firstNotNullOfOrNull { (it as? Refused)?.message }
             changing = null
-            if (typed?.words?.same(words) == true) typed = null
+            if (typed != null && draft?.words?.same(words) == true) typed = null
         }
     }
 

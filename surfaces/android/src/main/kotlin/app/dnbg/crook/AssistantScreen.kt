@@ -94,11 +94,11 @@ fun AssistantList(machines: List<Machine>, assistants: Assistants) {
                     if (assistants.words?.waitSeconds != null) {
                         OutlinedTextField(
                             draft?.wait.orEmpty(),
-                            { assistants.type(draft!!.copy(wait = it.filter(Char::isDigit))) },
+                            { assistants.type(draft!!.copy(wait = it.filter(Char::isDigit).take(4))) },
                             Modifier.fillMaxWidth(),
                             enabled = draft != null,
                             label = { Text("Seconds a card may wait for it") },
-                            supportingText = { Text("You see the card then, or as soon as it is left to you. Up to 600") },
+                            supportingText = { Text("You see the card then, or as soon as it is left to you. Up to $MAX_WAIT") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                         )

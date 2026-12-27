@@ -805,7 +805,14 @@ test("how long a card waits for the assistant is one setting on every machine th
   await page.until(`${save}.checkVisibility() === false`);
   assert.equal(alder.assistant.setting.waitSeconds, 90);
   assert.ok(!("waitSeconds" in birch.assistant.setting), "a crook without the wait was sent one, which it refuses");
-  // Set last on another machine than the words.
+  const fill = (id, text) => page.js(`(() => { const t = document.querySelector("#assistant-${id}"); t.focus(); t.value = "${text}"; t.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await fill("wait", "700");
+  await fill("instructions", "wider");
+  await page.js(`${save}.click()`);
+  await page.until(`document.querySelector("#assistant-error").innerText.includes("0 to 600")`);
+  assert.equal(birch.assistant.setting.instructions, "all", "one machine took what another would refuse");
+  await fill("wait", "90");
+  // Set last on another machine than the words, while those are edited.
   birch.assistant.setting = { ...birch.assistant.setting, waitSeconds: 30, waitChangedAtMs: 5 };
   await page.until(`${wait}.value === "30" && document.querySelector("#assistant-machines").innerText.startsWith("alder: on, with another wait")`);
 });

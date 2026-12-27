@@ -697,8 +697,10 @@ flowchart LR
   the others, for the assistant alone. So no surface knows of the wait, and none
   needs the server for it to end: that time passes by itself.
 - **The assistant ends the wait of what it leaves**, and of what it can't go on
-  with in time, such as a merge whose checks run, or a card it failed on. Turning
-  it off ends every wait. An agent's wait ends in its record, and a decision's by
+  with in time, such as a merge whose checks run, or a card it failed on. While it
+  is off, or can't read what it goes by, the server ends every wait. One that it
+  answers right before its time is up gets some seconds more, for the agent to
+  start its turn. An agent's wait ends in its record, and a decision's by
   a file beside it.
 - **An ask waits once.** One that its agent repeats keeps its time, also when a
   writer gives the repeat no `request`, so none waits longer for that, and one
@@ -708,8 +710,8 @@ flowchart LR
   nothing: on a machine whose server has not run for a minute, or that has yet to
   hear from its peers.
 - **A surface lists again when a wait ends.** Ending one changes a record, which
-  is told as any change is. For a time that passes, the server has a timer, and
-  `crook outside`, which the Herdr mod follows, gives another mark.
+  is told as any change is. For a time that passes, the server looks every few
+  seconds, and `crook outside`, which the Herdr mod follows, gives another mark.
 - **After the wait the card is as any other**, and the assistant may still
   answer or merge it, as may the operator.
 

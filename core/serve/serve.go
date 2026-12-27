@@ -187,28 +187,20 @@ func (s *Server) Run(ctx context.Context, l net.Listener) error {
 	return srv.Shutdown(context.WithoutCancel(ctx))
 }
 
-// keepList recomputes the list at start, at each wake, once a card has waited
-// its time for the assistant, and soon after a recompute that failed, until ctx
-// ends. A wake during a recompute causes one
+// keepList recomputes the list at start, at each wake, and soon after a
+// recompute that failed, until ctx ends. A wake during a recompute causes one
 // more after it.
 func (s *Server) keepList(ctx context.Context) {
 	for {
-		var retry, shown <-chan time.Time
+		var retry <-chan time.Time
 		if !s.recompute(ctx) {
 			retry = time.After(retryDelay)
-		}
-		s.mu.Lock()
-		next := s.listing.NextShown()
-		s.mu.Unlock()
-		if !next.IsZero() {
-			shown = time.After(time.Until(next))
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-s.wake:
 		case <-retry:
-		case <-shown:
 		}
 	}
 }
@@ -353,7 +345,7 @@ func (s *Server) follow(ctx context.Context, what string, watch func(context.Con
 }
 
 // watchEnds asks for a recompute when an agent ended that nothing reports the
-// end of, and has each decision expire once its time is up, until ctx ends.
+// end of, and when a card has waited its time for the assistant, and has each decision expire once its time is up, until ctx ends.
 func (s *Server) watchEnds(ctx context.Context) {
 	tick := time.NewTicker(endedPoll)
 	defer tick.Stop()
@@ -364,12 +356,13 @@ func (s *Server) watchEnds(ctx context.Context) {
 		case <-tick.C:
 		}
 		s.mu.Lock()
-		unreadable := s.listing.Unreadable
+		unreadable, shown := s.listing.Unreadable, s.listing.NextShown()
 		s.mu.Unlock()
 		// One that expires changes the store, which is followed. What can't be
 		// read is in the list's Unread.
 		_, _, _ = s.inbox.Store.OpenDecisions(s.now())
-		if s.inbox.Ended(unreadable) {
+		// By the wall clock, which goes on while the machine sleeps.
+		if s.inbox.Ended(unreadable) || !shown.IsZero() && !s.now().Before(shown) {
 			s.changed()
 		}
 	}
@@ -455,6 +448,9 @@ func keepUnread(last []inbox.Item, l inbox.Listing) []inbox.Item {
 		if !inbox.IsDecision(it) {
 			lastOf[it.Agent.Name] = it
 		}
+	}
+	for _, it := range l.Waiting {
+		delete(lastOf, it.Agent.Name)
 	}
 	out := []inbox.Item{}
 	for _, it := range l.Items {

@@ -877,6 +877,8 @@ const assistants = new Map(), asked = new Map();
 // The instructions, repos and wait the operator filled in and has not saved, or
 // null.
 let draft = null, assistantError = null;
+// The most seconds that a card can wait, as crook has it.
+const MAX_WAIT = 600;
 // Ends the change being made, or null when none is.
 let changing = null;
 
@@ -925,6 +927,13 @@ async function readAssistants() {
 // Changes on every machine what `change` has of the setting. A change still being
 // made, as one a machine that sleeps holds up, gives way.
 async function changeAssistants(change) {
+  // Checked here too, since a crook that has no wait takes the rest of a change
+  // that the others refuse.
+  if (change.waitSeconds !== undefined && !(Number.isInteger(change.waitSeconds) && change.waitSeconds >= 0 && change.waitSeconds <= MAX_WAIT)) {
+    assistantError = `A card can wait 0 to ${MAX_WAIT} whole seconds`;
+    drawAssistant();
+    return;
+  }
   changing?.abort();
   const mine = changing = new AbortController();
   assistantError = null;
@@ -948,16 +957,17 @@ const fields = {
   on: el("input", { type: "checkbox", id: "assistant-on", disabled: true, onchange: (e) => changeAssistants(e.target.checked ? { on: true, ...filled(shownSetting()) } : { on: false }) }),
   instructions: el("textarea", { id: "assistant-instructions", rows: 5, disabled: true, placeholder: "Use your judgment on naming and tests. Leave product choices to me.", oninput: edited }),
   repos: el("textarea", { id: "assistant-repos", rows: 2, disabled: true, placeholder: "owner/name", autocapitalize: "off", spellcheck: false, oninput: edited }),
-  wait: el("input", { type: "number", id: "assistant-wait", min: 0, max: 600, disabled: true, oninput: edited }),
+  wait: el("input", { type: "number", id: "assistant-wait", min: 0, max: MAX_WAIT, disabled: true, oninput: edited }),
   // Only the switch turns a machine's assistant on or off.
   save: button("Save", () => changeAssistants(filled(shownSetting())), { className: "primary", hidden: true }),
 };
 
 function edited() {
-  draft = { instructions: fields.instructions.value, repos: fields.repos.value, wait: fields.wait.value };
   // What is as it was follows the setting again.
   const was = textsOf(shownSetting());
-  if (draft.instructions === was.instructions && draft.repos === was.repos && draft.wait === was.wait) draft = null;
+  // A wait that is not edited follows what is set elsewhere meanwhile.
+  draft = { instructions: fields.instructions.value, repos: fields.repos.value, wait: fields.wait.value === was.wait ? undefined : fields.wait.value };
+  if (draft.instructions === was.instructions && draft.repos === was.repos && draft.wait === undefined) draft = null;
   drawAssistant();
 }
 
@@ -967,14 +977,14 @@ const textsOf = (setting) => ({ instructions: setting.instructions, repos: setti
 // shown. An empty wait changes none.
 const filled = (shown) => ({
   instructions: (draft?.instructions ?? shown.instructions).trim(), mergeRepos: draft ? reposIn(draft.repos) : shown.mergeRepos,
-  waitSeconds: !draft ? shown.waitSeconds : draft.wait === "" ? undefined : Number(draft.wait),
+  waitSeconds: draft?.wait === undefined ? shown.waitSeconds : draft.wait === "" ? undefined : Number(draft.wait),
 });
 
 $("assistant-form").append(
   el("label", { className: "check" }, fields.on, "Answer my agents for me, on all my machines"),
   el("label", { htmlFor: "assistant-instructions" }, "What it may answer, and how"), fields.instructions,
   el("label", { htmlFor: "assistant-repos" }, "Repos where it may merge what an agent asks to merge, one on each line"), fields.repos,
-  el("div", { id: "assistant-waits" }, el("label", { htmlFor: "assistant-wait" }, "Seconds a card may wait for it before you see it, up to 600"), fields.wait),
+  el("div", { id: "assistant-waits" }, el("label", { htmlFor: "assistant-wait" }, `Seconds a card may wait for it before you see it, up to ${MAX_WAIT}`), fields.wait),
   el("p", { className: "where" }, "It answers a card only where your words cover it, and leaves the rest to you. Agents are told that the answer is not yours. Each card, with what the agent said, goes to Claude under your login and counts as your usage, unless you named another program in crook's config."),
   fields.save, el("p", { className: "error", id: "assistant-error", role: "alert" }), el("ul", { id: "assistant-machines" }),
 );
@@ -985,7 +995,7 @@ function drawAssistant() {
   for (const f of Object.values(fields)) f.disabled = !shown;
   if (shown) {
     if (!changing) fields.on.checked = anyOn(now);
-    const texts = draft ?? textsOf(shown);
+    const texts = { ...textsOf(shown), ...JSON.parse(JSON.stringify(draft ?? {})) };
     for (const name of ["instructions", "repos", "wait"]) if (fields[name].value !== texts[name]) fields[name].value = texts[name];
     const words = filled(shown);
     fields.save.hidden = now.every((a) => !a.state || (sameWords(a.state.setting, words) && sameWait(a.state.setting, words)));

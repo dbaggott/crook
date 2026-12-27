@@ -2,6 +2,7 @@ package assistant
 
 import (
 	"errors"
+	"os"
 	"testing"
 	"time"
 
@@ -74,7 +75,7 @@ func TestACardIsShownAsSoonAsItIsLeft(t *testing.T) {
 		"since the checks still run":      {merge, []Verdict{doMerge}, func(tr *trip) { tr.pulls.why = "checks run" }},
 		"since the merge can't be made":   {merge, []Verdict{doMerge}, func(tr *trip) { tr.pulls.why, tr.pulls.never = "closed", true }},
 		"since the agent can't be told":   {question, []Verdict{red}, func(tr *trip) { tr.host.fail = errUnsent }},
-		"since the operator turns it off": {question, nil, func(tr *trip) { tr.set(Setting{Instructions: words}); tr.showAll(t.Context()) }},
+		"since the operator turns it off": {question, nil, func(tr *trip) { tr.set(Setting{Instructions: words}) }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			tr := newTrip(t, c.verdict...)
@@ -87,6 +88,35 @@ func TestACardIsShownAsSoonAsItIsLeft(t *testing.T) {
 			tr.repeats(c.ask)
 			tr.shows("once repeated", 1, 0)
 		})
+	}
+}
+
+func TestNothingWaitsForAnAssistantThatCannotWork(t *testing.T) {
+	tr := newTrip(t)
+	tr.asks(question)
+	tr.set(Setting{Instructions: words})
+	// The server was not there as the operator turned it off.
+	tr.start(tr.Inbox, tr.Setting)
+	tr.look()
+	tr.shows("off once the server is back", 1, 0)
+
+	tr = newTrip(t)
+	if err := os.Mkdir(tr.Inbox.Store.LogFile(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	tr.asks(question)
+	tr.look()
+	tr.shows("with a log it can't read", 1, 0)
+}
+
+func TestAnAnsweredAgentHasTimeToStart(t *testing.T) {
+	tr := newTrip(t, red)
+	tr.waits(2 * time.Second)
+	tr.asks(question)
+	tr.look()
+	l, err := tr.Inbox.Items(t.Context())
+	if err != nil || len(l.Waiting) != 1 || time.Until(l.NextShown()) < 5*time.Second {
+		t.Errorf("the answered card shows at %v, %v", l.NextShown(), err)
 	}
 }
 

@@ -148,8 +148,8 @@ pre { white-space: pre-wrap; background: var(--inset); border-radius: .5rem; pad
 /* Its columns line up by their characters. */
 .context .table .copy { padding: 0; }
 .context .table .icon { display: none; }
-textarea { display: block; width: 100%; font: inherit; font-size: 1rem; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: .25rem; padding: .75rem; min-height: 3rem; resize: vertical; field-sizing: content; }
-textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+textarea, input[type="number"] { display: block; width: 100%; font: inherit; font-size: 1rem; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: .25rem; padding: .75rem; min-height: 3rem; resize: vertical; field-sizing: content; }
+textarea:focus, input[type="number"]:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .typed { width: 100%; display: grid; gap: .5rem; }
 .error { color: var(--waiting); font-size: .875rem; margin: .5rem 0 0; overflow-wrap: anywhere; }
 .hold { position: relative; }

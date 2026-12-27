@@ -166,6 +166,12 @@ class AssistantTest {
         assertNull(assistants.refused)
         assertEquals(listOf(90, null), fakes.values.map { it.setting.waitSeconds })
         assertFalse(assistants.unsaved)
+        assistants.type(assistants.draft!!.copy(instructions = "wider", wait = "700"))
+        assistants.save()
+        assertTrue(assistants.refused!!.contains("0 to 600"))
+        assertEquals("naming is yours", newer.setting.instructions)
+        // Set elsewhere while the words are edited here.
+        assistants.type(assistants.draft!!.copy(wait = "90"))
         newer.setting = newer.setting.copy(waitSeconds = 30, waitChangedAtMs = 1_000)
         read()
         assertEquals("30", assistants.draft!!.wait)

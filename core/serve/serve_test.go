@@ -404,10 +404,10 @@ func TestACardThatWaitedItsTimeIsShownWithNothingToSaySo(t *testing.T) {
 			}
 		}
 		shown(1)
-		time.Sleep(59 * time.Second)
+		time.Sleep(time.Minute - endedPoll)
 		synctest.Wait()
 		shown(1)
-		time.Sleep(time.Second)
+		time.Sleep(2 * endedPoll)
 		synctest.Wait()
 		shown(2)
 	})

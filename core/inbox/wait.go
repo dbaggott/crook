@@ -2,6 +2,7 @@ package inbox
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/dbaggott/crook/core/store"
@@ -66,20 +67,65 @@ func (in *Inbox) EndWait(ctx context.Context, item Item) error {
 		}
 		return nil
 	}
-	ended := false
-	err = in.Store.Update(name, func(r *store.Record, _ bool) error {
-		_, rep, _ := readReport(*r)
-		if request, asks := rep.unanswered(); asks && RequestID(name.String(), request) == item.Request && r.WaitsUntilMs != 0 {
-			r.WaitsUntilMs, ended = 0, true
-		}
-		return nil
-	})
+	ended, err := in.waitTo(name, item, func(int64) int64 { return 0 })
 	if ended && err == nil {
 		// One that can't be read is in no integration that could be told.
 		a, _ := in.find(ctx, name)
 		in.changed(ctx, a)
 	}
 	return err
+}
+
+// startsWithin is how long an agent that was answered may take to start its
+// turn, which takes its card away.
+const startsWithin = 10 * time.Second
+
+// Answered keeps item, which the assistant settled while it still waited, from
+// being shown before its agent has had time to go on.
+func (in *Inbox) Answered(item Item) error {
+	name, _, _, err := ParseItemID(item.ID)
+	if err != nil {
+		return err
+	}
+	if _, ok := decisionOf(name); ok {
+		return nil
+	}
+	_, err = in.waitTo(name, item, func(until int64) int64 {
+		now := time.Now()
+		if !waits(until, now) {
+			return until
+		}
+		return max(until, now.Add(startsWithin).UnixMilli())
+	})
+	return err
+}
+
+// waitTo changes until when item waits, if it is still what the agent with name
+// asks, and reports whether that is another time.
+func (in *Inbox) waitTo(name store.Agent, item Item, to func(until int64) int64) (changed bool, err error) {
+	err = in.Store.Update(name, func(r *store.Record, _ bool) error {
+		_, rep, _ := readReport(*r)
+		if request, asks := rep.unanswered(); asks && RequestID(name.String(), request) == item.Request {
+			was := r.WaitsUntilMs
+			r.WaitsUntilMs = to(was)
+			changed = r.WaitsUntilMs != was
+		}
+		return nil
+	})
+	return changed, err
+}
+
+// AnyWaits reports whether an ask waits for the assistant, by what the store
+// alone has. One that can't be read counts for none.
+func (in *Inbox) AnyWaits(now time.Time) bool {
+	records, _ := in.Store.All()
+	for _, r := range records {
+		if waits(r.WaitsUntilMs, now) {
+			return true
+		}
+	}
+	asked, _, _ := in.Store.OpenDecisions(now)
+	return slices.ContainsFunc(asked, func(d store.Decision) bool { return waits(d.WaitsUntilMs, now) })
 }
 
 // WaitsPast reports whether item would still wait for the assistant at t.
