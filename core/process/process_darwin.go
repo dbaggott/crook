@@ -5,7 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"os"
-	"slices"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -24,10 +24,42 @@ func started(pid int) (string, bool) {
 	return fmt.Sprintf("%d%06d", k.Proc.P_starttime.Sec, k.Proc.P_starttime.Usec), true
 }
 
-// groupRuns reports whether a process of group runs.
-func groupRuns(group int) bool {
-	members, err := unix.SysctlKinfoProcSlice("kern.proc.pgrp", group)
-	return err == nil && slices.ContainsFunc(members, func(k unix.KinfoProc) bool { return k.Proc.P_stat != zombie })
+func startedAt(pid int) (time.Time, bool) {
+	k, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
+	if err != nil || int(k.Proc.P_pid) != pid || k.Proc.P_stat == zombie {
+		return time.Time{}, false
+	}
+	return time.Unix(k.Proc.P_starttime.Unix()), true
+}
+
+// sameTerminal reports whether the processes with pids a and b run in one
+// terminal.
+func sameTerminal(a, b int) bool {
+	ka, errA := unix.SysctlKinfoProc("kern.proc.pid", a)
+	kb, errB := unix.SysctlKinfoProc("kern.proc.pid", b)
+	return errA == nil && errB == nil && int(ka.Proc.P_pid) == a && int(kb.Proc.P_pid) == b &&
+		ka.Eproc.Tdev != -1 && ka.Eproc.Tdev == kb.Eproc.Tdev
+}
+
+// ownedBy reports whether the process with pid acts as the user uid.
+func ownedBy(pid, uid int) bool {
+	k, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
+	return err == nil && int(k.Proc.P_pid) == pid && int(k.Eproc.Ucred.Uid) == uid
+}
+
+// members returns the processes of group that run.
+func members(group int) []int {
+	all, err := unix.SysctlKinfoProcSlice("kern.proc.pgrp", group)
+	if err != nil {
+		return nil
+	}
+	var out []int
+	for _, k := range all {
+		if k.Proc.P_stat != zombie {
+			out = append(out, int(k.Proc.P_pid))
+		}
+	}
+	return out
 }
 
 // parent returns the process that started the one with pid.

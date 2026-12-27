@@ -5,8 +5,10 @@ package process
 
 import (
 	"bytes"
+	"os"
 	"slices"
 	"strconv"
+	"time"
 )
 
 // Process is one process.
@@ -31,6 +33,13 @@ type Table interface {
 	// Runs reports whether p runs, or, once it has ended, any of the process
 	// group it led.
 	Runs(p Process) bool
+	// OverShell reports whether the process group that pid leads is in the
+	// foreground of a terminal that stays, with the shell that started it, when
+	// the group ends.
+	OverShell(pid int) bool
+	// StartedSince reports whether a process runs that one of the group that pid
+	// leads started after t.
+	StartedSince(pid int, t time.Time) bool
 }
 
 // System is this machine's Table.
@@ -56,6 +65,29 @@ func (System) Runs(p Process) bool {
 	}
 	return groupRuns(p.Pid)
 }
+
+// OverShell takes a parent of another user for no shell: a terminal's own
+// program can be started by login, which runs as root in that terminal and ends
+// with it.
+func (System) OverShell(pid int) bool {
+	if group, ok := Foreground(pid); !ok || group != pid {
+		return false
+	}
+	shell, ok := parent(pid)
+	return ok && sameTerminal(shell, pid) && ownedBy(shell, os.Getuid())
+}
+
+func (System) StartedSince(pid int, t time.Time) bool {
+	return slices.ContainsFunc(members(pid), func(member int) bool {
+		return slices.ContainsFunc(children(member), func(child int) bool {
+			at, ok := startedAt(child)
+			return ok && at.After(t)
+		})
+	})
+}
+
+// groupRuns reports whether a process of group runs.
+func groupRuns(group int) bool { return len(members(group)) > 0 }
 
 // Lives returns what reports whether the process with pid, as it runs now,
 // still does, whatever becomes of its group.

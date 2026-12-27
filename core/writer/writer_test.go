@@ -110,6 +110,10 @@ func (f *fakeHC) Of(pid int) (process.Process, bool) { return agent.Process, pid
 
 func (f *fakeHC) Runs(p process.Process) bool { return p == agent.Process }
 
+func (f *fakeHC) OverShell(int) bool { return false }
+
+func (f *fakeHC) StartedSince(int, time.Time) bool { return false }
+
 func (f *fakeHC) Stream(context.Context, func([]byte), ...string) error { return nil }
 
 func (f *fakeHC) Run(ctx context.Context, args ...string) ([]byte, error) {

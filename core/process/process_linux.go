@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"syscall"
+	"time"
 )
 
 // The fields of /proc/<pid>/stat that follow the program's name.
@@ -43,6 +45,46 @@ func started(pid int) (string, bool) {
 	return string(fields[starttime]), true
 }
 
+// ticks is how many clock ticks /proc counts in a second, which Linux has fixed
+// for programs.
+const ticks = 100
+
+func startedAt(pid int) (time.Time, bool) {
+	fields, ok := stat(pid)
+	if !ok {
+		return time.Time{}, false
+	}
+	started, err := strconv.ParseFloat(string(fields[starttime]), 64)
+	if err != nil {
+		return time.Time{}, false
+	}
+	line, err := os.ReadFile("/proc/uptime")
+	if err != nil {
+		return time.Time{}, false
+	}
+	up, _, _ := bytes.Cut(line, []byte(" "))
+	running, err := strconv.ParseFloat(string(up), 64)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return time.Now().Add(-time.Duration((running - started/ticks) * float64(time.Second))), true
+}
+
+// sameTerminal reports whether the processes with pids a and b run in one
+// terminal.
+func sameTerminal(a, b int) bool {
+	fa, okA := stat(a)
+	fb, okB := stat(b)
+	return okA && okB && string(fa[tty]) != "0" && bytes.Equal(fa[tty], fb[tty])
+}
+
+// ownedBy reports whether the process with pid acts as the user uid.
+func ownedBy(pid, uid int) bool {
+	var s syscall.Stat_t
+	err := syscall.Stat(fmt.Sprintf("/proc/%d", pid), &s)
+	return err == nil && int(s.Uid) == uid
+}
+
 // having returns the processes that run whose field, an index of stat's, is n.
 func having(field, n int) []int {
 	entries, err := os.ReadDir("/proc")
@@ -62,8 +104,8 @@ func having(field, n int) []int {
 	return out
 }
 
-// groupRuns reports whether a process of group runs.
-func groupRuns(group int) bool { return len(having(pgrp, group)) > 0 }
+// members returns the processes of group that run.
+func members(group int) []int { return having(pgrp, group) }
 
 func children(pid int) []int { return having(ppid, pid) }
 

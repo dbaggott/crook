@@ -35,6 +35,13 @@ type fakeHC struct {
 	dir   string
 	// running are the agents in no terminal.
 	running map[int]bool
+	// ownTerminal are those of them that are their terminal's own program, or
+	// not in the foreground of one, and started is when each last started a
+	// program that still runs.
+	ownTerminal map[int]bool
+	started     map[int]time.Time
+	// afterStarted, when set, runs once started was read.
+	afterStarted func()
 	// down is why every call fails, if they do, and hang has every call last
 	// until its caller gives up.
 	down error
@@ -88,7 +95,7 @@ func newFakeHC(t testing.TB, terms ...term) *fakeHC {
 	t.Helper()
 	dir := t.TempDir()
 	f := &fakeHC{
-		t: t, terms: map[string]*term{}, dir: dir, store: store.Open(dir), running: map[int]bool{},
+		t: t, terms: map[string]*term{}, dir: dir, store: store.Open(dir), running: map[int]bool{}, ownTerminal: map[int]bool{}, started: map[int]time.Time{},
 		screens: map[string]string{}, fail: map[string]bool{}, unreadable: map[string]string{},
 	}
 	for i := range terms {
@@ -146,6 +153,16 @@ func (f *fakeHC) Of(pid int) (process.Process, bool) {
 func (f *fakeHC) Runs(p process.Process) bool {
 	now, ok := f.Of(p.Pid)
 	return ok && now == p
+}
+
+func (f *fakeHC) OverShell(pid int) bool { return f.running[pid] && !f.ownTerminal[pid] }
+
+func (f *fakeHC) StartedSince(pid int, t time.Time) bool {
+	since := f.started[pid].After(t)
+	if f.afterStarted != nil {
+		f.afterStarted()
+	}
+	return since
 }
 
 // Stream sends no event.
@@ -291,6 +308,9 @@ func (f *fakeHC) inbox() *Inbox {
 	in.Processes = f
 	in.terminate = func(pid int) error {
 		f.terminated = append(f.terminated, pid)
+		if !f.stuck {
+			delete(f.running, pid)
+		}
 		for _, t := range f.terms {
 			if t.Pid() == pid && !f.stuck {
 				f.exit(t)

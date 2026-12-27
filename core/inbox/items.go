@@ -629,6 +629,7 @@ func (in *Inbox) item(a agent, turn string, c card) Item {
 			}
 		}
 	}
+	a.overShell = a.outside() && in.Processes.OverShell(a.name.Pid)
 	own := cardActions(a, c)
 	if a.in == nil && !slices.ContainsFunc(own, func(o Action) bool { return o.Input == InputAnswers || o.Input == InputChoices }) {
 		for i := range c.asks {

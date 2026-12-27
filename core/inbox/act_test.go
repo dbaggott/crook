@@ -2,10 +2,14 @@ package inbox
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dbaggott/crook/core/integration"
+	"github.com/dbaggott/crook/core/process"
+	"github.com/dbaggott/crook/core/store"
 )
 
 // A stale press writes nothing, except that one on a turn's card leaves the
@@ -320,6 +324,98 @@ func TestExitNeedsAShell(t *testing.T) {
 	res := f.inbox().Act(t.Context(), Press{ItemID: items(t, f)[0].ID, ActionID: ActExit})
 	if res.Result != ResultStale || f.terminated != nil {
 		t.Errorf("exit = %+v, SIGTERM to %v, want stale and none", res, f.terminated)
+	}
+}
+
+// An agent in no integration that is done has Exit agent, but no Close
+// terminal, where its shell stays and SIGTERM leaves the terminal in order.
+func TestExitOutside(t *testing.T) {
+	const pid = 300
+	done := store.Record{Report: doneReport(t, 7), Turn: store.Stopped, Reports: 1, Harness: "claude-code"}
+	with := func(change func(*store.Record)) store.Record { r := done; change(&r); return r }
+	for _, c := range []struct {
+		name   string
+		record store.Record
+		fault  func(*fakeHC)
+		offers bool
+	}{
+		{"a done ask", done, nil, true},
+		{"it is its terminal's own program", done, func(f *fakeHC) { f.ownTerminal[pid] = true }, false},
+		{"Codex, which SIGTERM ends with its terminal unusable", with(func(r *store.Record) { r.Harness = "codex" }), nil, false},
+		{"it works", with(func(r *store.Record) { r.Turn = store.Running }), nil, false},
+		{"it failed", with(func(r *store.Record) { r.Turn = store.Failed }), nil, false},
+		{"it asks something", with(func(r *store.Record) { r.Report = reportJSON(t, twoAsks(7)) }), nil, false},
+		{"it was last seen in Herdr", with(func(r *store.Record) { r.Integration = "herdr" }), nil, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFakeHC(t)
+			f.aloneAt(pid, c.record)
+			if c.fault != nil {
+				c.fault(f)
+			}
+			its := items(t, f)
+			if len(its) == 0 {
+				if c.offers {
+					t.Fatal("no card")
+				}
+				return
+			}
+			if its[0].button("", ActClose) != nil || (its[0].button("", ActExit) != nil) != c.offers {
+				t.Fatalf("actions %+v, want Exit agent: %v, and no Close terminal", its[0].Actions, c.offers)
+			}
+			res := f.inbox().Act(t.Context(), Press{ItemID: its[0].ID, ActionID: ActExit})
+			if !c.offers {
+				if res.Result != ResultStale || f.terminated != nil {
+					t.Errorf("exit = %+v, SIGTERM to %v, want stale and none", res, f.terminated)
+				}
+				return
+			}
+			if res.Result != ResultOK || !slices.Equal(f.terminated, []int{pid}) || len(items(t, f)) != 0 {
+				t.Errorf("exit = %+v, SIGTERM to %v, %d cards, want ok, %d and none", res, f.terminated, len(items(t, f)), pid)
+			}
+		})
+	}
+	// One session of a process that runs several.
+	f := newFakeHC(t)
+	f.running[pid] = true
+	name := store.Agent{Process: process.Process{Pid: pid, Start: agentStart}, Session: "s1"}
+	if err := f.store.Update(name, func(r *store.Record, _ bool) error { *r = done; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if its := items(t, f); len(its) != 1 || its[0].button("", ActExit) != nil {
+		t.Errorf("a session's cards are %+v, want one without Exit agent", its)
+	}
+}
+
+// Exit agent ends no agent in which something still runs that was started after
+// it was done, and says when one did not end.
+func TestExitOutsideFails(t *testing.T) {
+	const pid = 300
+	for _, c := range []struct {
+		name, want string
+		fault      func(*fakeHC)
+		terminated []int
+	}{
+		{"the operator runs a command in it", "started in it after it was done", func(f *fakeHC) { f.started[pid] = time.Now() }, nil},
+		{"it starts to work while a passing program is waited for", "started to work", func(f *fakeHC) {
+			f.started[pid] = time.Now()
+			f.afterStarted = func() {
+				delete(f.started, pid)
+				f.aloneAt(pid, store.Record{Report: doneReport(t, 7), Turn: store.Running, Reports: 2, Harness: "claude-code"})
+			}
+		}, nil},
+		{"it still runs", "still running", func(f *fakeHC) { f.stuck = true }, []int{pid}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFakeHC(t)
+			f.aloneAt(pid, store.Record{Report: doneReport(t, 7), Turn: store.Stopped, Reports: 1, Harness: "claude-code"})
+			c.fault(f)
+			res := f.inbox().Act(t.Context(), Press{ItemID: items(t, f)[0].ID, ActionID: ActExit})
+			if res.Result != ResultError || !strings.Contains(res.Message, c.want) || !slices.Equal(f.terminated, c.terminated) {
+				t.Errorf("exit = %+v, SIGTERM to %v, want an error with %q and %v", res, f.terminated, c.want, c.terminated)
+			}
+		})
 	}
 }
 

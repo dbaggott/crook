@@ -18,6 +18,16 @@ If an agent ends its turn without a closing line:
 
 Outside Herdr, you can answer Claude Code directly from its card: **Reply** works for 24 hours after a turn ends, and prompts support **Allow**, **Deny**, or question options while the terminal still shows the prompt. OpenCode can be answered from its card too, for as long as its window shows what the card asks about: **Reply** after a turn ends, **Allow** or **Deny** on a permission to run a command, edit files or read a file, also a subagent's, and the options of a question. A draft in the window stays. Cards that can only be answered in the terminal (such as a permission of Claude Code's subagents, one of OpenCode's for an MCP tool or the web, or any prompt of Codex and Antigravity CLI) say so on the card. Claude Code only notifies crook after a terminal "Yes" tool run finishes, so the card remains until then. So it does for a tool of Codex that runs no command, such as an MCP tool.
 
+### Ending an agent outside Herdr
+
+Once Claude Code, OpenCode or Antigravity CLI is done, its card has **Exit agent**, which ends it and leaves its terminal at your shell. A draft in its input box is lost, as when you close it yourself. The card has no such button for:
+
+* **Codex**, which leaves its terminal unusable when another program ends it. Quit it in its terminal.
+* **An agent that no shell of yours started in that terminal**, such as `tmux new-window claude` or `exec claude`, since the window could close with it.
+* **A suspended agent**, and a session of Claude Code's VS Code extension.
+
+If you started something in the agent after it was done that still runs, such as a `!` command of Claude Code, **Exit agent** ends nothing and says so.
+
 ### Per-harness details
 
 * **Claude Code:** Reports turn start, turn end, new/cleared session start, and session end, plus `prompt` before `AskUserQuestion` via `PreToolUse`. Account usage-limit stops produce a `limited` ask. `PreToolUse` on `AskUserQuestion` and `PermissionRequest` capture questions, options, tool inputs, and answers (`PostToolUse`) for `crook decisions`, including subagent permissions.

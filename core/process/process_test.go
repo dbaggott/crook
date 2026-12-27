@@ -106,3 +106,31 @@ func TestArgs(t *testing.T) {
 		}
 	}
 }
+
+// What a process group started counts by when, and by any process of the group,
+// also behind a script that leads it.
+func TestStartedSince(t *testing.T) {
+	var s System
+	before := time.Now().Add(-time.Second)
+	// The inner shell stays in the group, and its child gets one of its own.
+	cmd := start(t, "sh -c 'set -m; sleep 60 & wait'; :")
+	for deadline := time.Now().Add(5 * time.Second); !s.StartedSince(cmd.Process.Pid, before); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("what it started is not seen")
+		}
+	}
+	if s.StartedSince(cmd.Process.Pid, time.Now().Add(time.Second)) {
+		t.Error("what it started counts as started later")
+	}
+	if s.StartedSince(1<<30, before) {
+		t.Error("a process that does not run started one")
+	}
+}
+
+// A process in no terminal has no shell to leave.
+func TestOverShell(t *testing.T) {
+	var s System
+	if cmd := start(t, "sleep 60"); s.OverShell(cmd.Process.Pid) || s.OverShell(0) || s.OverShell(1<<30) {
+		t.Error("one in no terminal, or that does not run, is over a shell")
+	}
+}
