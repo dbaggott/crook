@@ -790,6 +790,26 @@ test("the assistant is one setting on every machine, and shows what it did on ea
   assert.equal(alder.assistant.setting.on, false);
 });
 
+test("how long a card waits for the assistant is one setting on every machine that has it", { skip }, async () => {
+  machines.push(await machine("birch.example.ts.net"));
+  const [alder, birch] = machines;
+  const setting = { on: true, instructions: "all", mergeRepos: [], changedAtMs: 1 };
+  alder.assistant = { setting: { ...setting, waitSeconds: 60 }, acts: [] };
+  birch.assistant = { setting, acts: [] };
+  await open();
+  await page.js(`document.querySelector("[data-tab=assistant]").click()`);
+  const wait = `document.querySelector("#assistant-wait")`, save = `[...document.querySelectorAll("#assistant button")].find((b) => b.innerText === "Save")`;
+  await page.until(`${wait}.value === "60" && ${wait}.checkVisibility() && !${save}.checkVisibility()`);
+  await page.js(`(() => { const t = ${wait}; t.focus(); t.value = "90"; t.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await page.js(`${save}.click()`);
+  await page.until(`${save}.checkVisibility() === false`);
+  assert.equal(alder.assistant.setting.waitSeconds, 90);
+  assert.ok(!("waitSeconds" in birch.assistant.setting), "a crook without the wait was sent one, which it refuses");
+  // Set last on another machine than the words.
+  birch.assistant.setting = { ...birch.assistant.setting, waitSeconds: 30, waitChangedAtMs: 5 };
+  await page.until(`${wait}.value === "30" && document.querySelector("#assistant-machines").innerText.startsWith("alder: on, with another wait")`);
+});
+
 test("an assistant read that takes longer than the time between reads still counts", { skip }, async () => {
   await open();
   const [alder] = machines;

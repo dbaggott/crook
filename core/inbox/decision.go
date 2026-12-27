@@ -73,6 +73,9 @@ func (in *Inbox) Ask(ctx context.Context, by Reporter, d store.Decision, now tim
 		d.Asker = by.asker()
 		d.Asker.Folder = cmp.Or(d.Asker.Folder, folder)
 	}
+	if until := in.waitUntil(in.decisionItem(d, by.agent), now); d.ExpiresAtMs == 0 || until < d.ExpiresAtMs {
+		d.WaitsUntilMs = until
+	}
 	id, err := in.Store.Ask(d, now)
 	if err == nil {
 		in.changed(ctx, by.agent)
@@ -131,6 +134,8 @@ func (in *Inbox) decisionItem(d store.Decision, a agent) Item {
 		Asks:    c.asks,
 		Actions: cardActions(a, c),
 		Source:  c.source,
+
+		waitsUntilMs: d.WaitsUntilMs,
 	}
 }
 

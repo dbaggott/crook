@@ -33,8 +33,11 @@ data class AssistantSetting(
     val changedAtMs: Long,
     /** When they last turned it on or off, by such a clock, or null when no machine kept that. */
     val switchedAtMs: Long? = null,
+    /** How long a card may wait for it before the operator sees it, or null of a crook that has no such wait, and when they last set that. */
+    val waitSeconds: Int? = null,
+    val waitChangedAtMs: Long? = null,
 ) {
-    val words get() = AssistantWords(instructions, mergeRepos)
+    val words get() = AssistantWords(instructions, mergeRepos, waitSeconds)
 }
 
 /** One thing the assistant did, or, without [did], left to the operator, and [why]. */
@@ -50,16 +53,20 @@ data class AssistantAct(
 
 /** What to change of the setting: null stays as it is. */
 @Serializable
-data class AssistantRequest(val on: Boolean? = null, val instructions: String? = null, val mergeRepos: List<String>? = null)
+data class AssistantRequest(val on: Boolean? = null, val instructions: String? = null, val mergeRepos: List<String>? = null, val waitSeconds: Int? = null)
 
-/** What the assistant may do, as the operator says it. */
-data class AssistantWords(val instructions: String, val mergeRepos: List<String>)
+/** What the assistant may do, as the operator says it, and how long a card may wait for it, or null for a wait not known. */
+data class AssistantWords(val instructions: String, val mergeRepos: List<String>, val waitSeconds: Int? = null) {
+    /** Whether they say the same as [other]. A wait not known differs from none. */
+    fun same(other: AssistantWords?) = other != null && copy(waitSeconds = null) == other.copy(waitSeconds = null) &&
+        (waitSeconds == null || other.waitSeconds == null || waitSeconds == other.waitSeconds)
+}
 
 /** The words as the operator types them, not saved yet. */
-data class AssistantDraft(val instructions: String, val repos: String) {
-    constructor(words: AssistantWords) : this(words.instructions, words.mergeRepos.joinToString("\n"))
+data class AssistantDraft(val instructions: String, val repos: String, val wait: String = "") {
+    constructor(words: AssistantWords) : this(words.instructions, words.mergeRepos.joinToString("\n"), words.waitSeconds?.toString().orEmpty())
 
-    val words get() = AssistantWords(instructions.trim(), repos.split(Regex("[\\s,]+")).filter { it.isNotEmpty() })
+    val words get() = AssistantWords(instructions.trim(), repos.split(Regex("[\\s,]+")).filter { it.isNotEmpty() }, wait.toIntOrNull())
 }
 
 /** The part of a machine's server that is about the assistant. */
@@ -105,6 +112,9 @@ class Assistants(private val scope: CoroutineScope, private val hosts: () -> Lis
     /** The setting to show: the one whose words were written last on any machine, or null when none has answered. */
     val setting get() = settings().maxByOrNull { it.changedAtMs }
 
+    /** The words to show: those of [setting], with the wait set last on any machine. */
+    val words get() = setting?.words?.copy(waitSeconds = settings().filter { it.waitSeconds != null }.maxByOrNull { it.waitChangedAtMs ?: 0 }?.waitSeconds)
+
     /**
      * Whether the switch shows on: one machine that is on is enough to need
      * turning off. One that did not answer last can't be, so it counts only when
@@ -113,10 +123,10 @@ class Assistants(private val scope: CoroutineScope, private val hosts: () -> Lis
     val on get() = changing?.on ?: hosts().map(::answer).filter { it.state != null }.let { known -> known.filter { it.error == null }.ifEmpty { known } }.any { it.state!!.setting.on }
 
     /** What the fields show. */
-    val draft get() = typed ?: setting?.let { AssistantDraft(it.words) }
+    val draft get() = typed ?: words?.let(::AssistantDraft)
 
     /** Whether some machine that answered has other words than the fields. */
-    val unsaved get() = draft?.words.let { words -> settings().any { it.words != words } }
+    val unsaved get() = draft?.words.let { words -> settings().any { !it.words.same(words) } }
 
     /** What it did on all machines, each with its host, the latest first. */
     val acts get() = hosts().flatMap { host -> answer(host).state?.acts.orEmpty().map { host to it } }.sortedByDescending { it.second.atMs }
@@ -125,7 +135,7 @@ class Assistants(private val scope: CoroutineScope, private val hosts: () -> Lis
 
     fun type(draft: AssistantDraft) {
         // What is as it was follows the setting again.
-        typed = draft.takeIf { it != setting?.let { set -> AssistantDraft(set.words) } }
+        typed = draft.takeIf { it != words?.let(::AssistantDraft) }
     }
 
     /** Turns it on with the words in the fields, or off, at once and whatever they are, on every machine. */
@@ -134,7 +144,7 @@ class Assistants(private val scope: CoroutineScope, private val hosts: () -> Lis
     /** Gives every machine the words in the fields, and turns none on or off. */
     fun save() = change(saying())
 
-    private fun saying(on: Boolean? = null) = draft?.words.let { AssistantRequest(on, it?.instructions, it?.mergeRepos) }
+    private fun saying(on: Boolean? = null) = draft?.words.let { AssistantRequest(on, it?.instructions, it?.mergeRepos, it?.waitSeconds) }
 
     /** Reads every machine's, unless a change is on its way, whose answers say the same. */
     suspend fun read() {
@@ -150,7 +160,7 @@ class Assistants(private val scope: CoroutineScope, private val hosts: () -> Lis
             // What one refuses, all do, and what was typed stays to be put right.
             refused = askAll(change).firstNotNullOfOrNull { (it as? Refused)?.message }
             changing = null
-            if (typed?.words == setting?.words) typed = null
+            if (typed?.words?.same(words) == true) typed = null
         }
     }
 
@@ -163,7 +173,8 @@ class Assistants(private val scope: CoroutineScope, private val hosts: () -> Lis
         val turn = (asked[host] ?: 0) + 1
         asked[host] = turn
         val (state, failed) = try {
-            server(host).assistant(change) to null
+            // A crook that has no wait refuses a change that names one.
+            server(host).assistant(if (answer(host).state?.setting?.waitSeconds == null) change?.copy(waitSeconds = null) else change) to null
         } catch (e: IOException) {
             null to e
         }
@@ -183,7 +194,8 @@ fun assistantLine(answer: AssistantAnswer, newest: AssistantWords?): String {
     val on = if (state.setting.on) "on" else "off"
     return when {
         state.problem != null -> "$on, and it can't work: ${state.problem}"
-        state.setting.words != newest -> "$on, with other instructions or repos; press Save to give it these"
+        !state.setting.words.copy(waitSeconds = null).same(newest) -> "$on, with other instructions or repos; press Save to give it these"
+        !state.setting.words.same(newest) -> "$on, with another wait; press Save to give it this one"
         else -> on
     }
 }

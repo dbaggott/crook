@@ -29,7 +29,10 @@ type Decision struct {
 	GoingAhead  bool   `json:"goingAhead,omitempty"`
 	// ExpiresAtMs is when it expires unanswered, or 0 for never.
 	ExpiresAtMs int64 `json:"expiresAtMs,omitempty"`
-	Asker       Asker `json:"asker"`
+	// WaitsUntilMs is when it is shown at the latest, having waited for the
+	// operator's assistant, or 0 when it waits no longer.
+	WaitsUntilMs int64 `json:"waitsUntilMs,omitempty"`
+	Asker        Asker `json:"asker"`
 	// Settlement is empty but for its State while the decision is open.
 	Settlement
 }
@@ -90,11 +93,13 @@ var ErrNoDecision = errors.New("there is none, or it was settled long ago")
 const settledKept = 30 * 24 * time.Hour
 
 // A decision is a file that is written once, and its settlement another, so
-// that the first to settle it wins without a lock. No agent's name begins as
+// that the first to settle it wins without a lock. A third, which holds nothing,
+// says that it waits for the assistant no longer. No agent's name begins as
 // theirs do, so they are no records.
 const (
 	decisionPrefix = "decision-"
 	settledSuffix  = ".settled" + suffix
+	leftSuffix     = ".left" + suffix
 )
 
 var decisionID = regexp.MustCompile(`^[0-9]{1,18}$`)
@@ -105,6 +110,19 @@ func (s *Store) decisionFile(id string) string {
 
 func (s *Store) settledFile(id string) string {
 	return filepath.Join(s.dir, decisionPrefix+id+settledSuffix)
+}
+
+func (s *Store) leftFile(id string) string {
+	return filepath.Join(s.dir, decisionPrefix+id+leftSuffix)
+}
+
+// EndWait keeps that the decision with id waits for the assistant no longer.
+func (s *Store) EndWait(id string) error {
+	err := s.create(s.leftFile(id), struct{}{})
+	if errors.Is(err, fs.ErrExist) {
+		return nil
+	}
+	return err
 }
 
 // create writes v as the file at path, whole, and fails with fs.ErrExist when
@@ -235,8 +253,11 @@ func (s *Store) OpenDecisions(now time.Time) (open []Decision, unread []error, e
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, nil, err
 	}
-	settled := map[string]fs.DirEntry{}
+	settled, left := map[string]fs.DirEntry{}, map[string]bool{}
 	for _, e := range entries {
+		if id, ok := decisionIn(e.Name(), leftSuffix); ok {
+			left[id] = true
+		}
 		if id, ok := decisionIn(e.Name(), settledSuffix); ok {
 			settled[id] = e
 		}
@@ -252,6 +273,7 @@ func (s *Store) OpenDecisions(now time.Time) (open []Decision, unread []error, e
 			// What can't be removed is no open decision either way.
 			if info, err := as.Info(); err == nil && now.Sub(info.ModTime()) > settledKept && os.Remove(s.decisionFile(id)) == nil {
 				_ = os.Remove(s.settledFile(id))
+				_ = os.Remove(s.leftFile(id))
 			}
 			continue
 		}
@@ -271,6 +293,9 @@ func (s *Store) OpenDecisions(now time.Time) (open []Decision, unread []error, e
 			// One that can't be settled is tried again, and is open no longer.
 			_ = s.settle(id, Settlement{State: Expired, SettledBy: ByTime}, now)
 			continue
+		}
+		if left[id] {
+			d.WaitsUntilMs = 0
 		}
 		open = append(open, d)
 	}

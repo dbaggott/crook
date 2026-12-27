@@ -187,20 +187,28 @@ func (s *Server) Run(ctx context.Context, l net.Listener) error {
 	return srv.Shutdown(context.WithoutCancel(ctx))
 }
 
-// keepList recomputes the list at start, at each wake, and soon after a
-// recompute that failed, until ctx ends. A wake during a recompute causes one
+// keepList recomputes the list at start, at each wake, once a card has waited
+// its time for the assistant, and soon after a recompute that failed, until ctx
+// ends. A wake during a recompute causes one
 // more after it.
 func (s *Server) keepList(ctx context.Context) {
 	for {
-		var retry <-chan time.Time
+		var retry, shown <-chan time.Time
 		if !s.recompute(ctx) {
 			retry = time.After(retryDelay)
+		}
+		s.mu.Lock()
+		next := s.listing.NextShown()
+		s.mu.Unlock()
+		if !next.IsZero() {
+			shown = time.After(time.Until(next))
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-s.wake:
 		case <-retry:
+		case <-shown:
 		}
 	}
 }

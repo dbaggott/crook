@@ -17,7 +17,8 @@ const outsidePoll = 3 * time.Second
 // Outside returns a mark of the cards that no integration tells its surface
 // of, which is another once one of them comes, changes or goes: those of the
 // agents in none, and of the decisions whose agent is in none or has ended. It
-// reads the records alone.
+// is another too once any card has waited its time for the assistant, which
+// changes nothing that an integration sees. It reads the records alone.
 func (in *Inbox) Outside(ctx context.Context) (string, error) {
 	records, err := in.Store.All()
 	if records == nil && err != nil {
@@ -27,22 +28,35 @@ func (in *Inbox) Outside(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	cards := map[string]Item{}
+	now := time.Now()
+	// A waiting card is only named here.
+	cards := map[string]*Item{}
 	for name, r := range records {
-		if r.Integration != "" || !in.Processes.Runs(name.Process) {
+		if !in.Processes.Runs(name.Process) {
+			continue
+		}
+		if waits(r.WaitsUntilMs, now) {
+			cards[name.String()] = nil
+			continue
+		}
+		if r.Integration != "" {
 			continue
 		}
 		if it, ok := in.card(ctx, agent{name: name, record: r, recorded: true}); ok {
-			cards[it.ID] = it
+			cards[it.ID] = &it
 		}
 	}
 	for _, d := range asked {
+		if waits(d.WaitsUntilMs, now) {
+			cards[decisionName(d.ID).String()] = nil
+			continue
+		}
 		by, err := store.ParseAgent(d.Asker.Agent)
 		if d.Asker.Integration != "" && err == nil && in.Processes.Runs(by.Process) {
 			continue
 		}
 		it := in.decisionItem(d, agent{})
-		cards[it.ID] = it
+		cards[it.ID] = &it
 	}
 	// A map's keys are written in order.
 	b, err := json.Marshal(cards)

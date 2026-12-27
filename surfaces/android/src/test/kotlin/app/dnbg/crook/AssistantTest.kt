@@ -53,9 +53,10 @@ class AssistantTest {
             if (change != null) {
                 changes += change
                 if (change.mergeRepos?.contains("bad") == true) throw Refused("bad is no repo")
-                val words = AssistantWords(change.instructions ?: setting.instructions, change.mergeRepos ?: setting.mergeRepos)
+                if (change.waitSeconds != null && setting.waitSeconds == null) throw Refused("unknown field waitSeconds")
+                val words = AssistantWords(change.instructions ?: setting.instructions, change.mergeRepos ?: setting.mergeRepos, setting.waitSeconds)
                 val at = if (words == setting.words) setting.changedAtMs else ++clock
-                setting = AssistantSetting(change.on ?: setting.on, words.instructions, words.mergeRepos, at)
+                setting = AssistantSetting(change.on ?: setting.on, words.instructions, words.mergeRepos, at, waitSeconds = change.waitSeconds ?: setting.waitSeconds, waitChangedAtMs = change.waitSeconds?.let { ++clock } ?: setting.waitChangedAtMs)
             }
             return AssistantState(PROTOCOL_VERSION, setting, acts = acts)
         }
@@ -67,7 +68,7 @@ class AssistantTest {
     private val assistants = Assistants(CoroutineScope(Dispatchers.Unconfined), { fakes.keys.toList() }, fakes::getValue)
 
     private fun read() = runBlocking { assistants.read() }
-    private fun line(host: String) = assistantLine(assistants.answer(host), assistants.setting?.words)
+    private fun line(host: String) = assistantLine(assistants.answer(host), assistants.words)
 
     @Test
     fun `the words written last show, and turning it on gives them to every machine`() {
@@ -152,6 +153,23 @@ class AssistantTest {
         newer.fails = older.fails
         read()
         assertTrue(assistants.on)
+    }
+
+    @Test
+    fun `how long a card waits is set on every machine that has such a wait, and the one set last shows`() {
+        older.setting = older.setting.copy(waitSeconds = 60)
+        read()
+        assertEquals("60", assistants.draft!!.wait)
+        assistants.type(assistants.draft!!.copy(wait = "90"))
+        assertTrue(assistants.unsaved)
+        assistants.save()
+        assertNull(assistants.refused)
+        assertEquals(listOf(90, null), fakes.values.map { it.setting.waitSeconds })
+        assertFalse(assistants.unsaved)
+        newer.setting = newer.setting.copy(waitSeconds = 30, waitChangedAtMs = 1_000)
+        read()
+        assertEquals("30", assistants.draft!!.wait)
+        assertTrue(line("alder.ts.net").contains("another wait"))
     }
 
     @Test

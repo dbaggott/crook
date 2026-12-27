@@ -69,6 +69,13 @@ type local struct {
 	WordsAtMs int64 `json:"wordsAtMs"`
 }
 
+// gap reports whether the server has been still for too long by now not to have
+// missed what the operator set. It goes by the wall clock, since the other one
+// may stop while a machine sleeps.
+func (l local) gap(now time.Time) bool {
+	return (time.Duration(now.UnixMilli()-l.RanAtMs) * time.Millisecond).Abs() > maxGap
+}
+
 func (f File) localPath() string { return string(f) + ".local" }
 
 func (f File) local() (l local, err error) {
@@ -88,13 +95,11 @@ func (f File) attend(now time.Time) (local, error) {
 		// As one never kept, which is a gap.
 		l = local{}
 	}
-	// By the wall clock, since the other one may stop while a machine sleeps.
 	at := now.UnixMilli()
-	since := time.Duration(at-l.RanAtMs) * time.Millisecond
 	switch {
-	case since.Abs() > maxGap:
+	case l.gap(now):
 		l.MissedAtMs = at
-	case since.Abs() < mark:
+	case (time.Duration(at-l.RanAtMs) * time.Millisecond).Abs() < mark:
 		return l, nil
 	}
 	l.RanAtMs = at

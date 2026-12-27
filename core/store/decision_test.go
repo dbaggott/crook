@@ -85,6 +85,9 @@ func TestOnlyDecisionsSettledLongAgoAreDropped(t *testing.T) {
 	if err := s.Settle(settled, Settlement{State: Withdrawn}, askedAt); err != nil {
 		t.Fatal(err)
 	}
+	if err := errors.Join(s.EndWait(settled), s.EndWait(settled)); err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
 		after time.Duration
 		kept  bool
@@ -96,6 +99,9 @@ func TestOnlyDecisionsSettledLongAgoAreDropped(t *testing.T) {
 		if _, err := s.Decision(settled, now); (err == nil) != c.kept {
 			t.Errorf("after %v: %v, want kept %v", c.after, err, c.kept)
 		}
+	}
+	if _, err := os.Stat(s.leftFile(settled)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("that it was left stays: %v", err)
 	}
 }
 

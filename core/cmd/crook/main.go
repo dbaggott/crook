@@ -61,7 +61,9 @@ const usage = `usage: crook <command>
                 --reacted has those whose card you reacted to, and counts them
   assistant     answers your agents for you, within what you tell it:
                 crook assistant on "<what it may answer>"
-                [--merge <owner/repo>]... turns it on, crook assistant off
+                [--merge <owner/repo>]... [--wait <duration>] turns it on,
+                --wait being how long a card may wait for it before you see
+                it, 0 to 10m, and 60s until you say; crook assistant off
                 turns it off, both on all your machines that crook peer
                 introduced, and crook assistant shows what you set and what it
                 did here. on without words keeps them
@@ -156,6 +158,8 @@ func main() {
 		os.Exit(1)
 	}
 	in := newInbox(store.Open(config.AgentsPath(os.Getenv, home)), integration.Integrations(), github.ExecRunner{})
+	setting := assistant.File(config.AssistantPath(os.Getenv, home))
+	in.WaitFor = func(it inbox.Item) time.Duration { return setting.WaitFor(it, time.Now()) }
 	os.Exit(run(context.Background(), in, os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dbaggott/crook/protocol/peer-assistant-request.schema.json",
   "title": "crook peer assistant request",
-  "description": "The body of POST /v3/peer/assistant on `crook serve`: the setting of the operator's assistant that a peer has, and a request for the server's own. The server takes it only from a machine among its peers, signed with that machine's key, and takes from it what the operator set later: whether the assistant is on, by `switchedAtMs`, where of two of the same time off holds, and the instructions with the repos, by `changedAtMs`. It answers with a peer assistant result, or with an act result: 403 when the machine is not a peer or the signature fails, 400 when the setting can't be kept.",
+  "description": "The body of POST /v3/peer/assistant on `crook serve`: the setting of the operator's assistant that a peer has, and a request for the server's own. The server takes it only from a machine among its peers, signed with that machine's key, and takes from it what the operator set later: whether the assistant is on, by `switchedAtMs`, where of two of the same time off holds, the instructions with the repos, by `changedAtMs`, and how long a card waits, by `waitChangedAtMs`. It answers with a peer assistant result, or with an act result: 403 when the machine is not a peer or the signature fails, 400 when the setting can't be kept.",
   "type": "object",
   "required": [
     "from",

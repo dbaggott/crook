@@ -28,16 +28,17 @@ crook assistant        # what you set, and what it did last on this machine
 crook assistant off
 ```
 
-`on` without words or `--merge` keeps those you gave before, and `--merge none` takes every repo back.
+`on` without words, `--merge` or `--wait` keeps those you gave before, and `--merge none` takes every repo back.
 
 * **What it does:** it reads each card, also those already waiting, and answers what your words clearly cover, also while you are at your desk. It merges a pull request only in a repo you named, only when the agent plainly asks for that merge and nothing else, and only while GitHub calls it clean and it goes into the default branch. When something is unclear, it asks the agent once.
-* **What waits for you:** everything else, on its card as always. That includes question prompts and permissions in an agent's terminal, and anything you are asked to check or review.
+* **What you see:** a card that it may act on waits for it, up to 60 seconds. You see it, and your phone notifies you, as soon as the assistant leaves it to you, or once that time is up, and never when it was answered or merged by then. A card still unanswered then may be answered or merged later, as when its checks pass, and leaves your list. The **Assistant** tab and `crook assistant on --wait 2m` change the time, up to 10 minutes; `--wait 0` shows every card at once.
+* **What waits for you:** everything else, on its card at once. That includes question prompts and permissions in an agent's terminal, and anything you are asked to check or review.
 * **Turning it off** takes effect at once: also what it was about to do does not happen.
 * **A machine that was asleep, or whose server was stopped,** does nothing for you until all your other machines have told it what you changed meanwhile. Until then, its cards wait for you, and the tab says so; `crook assistant on` there has it go on without them. For this, each machine has to be introduced to each of the others with `crook peer`, and each needs a crook that shares the setting; remove one that is gone for good with `crook peer remove`. One that was awake but offline asks them before each answer or merge, but goes on if they can't be reached.
 * **To change something it did**, tell the agent, on its next card or in its terminal. A merge has to be reverted. `crook decisions` keeps all of it.
 * **What it needs:** crook's server (`crook setup --phone`), and [Claude Code](https://code.claude.com), signed in. Each card, with what the agent said before it, goes to Claude under your login and counts as your usage. To use a program of your own instead ([`protocol/assistant.md`](../protocol/assistant.md)), set `"assistant": "<program>"` in `~/.config/crook/config.json` and run `crook setup`.
 
-Your phone still notifies you of each card. The agents are told each time that the answer is the assistant's and not yours. The limits on the merges it makes are checked by code. Whether your words cover a question is the assistant's judgment, which can be wrong, and an answer can lead an agent to do something you would not have wanted, so keep your words narrow where that matters.
+The agents are told each time that the answer is the assistant's and not yours. The limits on the merges it makes are checked by code. Whether your words cover a question is the assistant's judgment, which can be wrong, and an answer can lead an agent to do something you would not have wanted, so keep your words narrow where that matters.
 
 ## Looking back (`crook decisions`) and reactions
 

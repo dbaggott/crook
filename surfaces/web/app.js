@@ -10,7 +10,7 @@ import {
   tickOf, toCards, undoneReason, unsentHeadline, unsentOn, unsettled, messageText, textPieces,
 } from "./inbox.js";
 import {
-  CAN_WAIT, HIDDEN_READ_MS, MACHINES_READ_MS, NO_ANSWER, READ_MS, SAVED_CARDS_MS, actBody, allActs, allAnswered, anyOn, assistantLine, diagnose, fromBase64url, health, listToSave, machineLabel, newestSetting, nextMorning, pressOutcome, readList, registration, reposIn, sameWords, savedList, seenSince, settledSince,
+  CAN_WAIT, HIDDEN_READ_MS, MACHINES_READ_MS, NO_ANSWER, READ_MS, SAVED_CARDS_MS, actBody, allActs, allAnswered, anyOn, assistantLine, diagnose, fromBase64url, health, listToSave, machineLabel, newestSetting, nextMorning, pressOutcome, readList, registration, reposIn, sameWait, sameWords, savedList, seenSince, settledSince,
 } from "./page.js";
 import { ICONS } from "./icons.js";
 
@@ -874,7 +874,8 @@ function find(shown) {
 // What each machine said last of its assistant, by name: its state, and an
 // error when the last request failed; and how many requests to it began.
 const assistants = new Map(), asked = new Map();
-// The instructions and repos the operator filled in and has not saved, or null.
+// The instructions, repos and wait the operator filled in and has not saved, or
+// null.
 let draft = null, assistantError = null;
 // Ends the change being made, or null when none is.
 let changing = null;
@@ -885,6 +886,8 @@ const shownSetting = () => newestSetting(machines.map((m) => assistants.get(m.na
 // any. Only the request begun last counts, so that a read from before a change
 // does not undo what the page shows of it.
 async function askAssistant({ name }, change, signal) {
+  // A crook that has no wait refuses a change that names one.
+  if (change && assistants.get(name)?.state?.setting.waitSeconds === undefined) change = { ...change, waitSeconds: undefined };
   const turn = (asked.get(name) ?? 0) + 1;
   asked.set(name, turn);
   let next;
@@ -936,7 +939,7 @@ async function changeAssistants(change) {
   // What one refuses, all do, and what is filled in stays to be put right.
   assistantError = answers.find((a) => a.refused)?.error ?? null;
   const now = shownSetting();
-  if (draft && now && sameWords(filled(now), now)) draft = null;
+  if (draft && now && sameWords(filled(now), now) && sameWait(filled(now), now)) draft = null;
   drawAssistant();
 }
 
@@ -945,27 +948,33 @@ const fields = {
   on: el("input", { type: "checkbox", id: "assistant-on", disabled: true, onchange: (e) => changeAssistants(e.target.checked ? { on: true, ...filled(shownSetting()) } : { on: false }) }),
   instructions: el("textarea", { id: "assistant-instructions", rows: 5, disabled: true, placeholder: "Use your judgment on naming and tests. Leave product choices to me.", oninput: edited }),
   repos: el("textarea", { id: "assistant-repos", rows: 2, disabled: true, placeholder: "owner/name", autocapitalize: "off", spellcheck: false, oninput: edited }),
+  wait: el("input", { type: "number", id: "assistant-wait", min: 0, max: 600, disabled: true, oninput: edited }),
   // Only the switch turns a machine's assistant on or off.
   save: button("Save", () => changeAssistants(filled(shownSetting())), { className: "primary", hidden: true }),
 };
 
 function edited() {
-  draft = { instructions: fields.instructions.value, repos: fields.repos.value };
+  draft = { instructions: fields.instructions.value, repos: fields.repos.value, wait: fields.wait.value };
   // What is as it was follows the setting again.
   const was = textsOf(shownSetting());
-  if (draft.instructions === was.instructions && draft.repos === was.repos) draft = null;
+  if (draft.instructions === was.instructions && draft.repos === was.repos && draft.wait === was.wait) draft = null;
   drawAssistant();
 }
 
-const textsOf = (setting) => ({ instructions: setting.instructions, repos: setting.mergeRepos.join("\n") });
+const textsOf = (setting) => ({ instructions: setting.instructions, repos: setting.mergeRepos.join("\n"), wait: String(setting.waitSeconds ?? "") });
 
-// The instructions and repos as the page has them filled in, over those shown.
-const filled = (shown) => ({ instructions: (draft?.instructions ?? shown.instructions).trim(), mergeRepos: draft ? reposIn(draft.repos) : shown.mergeRepos });
+// The instructions, repos and wait as the page has them filled in, over those
+// shown. An empty wait changes none.
+const filled = (shown) => ({
+  instructions: (draft?.instructions ?? shown.instructions).trim(), mergeRepos: draft ? reposIn(draft.repos) : shown.mergeRepos,
+  waitSeconds: !draft ? shown.waitSeconds : draft.wait === "" ? undefined : Number(draft.wait),
+});
 
 $("assistant-form").append(
   el("label", { className: "check" }, fields.on, "Answer my agents for me, on all my machines"),
   el("label", { htmlFor: "assistant-instructions" }, "What it may answer, and how"), fields.instructions,
   el("label", { htmlFor: "assistant-repos" }, "Repos where it may merge what an agent asks to merge, one on each line"), fields.repos,
+  el("div", { id: "assistant-waits" }, el("label", { htmlFor: "assistant-wait" }, "Seconds a card may wait for it before you see it, up to 600"), fields.wait),
   el("p", { className: "where" }, "It answers a card only where your words cover it, and leaves the rest to you. Agents are told that the answer is not yours. Each card, with what the agent said, goes to Claude under your login and counts as your usage, unless you named another program in crook's config."),
   fields.save, el("p", { className: "error", id: "assistant-error", role: "alert" }), el("ul", { id: "assistant-machines" }),
 );
@@ -977,9 +986,10 @@ function drawAssistant() {
   if (shown) {
     if (!changing) fields.on.checked = anyOn(now);
     const texts = draft ?? textsOf(shown);
-    for (const name of ["instructions", "repos"]) if (fields[name].value !== texts[name]) fields[name].value = texts[name];
+    for (const name of ["instructions", "repos", "wait"]) if (fields[name].value !== texts[name]) fields[name].value = texts[name];
     const words = filled(shown);
-    fields.save.hidden = now.every((a) => !a.state || sameWords(a.state.setting, words));
+    fields.save.hidden = now.every((a) => !a.state || (sameWords(a.state.setting, words) && sameWait(a.state.setting, words)));
+    $("assistant-waits").hidden = shown.waitSeconds === undefined;
     fields.save.disabled = Boolean(changing);
   }
   $("assistant-error").textContent = assistantError ?? "";

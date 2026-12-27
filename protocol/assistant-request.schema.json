@@ -21,6 +21,12 @@
         "type": "string",
         "pattern": "^[^/]+/[^/]+$"
       }
+    },
+    "waitSeconds": {
+      "description": "How long a card that it may act on waits for it at most before a surface shows it. A crook whose state has none refuses it.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 600
     }
   },
   "minProperties": 1
