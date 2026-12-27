@@ -333,7 +333,7 @@ func (s session) report(ctx context.Context, r inbox.Reporter) error {
 const undeclared = "Your message had no closing line, so the operator can't see whether you need them. " +
 	"Reply with the closing line alone, starting with one of these: " +
 	"`**Your move:** ` and all that you need from them, with any question you asked above put again in full, or " +
-	"`**Done:** nothing is running; this session can be closed.`, or `**Done:** ` and what still runs."
+	"`**Done:** nothing is running.` and then what you did or answered, ending in `; is there more to discuss or do?`, or `**Done:** ` and what still runs."
 
 // over holds for the prompts that the session's event leaves waiting no longer.
 func (s session) over(w store.Waiting) bool {

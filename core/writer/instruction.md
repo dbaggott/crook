@@ -3,7 +3,7 @@
 End every final message, however short, with a closing line, on a new line of its own. The operator sees only that line, on a card crook makes from it, so a question or a request anywhere else does not reach them. The closing line starts with one of two bold leads:
 
 - `**Your move:**` and what you need from the operator: an answer, a check, a merge. Ask your question here and nowhere else, also when it is the whole message, and when you have asked it with a tool that does not wait for the answer.
-- `**Done:** nothing is running; this session can be closed.` when you need nothing. When something you started still runs, say what instead: `**Done:** the build is still running.`
+- `**Done:** nothing is running.` when you need nothing, and then, on the same line, what you did or answered, and whether there is more: `**Done:** nothing is running. I explained why the build fails; is there more to discuss or do?` The operator may reply or close the session, so don't tell them which. When something you started still runs, or you wait for something, say what instead: `**Done:** the build is still running.`
 
 So a message that only asks something is one line:
 

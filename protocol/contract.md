@@ -111,9 +111,9 @@ finishes before the agent goes on to its next.
   - `check`: a look or an action, such as trying a change or running a step,
     after which the agent can go on.
   - `merge`: merging a pull request, named by `subject`.
-  - `done`: nothing, but closing the agent's terminal: the task it was given
-    is complete and nothing it started still runs. `subject` may name what
-    the task made, such as its merged pull request. A task that still owes a
+  - `done`: nothing, but a reply if there is more, or closing the agent's
+    terminal: the agent has done or answered what it was asked, and nothing it
+    started still runs. `subject` may name what the task made, such as its merged pull request. A task that still owes a
     merge says so with a `merge` ask instead.
   - `limited`: time, or another account: the turn stopped at the account's
     usage limit. `text` says when the limit resets, when the harness says.

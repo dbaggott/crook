@@ -42,6 +42,11 @@ func TestClosingAsks(t *testing.T) {
 		want          asks
 	}{
 		{"done, with the PR it names", "**Done:** " + closed, asks{{Kind: inbox.KindDone, Text: closed, Subject: "https://github.com/o/r/pull/7"}}},
+		{"done, and no more", "**Done:** Nothing is running", asks{{Kind: inbox.KindDone, Text: "Nothing is running"}}},
+		{"done, with what was answered", "**Done:** nothing is running. I explained the failure; is there more to discuss or do?",
+			asks{{Kind: inbox.KindDone, Text: "nothing is running. I explained the failure; is there more to discuss or do?"}}},
+		{"done, with an exception", "**Done:** nothing is running but the review watch.", nil},
+		{"done, with an exception after a comma", "**Done:** nothing is running, except the review watch.", nil},
 		{"done, with something running", "**Done:** the watcher runs until https://github.com/o/r/pull/7 merges.", nil},
 
 		{"a list after an inline action", "**Your move:** merge https://github.com/a/b/pull/1.\n\nNotes:\n- foo",
