@@ -41,6 +41,7 @@ function machine(name) {
       if (req.method === "POST") {
         let body = "";
         for await (const part of req) body += part;
+        if (m.holds) return;
         const set = JSON.parse(body);
         if (set.mergeRepos.includes("bad")) return res.writeHead(400, { ...headers, "Content-Type": "application/json" }).end(JSON.stringify({ protocolVersion: 7, result: "error", message: '"bad" is no repo' }));
         m.assistant.setting = { ...set, changedAtMs: Date.now() };
@@ -753,6 +754,31 @@ test("the assistant is one setting on every machine, and shows what it did on ea
   await page.until(`${save}.checkVisibility() === false`);
   assert.equal(birch.assistant.setting.instructions, "nothing yet");
 
-  birch.assistant.setting = { ...birch.assistant.setting, on: true, changedAtMs: 1 };
-  await page.until(`${lines}.includes("birch: on, with another setting") && document.querySelector("#assistant-on").checked && ${save}.checkVisibility()`);
+  // One that slept through a change wakes with the setting it had.
+  birch.assistant.setting = { on: true, instructions: "all", mergeRepos: [], changedAtMs: 1 };
+  await page.until(`${lines}.includes("birch: on, with other instructions") && document.querySelector("#assistant-on").checked && ${save}.checkVisibility()`);
+  await fill("instructions", "tests are yours ");
+  await fill("repos", "o/r, o/s");
+  await page.js(`${save}.click()`);
+  await page.until(`${lines}.startsWith("alder: off\\nbirch: on\\n")`);
+  assert.deepEqual([alder, birch].map((m) => m.assistant.setting.on), [false, true], "Save turns nothing on or off");
+  alder.assistant.setting = { ...alder.assistant.setting, instructions: "set elsewhere", changedAtMs: Date.now() + 1000 };
+  await page.until(`document.querySelector("#assistant-instructions").value === "set elsewhere"`);
+
+  // One that gives no answer holds up no turning off.
+  await flip();
+  await page.until(`${lines}.startsWith("alder: off\\nbirch: off")`);
+  birch.holds = true;
+  await flip();
+  await page.until(`${lines}.startsWith("alder: on")`);
+  await flip();
+  await page.until(`${lines}.startsWith("alder: off")`);
+  assert.equal(alder.assistant.setting.on, false);
+});
+
+test("the assistant's form takes nothing before a machine has answered", { skip }, async () => {
+  await open();
+  machines[0].down = true;
+  await page.js(`document.querySelector("[data-tab=assistant]").click()`);
+  assert.ok(await page.js(`[...document.querySelectorAll("#assistant-form input, #assistant-form textarea")].every((f) => f.disabled)`));
 });

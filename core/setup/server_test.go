@@ -140,6 +140,7 @@ func TestServeRecordsTheLoginStartsTheServerAndPublishesIt(t *testing.T) {
 func TestThePlistRunsTheServerFromLogin(t *testing.T) {
 	f := newFixture(t)
 	f.env.LoginPath += ":/a&b"
+	f.vars["CLAUDE_CONFIG_DIR"] = "/claude"
 	if code := f.serve(); code != 0 {
 		t.Fatalf("exit %d", code)
 	}
@@ -149,6 +150,7 @@ func TestThePlistRunsTheServerFromLogin(t *testing.T) {
 		"<key>PATH</key><string>" + f.bin + ":/a&amp;b</string>",
 		"<key>XDG_CONFIG_HOME</key><string>" + filepath.Join(f.env.Home, ".config") + "</string>",
 		"<key>XDG_STATE_HOME</key><string>" + filepath.Join(f.env.Home, ".local", "state") + "</string>",
+		"<key>CLAUDE_CONFIG_DIR</key><string>/claude</string>",
 		"<key>RunAtLoad</key><true/>",
 		"<key>KeepAlive</key><true/>",
 		"<key>ExitTimeOut</key><integer>300</integer>",

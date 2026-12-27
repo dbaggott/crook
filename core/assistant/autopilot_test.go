@@ -60,6 +60,8 @@ type pulls struct {
 	// never is that why does not pass.
 	never  bool
 	merged []string
+	// unread is that GitHub can't be read.
+	unread bool
 }
 
 func (p *pulls) Claim(url string) (string, []inbox.Action, bool) {
@@ -70,6 +72,9 @@ func (p *pulls) Merged(context.Context, string) (string, time.Time, error) {
 	return "", time.Time{}, nil
 }
 func (p *pulls) Compose(context.Context, string, inbox.MergePin) (inbox.MergeCommand, error) {
+	if p.unread {
+		return inbox.MergeCommand{}, errors.New("no answer")
+	}
 	return inbox.MergeCommand{Form: "plain", Pin: inbox.MergePin{Head: p.head, Method: "squash"}}, nil
 }
 func (p *pulls) Merge(_ context.Context, url string, pin inbox.MergePin, standing *inbox.Standing) (inbox.MergeResult, error) {
@@ -245,7 +250,7 @@ func TestWhatIsLeftToTheOperator(t *testing.T) {
 		"another repo":          {[]inbox.ReportAsk{other}, nil, 0, "you did not allow merges in o/other"},
 		"a merge and more":      {[]inbox.ReportAsk{merge, question}, nil, 0, "together with something else"},
 		"a check":               {[]inbox.ReportAsk{{Kind: inbox.KindCheck, Text: "look at it"}}, nil, 0, "check something"},
-		"a failing assistant":   {[]inbox.ReportAsk{question}, nil, 2, "the assistant failed: boom"},
+		"a failing assistant":   {[]inbox.ReportAsk{question}, nil, 2, "tries again later: boom"},
 		"no reason":             {[]inbox.ReportAsk{question}, []Verdict{{Do: DoLeave}, {Do: DoLeave}}, 2, "no reason"},
 		"merging a question":    {[]inbox.ReportAsk{question}, []Verdict{doMerge, doMerge}, 2, "not possible here"},
 		"half an answer":        {[]inbox.ReportAsk{question}, []Verdict{{Do: DoAnswer, Why: "w"}, {Do: DoAnswer, Why: "w"}}, 2, "did not answer everything"},
@@ -256,6 +261,7 @@ func TestWhatIsLeftToTheOperator(t *testing.T) {
 			tr.asks(c.asks...)
 			for range 4 {
 				tr.look()
+				tr.now = tr.now.Add(tryAgain)
 			}
 			held := tr.logged(store.EventHeld)
 			if len(tr.host.sent)+len(tr.pulls.merged) != 0 || len(tr.asked) != c.judged || len(held) != 1 || !strings.Contains(held[0].Why, c.why) {
@@ -371,6 +377,49 @@ func TestAMergeIsNotTriedForEver(t *testing.T) {
 	}
 }
 
+func TestAPullRequestThatCantBeReadIsNotTriedForEver(t *testing.T) {
+	tr := newTrip(t)
+	tr.pulls.unread = true
+	tr.asks(merge)
+	tr.look()
+	tr.now = tr.now.Add(mergeWait)
+	tr.look()
+	if held := tr.logged(store.EventHeld); len(held) != 1 || !strings.Contains(held[0].Why, "could not be read") {
+		t.Errorf("held %+v", held)
+	}
+}
+
+func TestAnOutageOfTheJudgePasses(t *testing.T) {
+	tr := newTrip(t)
+	tr.asks(question)
+	tr.look()
+	tr.now = tr.now.Add(tryAgain)
+	tr.look()
+	if st, _ := tr.State(); !strings.Contains(st.Problem, "boom") {
+		t.Errorf("problem %q", st.Problem)
+	}
+	tr.verdicts, tr.now = []Verdict{red}, tr.now.Add(slower*tryAgain)
+	tr.look()
+	if st, _ := tr.State(); len(tr.host.sent) != 1 || st.Problem != "" {
+		t.Errorf("sent %q, problem %q", tr.host.sent, st.Problem)
+	}
+}
+
+func TestWhatMayHaveBeenSentIsNeverSentAgain(t *testing.T) {
+	tr := newTrip(t, red, red, red)
+	tr.host.fail = errors.New("no")
+	tr.asks(question)
+	tr.look()
+	tr.host.fail = nil
+	tr.start(tr.Inbox, tr.Setting)
+	tr.look()
+	tr.set(Setting{On: true, Instructions: "colours too"})
+	tr.look()
+	if len(tr.host.sent) != 0 || len(tr.asked) != 1 {
+		t.Errorf("sent %q, judged %d times", tr.host.sent, len(tr.asked))
+	}
+}
+
 func TestAnAgentIsAskedBackOnce(t *testing.T) {
 	unclear := Verdict{Do: DoClarify, Text: "is it installed?", Why: "a condition"}
 	tr := newTrip(t, unclear, unclear, unclear)
@@ -379,6 +428,8 @@ func TestAnAgentIsAskedBackOnce(t *testing.T) {
 	again := merge
 	again.Text += " now"
 	tr.asks(again)
+	// The server starts again meanwhile.
+	tr.start(tr.Inbox, tr.Setting)
 	tr.look()
 	tr.look()
 	if want := []string{inbox.AssistantIntro + "is it installed?" + restate}; !slices.Equal(tr.host.sent, want) {

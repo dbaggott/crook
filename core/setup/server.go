@@ -489,14 +489,19 @@ func (l launchd) start(ctx context.Context, s *run, crook string) error {
 }
 
 // serverEnv is the environment a service manager gives the server, which is
-// not the login shell's: the login shell's PATH, for hc and gh, and where the
-// config and the server's own state are.
+// not the login shell's: the login shell's PATH, for hc, gh and claude, where
+// the config and the server's own state are, and where Claude Code's login is
+// when the operator moved it.
 func (s *run) serverEnv() [][2]string {
-	return [][2]string{
+	env := [][2]string{
 		{"PATH", s.LoginPath},
 		{"XDG_CONFIG_HOME", s.getenv("XDG_CONFIG_HOME", filepath.Join(s.Home, ".config"))},
 		{"XDG_STATE_HOME", s.getenv("XDG_STATE_HOME", filepath.Join(s.Home, ".local", "state"))},
 	}
+	if dir := s.getenv("CLAUDE_CONFIG_DIR", ""); dir != "" {
+		env = append(env, [2]string{"CLAUDE_CONFIG_DIR", dir})
+	}
+	return env
 }
 
 // writePlist writes the agent's plist, with the server's environment.

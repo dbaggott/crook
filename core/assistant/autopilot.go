@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -33,10 +34,14 @@ const (
 	// pressTimeout ends a press that hangs, and is no longer than a stopping
 	// server is given for the presses it runs.
 	pressTimeout = 4 * time.Minute
+	// tryAgain is how long after the assistant failed it is asked again, and
+	// slower how many times longer each next wait is.
+	tryAgain = time.Minute
+	slower   = 5
 	// maxTries is how often the assistant is asked about a card when it fails,
 	// and maxChanges how often when the card changed before its verdict was
 	// carried out.
-	maxTries   = 2
+	maxTries   = 6
 	maxChanges = 5
 )
 
@@ -53,9 +58,11 @@ type Autopilot struct {
 	setting Setting
 	unread  string
 	cards   map[string]*card
-	// left are the decisions that were left to the operator under this setting
-	// before cards had them, as before a restart.
+	// left are the cards, by what they are dismissed as, that the log says are
+	// the operator's.
 	left map[string]bool
+	// failing is why the assistant could not judge last, or empty.
+	failing atomic.Pointer[string]
 	// clarified is what each agent, by name, was last asked to make clear, until
 	// it is answered or its pull request merged.
 	clarified map[string]string
@@ -70,10 +77,11 @@ type card struct {
 	// card was another by the time of the press.
 	tries, changes int
 	// merge is the verdict to merge, and action the one that merges the commit
-	// it was given for, tried until the time until.
+	// it was given for.
 	merge  *Verdict
 	action string
-	until  time.Time
+	// until is when to give up on its merge, once that waits for GitHub.
+	until time.Time
 	// next is when to go on with it.
 	next time.Time
 }
@@ -126,9 +134,7 @@ func (p *Autopilot) follow() bool {
 		return false
 	}
 	p.setting, p.cards, p.left = s, map[string]*card{}, map[string]bool{}
-	if p.clarified == nil {
-		p.clarified = map[string]string{}
-	}
+	p.clarified = map[string]string{}
 	if !s.On {
 		return true
 	}
@@ -136,12 +142,31 @@ func (p *Autopilot) follow() bool {
 	if err != nil {
 		p.Log.Warn("could not read the log of decisions, so the assistant judges again what it left to the operator", "error", err)
 	}
+	p.remember(events)
+	return true
+}
+
+// remember takes from the log what holds beyond this process: which cards are
+// the operator's, and what each agent was asked to make clear.
+func (p *Autopilot) remember(events []store.Event) {
+	agents := map[string]string{}
 	for _, e := range events {
-		if e.Kind == store.EventHeld && e.TimeMs >= s.ChangedAtMs {
-			p.left[e.Decision] = true
+		if e.Asker != nil {
+			agents[e.Decision] = e.Asker.Agent
+		}
+		switch {
+		case e.Kind == store.EventHeld:
+			// Another setting may have it judge otherwise, but not send twice.
+			if e.Held == store.HeldHalfSent || (e.Held == store.HeldByJudgment && e.TimeMs >= p.setting.ChangedAtMs) {
+				p.left[e.Card] = true
+			}
+		case e.Kind != store.EventPressed || e.By != store.ByAssistant:
+		case strings.HasSuffix(e.Sent, restate):
+			p.clarified[agents[e.Decision]] = strings.TrimSuffix(strings.TrimPrefix(e.Sent, inbox.AssistantIntro), restate)
+		default:
+			delete(p.clarified, agents[e.Decision])
 		}
 	}
-	return true
 }
 
 // pass goes over the cards once, one after the other.
@@ -169,11 +194,11 @@ func (p *Autopilot) pass(ctx context.Context) {
 func (p *Autopilot) card(it inbox.Item) *card {
 	c := p.cards[it.Dismissed()]
 	if c == nil {
-		c = &card{settled: p.left[it.Logged()]}
+		c = &card{settled: p.left[it.Dismissed()]}
 		p.cards[it.Dismissed()] = c
 	}
 	if c.item.ID != it.ID {
-		c.merge, c.action, c.next = nil, "", time.Time{}
+		c.merge, c.action, c.next, c.until = nil, "", time.Time{}, time.Time{}
 	}
 	c.item = it
 	return c
@@ -201,7 +226,7 @@ func (p *Autopilot) handle(ctx context.Context, c *card) {
 	c.item = inbox.WithReadings([]inbox.Item{c.item}, p.Inbox.Read(ctx, inbox.Subjects([]inbox.Item{c.item})))[0]
 	ask, action, mergeable := c.item.Merge()
 	if ask != nil && !mergeable {
-		c.next = p.Now().Add(mergeAgain)
+		p.wait(c, "GitHub could not be read")
 		return
 	}
 	c.action = action
@@ -214,22 +239,49 @@ func (p *Autopilot) handle(ctx context.Context, c *card) {
 		v, err = v.checked(r)
 	}
 	if err != nil {
-		if c.tries++; c.tries >= maxTries {
-			p.hold(c, "the assistant failed: "+clean(err.Error()))
-		}
+		p.failed(c, clean(err.Error()))
 		return
 	}
+	p.failing.Store(nil)
 	switch v.Do {
 	case DoLeave:
 		p.hold(c, v.Why)
 	case DoMerge:
-		c.merge, c.until = &v, p.Now().Add(mergeWait)
+		c.merge = &v
 		p.merge(ctx, c)
 	case DoClarify:
 		p.clarify(ctx, c, v)
 	case DoAnswer:
 		p.answer(ctx, c, v)
 	}
+}
+
+// failed has the assistant asked about c again later, up to a point: what keeps
+// it from judging, such as a usage limit, may pass.
+func (p *Autopilot) failed(c *card, why string) {
+	p.failing.Store(&why)
+	c.tries++
+	c.settled = c.tries >= maxTries
+	wait := tryAgain
+	for range c.tries - 1 {
+		wait *= slower
+	}
+	c.next = p.Now().Add(wait)
+	if c.tries == 2 {
+		p.Inbox.LogHeld(c.item, store.HeldByFailure, "the assistant failed, and tries again later: "+why, p.Now())
+	}
+}
+
+// wait has c's merge tried again soon, unless it waited too long for why.
+func (p *Autopilot) wait(c *card, why string) {
+	if c.until.IsZero() {
+		c.until = p.Now().Add(mergeWait)
+	}
+	if !p.Now().Before(c.until) {
+		p.hold(c, fmt.Sprintf("not merged within %.0f hours: %s", mergeWait.Hours(), why))
+		return
+	}
+	c.next = p.Now().Add(mergeAgain)
 }
 
 // outside is why the assistant is not asked about it, or empty.
@@ -290,15 +342,20 @@ func (p *Autopilot) allows(ctx context.Context) func(repo string) error {
 	}
 }
 
-// press makes press on c for the reason why. It is not cut short once begun, so
-// that what came of it is known.
-func (p *Autopilot) press(ctx context.Context, c *card, press inbox.Press, why string) inbox.ActResult {
-	press.ItemID, press.Standing = c.item.ID, &inbox.Standing{Why: why, Allows: p.allows(ctx)}
+// press makes press on c for the reason why, and reports whether its effect may
+// have begun. It is not cut short once begun, so that what came of it is known.
+func (p *Autopilot) press(ctx context.Context, c *card, press inbox.Press, why string) (res inbox.ActResult, begun bool) {
+	allows := p.allows(ctx)
+	press.ItemID, press.Standing = c.item.ID, &inbox.Standing{Why: why, Allows: func(repo string) error {
+		err := allows(repo)
+		begun = begun || err == nil
+		return err
+	}}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), pressTimeout)
 	defer cancel()
-	res := p.Inbox.Act(ctx, press)
+	res = p.Inbox.Act(ctx, press)
 	p.Log.Info("the assistant's press", "card", press.ItemID, "action", press.ActionID, "result", res.Result, "message", res.Message)
-	return res
+	return res, begun
 }
 
 // changed has c, which was another card by the time of the press, looked at
@@ -312,7 +369,7 @@ func (p *Autopilot) changed(c *card) {
 
 // reply sends answers to c's agent, and reports whether that went through.
 func (p *Autopilot) reply(ctx context.Context, c *card, answers []inbox.Answer, why string) bool {
-	res := p.press(ctx, c, inbox.Press{ActionID: inbox.ActReply, Answers: answers}, why)
+	res, begun := p.press(ctx, c, inbox.Press{ActionID: inbox.ActReply, Answers: answers}, why)
 	switch res.Result {
 	case inbox.ResultOK:
 		c.settled = true
@@ -320,11 +377,12 @@ func (p *Autopilot) reply(ctx context.Context, c *card, answers []inbox.Answer, 
 	case inbox.ResultStale:
 		p.changed(c)
 	default:
-		if p.over(ctx) != nil {
-			return false
+		switch {
+		case begun:
+			p.halfSent(c, "the answer may not have reached the agent: "+res.Message)
+		case p.over(ctx) == nil:
+			p.hold(c, "it could not be answered: "+res.Message)
 		}
-		// Not tried again: it may have been sent in part.
-		p.hold(c, "the answer may not have reached the agent: "+res.Message)
 	}
 	return false
 }
@@ -355,7 +413,7 @@ func (p *Autopilot) merge(ctx context.Context, c *card) {
 		c.settled = true
 		return
 	}
-	res := p.press(ctx, c, inbox.Press{ActionID: c.action, Ask: ask.Key}, c.merge.Why)
+	res, _ := p.press(ctx, c, inbox.Press{ActionID: c.action, Ask: ask.Key}, c.merge.Why)
 	switch res.Result {
 	case inbox.ResultOK:
 		c.settled = true
@@ -365,15 +423,12 @@ func (p *Autopilot) merge(ctx context.Context, c *card) {
 	default:
 		switch {
 		case res.Merged():
-			// Not told again: it may have been told in part.
-			p.hold(c, "it is merged, but the agent may not know")
+			p.halfSent(c, "it is merged, but the agent may not know")
 		case p.over(ctx) != nil:
 		case !res.Later():
 			p.hold(c, res.Message)
-		case !p.Now().Before(c.until):
-			p.hold(c, fmt.Sprintf("not merged within %.0f hours: %s", mergeWait.Hours(), res.Message))
 		default:
-			c.next = p.Now().Add(mergeAgain)
+			p.wait(c, res.Message)
 		}
 	}
 }
@@ -381,7 +436,24 @@ func (p *Autopilot) merge(ctx context.Context, c *card) {
 // hold leaves c to the operator.
 func (p *Autopilot) hold(c *card, why string) {
 	c.settled = true
-	p.Inbox.LogHeld(c.item, clean(why), p.Now())
+	p.Inbox.LogHeld(c.item, store.HeldByJudgment, clean(why), p.Now())
+}
+
+// halfSent leaves c to the operator for good, since its agent may have got what
+// was sent, or a part of it.
+func (p *Autopilot) halfSent(c *card, why string) {
+	c.settled = true
+	p.Inbox.LogHeld(c.item, store.HeldHalfSent, clean(why), p.Now())
+}
+
+// State returns what a surface shows of the assistant, as the server that runs
+// it knows it.
+func (p *Autopilot) State() (inbox.AssistantState, error) {
+	st, err := State(p.Setting, p.Inbox.Store, p.Judge)
+	if why := p.failing.Load(); why != nil && st.Problem == "" {
+		st.Problem = "it could not judge a card, and tries again: " + *why
+	}
+	return st, err
 }
 
 // clean is s without the control characters a terminal may act on, but a new

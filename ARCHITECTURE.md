@@ -710,11 +710,13 @@ nothing: no card is listed or judged for it.
   answers one reaches the agent as the operator's own, a `check`, a merge asked
   for with something else, and a card made from a status.
 - **A doubt leaves the card where it is.** So does an assistant that is slow,
-  fails twice, or says what it can't, and a card stays pressable all the while:
-  whoever is first, the other's press is stale. What it left it judges again
-  only once the setting changes, also after a restart, which the log tells it.
-  An agent is asked back once, until something of its is answered or merged. A
-  reply that failed, also one that tells of a merge, is not sent again.
+  fails, or says what it can't, and a card stays pressable all the while:
+  whoever is first, the other's press is stale. One that failed is asked again,
+  after longer and longer waits, up to 6 times. What it left it judges again only
+  once the setting changes. An agent is asked back once, until something of its
+  is answered or merged. A reply that failed, also one that tells of a merge, is
+  not sent again under any setting. The log of decisions is what it knows this
+  from after a restart.
 
 ## Card identity and hiding
 

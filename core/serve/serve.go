@@ -668,7 +668,7 @@ func (s *Server) react(w http.ResponseWriter, r *http.Request) {
 
 // assistantState answers with the assistant's setting and what it did.
 func (s *Server) assistantState(w http.ResponseWriter) {
-	st, err := assistant.State(s.assistant.Setting, s.inbox.Store, s.assistant.Judge)
+	st, err := s.assistant.State()
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return

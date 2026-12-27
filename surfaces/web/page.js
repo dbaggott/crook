@@ -150,10 +150,10 @@ export function assistantLine({ state, error }, newest) {
   const { setting, problem } = state;
   const is = setting.on ? "on" : "off";
   if (problem) return `${is}, and it can't work: ${problem}`;
-  return sameSetting(setting, newest) ? is : `${is}, with another setting; press Save to give it this one`;
+  return sameWords(setting, newest) ? is : `${is}, with other instructions or repos; press Save to give it these`;
 }
 
-export const sameSetting = (a, b) => a.on === b.on && a.instructions === b.instructions && String(a.mergeRepos) === String(b.mergeRepos);
+export const sameWords = (a, b) => a.instructions === b.instructions && String(a.mergeRepos) === String(b.mergeRepos);
 
 // The last setting made on any of the machines' assistants, or null when none
 // has answered.

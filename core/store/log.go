@@ -35,6 +35,18 @@ const (
 	EventHeld EventKind = "held"
 )
 
+// HeldFor is what had the assistant leave a decision to the operator.
+type HeldFor string
+
+const (
+	// HeldByJudgment is that it is the operator's by their setting.
+	HeldByJudgment HeldFor = "judgment"
+	// HeldByFailure is that the assistant could not judge it yet.
+	HeldByFailure HeldFor = "failure"
+	// HeldHalfSent is that the agent may have got an answer, or not all of it.
+	HeldHalfSent HeldFor = "half-sent"
+)
+
 // How a decision reached the operator.
 const (
 	FromTurn       = "turn"
@@ -91,7 +103,7 @@ type Event struct {
 	Answers []LoggedAnswer `json:"answers,omitempty"`
 	Said    string         `json:"said,omitempty"`
 	// Card is the id of the card of a decision FromScreen, and of the card
-	// reacted to.
+	// reacted to, and for EventHeld, what the card is dismissed as.
 	Card string `json:"card,omitempty"`
 	// Reaction is the id of one, and On whether it was set or taken back.
 	Reaction string `json:"reaction,omitempty"`
@@ -100,6 +112,8 @@ type Event struct {
 	// reason.
 	By  string `json:"by,omitempty"`
 	Why string `json:"why,omitempty"`
+	// Held is why the assistant left the decision, for EventHeld.
+	Held HeldFor `json:"held,omitempty"`
 	// Settlement is that of a settled one.
 	Settlement *Settlement `json:"settlement,omitempty"`
 }

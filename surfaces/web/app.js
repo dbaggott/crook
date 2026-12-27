@@ -10,7 +10,7 @@ import {
   tickOf, toCards, undoneReason, unsentHeadline, unsentOn, unsettled, messageText, textPieces,
 } from "./inbox.js";
 import {
-  CAN_WAIT, HIDDEN_READ_MS, MACHINES_READ_MS, NO_ANSWER, READ_MS, SAVED_CARDS_MS, actBody, allActs, allAnswered, assistantLine, diagnose, fromBase64url, health, listToSave, machineLabel, newestSetting, nextMorning, pressOutcome, readList, registration, reposIn, sameSetting, savedList, seenSince, settledSince,
+  CAN_WAIT, HIDDEN_READ_MS, MACHINES_READ_MS, NO_ANSWER, READ_MS, SAVED_CARDS_MS, actBody, allActs, allAnswered, assistantLine, diagnose, fromBase64url, health, listToSave, machineLabel, newestSetting, nextMorning, pressOutcome, readList, registration, reposIn, sameWords, savedList, seenSince, settledSince,
 } from "./page.js";
 import { ICONS } from "./icons.js";
 
@@ -784,7 +784,7 @@ function showTab(name) {
   // First, since a tapped notification's card is then scrolled to.
   scrollTo(0, scrolled[tab] ?? 0);
   if (tab === "inbox") closeSpaces();
-  if (tab === "assistant") readAssistants();
+  if (tab === "assistant") { drawAssistant(); readAssistants(); }
   render();
 }
 
@@ -871,22 +871,27 @@ function find(shown) {
 
 // ---- The assistant
 
-// What each machine said last of its assistant, by name: its state, or why
-// there is none; and how many requests to it began.
+// What each machine said last of its assistant, by name: its state, and an
+// error when the last request failed; and how many requests to it began.
 const assistants = new Map(), asked = new Map();
-// The setting the operator filled in and has not saved, or null.
-let draft = null, assistantError = null, saving = false;
+// The instructions and repos the operator filled in and has not saved, or null.
+let draft = null, assistantError = null;
+// Ends the change being made, or null when none is.
+let changing = null;
+
+const shownSetting = () => newestSetting(machines.map((m) => assistants.get(m.name) ?? {}));
 
 // Has a machine say how its assistant is, once it has the setting given, if
 // any. Only the request begun last counts, so that a read from before a change
 // does not undo what the page shows of it.
-async function askAssistant({ name }, setting) {
+async function askAssistant({ name }, setting, signal) {
   const turn = (asked.get(name) ?? 0) + 1;
   asked.set(name, turn);
   let next;
   try {
+    const timeout = AbortSignal.timeout(READ_TIMEOUT_MS);
     const answer = await fetch(`${urlOf(name)}/v3/assistant`, {
-      headers: { ...HEADERS, ...(setting && { "Content-Type": "application/json" }) }, signal: AbortSignal.timeout(READ_TIMEOUT_MS),
+      headers: { ...HEADERS, ...(setting && { "Content-Type": "application/json" }) }, signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       ...(setting && { method: "POST", body: JSON.stringify(setting) }),
     });
     const body = await answer.json();
@@ -894,38 +899,48 @@ async function askAssistant({ name }, setting) {
   } catch {
     next = { error: "not reached, so it keeps the setting it has, on or off" };
   }
-  if (asked.get(name) === turn) assistants.set(name, next);
+  if (asked.get(name) === turn) assistants.set(name, { state: assistants.get(name)?.state, ...next });
   return next;
 }
 
 async function readAssistants() {
-  if (saving) return;
+  if (changing) return;
   await Promise.all(machines.map(async (m) => { await askAssistant(m); drawAssistant(); }));
 }
 
-// Gives every machine the setting.
-async function setAssistants(setting) {
-  if (saving) return;
-  saving = true;
+// Gives each machine the setting that `of` makes for it, unless that is null. A
+// change still being made, as one a machine that sleeps holds up, gives way.
+async function changeAssistants(of) {
+  changing?.abort();
+  const mine = changing = new AbortController();
   assistantError = null;
   drawAssistant();
-  const answers = await Promise.all(machines.map((m) => askAssistant(m, setting)));
-  saving = false;
+  const answers = await Promise.all(machines.map(async (m) => {
+    const setting = of(assistants.get(m.name)?.state?.setting);
+    const answer = setting && await askAssistant(m, setting, mine.signal);
+    drawAssistant();
+    return answer;
+  }));
+  if (changing !== mine) return;
+  changing = null;
   // What one refuses, all do, and what is filled in stays to be put right.
-  assistantError = answers.find((a) => a.refused)?.error ?? null;
-  if (!assistantError && answers.some((a) => a.state) && draft && draft.instructions === setting.instructions && draft.repos === setting.mergeRepos.join("\n")) draft = null;
+  assistantError = answers.find((a) => a?.refused)?.error ?? null;
+  const now = shownSetting();
+  if (draft && now && sameWords(filled(now), now)) draft = null;
   drawAssistant();
 }
 
 const fields = {
-  on: el("input", { type: "checkbox", id: "assistant-on", onchange: (e) => {
+  on: el("input", { type: "checkbox", id: "assistant-on", disabled: true, onchange: (e) => {
+    const shown = shownSetting(), on = e.target.checked;
     // Off is at once, whatever else is filled in.
-    const shown = newestSetting([...assistants.values()]);
-    setAssistants(e.target.checked ? { ...filled(shown), on: true } : { on: false, instructions: shown.instructions, mergeRepos: shown.mergeRepos });
+    const words = on ? filled(shown) : { instructions: shown.instructions, mergeRepos: shown.mergeRepos };
+    changeAssistants(() => ({ on, ...words }));
   } }),
-  instructions: el("textarea", { id: "assistant-instructions", rows: 5, placeholder: "Use your judgment on naming and tests. Leave product choices to me.", oninput: edited }),
-  repos: el("textarea", { id: "assistant-repos", rows: 2, placeholder: "owner/name", autocapitalize: "off", spellcheck: false, oninput: edited }),
-  save: button("Save", () => { const shown = newestSetting([...assistants.values()]); setAssistants(filled(shown)); }, { className: "primary" }),
+  instructions: el("textarea", { id: "assistant-instructions", rows: 5, disabled: true, placeholder: "Use your judgment on naming and tests. Leave product choices to me.", oninput: edited }),
+  repos: el("textarea", { id: "assistant-repos", rows: 2, disabled: true, placeholder: "owner/name", autocapitalize: "off", spellcheck: false, oninput: edited }),
+  // Only the switch turns a machine's assistant on or off.
+  save: button("Save", () => { const words = filled(shownSetting()); changeAssistants((has) => has && { on: has.on, ...words }); }, { className: "primary", hidden: true }),
 };
 
 function edited() {
@@ -933,10 +948,8 @@ function edited() {
   drawAssistant();
 }
 
-// The setting as the page has it filled in, over the one shown.
-const filled = (shown) => ({
-  on: shown.on, instructions: (draft?.instructions ?? shown.instructions).trim(), mergeRepos: draft ? reposIn(draft.repos) : shown.mergeRepos,
-});
+// The instructions and repos as the page has them filled in, over those shown.
+const filled = (shown) => ({ instructions: (draft?.instructions ?? shown.instructions).trim(), mergeRepos: draft ? reposIn(draft.repos) : shown.mergeRepos });
 
 $("assistant-form").append(
   el("label", { className: "check" }, fields.on, "Answer my agents for me, on all my machines"),
@@ -948,15 +961,16 @@ $("assistant-form").append(
 
 function drawAssistant() {
   const now = machines.map((m) => ({ name: m.name, ...assistants.get(m.name) }));
-  const shown = newestSetting(now);
-  for (const f of Object.values(fields)) f.disabled = !shown || (saving && f !== fields.instructions && f !== fields.repos);
+  const shown = shownSetting();
+  for (const f of Object.values(fields)) f.disabled = !shown;
   if (shown) {
     // One machine that is on is enough to need turning off.
-    fields.on.checked = now.some((a) => a.state?.setting.on);
+    if (!changing) fields.on.checked = now.some((a) => a.state?.setting.on);
     const texts = draft ?? { instructions: shown.instructions, repos: shown.mergeRepos.join("\n") };
     for (const name of ["instructions", "repos"]) if (fields[name].value !== texts[name]) fields[name].value = texts[name];
-    const want = filled(shown);
-    fields.save.hidden = now.every((a) => !a.state || sameSetting(a.state.setting, want));
+    const words = filled(shown);
+    fields.save.hidden = now.every((a) => !a.state || sameWords(a.state.setting, words));
+    fields.save.disabled = Boolean(changing);
   }
   $("assistant-error").textContent = assistantError ?? "";
   redraw("assistant-machines", now.map((a) => [a.name, assistantLine(a, shown)]), () => now.map((a) => el("li", {}, `${machineLabel(a.name)}: ${assistantLine(a, shown)}`)));

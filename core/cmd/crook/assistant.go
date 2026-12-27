@@ -11,17 +11,13 @@ import (
 
 	"github.com/dbaggott/crook/core/assistant"
 	"github.com/dbaggott/crook/core/config"
+	"github.com/dbaggott/crook/core/decisions"
 	"github.com/dbaggott/crook/core/inbox"
 	"github.com/dbaggott/crook/core/serve"
 )
 
 // noRepo is the --merge that takes every repo back.
 const noRepo = "none"
-
-// theAssistant is this machine's: where its setting is, and what judges.
-func theAssistant(home string, c config.Config) (assistant.File, assistant.Command) {
-	return assistant.File(config.AssistantPath(os.Getenv, home)), assistant.Judging(c.Assistant)
-}
 
 // setAssistant shows this machine's assistant, or turns it on or off.
 func setAssistant(in *inbox.Inbox, args []string, stdout, stderr io.Writer) int {
@@ -33,28 +29,26 @@ func setAssistant(in *inbox.Inbox, args []string, stdout, stderr io.Writer) int 
 	if err != nil {
 		return failed(err)
 	}
-	c, err := config.Read(config.Path(os.Getenv, home))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return failed(err)
-	}
-	file, judging := theAssistant(home, c)
+	file := assistant.File(config.AssistantPath(os.Getenv, home))
 	if len(args) > 0 {
 		change, ok := assistantChange(args, stderr)
 		if !ok {
 			fmt.Fprint(stderr, usage)
 			return 2
 		}
-		s, err := file.Read()
-		// What can't be read is no reason to keep it on.
-		if err != nil && args[0] != "off" {
-			return failed(err)
-		}
+		// One that can't be read is as one never made, and is replaced.
+		s, _ := file.Read()
 		change(&s)
 		if _, err := file.Write(s, time.Now()); err != nil {
 			return failed(err)
 		}
 	}
-	st, err := assistant.State(file, in.Store, judging)
+	// After the change, which no fault in the config may stop.
+	c, err := config.Read(config.Path(os.Getenv, home))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return failed(err)
+	}
+	st, err := assistant.State(file, in.Store, assistant.Judging(c.Assistant))
 	if err != nil {
 		return failed(err)
 	}
@@ -123,14 +117,12 @@ func showAssistant(st inbox.AssistantState, out io.Writer) {
 		if a.Did != "" {
 			did = "did: " + a.Did
 		}
-		fmt.Fprintf(out, "\n%s  %s  %s\n  asked: %s\n  %s\n  why: %s\n", a.Decision, time.UnixMilli(a.AtMs).Format("2006-01-02 15:04"), oneLine(a.About), oneLine(strings.Join(a.Asked, " / ")), oneLine(did), oneLine(a.Why))
+		fmt.Fprintf(out, "\n%s  %s  %s\n  asked: %s\n  %s\n  why: %s\n", a.Decision, time.UnixMilli(a.AtMs).Format("2006-01-02 15:04"), decisions.OneLine(a.About), decisions.OneLine(strings.Join(a.Asked, " / ")), decisions.OneLine(did), decisions.OneLine(a.Why))
 	}
 	if len(st.Acts) > 0 {
 		fmt.Fprintln(out, "\nAll of one: crook decisions <id>. To change one, tell its agent.")
 	}
 }
-
-func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // serverRuns reports whether this machine's server listens.
 func serverRuns() bool {

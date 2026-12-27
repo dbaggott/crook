@@ -540,8 +540,7 @@ func serveCards(ctx context.Context, in *inbox.Inbox, args []string, stderr io.W
 	if err != nil {
 		log.Warn("could not read the registered browsers; each registers again when its page is opened", "error", err)
 	}
-	setting, judging := theAssistant(home, c)
-	helper := &assistant.Autopilot{Inbox: in, Setting: setting, Judge: judging, Now: time.Now, Log: log}
+	helper := &assistant.Autopilot{Inbox: in, Setting: assistant.File(config.AssistantPath(os.Getenv, home)), Judge: assistant.Judging(c.Assistant), Now: time.Now, Log: log}
 	srv, err := serve.New(in, c.Server, id, peers, pusher, browsers, presence.IOReg(), relay, helper, version, time.Now, log)
 	if err != nil {
 		return failed(err)

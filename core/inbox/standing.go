@@ -41,9 +41,9 @@ func (s *Standing) sign(e store.Event) store.Event {
 	return e
 }
 
-// Logged is what the log of decisions calls what the item asks, or empty when
+// logged is what the log of decisions calls what the item asks, or empty when
 // it has no name there.
-func (it *Item) Logged() string {
+func (it *Item) logged() string {
 	if name, _, _, err := ParseItemID(it.ID); err == nil {
 		if id, ok := decisionOf(name); ok {
 			return store.LogName(id)
@@ -53,9 +53,9 @@ func (it *Item) Logged() string {
 }
 
 // LogHeld logs that the assistant left what item asks to the operator, and why.
-func (in *Inbox) LogHeld(item Item, why string, now time.Time) {
-	if decision := item.Logged(); decision != "" {
-		in.Store.Log(store.Event{TimeMs: now.UnixMilli(), Decision: decision, Kind: store.EventHeld, By: store.ByAssistant, Why: why})
+func (in *Inbox) LogHeld(item Item, held store.HeldFor, why string, now time.Time) {
+	if decision := item.logged(); decision != "" {
+		in.Store.Log(store.Event{TimeMs: now.UnixMilli(), Decision: decision, Kind: store.EventHeld, By: store.ByAssistant, Held: held, Card: item.Dismissed(), Why: why})
 	}
 }
 
