@@ -49,6 +49,13 @@ test("an ask's options that nothing can answer are text, with no control", () =>
   assert.equal(clicks(el), 0);
 });
 
+test("Send is one control, the same one while it is disabled, so that it keeps the keyboard", () => {
+  const controls = (e) => (typeof e === "string" ? [] : [...(e.on.on_click ? [e.name] : []), ...e.drawn.flatMap(controls)]);
+  const view = inbox(), press = () => {};
+  assert.deepEqual(controls(view.sendButton("send", "Send", press, false)), ["send"]);
+  assert.equal(view.sendButton("send", "Send", press, true).name, "send");
+});
+
 // What a press on the link `url` of each text view in an element does.
 const views = (el) => (typeof el === "string" ? [] : [...(el.on.on_link_click ? [el] : []), ...el.drawn.flatMap(views)]);
 const pressing = (did) => ({ write_to_clipboard: (t) => did.push(["copy", t]), open_url: (u) => did.push(["open", u]), notify: () => {}, stop_propagation: () => {}, timer: { after: () => {} } });

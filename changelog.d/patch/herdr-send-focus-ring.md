@@ -1,0 +1,1 @@
+- In Herdr, **Send** shows a clear ring around it when **Tab** reaches it. The outline it had was too faint to see.
