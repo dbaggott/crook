@@ -113,6 +113,7 @@ func newTrip(t *testing.T, verdicts ...Verdict) *trip {
 	in := inbox.New(store.Open(t.TempDir()+"/agents"), []integration.Integration{tr.host})
 	in.Providers, in.Merger = []inbox.SubjectProvider{tr.pulls}, tr.pulls
 	tr.start(in, File(t.TempDir()+"/assistant.json"))
+	in.WaitFor = func(it inbox.Item) time.Duration { return tr.Setting.WaitFor(it, tr.now) }
 	tr.set(Setting{On: true, Instructions: words, MergeRepos: []string{"O/R"}})
 	return tr
 }

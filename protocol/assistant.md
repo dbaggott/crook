@@ -9,8 +9,8 @@ crook runs the program once for each card, with no arguments, one at a time. It
 writes a request to its standard input, and reads the verdict from its standard
 output. An exit code other than 0, more than 2 minutes, or anything but a
 verdict that the request allows is a failure. The program is then asked again
-later, after longer and longer waits, and the card stays with the operator
-meanwhile. `CROOK_OFF` is set, so that an agent which the program
+later, after longer and longer waits. A new card waits for the verdict before the
+operator sees it, for as long as they set, and is with them from then on. `CROOK_OFF` is set, so that an agent which the program
 starts gets no card.
 
 ## The request

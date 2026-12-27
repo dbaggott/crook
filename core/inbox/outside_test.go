@@ -52,6 +52,10 @@ func TestOutsideMarksTheCardsHerdrTellsNothingOf(t *testing.T) {
 		f.aloneAt(pid, store.Record{Report: doneReport(t, 7), Turn: store.Stopped, Reports: 2})
 	})
 	step("nothing happens", false, func() {})
+	waiting := store.Record{Report: doneReport(t, 7), Turn: store.Stopped, Reports: 2, WaitsUntilMs: time.Now().Add(time.Minute).UnixMilli()}
+	step("its card waits for the assistant", true, func() { f.aloneAt(pid, waiting) })
+	waiting.Turn, waiting.Message = store.Failed, "it broke"
+	step("it fails meanwhile", true, func() { f.aloneAt(pid, waiting) })
 	step("its process ends", true, func() { f.running[pid] = false })
 	var id string
 	step("a decision is asked outside", true, func() { id = decide(store.Decision{Question: "Blue?", About: "it"}) })
@@ -60,6 +64,16 @@ func TestOutsideMarksTheCardsHerdrTellsNothingOf(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+	for name, until := range map[string]int64{"is shown at once": 0, "has waited its time": time.Now().UnixMilli()} {
+		wait := func(until int64) {
+			t.Helper()
+			if err := in.Store.Update(f.nameOf("t1"), func(r *store.Record, _ bool) error { r.WaitsUntilMs = until; return nil }); err != nil {
+				t.Fatal(err)
+			}
+		}
+		step("a card in Herdr waits for the assistant", true, func() { wait(time.Now().Add(time.Minute).UnixMilli()) })
+		step("it "+name, true, func() { wait(until) })
+	}
 	step("the agent in Herdr with a decision ends", true, func() { f.exit(f.terms["t1"]) })
 }
 

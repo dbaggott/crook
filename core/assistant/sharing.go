@@ -3,7 +3,6 @@ package assistant
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"time"
@@ -69,6 +68,13 @@ type local struct {
 	WordsAtMs int64 `json:"wordsAtMs"`
 }
 
+// gap reports whether the server has been still for too long by now not to have
+// missed what the operator set. It goes by the wall clock, since the other one
+// may stop while a machine sleeps.
+func (l local) gap(now time.Time) bool {
+	return (time.Duration(now.UnixMilli()-l.RanAtMs) * time.Millisecond).Abs() > maxGap
+}
+
 func (f File) localPath() string { return string(f) + ".local" }
 
 func (f File) local() (l local, err error) {
@@ -88,13 +94,11 @@ func (f File) attend(now time.Time) (local, error) {
 		// As one never kept, which is a gap.
 		l = local{}
 	}
-	// By the wall clock, since the other one may stop while a machine sleeps.
 	at := now.UnixMilli()
-	since := time.Duration(at-l.RanAtMs) * time.Millisecond
 	switch {
-	case since.Abs() > maxGap:
+	case l.gap(now):
 		l.MissedAtMs = at
-	case since.Abs() < mark:
+	case (time.Duration(at-l.RanAtMs) * time.Millisecond).Abs() < mark:
 		return l, nil
 	}
 	l.RanAtMs = at
@@ -113,18 +117,6 @@ func (s *Sharing) attend() (local, error) {
 // waiting is why the assistant does nothing after a gap.
 const waiting = "this machine was asleep or its server was stopped, and it has yet to hear from all your other machines whether you changed the setting meanwhile. " +
 	"It goes on once they answer, which takes a crook as new as this one there, or once you run crook assistant on here"
-
-// holds is why the setting can't be acted by for now, or nil.
-func (s *Sharing) holds() error {
-	l, err := s.attend()
-	if err != nil {
-		return fmt.Errorf("whether this machine missed a change of the assistant's setting can't be kept: %w", err)
-	}
-	if l.MissedAtMs != 0 {
-		return errors.New(waiting)
-	}
-	return nil
-}
 
 // ask gives the others this machine's setting, takes what is newer in theirs,
 // and reports whether all of them answered. Then nothing is missed any more.

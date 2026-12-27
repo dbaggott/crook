@@ -7,7 +7,9 @@
     "mergeRepos": [
       "me/parser"
     ],
-    "changedAtMs": 1798352616242
+    "changedAtMs": 1798352616242,
+    "waitSeconds": 90,
+    "waitChangedAtMs": 1798352616242
   },
   "acts": [
     {

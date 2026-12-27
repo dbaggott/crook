@@ -211,8 +211,8 @@ be missing.
 
 | Part | What it stores |
 | --- | --- |
-| crook's records (`core/store/`) | A file for each agent, in a folder beside the server's files, which only the user can read: its last report as written, the harness, title and session that its reports gave, what the agent said around the asks it waits on and before the prompt it shows, whether crook is off for it, whether its turn runs, stopped or failed, how many reports it made, the prompts that wait, the integration it was last seen in, what names the dismissed card, the id of the turn's card a press was last refused on as stale, and what crook 6 called it, while a surface may still know that. Each write is made under the agent's lock and replaces the file whole. A record goes once its process has ended. In the same folder, for each decision, a file with what was asked, and once it is settled, one with how ("Decisions") |
-| The log of decisions (`core/store/log.go`) | One file beside the records' folder, readable by its user only, with a line for each thing crook saw of a decision that reached the operator ("Looking back"). Nothing drops a line of it |
+| crook's records (`core/store/`) | A file for each agent, in a folder beside the server's files, which only the user can read: its last report as written, the harness, title and session that its reports gave, what the agent said around the asks it waits on and before the prompt it shows, whether crook is off for it, whether its turn runs, stopped or failed, how many reports it made, the prompts that wait, the integration it was last seen in, what names the dismissed card, the id of the turn's card a press was last refused on as stale, when its asks are shown at the latest while they wait for the assistant, and what crook 6 called it, while a surface may still know that. Each write is made under the agent's lock and replaces the file whole. A record goes once its process has ended. In the same folder, for each decision, a file with what was asked and when it is shown at the latest, an empty one once the assistant left it ("The assistant"), and once it is settled, one with how ("Decisions") |
+| The log of decisions (`core/store/log.go`) | One file beside the records' folder, readable by its user only, with a line for each thing crook saw of a decision that an agent put to the operator ("Looking back"). Nothing drops a line of it |
 | Server | The assistant's setting, in a file of its own, and in another what the machine keeps of it by its own clock: when the server last ran, whether it may have missed a change, and since when it has its words ("The assistant"). Its identity, an id and a signing key pair, in a file of its own, made at its first start. Its peers, each with its id, public key, address and when it was added, in a file of their own, and its open invite, the SHA-256 of its secret, the address it gave, when it expires, and the machine it is bound to once one introduced itself, in another. The registered phones, in a file of their own. The browsers registered for notifications, each with its subscription, the key that signs its pushes, the peer whose page it was, and what it was last told of each agent, in another, with the last presence report of this machine and of each peer, so that a restart sends no browser what quiet holds back. Each file is readable by its user only. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, the refused reports it last logged, what its last read said of the Mac, and the latest presence report each peer sent it as cards carry it, all of it a copy it can lose |
 | Herdr mod | Its snoozes, the request of each agent's card the operator knows waits on them, the requests a press of runs, the reactions kept to the last card reacted to of each agent, and which of Herdr's spaces were already shown, in values Herdr keeps for it |
 | `crook notify`, on Linux | `$XDG_RUNTIME_DIR/crook/notify/`: a file for each banner posted and not yet closed, an expired one included, named for its group (escaped), holding the notification's id and the pid and bus name of the `crook` process that waits on it, the one process the notification service lets close it. Cleared at logout, with the notifications |
@@ -624,7 +624,7 @@ and a snooze of its own on every surface.
 
 ## Looking back
 
-Every decision that reaches the operator leaves a trace in the log of decisions,
+Every decision that an agent puts to the operator leaves a trace in the log of decisions,
 which `crook decisions` reads, with nothing asked of them or of the agents for
 it. The log is of one machine, as its records are.
 
@@ -667,7 +667,7 @@ it. The log is of one machine, as its records are.
   same. Only the reader shows and counts them later. A reaction to a prompt
   crook read off the screen is not tied to the permission its harness logged,
   since nothing says that they are the same, as with a press on its card.
-- **It decides no card.** No card, button or dismissal comes from it, and one
+- **It decides no card.** No card, button, dismissal or wait comes from it, and one
   that can't be written stops neither a hook nor the operator's press, and is
   told in the program's log. Only the operator's assistant goes by it, for what
   it did already, and it does nothing while it can't read or write the log.
@@ -676,10 +676,50 @@ it. The log is of one machine, as its records are.
 
 While the operator has it on, their assistant (`core/assistant/`) answers cards
 for them, on each machine that machine's own. It ships off, and off it does
-nothing: no card is listed or judged for it.
+nothing: no card is listed or judged for it, and none waits.
+
+It sits between the agent and the card:
+
+```mermaid
+flowchart LR
+    A[Agent asks] --> R[Its record, with the time it is shown at the latest]
+    R --> S[Assistant, in crook serve]
+    S -->|answers or merges| N[Agent told, and logged]
+    S -->|leaves it: ends the wait| C[Card shown and notified, once]
+    R -->|that time is up| C
+    R -->|never judged, or the assistant is off| C
+```
+
+- **A card that it may act on waits for it before it is shown.** Whoever takes
+  the ask, a hook, `crook report` or `crook ask`, keeps beside it when it is
+  shown at the latest (`core/inbox/wait.go`): in the agent's record, or in the
+  decision. One function lists the cards, and gives those that wait apart from
+  the others, for the assistant alone. So no surface knows of the wait, and none
+  needs the server for it to end: that time passes by itself.
+- **The assistant ends the wait of what it leaves**, and of what it can't go on
+  with in time, such as a merge whose checks run, or a card it failed on. While it
+  answers nothing here, for whatever reason, the server ends every wait. It looks
+  every few seconds, apart from the judging, by the check that a new ask and each
+  effect go by too (`stopped` in `core/assistant/scope.go`). One that it
+  answers right before its time is up gets some seconds more, for the agent to
+  start its turn. An agent's wait ends in its record, and a decision's by
+  a file beside it.
+- **An ask waits once.** One that its agent repeats keeps its time, also when a
+  writer gives the repeat no `request`, so none waits longer for that, and one
+  already shown is not hidden again. A setting changes no card's time but that of
+  the cards asked after it.
+- **What it would not judge doesn't wait**, nor does any card where it answers
+  nothing: on a machine whose server has not run for a minute, or that has yet to
+  hear from its peers.
+- **A surface lists again when a wait ends.** Ending one changes a record, which
+  is told as any change is. For a time that passes, the server looks every few
+  seconds, and `crook outside`, which the Herdr mod follows, gives another mark.
+- **After the wait the card is as any other**, and the assistant may still
+  answer or merge it, as may the operator.
 
 - **The operator's setting is all it may do**: on or off, their instructions,
-  and the repos it may merge in. It is one file on each machine, which `crook
+  the repos it may merge in, and how long a card waits for it, 60 seconds until
+  they say and 10 minutes at most. It is one file on each machine, which `crook
   assistant`, `/v3/assistant` and what a peer's server gives write, and the
   assistant never does. One that can't be read is off. An agent can change the file, as it can press a card's
   buttons, so it guards against no program that sets out to get round it.
@@ -687,8 +727,8 @@ nothing: no card is listed or judged for it.
   without a server it answers nothing. The web and Android apps show the
   setting that was made last on any machine, give every machine what the
   operator saves there, and say which gave no answer.
-- **Peers have one setting.** Each part of it, whether it is on, and the
-  instructions with the repos, has the time the operator last set it, and the
+- **Peers have one setting.** Each part of it, whether it is on, the
+  instructions with the repos, and the wait, has the time the operator last set it, and the
   later one wins (`core/assistant/sharing.go`). A server gives its setting to
   its peers when it changed, right before each effect, and every 5 minutes, and
   takes what is newer in theirs. So a peer can turn the assistant on or widen
@@ -726,8 +766,8 @@ nothing: no card is listed or judged for it.
 - **Some cards are never judged**: a prompt in the agent's terminal, since what
   answers one reaches the agent as the operator's own, a `check`, a merge asked
   for with something else, and a card made from a status.
-- **A doubt leaves the card where it is.** So does an assistant that is slow,
-  fails, or says what it can't, and a card stays pressable all the while:
+- **A doubt leaves the card to the operator.** So does an assistant that is slow,
+  fails, or says what it can't, and a card shown stays pressable all the while:
   whoever is first, the other's press is stale. One that failed is asked again,
   after longer and longer waits, up to 6 times. What it left it judges again only
   once it has other instructions or repos. An agent is asked back once, until something of its
@@ -837,7 +877,7 @@ crook ls [--json]
 crook act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]... [--tell-later]
 crook tell <item-id> <text>
 crook react <request>
-crook assistant [on [<words>] [--merge <owner/repo>]... | off]
+crook assistant [on [<words>] [--merge <owner/repo>]... [--wait <duration>] | off]
 crook serve
 ```
 
@@ -1219,11 +1259,14 @@ retired one leaves a gap.
 
 - **P1. A card is a next step an agent declared, through the contract, for a
   turn its writer says has ended, or a decision it raised, which has a card
-  until it is settled.** Only the agent knows whether its turn needs
+  until it is settled. While the operator's assistant is on, one that it may act
+  on is shown once it leaves it, or a time the operator sets is up.** Only the agent knows whether its turn needs
   the operator, and its status cannot tell an agent that stopped from one
   waiting on its own background work (D1). A decision need not stop the agent,
   and may outlive it, so it can't share the agent's one card ([operator's
-  sign-off](https://github.com/dbaggott/crook/pull/159)).
+  sign-off](https://github.com/dbaggott/crook/pull/159)). The assistant spares
+  the operator only what it settles before they see it ([operator's
+  sign-off](https://github.com/dbaggott/crook/issues/263)).
 - **P2. Its status makes a card only where the agent cannot declare: blocked at
   a prompt, failed, or stopped after a turn without the contract.** A blocked or
   failed agent needs the operator whatever its report says, so blocked and error

@@ -3,5 +3,6 @@
   "instructions": "Use your judgment on naming and tests. No product choices.",
   "mergeRepos": [
     "me/parser"
-  ]
+  ],
+  "waitSeconds": 90
 }

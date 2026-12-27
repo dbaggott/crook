@@ -52,8 +52,19 @@ func (m *machine) read(t *testing.T) Setting {
 
 func (m *machine) may(t *testing.T) bool {
 	t.Helper()
-	s := m.read(t)
-	return s.On && m.holds() == nil
+	missed(t, m.Sharing)
+	return m.setting.stopped(m.now()) == nil
+}
+
+// missed reports whether a change may have been missed, once the server of s has
+// looked.
+func missed(t *testing.T, s *Sharing) bool {
+	t.Helper()
+	l, err := s.attend()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l.MissedAtMs != 0
 }
 
 // fleet is machines that all know each other, on one clock.
@@ -139,7 +150,7 @@ func TestASleeperLearnsOfTheChangeBeforeItActs(t *testing.T) {
 	}
 	server.awake = true
 	laptop.ask(t.Context())
-	if s := laptop.read(t); s.On || s.Instructions != words || laptop.holds() != nil {
+	if s := laptop.read(t); s.On || s.Instructions != words || missed(t, laptop.Sharing) {
 		t.Errorf("after the answer it has %+v", s)
 	}
 }
@@ -240,16 +251,16 @@ func TestAStoppedServerIsAGapAndAQuickRestartIsNot(t *testing.T) {
 	m := f.all[0]
 	again := func() *Sharing { return NewSharing(m.setting, m, m.now, m.log) }
 	f.now = f.now.Add(20 * time.Second)
-	if err := again().holds(); err != nil {
-		t.Errorf("after a quick restart: %v", err)
+	if missed(t, again()) {
+		t.Error("a quick restart counts as a gap")
 	}
 	f.now = f.now.Add(time.Hour)
-	if again().holds() == nil {
+	if !missed(t, again()) {
 		t.Error("it acts after an hour without a server")
 	}
 	// Another restart does not make it known.
 	f.now = f.now.Add(20 * time.Second)
-	if again().holds() == nil {
+	if !missed(t, again()) {
 		t.Error("a restart made it known")
 	}
 	st, err := State(m.setting, newTrip(t).Inbox.Store, &trip{})

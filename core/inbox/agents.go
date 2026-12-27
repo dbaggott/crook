@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/dbaggott/crook/core/integration"
 	"github.com/dbaggott/crook/core/process"
@@ -425,6 +426,11 @@ func (in *Inbox) Take(ctx context.Context, r Reporter, write func(last store.Rec
 			r.saw(rec)
 			// For the card while the integration can't be read.
 			rec.Title, rec.Harness = cmp.Or(r.seen.Title, rec.Title), cmp.Or(r.seen.Harness, rec.Harness)
+		}
+		if !told.Keep {
+			now := r.agent
+			now.record = *rec
+			rec.WaitsUntilMs = in.waitAfter(now, last, time.Now())
 		}
 		before, after = last, *rec
 		return nil

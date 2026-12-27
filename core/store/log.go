@@ -15,7 +15,8 @@ import (
 type EventKind string
 
 const (
-	// EventAsked is that the decision reached the operator.
+	// EventAsked is that an agent put the decision to the operator, who may never
+	// see it when their assistant settles it.
 	EventAsked EventKind = "asked"
 	// EventPressed is a button of its card that did what it does.
 	EventPressed EventKind = "pressed"

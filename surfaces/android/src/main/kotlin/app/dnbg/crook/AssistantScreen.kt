@@ -91,6 +91,18 @@ fun AssistantList(machines: List<Machine>, assistants: Assistants) {
                         supportingText = { Text("What an agent asks to merge, one repo on each line") },
                         keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
                     )
+                    if (assistants.words?.waitSeconds != null) {
+                        OutlinedTextField(
+                            draft?.wait.orEmpty(),
+                            { assistants.type(draft!!.copy(wait = it.filter(Char::isDigit).take(4))) },
+                            Modifier.fillMaxWidth(),
+                            enabled = draft != null,
+                            label = { Text("Seconds a card may wait for it") },
+                            supportingText = { Text("You see the card then, or as soon as it is left to you. Up to $MAX_WAIT") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                        )
+                    }
                     if (assistants.unsaved) Button(assistants::save, enabled = !assistants.busy) { Text("Save") }
                     Muted(
                         "It answers a card only where your words cover it, and leaves the rest to you. Agents are told that the answer is not yours. " +
@@ -106,7 +118,7 @@ fun AssistantList(machines: List<Machine>, assistants: Assistants) {
                     hosts.forEach { host ->
                         Column {
                             Text(machineName(host), style = MaterialTheme.typography.bodyLarge)
-                            Muted(assistantLine(assistants.answer(host), assistants.setting?.words))
+                            Muted(assistantLine(assistants.answer(host), assistants.words))
                         }
                     }
                 }

@@ -150,15 +150,25 @@ export function assistantLine({ state, error }, newest) {
   const { setting, problem } = state;
   const is = setting.on ? "on" : "off";
   if (problem) return `${is}, and it can't work: ${problem}`;
-  return sameWords(setting, newest) ? is : `${is}, with other instructions or repos; press Save to give it these`;
+  if (!sameWords(setting, newest)) return `${is}, with other instructions or repos; press Save to give it these`;
+  return sameWait(setting, newest) ? is : `${is}, with another wait; press Save to give it this one`;
 }
 
 export const sameWords = (a, b) => a.instructions === b.instructions && String(a.mergeRepos) === String(b.mergeRepos);
 
-// The last setting made on any of the machines' assistants, or null when none
-// has answered.
-export const newestSetting = (assistants) => assistants.filter((a) => a.state).map((a) => a.state.setting)
-  .reduce((newest, s) => (!newest || s.changedAtMs > newest.changedAtMs ? s : newest), null);
+// Whether two settings have a card wait as long. One of a crook that has no such
+// wait, or a field left empty, differs from none.
+export const sameWait = (a, b) => a.waitSeconds === undefined || b.waitSeconds === undefined || a.waitSeconds === b.waitSeconds;
+
+// The last setting made on any of the machines' assistants, its wait being the
+// last one set on any, or null when none has answered.
+export function newestSetting(assistants) {
+  const settings = assistants.filter((a) => a.state).map((a) => a.state.setting);
+  const last = (all, at) => all.reduce((newest, s) => (!newest || at(s) > at(newest) ? s : newest), null);
+  const newest = last(settings, (s) => s.changedAtMs);
+  const wait = last(settings.filter((s) => s.waitSeconds !== undefined), (s) => s.waitChangedAtMs ?? 0);
+  return newest && { ...newest, waitSeconds: wait?.waitSeconds };
+}
 
 // Whether the switch for all the assistants shows on: one that is on is enough to
 // need turning off. One that did not answer last can't be, so it counts only when

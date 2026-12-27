@@ -385,6 +385,34 @@ func TestRecomputesOnHerdrsChanges(t *testing.T) {
 	})
 }
 
+func TestACardThatWaitedItsTimeIsShownWithNothingToSaySo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		hc := newHC()
+		s := newServer(t, hc)
+		hc.report()
+		if err := hc.store.Update(nameOf(agents["t1"]), func(r *store.Record, _ bool) error {
+			r.WaitsUntilMs = time.Now().Add(time.Minute).UnixMilli()
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		start(t, s)
+		shown := func(want int) {
+			t.Helper()
+			if ids, _ := cards(t, s); len(ids) != want {
+				t.Errorf("%d cards show, want %d: %q", len(ids), want, ids)
+			}
+		}
+		shown(1)
+		time.Sleep(time.Minute - endedPoll)
+		synctest.Wait()
+		shown(1)
+		time.Sleep(2 * endedPoll)
+		synctest.Wait()
+		shown(2)
+	})
+}
+
 func TestChangesDuringARecomputeCauseOneMore(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		hc := newHC()

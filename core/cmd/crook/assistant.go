@@ -68,6 +68,15 @@ func assistantChange(args []string, stderr io.Writer) (c inbox.AssistantRequest,
 			repos = append(repos, r)
 			return nil
 		})
+		fs.Func("wait", "how long a card may wait for it before you see it, such as 90s, or 0", func(v string) error {
+			d, err := time.ParseDuration(v)
+			if err != nil || d%time.Second != 0 {
+				return errors.New("want whole seconds or minutes, such as 90s or 2m, or 0")
+			}
+			seconds := int(d / time.Second)
+			c.WaitSeconds = &seconds
+			return nil
+		})
 	}
 	pos, ok := parse(fs, args[1:])
 	on := args[0] == "on"
@@ -104,7 +113,7 @@ func showAssistant(st inbox.AssistantState, out io.Writer) {
 		if len(st.Setting.MergeRepos) > 0 {
 			repos = strings.Join(st.Setting.MergeRepos, ", ")
 		}
-		fmt.Fprintf(out, "Your instructions: %s\nMay merge in: %s\n", st.Setting.Instructions, repos)
+		fmt.Fprintf(out, "Your instructions: %s\nMay merge in: %s\nA card waits for it for at most: %s\n", st.Setting.Instructions, repos, time.Duration(st.Setting.WaitSeconds)*time.Second)
 	}
 	for _, a := range st.Acts[:min(len(st.Acts), shownActs)] {
 		did := "left for you"

@@ -40,6 +40,9 @@ type Inbox struct {
 	Providers []SubjectProvider
 	// Merger composes and runs Merge; with none, no card offers it.
 	Merger Merger
+	// WaitFor is how long a card that is new waits for the operator's assistant
+	// before it is shown; 0 or a nil WaitFor is not at all.
+	WaitFor func(Item) time.Duration
 	// ReadTimeout bounds one Read call; zero means FactsTimeout.
 	ReadTimeout time.Duration
 
@@ -67,8 +70,11 @@ func New(s *store.Store, integrations []integration.Integration) *Inbox {
 
 // Listing is the agents' cards as read once.
 type Listing struct {
-	// Items are the cards, leaving out dismissed ones, with no facts.
+	// Items are the cards to show, leaving out dismissed ones, with no facts.
 	Items []Item
+	// Waiting are the cards that wait for the operator's assistant, which no
+	// surface shows yet.
+	Waiting []Item
 	// Unread are the places, the records and the decisions that could not be
 	// read, whose cards are left out.
 	Unread []integration.Unread
@@ -107,11 +113,18 @@ func (in *Inbox) Items(ctx context.Context) (Listing, error) {
 		// No agent is in an integration of that name, so none is taken for it.
 		l.Unread = append(l.Unread, integration.Unread{Integration: "decisions", Address: "crook's store", Err: err})
 	}
+	list := func(it Item) {
+		if it.WaitsPast(time.Now()) {
+			l.Waiting = append(l.Waiting, it)
+		} else {
+			l.Items = append(l.Items, it)
+		}
+	}
 	live := map[string]agent{}
 	add := func(a agent) {
 		live[a.name.String()] = a
 		if it, ok := in.card(ctx, a); ok {
-			l.Items = append(l.Items, it)
+			list(it)
 		}
 	}
 	failed := map[string]bool{}
@@ -154,7 +167,7 @@ func (in *Inbox) Items(ctx context.Context) (Listing, error) {
 		add(agent{name: name, record: r, recorded: true, unreadable: failed[r.Integration]})
 	}
 	for _, d := range asked {
-		l.Items = append(l.Items, in.decisionItem(d, live[d.Asker.Agent]))
+		list(in.decisionItem(d, live[d.Asker.Agent]))
 	}
 	return l, nil
 }
@@ -277,10 +290,10 @@ func (in *Inbox) AgentItem(ctx context.Context, a agent) (Item, bool) {
 		}
 		return it, true
 	}
-	turnCard := func() card {
-		c := askCard(r)
-		c.context, c.contextRead = quotable(contextText(a.record.Context)), a.record.Context.Read
-		return c
+	ofTurn := func(c card) (Item, bool) {
+		it, ok := made(c)
+		it.waitsUntilMs = a.record.WaitsUntilMs
+		return it, ok
 	}
 	switch s, message := a.status(); {
 	case s == StateBlocked:
@@ -291,13 +304,11 @@ func (in *Inbox) AgentItem(ctx context.Context, a agent) (Item, bool) {
 		return made(c)
 	case s == StateError && state == reportEnded && hasAsk(r.Asks, KindLimited):
 		// Only the writer knows the failure was the usage limit.
-		return made(turnCard())
+		return ofTurn(turnCard(a.record, r))
 	case s == StateError:
 		return made(errorCard(message))
 	case state == reportEnded && len(r.Asks) > 0:
-		c := turnCard()
-		c.finished = hasAsk(r.Asks, KindDone)
-		return made(c)
+		return ofTurn(turnCard(a.record, r))
 	case state == reportEnded:
 		return Item{}, false
 	case s != StateDone && s != StateIdle:
@@ -312,6 +323,14 @@ func (in *Inbox) AgentItem(ctx context.Context, a agent) (Item, bool) {
 	// or a writer of another version, may still owe work.
 	c.finished = state == reportMissing
 	return made(c)
+}
+
+// turnCard is the card of the ended report r, which record has.
+func turnCard(record store.Record, r Report) card {
+	c := askCard(r)
+	c.context, c.contextRead = quotable(contextText(record.Context)), record.Context.Read
+	c.finished = hasAsk(r.Asks, KindDone)
+	return c
 }
 
 // hasAsk reports whether asks has one of kind.

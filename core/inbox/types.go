@@ -81,6 +81,9 @@ type Item struct {
 	// still know it by that.
 	Former *Former `json:"former,omitempty"`
 
+	// waitsUntilMs is when it is shown at the latest, if it waited for the
+	// operator's assistant.
+	waitsUntilMs int64
 	// picker is the picker whose options are the ask's actions, if any.
 	picker *Picker
 	// prompt are the questions of the prompt the card answers as a whole, in
@@ -527,6 +530,11 @@ type AssistantSetting struct {
 	// ChangedAtMs is when the operator last gave the instructions or repos, 0
 	// for never. Turning it on or off alone makes no older ones the latest.
 	ChangedAtMs int64 `json:"changedAtMs"`
+	// WaitSeconds is how long a card that it may act on waits for it at most
+	// before it is shown, and WaitChangedAtMs when the operator last set that, 0
+	// for never or by a crook without it.
+	WaitSeconds     int   `json:"waitSeconds"`
+	WaitChangedAtMs int64 `json:"waitChangedAtMs,omitempty"`
 }
 
 // AssistantRequest is what a surface changes of the assistant's setting. What
@@ -535,6 +543,7 @@ type AssistantRequest struct {
 	On           *bool     `json:"on,omitempty"`
 	Instructions *string   `json:"instructions,omitempty"`
 	MergeRepos   *[]string `json:"mergeRepos,omitempty"`
+	WaitSeconds  *int      `json:"waitSeconds,omitempty"`
 }
 
 // AssistantState is what a surface shows of the assistant on one machine.

@@ -49,6 +49,17 @@
           "description": "When the operator last gave the instructions or repos, by the clock of the machine where they did, 0 for never.",
           "type": "integer",
           "minimum": 0
+        },
+        "waitSeconds": {
+          "description": "How long a card that it may act on waits for it at most before a surface shows it. Absent from a crook that has no such wait.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600
+        },
+        "waitChangedAtMs": {
+          "description": "When the operator last set `waitSeconds`, by the clock of the machine where they did. Absent for never.",
+          "type": "integer",
+          "minimum": 1
         }
       }
     },

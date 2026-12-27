@@ -19,6 +19,13 @@ import (
 // reads them all.
 const maxInstructions = 8000
 
+// defaultWait is how many seconds a card waits for the assistant until the
+// operator says otherwise, and maxWait how many they can say.
+const (
+	defaultWait = 60
+	maxWait     = int(inbox.MaxWait / time.Second)
+)
+
 // Setting is what the operator set for the assistant on one machine.
 type Setting inbox.AssistantSetting
 
@@ -31,6 +38,9 @@ func (s Setting) check() error {
 		if !github.IsRepo(r) {
 			return fmt.Errorf("%q is no repo; write each as owner/name", r)
 		}
+	}
+	if s.WaitSeconds < 0 || s.WaitSeconds > maxWait {
+		return fmt.Errorf("a card can wait 0 to %d seconds for the assistant, not %d", maxWait, s.WaitSeconds)
 	}
 	return nil
 }
@@ -45,13 +55,13 @@ func (s Setting) sameWords(o Setting) bool {
 	return s.Instructions == o.Instructions && slices.Equal(s.MergeRepos, o.MergeRepos)
 }
 
-// sameStamps reports whether neither part of s and o was set at another time.
+// sameStamps reports whether no part of s and o was set at another time.
 func (s Setting) sameStamps(o Setting) bool {
-	return s.SwitchedAtMs == o.SwitchedAtMs && s.ChangedAtMs == o.ChangedAtMs
+	return s.SwitchedAtMs == o.SwitchedAtMs && s.ChangedAtMs == o.ChangedAtMs && s.WaitChangedAtMs == o.WaitChangedAtMs
 }
 
-// never reports whether the operator never set anything.
-func (s Setting) never() bool { return s.sameStamps(Setting{}) }
+// never reports whether the operator never turned it on or off, nor gave words.
+func (s Setting) never() bool { return s.SwitchedAtMs == 0 && s.ChangedAtMs == 0 }
 
 func (s Setting) allowsMerge(repo string) bool {
 	return slices.ContainsFunc(s.MergeRepos, func(r string) bool { return strings.EqualFold(r, repo) })
@@ -62,13 +72,13 @@ type File string
 
 // Read returns the setting, which is off where none was ever made.
 func (f File) Read() (Setting, error) {
-	s := Setting{MergeRepos: []string{}}
+	s := Setting{MergeRepos: []string{}, WaitSeconds: defaultWait}
 	err := statefile.Read(string(f), &s)
 	if errors.Is(err, os.ErrNotExist) {
 		err = nil
 	}
 	if err != nil {
-		return Setting{MergeRepos: []string{}}, err
+		return Setting{MergeRepos: []string{}, WaitSeconds: defaultWait}, err
 	}
 	return s, nil
 }
@@ -93,6 +103,9 @@ func (f File) Change(c inbox.AssistantRequest, now time.Time) (s Setting, err er
 	if c.MergeRepos != nil {
 		s.MergeRepos = append([]string{}, *c.MergeRepos...)
 	}
+	if c.WaitSeconds != nil {
+		s.WaitSeconds = *c.WaitSeconds
+	}
 	err = s.check()
 	// Also while it is off, so that a change made on several machines is refused
 	// by all of them or by none.
@@ -110,6 +123,9 @@ func (f File) Change(c inbox.AssistantRequest, now time.Time) (s Setting, err er
 	}
 	if c.Instructions != nil || c.MergeRepos != nil {
 		s.ChangedAtMs = max(now.UnixMilli(), was.ChangedAtMs+1)
+	}
+	if c.WaitSeconds != nil {
+		s.WaitChangedAtMs = max(now.UnixMilli(), was.WaitChangedAtMs+1)
 	}
 	if unread == nil && was.sameStamps(s) {
 		return was, nil
@@ -155,7 +171,8 @@ func (f File) lock() (unlock func(), err error) {
 }
 
 // merge has the setting take what the operator set later in o, another
-// machine's: whether it is on, and the words with the repos, each on its own.
+// machine's: whether it is on, the words with the repos, and how long a card
+// waits, each on its own.
 // It returns the setting as it is kept, and whether that is another one.
 func (f File) merge(o Setting, now time.Time) (s Setting, changed bool, err error) {
 	unlock, err := f.lock()
@@ -175,6 +192,10 @@ func (f File) merge(o Setting, now time.Time) (s Setting, changed bool, err erro
 	}
 	if o.ChangedAtMs > s.ChangedAtMs {
 		s.Instructions, s.MergeRepos, s.ChangedAtMs = o.Instructions, append([]string{}, o.MergeRepos...), o.ChangedAtMs
+	}
+	if o.WaitChangedAtMs > s.WaitChangedAtMs {
+		// One out of bounds, as of a crook with others, keeps nothing else back.
+		s.WaitSeconds, s.WaitChangedAtMs = min(max(o.WaitSeconds, 0), maxWait), o.WaitChangedAtMs
 	}
 	if err := s.check(); err != nil {
 		return was, false, fmt.Errorf("%w: %w", ErrInvalid, err)
