@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 7.26.0 — 2026-12-27
+
+- Your machines share the assistant's setting: whether it is on, your instructions, and the repos it may merge in. Whichever you set last holds on all that `crook peer` introduced, also when you set it in a terminal. A machine that was asleep does nothing for you until all the others have told it what you changed. Upgrade crook on all of them: one with an older crook can't tell the others.
+
 ## 7.25.0 — 2026-12-27
 
 - The Android app has the **Assistant** tab too: turn the assistant on or off for all your machines from your phone, say what it may answer and where it may merge, and see what it did, and why.
