@@ -1374,6 +1374,35 @@ func TestThePeersShareTheAssistantsSetting(t *testing.T) {
 		t.Error("a setting that no peer signed is taken")
 	}
 
+	// What answers at cremini's address has to be cremini, for this request.
+	var last []byte
+	for name, change := range map[string]func(*inbox.PeerAssistantResult){
+		"unsigned":           func(a *inbox.PeerAssistantResult) { a.Signature = nil },
+		"another setting":    func(a *inbox.PeerAssistantResult) { a.Setting = setting },
+		"signed by enoki":    func(a *inbox.PeerAssistantResult) { *a, _ = enoki.relay.AnswerSetting("n", off); a.ActResult = ok() },
+		"for a request past": func(a *inbox.PeerAssistantResult) { _ = json.Unmarshal(last, a) },
+		"as it is":           func(*inbox.PeerAssistantResult) {},
+	} {
+		w := httptest.NewRecorder()
+		nw["cremini"] = http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { cremini.ServeHTTP(w, r) })
+		_, _ = enoki.relay.TellSetting(t.Context(), off)
+		last = w.Body.Bytes()
+		nw["cremini"] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			real := httptest.NewRecorder()
+			cremini.ServeHTTP(real, r)
+			var a inbox.PeerAssistantResult
+			if err := json.Unmarshal(real.Body.Bytes(), &a); err != nil || real.Code != http.StatusOK {
+				t.Errorf("%d %s", real.Code, real.Body)
+			}
+			change(&a)
+			answer(w, http.StatusOK, a)
+		})
+		heard, err := enoki.relay.TellSetting(t.Context(), off)
+		if err != nil || len(heard) != 1 || (heard[0].Err == nil) != (name == "as it is") {
+			t.Errorf("an answer %s: %+v, %v", name, heard, err)
+		}
+	}
+
 	nw["cremini"] = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fail(w, http.StatusForbidden, errors.New("no login")) })
 	if heard, err := enoki.relay.TellSetting(t.Context(), off); err != nil || len(heard) != 1 || heard[0].Err == nil {
 		t.Errorf("a crook without the request: %+v, %v", heard, err)

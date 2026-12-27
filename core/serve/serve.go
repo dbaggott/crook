@@ -795,13 +795,18 @@ func (s *Server) peerAssistant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setting, err := s.assistant.Sharing.Receive(theirs)
+	var res inbox.PeerAssistantResult
+	if err == nil {
+		res, err = s.relay.AnswerSetting(req.Nonce, setting)
+	}
 	switch {
 	case errors.Is(err, assistant.ErrInvalid):
 		fail(w, http.StatusBadRequest, err)
 	case err != nil:
 		fail(w, http.StatusInternalServerError, err)
 	default:
-		answer(w, http.StatusOK, inbox.PeerAssistantResult{ActResult: ok(), Setting: setting})
+		res.ActResult = ok()
+		answer(w, http.StatusOK, res)
 	}
 }
 

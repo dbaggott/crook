@@ -6,6 +6,7 @@
   "type": "object",
   "required": [
     "from",
+    "nonce",
     "setting",
     "signature"
   ],
@@ -16,12 +17,17 @@
       "type": "string",
       "minLength": 1
     },
+    "nonce": {
+      "description": "Made anew for each request. The answer's signature covers it, so that no other answer fits this request.",
+      "type": "string",
+      "minLength": 1
+    },
     "setting": {
       "description": "The sending machine's setting. The signature covers its JSON exactly as sent.",
       "$ref": "assistant-state.schema.json#/properties/setting"
     },
     "signature": {
-      "description": "The sending machine's signature, with its key, over these lines joined by `\\n`: `crook peer assistant`, `from`, and then the JSON of `setting` exactly as sent, in base64.",
+      "description": "The sending machine's signature, with its key, over these lines joined by `\\n`: `crook peer assistant`, `from`, `nonce`, and then the JSON of `setting` exactly as sent, in base64.",
       "type": "string",
       "contentEncoding": "base64",
       "minLength": 1

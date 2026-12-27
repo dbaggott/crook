@@ -449,6 +449,8 @@ type PeerPresenceRequest struct {
 type PeerAssistantRequest struct {
 	// From is the sending machine's id.
 	From string `json:"from"`
+	// Nonce is made anew for each request, so that no other answer fits it.
+	Nonce string `json:"nonce"`
 	// Setting is an AssistantSetting, as the JSON that Signature covers.
 	Setting json.RawMessage `json:"setting"`
 	// Signature is the sending machine's key's over the setting's message.
@@ -458,8 +460,12 @@ type PeerAssistantRequest struct {
 // PeerAssistantResult is the server's answer to a setting it took.
 type PeerAssistantResult struct {
 	ActResult
-	// Setting is this machine's, with what was newer in the peer's.
-	Setting AssistantSetting `json:"setting"`
+	// Setting is this machine's AssistantSetting, with what was newer in the
+	// peer's, as the JSON that Signature covers.
+	Setting json.RawMessage `json:"setting"`
+	// Signature is this machine's key's over the answer's message, which has the
+	// request's nonce.
+	Signature []byte `json:"signature"`
 }
 
 // UnregisterRequest is a phone that no longer wants this machine's events.
