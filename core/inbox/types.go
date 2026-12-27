@@ -152,7 +152,7 @@ const (
 	KindQuestion = "question"
 	KindCheck    = "check"
 	KindMerge    = "merge"
-	// KindDone says the task the agent was given is complete.
+	// KindDone says the agent has done or answered what it was asked.
 	KindDone = "done"
 	// KindLimited says the turn stopped at the account's usage limit.
 	KindLimited = "limited"

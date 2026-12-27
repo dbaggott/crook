@@ -472,7 +472,7 @@ func TestTheInstructionIsGivenWhereNoReportIsMade(t *testing.T) {
 // The instruction's own examples are closing lines the parser reads as it
 // says.
 func TestTheInstructionsDoneLineIsADoneAsk(t *testing.T) {
-	const done = "**Done:** nothing is running; this session can be closed."
+	const done = "**Done:** nothing is running. I explained why the build fails; is there more to discuss or do?"
 	if !strings.Contains(instruction, done) {
 		t.Fatalf("the instruction does not give %q", done)
 	}

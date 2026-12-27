@@ -29,10 +29,11 @@ code span: it neither opens a block nor closes one.
 
 ## `**Done:**`
 
-- Followed by `nothing is running; this session can be closed`, in any case and
-  with anything after it, it is one `done` ask. Its text is all that follows the
-  lead, and its subject the first pull request URL there.
-- Followed by anything else, such as what still runs, it has no asks, so that
+- Followed by `nothing is running`, in any case, and then by a `.`, `;` or `!`
+  with anything after it, or by nothing, it is one `done` ask. Its text is all
+  that follows the lead, and its subject the first pull request URL there.
+- Followed by anything else, such as what still runs or
+  `nothing is running but the review watch`, it has no asks, so that
   no card offers to close a terminal whose work goes on.
 
 ## `**Your move:**`

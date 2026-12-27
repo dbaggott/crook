@@ -42,7 +42,7 @@ const (
 var (
 	lead    = regexp.MustCompile(`^\*\*(Your move|Done):\*\*` + space + `*`)
 	nothing = regexp.MustCompile(`(?i)^(nothing|none)[\p{P}\p{S}]*` + space + `*$`)
-	closed  = regexp.MustCompile(`(?i)^nothing is running; this session can be closed` + wordEnd)
+	idle    = regexp.MustCompile(`(?i)^nothing is running` + space + `*(?:[.;!]|$)`)
 
 	fence    = regexp.MustCompile("^[ \t]*(```|~~~)")
 	codeSpan = regexp.MustCompile("^[ \t]*```+[^`].*```")
@@ -218,7 +218,7 @@ func closingAsks(message string) ([]inbox.ReportAsk, bool) {
 
 // doneAsks are the asks of a Done line that says text.
 func doneAsks(text string) []inbox.ReportAsk {
-	if !closed.MatchString(text) {
+	if !idle.MatchString(text) {
 		return nil
 	}
 	return []inbox.ReportAsk{{Kind: inbox.KindDone, Text: text, Subject: pullRequest.FindString(text)}}

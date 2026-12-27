@@ -7,7 +7,7 @@
   "asks": [
     {
       "kind": "done",
-      "text": "nothing is running; this session can be closed."
+      "text": "nothing is running. I removed the worktree and the branch; is there more to discuss or do?"
     }
   ]
 }
