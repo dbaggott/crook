@@ -631,9 +631,17 @@ func (in *Inbox) exitOutside(ctx context.Context, a agent) error {
 		return fmt.Errorf("the agent was not ended, since its report could not be read: %w", err)
 	}
 	since := time.UnixMilli(report.Time).Add(turnEndSlack)
-	idle, err := holdsWithin(ctx, passingFor, func() bool { return !in.Processes.StartedSince(a.name.Pid, since) })
+	var unread error
+	idle, err := holdsWithin(ctx, passingFor, func() bool {
+		var busy bool
+		busy, unread = in.Processes.StartedSince(a.name.Pid, since)
+		return unread == nil && !busy
+	})
 	if err != nil {
 		return err
+	}
+	if unread != nil {
+		return fmt.Errorf("the agent was not ended, since it can't be told whether something runs in it: %w", unread)
 	}
 	if !idle {
 		return errors.New("the agent was not ended, since something was started in it after it was done, which still runs; look in its terminal")

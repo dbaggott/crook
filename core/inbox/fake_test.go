@@ -42,6 +42,8 @@ type fakeHC struct {
 	started     map[int]time.Time
 	// afterStarted, when set, runs once started was read.
 	afterStarted func()
+	// untold is why it can't be read, if it can't.
+	untold error
 	// down is why every call fails, if they do, and hang has every call last
 	// until its caller gives up.
 	down error
@@ -157,12 +159,12 @@ func (f *fakeHC) Runs(p process.Process) bool {
 
 func (f *fakeHC) OverShell(pid int) bool { return f.running[pid] && !f.ownTerminal[pid] }
 
-func (f *fakeHC) StartedSince(pid int, t time.Time) bool {
+func (f *fakeHC) StartedSince(pid int, t time.Time) (bool, error) {
 	since := f.started[pid].After(t)
 	if f.afterStarted != nil {
 		f.afterStarted()
 	}
-	return since
+	return since, f.untold
 }
 
 // Stream sends no event.

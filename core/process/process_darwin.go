@@ -48,10 +48,10 @@ func ownedBy(pid, uid int) bool {
 }
 
 // members returns the processes of group that run.
-func members(group int) []int {
+func members(group int) ([]int, error) {
 	all, err := unix.SysctlKinfoProcSlice("kern.proc.pgrp", group)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var out []int
 	for _, k := range all {
@@ -59,7 +59,7 @@ func members(group int) []int {
 			out = append(out, int(k.Proc.P_pid))
 		}
 	}
-	return out
+	return out, nil
 }
 
 // parent returns the process that started the one with pid.
@@ -72,10 +72,10 @@ func parent(pid int) (int, bool) {
 }
 
 // children looks among this user's processes.
-func children(pid int) []int {
+func children(pid int) ([]int, error) {
 	mine, err := unix.SysctlKinfoProcSlice("kern.proc.uid", os.Getuid())
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var out []int
 	for _, k := range mine {
@@ -83,7 +83,7 @@ func children(pid int) []int {
 			out = append(out, int(k.Proc.P_pid))
 		}
 	}
-	return out
+	return out, nil
 }
 
 func inTerminal(pid int) bool {

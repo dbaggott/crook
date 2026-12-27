@@ -1,6 +1,7 @@
 package inbox
 
 import (
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -397,6 +398,7 @@ func TestExitOutsideFails(t *testing.T) {
 		terminated []int
 	}{
 		{"the operator runs a command in it", "started in it after it was done", func(f *fakeHC) { f.started[pid] = time.Now() }, nil},
+		{"what runs in it can't be read", "can't be told", func(f *fakeHC) { f.untold = errors.New("no table") }, nil},
 		{"it starts to work while a passing program is waited for", "started to work", func(f *fakeHC) {
 			f.started[pid] = time.Now()
 			f.afterStarted = func() {

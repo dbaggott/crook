@@ -87,7 +87,7 @@ func (f *fakeHC) Runs(p process.Process) bool {
 
 func (f *fakeHC) OverShell(int) bool { return false }
 
-func (f *fakeHC) StartedSince(int, time.Time) bool { return false }
+func (f *fakeHC) StartedSince(int, time.Time) (bool, error) { return false, nil }
 
 // report has each agent whose asks changed report them.
 func (f *fakeHC) report() {

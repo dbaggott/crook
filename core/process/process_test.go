@@ -107,23 +107,46 @@ func TestArgs(t *testing.T) {
 	}
 }
 
-// What a process group started counts by when, and by any process of the group,
-// also behind a script that leads it.
+// What a process group started counts by when it started, also behind a script
+// that leads the group, and in the group once what started it has ended.
 func TestStartedSince(t *testing.T) {
 	var s System
-	before := time.Now().Add(-time.Second)
-	// The inner shell stays in the group, and its child gets one of its own.
-	cmd := start(t, "sh -c 'set -m; sleep 60 & wait'; :")
-	for deadline := time.Now().Add(5 * time.Second); !s.StartedSince(cmd.Process.Pid, before); time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("what it started is not seen")
+	since := func(pid int, at time.Time) bool {
+		t.Helper()
+		started, err := s.StartedSince(pid, at)
+		if err != nil {
+			t.Fatal(err)
 		}
+		return started
 	}
-	if s.StartedSince(cmd.Process.Pid, time.Now().Add(time.Second)) {
-		t.Error("what it started counts as started later")
+	for name, script := range map[string]string{
+		"in a group of its own":    "sh -c 'set -m; sleep 60 & wait'; :",
+		"left behind in the group": "(sleep 60 &); exec sleep 60",
+	} {
+		t.Run(name, func(t *testing.T) {
+			before := time.Now().Add(-time.Second)
+			pid := start(t, script).Process.Pid
+			for deadline := time.Now().Add(5 * time.Second); !since(pid, before); time.Sleep(10 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("what it started is not seen")
+				}
+			}
+			if since(pid, time.Now().Add(time.Second)) {
+				t.Error("what it started counts as started later")
+			}
+		})
 	}
-	if s.StartedSince(1<<30, before) {
-		t.Error("a process that does not run started one")
+	alone := start(t, "exec sleep 60").Process.Pid
+	if since(alone, time.Now().Add(-time.Minute)) {
+		t.Error("a process that started none counts itself")
+	}
+}
+
+func TestGivesCommand(t *testing.T) {
+	for arg, want := range map[string]bool{"-c": true, "-ic": true, "-i": false, "-l": false, "--rcfile": false, "/etc/rc": false} {
+		if givesCommand(arg) != want {
+			t.Errorf("%s gives a command: %v, want %v", arg, !want, want)
+		}
 	}
 }
 

@@ -585,7 +585,8 @@ agent to have been started from a shell: the terminal's own program is then
 another process than its foreground one, and stays when the agent ends. For an
 agent in no integration crook asks the system: the agent is in the foreground of
 its terminal, and what started it is in the same terminal and the operator's own
-process, not the `login` that a terminal can start its program with. It has no
+process, not the `login` that a terminal can start its program with, nor a shell
+run for one command. It has no
 Close terminal there, and no Exit agent when the process runs several sessions,
 or when SIGTERM would leave the terminal unusable ("The press model").
 
@@ -1012,7 +1013,9 @@ crook serve
   its process has ended. crook can press no key there, so a harness with a quit
   key has no Exit agent. Nor does a hook tell crook of a command that the
   operator runs in the agent itself, so there a press ends nothing, and says so,
-  while something runs that the agent's processes started after its turn ended.
+  while something runs that the agent's processes started after its last turn
+  ended, or when that can't be told. For anything older, the `done` ask is the
+  agent's word that nothing runs.
   It asks for no confirmation, since the terminal stays.
 - **Close terminal ends the agent's program and removes its terminal**, with
   `hc kill` and then `hc rm`. Nothing brings either back, so a surface runs

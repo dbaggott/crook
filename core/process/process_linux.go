@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // The fields of /proc/<pid>/stat that follow the program's name.
@@ -58,16 +60,12 @@ func startedAt(pid int) (time.Time, bool) {
 	if err != nil {
 		return time.Time{}, false
 	}
-	line, err := os.ReadFile("/proc/uptime")
-	if err != nil {
+	// Not /proc/uptime, which a container can have count from its own start.
+	var up unix.Timespec
+	if err := unix.ClockGettime(unix.CLOCK_BOOTTIME, &up); err != nil {
 		return time.Time{}, false
 	}
-	up, _, _ := bytes.Cut(line, []byte(" "))
-	running, err := strconv.ParseFloat(string(up), 64)
-	if err != nil {
-		return time.Time{}, false
-	}
-	return time.Now().Add(-time.Duration((running - started/ticks) * float64(time.Second))), true
+	return time.Now().Add(-time.Duration(up.Nano() - int64(started*float64(time.Second)/ticks))), true
 }
 
 // sameTerminal reports whether the processes with pids a and b run in one
@@ -86,10 +84,10 @@ func ownedBy(pid, uid int) bool {
 }
 
 // having returns the processes that run whose field, an index of stat's, is n.
-func having(field, n int) []int {
+func having(field, n int) ([]int, error) {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var out []int
 	for _, e := range entries {
@@ -101,13 +99,13 @@ func having(field, n int) []int {
 			out = append(out, pid)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // members returns the processes of group that run.
-func members(group int) []int { return having(pgrp, group) }
+func members(group int) ([]int, error) { return having(pgrp, group) }
 
-func children(pid int) []int { return having(ppid, pid) }
+func children(pid int) ([]int, error) { return having(ppid, pid) }
 
 // parent returns the process that started the one with pid.
 func parent(pid int) (int, bool) {

@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -37,9 +38,10 @@ type Table interface {
 	// foreground of a terminal that stays, with the shell that started it, when
 	// the group ends.
 	OverShell(pid int) bool
-	// StartedSince reports whether a process runs that one of the group that pid
-	// leads started after t.
-	StartedSince(pid int, t time.Time) bool
+	// StartedSince reports whether a process started after t runs that is in the
+	// group that pid leads, or that one of the group started. It fails when it
+	// can't tell.
+	StartedSince(pid int, t time.Time) (bool, error)
 }
 
 // System is this machine's Table.
@@ -68,26 +70,51 @@ func (System) Runs(p Process) bool {
 
 // OverShell takes a parent of another user for no shell: a terminal's own
 // program can be started by login, which runs as root in that terminal and ends
-// with it.
+// with it. Nor does it take a shell that was given a command, after which that
+// ends.
 func (System) OverShell(pid int) bool {
 	if group, ok := Foreground(pid); !ok || group != pid {
 		return false
 	}
 	shell, ok := parent(pid)
-	return ok && sameTerminal(shell, pid) && ownedBy(shell, os.Getuid())
+	if !ok || !sameTerminal(shell, pid) || !ownedBy(shell, os.Getuid()) {
+		return false
+	}
+	args := Args(shell)
+	return len(args) > 0 && !slices.ContainsFunc(args[1:], givesCommand)
 }
 
-func (System) StartedSince(pid int, t time.Time) bool {
-	return slices.ContainsFunc(members(pid), func(member int) bool {
-		return slices.ContainsFunc(children(member), func(child int) bool {
-			at, ok := startedAt(child)
-			return ok && at.After(t)
-		})
-	})
+// givesCommand reports whether arg, of a shell, says that a command follows, as
+// -c and -ic do.
+func givesCommand(arg string) bool {
+	return strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "--") && strings.Contains(arg, "c")
+}
+
+func (System) StartedSince(pid int, t time.Time) (bool, error) {
+	group, err := members(pid)
+	if err != nil {
+		return false, err
+	}
+	// The leader is the agent itself.
+	all := slices.DeleteFunc(slices.Clone(group), func(member int) bool { return member == pid })
+	for _, member := range group {
+		started, err := children(member)
+		if err != nil {
+			return false, err
+		}
+		all = append(all, started...)
+	}
+	return slices.ContainsFunc(all, func(p int) bool {
+		at, ok := startedAt(p)
+		return ok && at.After(t)
+	}), nil
 }
 
 // groupRuns reports whether a process of group runs.
-func groupRuns(group int) bool { return len(members(group)) > 0 }
+func groupRuns(group int) bool {
+	running, err := members(group)
+	return err == nil && len(running) > 0
+}
 
 // Lives returns what reports whether the process with pid, as it runs now,
 // still does, whatever becomes of its group.
@@ -141,7 +168,8 @@ func Children(pid int) []int {
 	if pid <= 0 {
 		return nil
 	}
-	return children(pid)
+	out, _ := children(pid)
+	return out
 }
 
 // split returns the strings that data holds, each ended by a NUL.

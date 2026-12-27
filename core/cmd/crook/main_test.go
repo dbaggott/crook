@@ -78,7 +78,7 @@ func (s *stubHC) Runs(p process.Process) bool { return p == agent.Process }
 
 func (s *stubHC) OverShell(int) bool { return false }
 
-func (s *stubHC) StartedSince(int, time.Time) bool { return false }
+func (s *stubHC) StartedSince(int, time.Time) (bool, error) { return false, nil }
 
 // Stream reports nothing.
 func (s *stubHC) Stream(ctx context.Context, _ func([]byte), _ ...string) error {
