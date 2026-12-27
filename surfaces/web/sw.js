@@ -46,6 +46,11 @@ async function file(request, path) {
   }
 }
 
+// The agents of pushes that overlap, whose notifications may be missing from the
+// lists that the others read.
+const showing = new Set();
+let pushes = 0;
+
 self.addEventListener("push", (e) => e.waitUntil(show(e.data)));
 
 // A push that shows nothing can cost the page its permission, so one that can't
@@ -58,14 +63,23 @@ async function show(data) {
     notice = { title: "Crook", body: "An agent needs you.", machine: "", agent: "" };
   }
   const agent = `${notice.machine}/${notice.agent}`;
-  // Safari does not replace a notification by its tag.
-  for (const n of await self.registration.getNotifications()) if (n.data?.agent === agent) n.close();
-  const machine = notice.machine.split(".")[0];
-  await self.registration.showNotification(notice.title, {
-    body: machine ? `${notice.body}\n${machine}` : notice.body, tag: agent, icon: "/icon-192.png", data: { agent, machine: notice.machine, card: `${notice.machine}/${notice.card}`, at: Date.now() },
-  });
-  const waiting = await self.registration.getNotifications();
-  await self.navigator.setAppBadge?.(waiting.length).catch(() => {});
+  pushes++;
+  showing.add(agent);
+  try {
+    const listed = await self.registration.getNotifications();
+    // Safari does not replace a notification by its tag.
+    for (const n of listed) if (n.data?.agent === agent) n.close();
+    const machine = notice.machine.split(".")[0];
+    await self.registration.showNotification(notice.title, {
+      body: machine ? `${notice.body}\n${machine}` : notice.body, tag: agent, icon: "/icon-192.png", data: { agent, machine: notice.machine, card: `${notice.machine}/${notice.card}`, at: Date.now() },
+    });
+    // Not from a list read now: on a Mac, Chrome never again lists a
+    // notification that it is asked for before macOS has stored it.
+    const waiting = new Set([...listed.map((n) => n.data?.agent), ...showing]);
+    await self.navigator.setAppBadge?.(waiting.size).catch(() => {});
+  } finally {
+    if (--pushes === 0) showing.clear();
+  }
 }
 
 self.addEventListener("notificationclick", (e) => {
