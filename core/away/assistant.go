@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"syscall"
 	"time"
 
 	"github.com/dbaggott/crook/core/inbox"
@@ -33,6 +34,8 @@ type Request struct {
 	Version int `json:"version"`
 	// Words are the operator's, on what is fine without them.
 	Words string `json:"words"`
+	// MergeRepos are those the operator allowed merges in.
+	MergeRepos []string `json:"mergeRepos"`
 	// May are the verdicts that crook would carry out for this card.
 	May  []string `json:"may"`
 	Card Card     `json:"card"`
@@ -80,7 +83,7 @@ type Answer struct {
 // request is what the assistant is asked about it.
 func (p *Autopilot) request(it inbox.Item) Request {
 	r := Request{
-		Version: Version, Words: p.Bounds.Words, May: []string{DoAnswer, DoLeave},
+		Version: Version, Words: p.Bounds.Words, MergeRepos: append([]string{}, p.Bounds.Repos...), May: []string{DoAnswer, DoLeave},
 		Card:      Card{Title: it.Agent.Title, Folder: it.Agent.Folder, Context: it.Context},
 		Clarified: p.clarified[it.Agent.Name],
 	}
@@ -154,7 +157,7 @@ func Program(args ...string) func(context.Context, Request) (Verdict, error) {
 		if err != nil {
 			return v, err
 		}
-		out, err := output(ctx, in, args...)
+		out, err := output(ctx, true, in, args...)
 		if err != nil {
 			return v, err
 		}
@@ -166,13 +169,17 @@ func Program(args ...string) func(context.Context, Request) (Verdict, error) {
 }
 
 // output runs args with in as its input, and returns what it prints. An agent
-// that it starts gets no card.
-func output(ctx context.Context, in []byte, args ...string) ([]byte, error) {
+// that it starts gets no card. With group, all that it started ends with it.
+func output(ctx context.Context, group bool, in []byte, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, judgeTimeout)
 	defer cancel()
 	c := exec.CommandContext(ctx, args[0], args[1:]...)
 	c.Env = append(os.Environ(), writer.OffVariable+"=1")
 	c.WaitDelay = 5 * time.Second
+	if group {
+		c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
+	}
 	var out, complaints bytes.Buffer
 	c.Stdin, c.Stdout, c.Stderr = bytes.NewReader(in), &out, &complaints
 	err := c.Run()

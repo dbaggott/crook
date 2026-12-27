@@ -11,7 +11,7 @@ import (
 
 // claudePrompt tells Claude how to judge a card.
 //
-//go:embed claude.md
+//go:embed judge.md
 var claudePrompt string
 
 // claudeModel is the one that judges.
@@ -34,7 +34,7 @@ func Claude(ctx context.Context, in io.Reader, out io.Writer) error {
 	if !json.Valid(request) {
 		return errors.New("standard input is no request")
 	}
-	printed, err := output(ctx, request, "claude", "-p", "--safe-mode", "--tools", "", "--strict-mcp-config", "--no-session-persistence",
+	printed, err := output(ctx, false, request, "claude", "-p", "--safe-mode", "--tools", "", "--strict-mcp-config", "--no-session-persistence",
 		"--model", claudeModel, "--system-prompt", claudePrompt, "--output-format", "json", "--json-schema", verdictSchema)
 	if err != nil {
 		return err

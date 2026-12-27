@@ -32,7 +32,7 @@ crook away "use your judgment on naming and tests; no product choices" --merge o
 * **One machine each:** run it on every machine whose agents should go on. It stops while the machine sleeps, and your phone still notifies you of each card.
 * **What it needs:** [Claude Code](https://code.claude.com), signed in. Each card, with what the agent said before it, goes to Claude under your login and counts as your usage. `--assistant <program>` uses a program of your own instead ([`protocol/assistant.md`](../protocol/assistant.md)).
 
-The agents are told each time that the answer is the assistant's and not yours. The limits on merges are checked by code. Whether your words cover a question is the assistant's judgment, which can be wrong, and an answer can lead an agent to do something you would not have wanted, so keep your words narrow where that matters.
+The agents are told each time that the answer is the assistant's and not yours. The limits on the merges it makes are checked by code. Whether your words cover a question is the assistant's judgment, which can be wrong, and an answer can lead an agent to do something you would not have wanted, so keep your words narrow where that matters.
 
 ## Looking back (`crook decisions`) and reactions
 

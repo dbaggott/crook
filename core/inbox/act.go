@@ -367,7 +367,9 @@ func (in *Inbox) merge(ctx context.Context, a agent, item Item, button string, m
 		return untold
 	}
 	if err != nil {
-		return Failed(fmt.Errorf("%s, but the agent could not be told: %w", operator, err))
+		res := Failed(fmt.Errorf("%s, but the agent could not be told: %w", operator, err))
+		res.merged = true
+		return res
 	}
 	return done
 }

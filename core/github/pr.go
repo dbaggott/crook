@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/dbaggott/crook/core/inbox"
+	"github.com/dbaggott/crook/core/process"
 )
 
 // PRKind is the subject kind of a GitHub pull request, which actions on a PR
@@ -27,7 +28,24 @@ const PRKind = inbox.SubjectGitHubPR
 
 // prURL matches a pull request URL. Its parts become `gh`'s argv, so only
 // characters GitHub allows in a name get through.
-var prURL = regexp.MustCompile(`^https://github\.com/([A-Za-z0-9_-]+/[A-Za-z0-9._-]+)/pull/([1-9][0-9]*)$`)
+var prURL = regexp.MustCompile(`^https://github\.com/(` + repo + `)/pull/([1-9][0-9]*)$`)
+
+// repo matches a repo as owner/name.
+const repo = `[A-Za-z0-9_-]+/[A-Za-z0-9._-]+`
+
+var repoName = regexp.MustCompile(`^` + repo + `$`)
+
+// IsRepo reports whether name is a repo as owner/name.
+func IsRepo(name string) bool { return repoName.MatchString(name) }
+
+// RepoOf returns the repo of the pull request at url, or false when url is none.
+func RepoOf(url string) (string, bool) {
+	parts := prURL.FindStringSubmatch(url)
+	if parts == nil {
+		return "", false
+	}
+	return parts[1], true
+}
 
 // viewFields are the fields of `gh pr view --json` the facts come from.
 const viewFields = "title,state,baseRefName,reviewDecision,statusCheckRollup,mergeable,mergeStateStatus,additions,deletions,closingIssuesReferences"
@@ -59,6 +77,7 @@ type ExecRunner struct{}
 
 func (ExecRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "gh", args...)
+	process.Place(ctx, cmd)
 	cmd.Env = slices.DeleteFunc(os.Environ(), isToken)
 	// A child gh leaves holding the pipes open would otherwise keep Output
 	// waiting past ctx's deadline.

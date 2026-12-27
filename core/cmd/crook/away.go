@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dbaggott/crook/core/away"
+	"github.com/dbaggott/crook/core/github"
 	"github.com/dbaggott/crook/core/inbox"
 )
 
@@ -26,7 +27,7 @@ func goAway(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr 
 	fs.SetOutput(stderr)
 	var b away.Bounds
 	fs.Func("merge", "a repo, as owner/name, whose pull requests may be merged; give it once for each", func(repo string) error {
-		if !away.RepoName.MatchString(repo) {
+		if !github.IsRepo(repo) {
 			return errors.New("want owner/name")
 		}
 		b.Repos = append(b.Repos, repo)
@@ -55,7 +56,8 @@ func goAway(ctx context.Context, in *inbox.Inbox, args []string, stdout, stderr 
 		return failed(err)
 	}
 	defer unlock()
-	b.Words, b.Until = pos[0], time.Now().Add(*lasts)
+	// By the wall clock, which goes on while the machine sleeps.
+	b.Words, b.Until = pos[0], time.Now().Round(0).Add(*lasts)
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, syscall.SIGHUP, os.Interrupt)
 	defer stop()
 	(&away.Autopilot{Inbox: in, Bounds: b, Judge: away.Program(judge...), Out: stdout, Now: time.Now}).Run(ctx)

@@ -18,6 +18,7 @@ starts gets no card.
 {
   "version": 1,
   "words": "use your judgment on naming; no product choices",
+  "mergeRepos": ["me/parser"],
   "may": ["answer", "leave", "clarify"],
   "card": {
     "title": "Fix the parser",
@@ -31,6 +32,8 @@ starts gets no card.
 ```
 
 - `words` are the operator's, and the only thing here that they wrote.
+- `mergeRepos` are the repos where they allowed merges. crook holds a `merge` to
+  them, but can't hold an agent to them that is told yes in an `answer`.
 - `may` are the verdicts that crook would carry out for this card.
 - `card` is what the agent asks, and in `context` what it said before that. An
   ask about a page has its `url`, and for a pull request, `facts` read from

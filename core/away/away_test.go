@@ -91,6 +91,8 @@ type trip struct {
 	asked    []Request
 	now      time.Time
 	turn     uint64
+	// request is the turn that first raised what is asked.
+	request uint64
 }
 
 func newTrip(t *testing.T, verdicts ...Verdict) *trip {
@@ -118,7 +120,20 @@ func newTrip(t *testing.T, verdicts ...Verdict) *trip {
 func (tr *trip) asks(asks ...inbox.ReportAsk) {
 	tr.t.Helper()
 	tr.turn++
-	report, err := json.Marshal(inbox.Report{Version: inbox.ReportVersion, Writer: "test", Time: tr.now.UnixMilli(), Turn: tr.turn, Ended: true, Asks: asks})
+	tr.request = tr.turn
+	tr.reports(asks)
+}
+
+// repeats has it end another turn on asks it raised before.
+func (tr *trip) repeats(asks ...inbox.ReportAsk) {
+	tr.t.Helper()
+	tr.turn++
+	tr.reports(asks)
+}
+
+func (tr *trip) reports(asks []inbox.ReportAsk) {
+	tr.t.Helper()
+	report, err := json.Marshal(inbox.Report{Version: inbox.ReportVersion, Writer: "test", Time: tr.now.UnixMilli(), Turn: tr.turn, Ended: true, Asks: asks, Request: &tr.request})
 	if err != nil {
 		tr.t.Fatal(err)
 	}
@@ -261,6 +276,64 @@ func TestAMergeWaitsForGitHubAndKeepsItsCommit(t *testing.T) {
 	}
 }
 
+func TestARepeatedAskIsJudgedAgain(t *testing.T) {
+	// The agent's own background work ends while the assistant judges, and it
+	// repeats itself.
+	tr := newTrip(t, red, red)
+	tr.asks(question)
+	judge := tr.Judge
+	tr.Judge = func(ctx context.Context, r Request) (Verdict, error) {
+		if len(tr.asked) == 0 {
+			tr.repeats(question)
+		}
+		return judge(ctx, r)
+	}
+	tr.look()
+	if len(tr.host.sent) != 0 {
+		t.Fatalf("sent %q for a card that changed", tr.host.sent)
+	}
+	tr.look()
+	if len(tr.host.sent) != 1 || len(tr.asked) != 2 {
+		t.Errorf("sent %q, judged %d times", tr.host.sent, len(tr.asked))
+	}
+}
+
+func TestAWaitingMergeIsJudgedAgainOnceRepeated(t *testing.T) {
+	tr := newTrip(t, doMerge, doMerge)
+	tr.pulls.why = "checks failed"
+	tr.asks(merge)
+	tr.look()
+	tr.pulls.why, tr.pulls.head = "", strings.Repeat("2", 40)
+	tr.repeats(merge)
+	tr.look()
+	if want := []string{pull + "@" + tr.pulls.head}; !slices.Equal(tr.pulls.merged, want) || len(tr.asked) != 2 {
+		t.Errorf("merged %q, want %q, judged %d times", tr.pulls.merged, want, len(tr.asked))
+	}
+}
+
+func TestAMergeTheAgentWasNotToldOfIsDone(t *testing.T) {
+	tr := newTrip(t, doMerge)
+	tr.host.fail = errors.New("no")
+	tr.asks(merge)
+	tr.look()
+	tr.host.fail, tr.now = nil, tr.now.Add(mergeAgain)
+	tr.look()
+	if len(tr.did) != 1 || len(tr.held) != 0 || len(tr.host.sent) != 1 {
+		t.Errorf("did %q, held %q, sent %q", tr.did, tr.held, tr.host.sent)
+	}
+}
+
+func TestTheEndNamesWhatWasNotReached(t *testing.T) {
+	tr := newTrip(t)
+	tr.asks(question)
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	tr.Run(ctx)
+	if out := tr.out.String(); !strings.Contains(out, "Left for you (1)") || strings.Contains(out, "No agent asked") {
+		t.Errorf("printed:\n%s", out)
+	}
+}
+
 func TestAnAgentIsAskedBackOnce(t *testing.T) {
 	unclear := Verdict{Do: DoClarify, Text: "is it installed?", Why: "a condition"}
 	tr := newTrip(t, unclear, unclear, unclear)
@@ -321,6 +394,16 @@ func TestProgram(t *testing.T) {
 	}
 	if _, err := sh(`echo sorry >&2; exit 3`); err == nil || !strings.Contains(err.Error(), "sorry") {
 		t.Errorf("a failure is %v", err)
+	}
+	short, stop := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer stop()
+	left := t.TempDir() + "/left"
+	if _, err := Program("/bin/sh", "-c", "(sleep 1; touch "+left+") & wait")(short, r); err == nil {
+		t.Error("one that hangs is no error")
+	}
+	time.Sleep(1200 * time.Millisecond)
+	if _, err := os.Stat(left); err == nil {
+		t.Error("what it started outlived it")
 	}
 	if _, err := sh(`echo hello`); err == nil {
 		t.Error("no verdict is no error")

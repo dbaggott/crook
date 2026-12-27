@@ -13,7 +13,7 @@ import (
 // told, so that no agent takes it for the operator's own.
 const AssistantIntro = "This is from the operator's assistant, through crook, and not from the operator. " +
 	"They are away, let it answer within limits they set, and have not seen this. " +
-	"It approves nothing beyond what it names.\n\n"
+	"It approves nothing beyond what it names, and no merge: those it makes itself.\n\n"
 
 // Standing is the permission the operator gave their assistant beforehand, as
 // one press of its uses it.

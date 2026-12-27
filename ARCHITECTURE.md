@@ -691,7 +691,8 @@ operator until they end it or its time is up.
   that the permission still holds, and for a merge, that the repo is allowed.
   Such a merge also needs GitHub to call the pull request clean and its base to
   be the repo's default branch, and never turns on auto-merge. One that does not go
-  through is tried again each minute, always at the commit that was judged.
+  through is tried again each minute, always at the commit that was judged. An agent
+  that repeats its ask meanwhile is judged again, by what it says then.
 - **What it does is never the operator's.** Each message to an agent begins by
   saying whose it is, a decision is settled by `assistant`, and the log has it
   as the assistant's, with why.
