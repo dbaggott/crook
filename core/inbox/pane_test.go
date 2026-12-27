@@ -1,0 +1,173 @@
+package inbox
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/dbaggott/crook/core/integration"
+	"github.com/dbaggott/crook/core/store"
+)
+
+// fakePanes is the one tmux pane there is, with what it was sent.
+type fakePanes struct {
+	screen string
+	// gone is whether its agent has left it.
+	gone bool
+	sent []string
+	// next is what it shows after a key.
+	next string
+}
+
+func (p *fakePanes) At(_ context.Context, address string, pid int) (integration.Agent, bool) {
+	return integration.Agent{Address: address, Pid: pid, Can: integration.ReadScreen | integration.SendText | integration.PressKeys}, !p.gone && address == "s,%1"
+}
+
+func (p *fakePanes) Screen(context.Context, integration.Agent) (string, error) { return p.screen, nil }
+
+func (p *fakePanes) Send(_ context.Context, _ integration.Agent, text string) error {
+	if p.gone {
+		return errors.New("gone")
+	}
+	p.sent = append(p.sent, text)
+	return nil
+}
+
+func (p *fakePanes) Answer(ctx context.Context, a integration.Agent, text string) error {
+	return p.Send(ctx, a, text)
+}
+
+func (p *fakePanes) Keys(_ context.Context, _ integration.Agent, keys ...string) error {
+	p.sent, p.screen = append(p.sent, keys...), p.next
+	return nil
+}
+
+const codexPermission = `• I'll run it.
+
+  Would you like to run the following command?
+
+  $ touch x
+
+› 1. Yes, proceed (y)
+  2. Yes, and don't ask again for commands that start with ` + "`touch`" + ` (p)
+  3. No, and tell Codex what to do differently (esc)
+
+  Press enter to confirm or esc to cancel
+`
+
+func questionReport(t *testing.T) string {
+	t.Helper()
+	return reportJSON(t, Report{Version: ReportVersion, Writer: "test", Turn: 7, Ended: true, Asks: []ReportAsk{{Kind: KindQuestion, Text: "Red?"}}})
+}
+
+// paned is an inbox with an agent of harness in no integration that runs in a
+// tmux pane, with record r, and that pane.
+func paned(t *testing.T, harness string, r store.Record) (*fakeHC, *Inbox, *fakePanes, store.Agent) {
+	t.Helper()
+	f := newFakeHC(t)
+	r.Harness, r.Pane = harness, "s,%1"
+	name := f.aloneAt(300, r)
+	in, p := f.inbox(), &fakePanes{}
+	in.Panes = p
+	return f, in, p, name
+}
+
+func onlyCard(t *testing.T, in *Inbox) Item {
+	t.Helper()
+	l, err := in.Items(t.Context())
+	if err != nil || len(l.Items) != 1 {
+		t.Fatalf("cards = %+v, %v, want one", l.Items, err)
+	}
+	return l.Items[0]
+}
+
+func TestAReplyGoesToTheAgentsPane(t *testing.T) {
+	_, in, p, _ := paned(t, "codex", store.Record{Report: questionReport(t), Turn: store.Stopped, Reports: 2})
+	it := onlyCard(t, in)
+	reply := func() ActResult {
+		return in.Act(t.Context(), Press{ItemID: it.ID, ActionID: ActReply, Answers: []Answer{{Ask: it.Asks[0].Key, Text: "one\ntwo"}}})
+	}
+	if it.Agent.Integration != "" || it.button("", ActJump) != nil || strings.Contains(it.Asks[0].Text, InTerminal) {
+		t.Errorf("card = %+v, want one of an agent in no integration that can be answered", it)
+	}
+	p.screen = codexPermission
+	if res := reply(); res.Result != ResultError || !strings.Contains(res.Message, "shows a prompt") {
+		t.Errorf("a reply while a prompt shows = %+v", res)
+	}
+	p.screen, p.gone = "", true
+	if res := reply(); res.Result == ResultOK || len(p.sent) > 0 {
+		t.Errorf("a reply to an agent that left = %+v, sent %q", res, p.sent)
+	}
+	if now := onlyCard(t, in); now.ID != it.ID || now.button("", ActReply) != nil || !strings.Contains(now.Asks[0].Text, InTerminal) {
+		t.Errorf("the card of an agent that left its pane = %+v", now)
+	}
+	p.gone = false
+	if res := reply(); res.Result != ResultOK || !slices.Equal(p.sent, []string{"one\ntwo"}) {
+		t.Errorf("reply = %+v, sent %q", res, p.sent)
+	}
+}
+
+func TestAHookThatListensComesBeforeThePane(t *testing.T) {
+	f, in, p, name := paned(t, "claude-code", store.Record{Report: questionReport(t), Turn: store.Stopped, Reports: 3, Listening: []store.Listener{{ID: "turn-3"}}})
+	it := onlyCard(t, in)
+	took := hook(t, f, name)
+	res := in.Act(t.Context(), Press{ItemID: it.ID, ActionID: ActReply, Answers: []Answer{{Ask: it.Asks[0].Key, Text: "yes"}}})
+	if text := took(); res.Result != ResultOK || text != "yes" || len(p.sent) > 0 {
+		t.Errorf("reply = %+v, the hook got %q and the pane %q", res, text, p.sent)
+	}
+}
+
+func TestAPermissionIsAnsweredInTheAgentsPane(t *testing.T) {
+	waiting := func(ids ...string) store.Record {
+		r := store.Record{Report: writerReport(t, 7, false), Turn: store.Running, Reports: 2}
+		for _, id := range ids {
+			r.Waiting = append(r.Waiting, store.Waiting{ID: id, Text: "shell: touch x", Call: "touch x", Shown: true})
+		}
+		return r
+	}
+	f, in, p, name := paned(t, "codex", waiting("permission-1"))
+	unread := onlyCard(t, in)
+	if len(unread.Asks[0].Actions) > 0 || !strings.Contains(unread.Asks[0].Text, InTerminal) {
+		t.Errorf("the card of a prompt not on the screen = %+v", unread)
+	}
+	p.screen = codexPermission
+	it := onlyCard(t, in)
+	if it.ID != unread.ID || len(it.Asks[0].Actions) != 3 || it.Asks[0].Text != "shell: touch x" || strings.Contains(it.Asks[0].Text, InTerminal) {
+		t.Fatalf("card = %+v, want the same one with the prompt's options", it)
+	}
+	allow := Press{ItemID: it.ID, Ask: it.Asks[0].Key, ActionID: it.Asks[0].Actions[0].ID}
+	p.screen = strings.Replace(codexPermission, "touch x", "rm x", 1)
+	if res := in.Act(t.Context(), allow); res.Result != ResultStale || len(p.sent) > 0 {
+		t.Errorf("Allow of another prompt = %+v, pressed %q", res, p.sent)
+	}
+	p.screen, p.next = codexPermission, codexPermission
+	if res := in.Act(t.Context(), allow); res.Result != ResultError {
+		t.Errorf("Allow that the agent did not take = %+v", res)
+	}
+	p.sent, p.next = nil, "• Running touch x"
+	if res := in.Act(t.Context(), allow); res.Result != ResultOK || !slices.Equal(p.sent, []string{"1"}) {
+		t.Errorf("Allow = %+v, pressed %q", res, p.sent)
+	}
+	if r, _, _ := f.store.Get(name); len(r.Waiting) > 0 {
+		t.Errorf("the prompt still waits: %+v", r.Waiting)
+	}
+
+	f, in, p, name = paned(t, "codex", waiting("permission-1", "permission-2"))
+	p.screen = codexPermission
+	it = onlyCard(t, in)
+	res := in.Act(t.Context(), Press{ItemID: it.ID, Ask: it.Asks[0].Key, ActionID: it.Asks[0].Actions[0].ID})
+	if r, _, _ := f.store.Get(name); res.Result != ResultOK || len(r.Waiting) != 2 {
+		t.Errorf("Allow of one of two = %+v, and %+v wait, want the hooks to say which", res, r.Waiting)
+	}
+}
+
+func TestAFormIsAnsweredOnlyWhileThePaneShowsIt(t *testing.T) {
+	_, in, _, _ := paned(t, "antigravity", store.Record{Report: writerReport(t, 7, false), Turn: store.Running, Reports: 2, Waiting: []store.Waiting{{
+		ID: "q", Shown: true, Questions: []store.Question{{Text: "A?", Options: []store.Option{{Label: "x"}}}, {Text: "B?", Options: []store.Option{{Label: "y"}}}},
+	}}})
+	if it := onlyCard(t, in); it.button("", ActAnswer) != nil {
+		t.Errorf("card = %+v, want no Answer", it)
+	}
+}

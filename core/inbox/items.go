@@ -35,6 +35,9 @@ type Inbox struct {
 	// each bounded.
 	Store        *store.Store
 	Integrations []integration.Integration
+	// Panes are the tmux panes that agents in no integration may run in; with
+	// none, none is answered there.
+	Panes Panes
 	// Processes says which of the agents' processes run.
 	Processes process.Table
 	Providers []SubjectProvider
@@ -164,7 +167,9 @@ func (in *Inbox) Items(ctx context.Context) (Listing, error) {
 	}
 	for _, name := range slices.SortedFunc(maps.Keys(records), func(a, b store.Agent) int { return strings.Compare(a.String(), b.String()) }) {
 		r := records[name]
-		add(agent{name: name, record: r, recorded: true, unreadable: failed[r.Integration]})
+		a := agent{name: name, record: r, recorded: true, unreadable: failed[r.Integration]}
+		in.seat(ctx, &a)
+		add(a)
 	}
 	for _, d := range asked {
 		list(in.decisionItem(d, live[d.Asker.Agent]))
@@ -259,6 +264,11 @@ type card struct {
 	// listener is where a hook or a window listens for the answer to prompt, and promptID the
 	// prompt's id.
 	listener, promptID string
+	// inPane is whether the card of an agent in no integration is of the prompt
+	// on its pane's screen, where the answer goes, and waited the id of that
+	// prompt, when no other waits.
+	inPane bool
+	waited string
 	// request is the turn that first raised the asks of a card made from a
 	// turn's asks, and digest a digest of them; a status card has neither.
 	request uint64
@@ -489,10 +499,32 @@ func ending(text string) string {
 // screen is read only for a harness with a reader. A screen that cannot be
 // read costs the card its options, not the card: a blocked agent with no card
 // is stuck unseen. Outside an integration, the card is of the prompts that
-// wait.
+// wait, and of the one on the screen where that is in a tmux pane and nothing
+// listens for their answers.
 func (in *Inbox) blockedCard(ctx context.Context, a agent, prompt *Prompt) card {
 	if a.in == nil {
-		return waitingCard(a.record, prompt)
+		c := waitingCard(a.record, prompt)
+		waits := a.record.Shown()
+		if a.pane == nil || slices.ContainsFunc(waits, func(w store.Waiting) bool { return a.record.Listens(w.ID) }) {
+			return c
+		}
+		s := in.screenedCard(ctx, a, prompt, c.asks[0].Text)
+		if s.picker == nil && s.prompt == nil {
+			return c
+		}
+		// It stays the same card while its pane can't be read.
+		s.key, s.inPane = c.key, true
+		if len(waits) == 1 {
+			s.waited = waits[0].ID
+			if s.prompt == nil {
+				s.asks[0].Key = c.asks[0].Key
+				if call := squash(waits[0].Call); call != "" && strings.Contains(squash(s.picker.Question), call) {
+					// The screen has other lines around it.
+					s.asks[0].Text = c.asks[0].Text
+				}
+			}
+		}
+		return s
 	}
 	text := a.seen.Message
 	if text == "" {
@@ -501,11 +533,17 @@ func (in *Inbox) blockedCard(ctx context.Context, a agent, prompt *Prompt) card 
 			text += " (" + a.seen.Kind + ")"
 		}
 	}
+	return in.screenedCard(ctx, a, prompt, text)
+}
+
+// screenedCard is blockedCard for an agent whose screen can be read, and which
+// is said to wait on text.
+func (in *Inbox) screenedCard(ctx context.Context, a agent, prompt *Prompt, text string) card {
 	h := harnessOf(a.harness())
 	if h.picker() == nil || !a.can(integration.ReadScreen) {
 		return statusCard(KindBlocked, text, nil)
 	}
-	screen, err := a.in.Screen(ctx, a.seen)
+	screen, err := a.terminal().Screen(ctx, a.seen)
 	if err != nil {
 		c := statusCard(KindBlocked, text, nil)
 		c.unread = true
@@ -611,6 +649,10 @@ func screenCard(h harness, screen, text string) card {
 // Its asks' texts are quotable, since the operator copies from them into a
 // terminal.
 func (in *Inbox) item(a agent, turn string, c card) Item {
+	if c.asks[0].Kind == KindBlocked && !c.inPane {
+		// What its pane could do is for another prompt than the card's.
+		a.pane = nil
+	}
 	for i := range c.asks {
 		ask := &c.asks[i]
 		ask.Text = quotable(ask.Text)
@@ -650,7 +692,7 @@ func (in *Inbox) item(a agent, turn string, c card) Item {
 		picker: c.picker,
 		prompt: c.prompt,
 
-		listener: c.listener, promptID: c.promptID,
+		listener: c.listener, promptID: c.promptID, inPane: c.inPane, waited: c.waited,
 	}
 	it.tickMerges()
 	if c.digest != "" {

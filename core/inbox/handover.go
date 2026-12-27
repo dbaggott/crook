@@ -51,9 +51,22 @@ type Verdict struct {
 // send gives text to an agent that can take it.
 func (in *Inbox) send(ctx context.Context, a agent, text string) error {
 	if a.in != nil {
-		return a.in.Send(ctx, a.seen, text)
+		return a.terminal().Send(ctx, a.seen, text)
 	}
-	return in.give(ctx, a.name, a.record.TurnListener(), text)
+	if a.pane == nil || a.record.Listens(a.record.TurnListener()) {
+		return in.give(ctx, a.name, a.record.TurnListener(), text)
+	}
+	// Enter would answer a prompt, and tmux knows of none.
+	screen, err := a.pane.Screen(ctx, a.seen)
+	if err != nil {
+		return fmt.Errorf("it was not sent, since the agent's tmux pane could not be read: %w", err)
+	}
+	if layout := harnessOf(a.harness()).picker(); layout != nil {
+		if _, asks := layout.scan(screen); asks {
+			return errors.New("it was not sent, since the agent's terminal shows a prompt")
+		}
+	}
+	return a.pane.Send(ctx, a.seen, text)
 }
 
 // give has what listens at id take answer, and fails, with nothing given to the

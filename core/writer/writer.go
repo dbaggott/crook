@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/dbaggott/crook/core/inbox"
+	"github.com/dbaggott/crook/core/integration"
 	"github.com/dbaggott/crook/core/process"
 	"github.com/dbaggott/crook/core/store"
 )
@@ -248,8 +249,9 @@ func (s session) turnOff(ctx context.Context) error {
 const settlePoll = 50 * time.Millisecond
 
 // reporter is the session's agent, once an integration it may be in knows it.
-func (s session) reporter(ctx context.Context) (inbox.Reporter, error) {
-	r, err := s.env.Inbox.Reporter(ctx, s.agent, "")
+func (s session) reporter(ctx context.Context) (r inbox.Reporter, err error) {
+	r, err = s.env.Inbox.Reporter(ctx, s.agent, "")
+	defer func() { r = r.In(integration.PaneOf(s.env.Getenv)) }()
 	if s.event.moment == sessionStarted || s.event.settle {
 		// Herdr learns which process a terminal runs a moment after it
 		// starts (0.2 s, observed), and a harness's first hook can be sooner.

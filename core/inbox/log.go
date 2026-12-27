@@ -172,6 +172,8 @@ func (in *Inbox) logPress(a agent, item Item, at time.Time, button string, answe
 		e.Decision = stopID(a.name.String(), rep.Turn)
 	case kind == KindBlocked && rep.Prompt != nil && key == promptKey(*rep.Prompt):
 		e.Decision = promptID(a.name.String(), key)
+	case kind == KindBlocked && strings.HasPrefix(item.Asks[0].Key, permissionPrefix):
+		e.Decision = promptID(a.name.String(), item.Asks[0].Key)
 	case kind == KindBlocked:
 		// Nothing told crook of this prompt, so the press says what it was.
 		by := a.asker()

@@ -103,6 +103,7 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 		}
 		return stale()
 	}
+	in.seat(ctx, &a)
 	// While the agent's integration can't be read, what its record alone does
 	// not offer may be there all the same.
 	refuse := func(hidden bool) ActResult {
@@ -146,7 +147,7 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 		}
 		return in.merge(ctx, a, item, action.Label, merges, answers, p, pressed)
 	}
-	if a.in == nil && item.Asks[0].Kind == KindBlocked {
+	if a.in == nil && item.Asks[0].Kind == KindBlocked && !item.inPane {
 		said, err := in.answerPrompt(ctx, a, item, *action, p)
 		if err != nil {
 			return Failed(err)
@@ -186,11 +187,32 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 		logged = optionAnswer(item, o, p.Text)
 		err = in.pressOption(ctx, a, *item.picker, o, p.Text)
 	}
+	if err == nil && item.inPane {
+		err = in.answeredInPane(ctx, a, item)
+	}
 	if err != nil {
 		return Failed(err)
 	}
 	in.logPress(a, item, pressed, action.Label, logged, p.Standing.sign(came, item))
 	return ActResult{ProtocolVersion: ProtocolVersion, Result: ResultOK}
+}
+
+// answeredInPane returns once the prompt of item, which was answered in a's tmux
+// pane, has gone from there, and keeps that it waits no longer. No integration
+// says so, and the harness's hooks may only once the tool has run.
+func (in *Inbox) answeredInPane(ctx context.Context, a agent, item Item) error {
+	if item.picker != nil {
+		err := in.awaitScreen(ctx, a, func(screen string) bool {
+			p, ok := ReadPicker(a.harness(), screen)
+			return !ok || p.Digest != item.picker.Digest
+		})
+		if err != nil {
+			return fmt.Errorf("the option was chosen, but that the prompt went from the agent's terminal was %w; look there", err)
+		}
+	}
+	// The answer is given, whatever becomes of the record: hooks put that right.
+	_ = in.PromptsOver(Reporter{agent: a}, func(w store.Waiting) bool { return w.ID == item.waited })
+	return nil
 }
 
 // dismiss has a's record name item, its card, as the one the operator
@@ -430,6 +452,7 @@ func (in *Inbox) tell(ctx context.Context, name store.Agent, text string) error 
 		return nil
 	}
 	a, err := in.find(ctx, name)
+	in.seat(ctx, &a)
 	switch {
 	case a.in == nil && err != nil && !a.can(integration.SendText):
 		return err
@@ -489,7 +512,7 @@ func (it *Item) option(id string) (PickerOption, bool) {
 // as text.
 func (in *Inbox) pressOption(ctx context.Context, a agent, p Picker, o PickerOption, text string) error {
 	if p.Typing != 0 && p.Typing != o.Number {
-		if err := a.in.Keys(ctx, a.seen, p.leaveBox); err != nil {
+		if err := a.terminal().Keys(ctx, a.seen, p.leaveBox); err != nil {
 			return err
 		}
 		if err := in.awaitPicker(ctx, a, p.Digest, func(now Picker) bool { return now.Typing == 0 }); err != nil {
@@ -498,7 +521,7 @@ func (in *Inbox) pressOption(ctx context.Context, a agent, p Picker, o PickerOpt
 		p.Typing = 0
 	}
 	if p.Typing == 0 {
-		if err := a.in.Keys(ctx, a.seen, o.key()); err != nil {
+		if err := a.terminal().Keys(ctx, a.seen, o.key()); err != nil {
 			return err
 		}
 	}
@@ -510,7 +533,7 @@ func (in *Inbox) pressOption(ctx context.Context, a agent, p Picker, o PickerOpt
 	if err := in.awaitPicker(ctx, a, p.Digest, ready); err != nil {
 		return fmt.Errorf("the answer was not typed, since the agent's terminal did not show an empty text box for it: %w", err)
 	}
-	return a.in.Answer(ctx, a.seen, text)
+	return a.terminal().Answer(ctx, a.seen, text)
 }
 
 const (
@@ -534,7 +557,7 @@ func (in *Inbox) awaitPicker(ctx context.Context, a agent, digest string, ready 
 func (in *Inbox) awaitScreen(ctx context.Context, a agent, ready func(screen string) bool) error {
 	deadline := time.Now().Add(redrawTimeout)
 	for {
-		screen, err := a.in.Screen(ctx, a.seen)
+		screen, err := a.terminal().Screen(ctx, a.seen)
 		if err != nil {
 			return err
 		}
@@ -599,7 +622,7 @@ func (in *Inbox) exitAgent(ctx context.Context, a agent) error {
 			if !stopped(now.State) {
 				return errors.New("the agent was not ended, since it started to work")
 			}
-			if err := a.in.Keys(ctx, a.seen, key); err != nil {
+			if err := a.terminal().Keys(ctx, a.seen, key); err != nil {
 				return fmt.Errorf("the agent could not be asked to exit: %w", err)
 			}
 			pressed = time.Now()

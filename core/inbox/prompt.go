@@ -207,7 +207,7 @@ func (f *promptFill) run(answers []askAnswer) (answered int, err error) {
 		}
 	}
 	if !f.submits(len(f.qs)) {
-		if err := f.a.in.Keys(f.ctx, f.a.seen, f.keys.submit); err != nil {
+		if err := f.a.terminal().Keys(f.ctx, f.a.seen, f.keys.submit); err != nil {
 			return len(answers), err
 		}
 	}
@@ -256,14 +256,14 @@ func (f *promptFill) submits(next int) bool {
 // goOn presses key, which goes on to page next or submits the prompt.
 func (f *promptFill) goOn(key string, next int) error {
 	if f.submits(next) {
-		return f.a.in.Keys(f.ctx, f.a.seen, key)
+		return f.a.terminal().Keys(f.ctx, f.a.seen, key)
 	}
 	return f.press(key, next)
 }
 
 // sendOn sends text in the open text box, which goes on as goOn does.
 func (f *promptFill) sendOn(text string, next int) error {
-	if err := f.a.in.Answer(f.ctx, f.a.seen, text); err != nil || f.submits(next) {
+	if err := f.a.terminal().Answer(f.ctx, f.a.seen, text); err != nil || f.submits(next) {
 		return err
 	}
 	return f.await(f.name(next), func(p promptPage) bool { return p.at == next })
@@ -334,7 +334,7 @@ func (f *promptFill) answerSeveral(a askAnswer) error {
 		if f.page.draft {
 			return errors.New("the text box in the agent's terminal is not empty")
 		}
-		if err := f.a.in.Answer(f.ctx, f.a.seen, a.text); err != nil {
+		if err := f.a.terminal().Answer(f.ctx, f.a.seen, a.text); err != nil {
 			return err
 		}
 		want[f.page.typed-1] = true
@@ -409,7 +409,7 @@ func (f *promptFill) leaveBox() error {
 // do presses keys and waits for the same page in the state want asks for, which
 // what names.
 func (f *promptFill) do(keys []string, what string, want func(promptPage) bool) error {
-	if err := f.a.in.Keys(f.ctx, f.a.seen, keys...); err != nil {
+	if err := f.a.terminal().Keys(f.ctx, f.a.seen, keys...); err != nil {
 		return err
 	}
 	at := f.page.at
@@ -418,7 +418,7 @@ func (f *promptFill) do(keys []string, what string, want func(promptPage) bool) 
 
 // press presses key and waits for page at.
 func (f *promptFill) press(key string, at int) error {
-	if err := f.a.in.Keys(f.ctx, f.a.seen, key); err != nil {
+	if err := f.a.terminal().Keys(f.ctx, f.a.seen, key); err != nil {
 		return err
 	}
 	return f.await(f.name(at), func(p promptPage) bool { return p.at == at })

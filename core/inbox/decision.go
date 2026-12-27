@@ -47,7 +47,7 @@ func (in *Inbox) Asking(ctx context.Context, pids []int) Reporter {
 		}
 		// What can't be read is not found.
 		if a, _ := in.find(ctx, name); a.recorded || a.in != nil && a.seen.Harness != "" {
-			return Reporter{a}
+			return Reporter{agent: a}
 		}
 	}
 	return Reporter{}
