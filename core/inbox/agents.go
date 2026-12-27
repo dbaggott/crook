@@ -30,6 +30,9 @@ type agent struct {
 	seen integration.Agent
 	// unreadable is whether the integration it was last seen in can't be read.
 	unreadable bool
+	// overShell is whether a shell keeps the agent's terminal once the agent
+	// ends, known only of one in no integration, whose card is being made.
+	overShell bool
 }
 
 // left reports whether the agent was last seen in an integration that can be
@@ -112,13 +115,27 @@ func (a agent) former() string {
 }
 
 // can reports whether ability can be carried out for the agent: by the
-// integration it is in, or else, for text, by what listens for a
-// reply.
+// integration it is in, or else, for text, by what listens for a reply, and
+// for its end, by SIGTERM where that leaves its terminal in order and crook can
+// tell that it ends no command of the operator's.
 func (a agent) can(ability integration.Ability) bool {
 	if a.in != nil {
 		return a.seen.Can&ability == ability
 	}
-	return ability == integration.SendText && a.record.Listens(a.record.TurnListener())
+	switch ability {
+	case integration.SendText:
+		return a.record.Listens(a.record.TurnListener())
+	case integration.EndAgent:
+		h := harnessOf(a.harness())
+		return a.overShell && h.quitKey() == "" && h.ownsCommands()
+	}
+	return false
+}
+
+// outside reports whether a is in no integration, and is a process of its own
+// rather than one session of a shared one.
+func (a agent) outside() bool {
+	return a.in == nil && a.record.Integration == "" && a.name.Session == ""
 }
 
 // nameOf returns the name of the agent that is session of the process with pid,

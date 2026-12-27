@@ -86,7 +86,7 @@ A `merge` ask displays a `gh pr merge` command composed from GitHub's live state
 
 * **`done`:** Indicates the agent has done or answered what you asked, and nothing it started is still running. Reply if there is more, or close the session.
 * **`limited`:** Indicates the agent stopped at its account usage limit (showing the reset time when the harness provides it).
-* **Exit agent / Close terminal:** Shown on cards with a `done` ask or fallback cards for stopped agents without the contract (when stopped/idle). **Exit agent** stops the agent and leaves its terminal at your shell (unavailable if the agent is the terminal's own program). **Close terminal** requires holding the button briefly and ends the agent and removes its terminal.
+* **Exit agent / Close terminal:** Shown on cards with a `done` ask or fallback cards for stopped agents without the contract (when stopped/idle). **Exit agent** stops the agent and leaves its terminal at your shell (unavailable if the agent is the terminal's own program; outside Herdr, [some agents have limits](harnesses.md#ending-an-agent-outside-herdr)). **Close terminal** is there only in Herdr. It requires holding the button briefly and ends the agent and removes its terminal.
 
 ## CLI commands
 

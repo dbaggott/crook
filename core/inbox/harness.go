@@ -18,6 +18,10 @@ type harness interface {
 	// at its prompt, for a harness that leaves the terminal unusable for the
 	// shell when SIGTERM ends it, and empty for any other.
 	quitKey() string
+	// ownsCommands reports whether a command that the operator runs in the
+	// harness itself is a process that process.Table's StartedSince finds, which
+	// takes a harness seen to do so: one with a server can run it anywhere.
+	ownsCommands() bool
 }
 
 // promptKeys are the names of the keys, besides an option's number, that fill
@@ -49,6 +53,7 @@ func (noHarness) fills(PromptQuestion) bool                        { return fals
 func (noHarness) page(string, []PromptQuestion) (promptPage, bool) { return promptPage{}, false }
 func (noHarness) keys() promptKeys                                 { return promptKeys{} }
 func (noHarness) quitKey() string                                  { return "" }
+func (noHarness) ownsCommands() bool                               { return false }
 
 // pickerHarness is a harness of which the inbox reads pickers and no other
 // screen, with its quit key, if it needs one.

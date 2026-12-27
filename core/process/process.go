@@ -5,8 +5,11 @@ package process
 
 import (
 	"bytes"
+	"os"
 	"slices"
 	"strconv"
+	"strings"
+	"time"
 )
 
 // Process is one process.
@@ -31,6 +34,14 @@ type Table interface {
 	// Runs reports whether p runs, or, once it has ended, any of the process
 	// group it led.
 	Runs(p Process) bool
+	// OverShell reports whether the process group that pid leads is in the
+	// foreground of a terminal that stays, with the shell that started it, when
+	// the group ends.
+	OverShell(pid int) bool
+	// StartedSince reports whether a process started after t runs that is in the
+	// group that pid leads, or that one of the group started. It fails when it
+	// can't tell.
+	StartedSince(pid int, t time.Time) (bool, error)
 }
 
 // System is this machine's Table.
@@ -55,6 +66,54 @@ func (System) Runs(p Process) bool {
 		return start == p.Start
 	}
 	return groupRuns(p.Pid)
+}
+
+// OverShell takes a parent of another user for no shell: a terminal's own
+// program can be started by login, which runs as root in that terminal and ends
+// with it. Nor does it take a shell that was given a command, after which that
+// ends.
+func (System) OverShell(pid int) bool {
+	if group, ok := Foreground(pid); !ok || group != pid {
+		return false
+	}
+	shell, ok := parent(pid)
+	if !ok || !sameTerminal(shell, pid) || !ownedBy(shell, os.Getuid()) {
+		return false
+	}
+	args := Args(shell)
+	return len(args) > 0 && !slices.ContainsFunc(args[1:], givesCommand)
+}
+
+// givesCommand reports whether arg, of a shell, says that a command follows, as
+// -c and -ic do.
+func givesCommand(arg string) bool {
+	return strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "--") && strings.Contains(arg, "c")
+}
+
+func (System) StartedSince(pid int, t time.Time) (bool, error) {
+	group, err := members(pid)
+	if err != nil {
+		return false, err
+	}
+	// The leader is the agent itself.
+	all := slices.DeleteFunc(slices.Clone(group), func(member int) bool { return member == pid })
+	for _, member := range group {
+		started, err := children(member)
+		if err != nil {
+			return false, err
+		}
+		all = append(all, started...)
+	}
+	return slices.ContainsFunc(all, func(p int) bool {
+		at, ok := startedAt(p)
+		return ok && at.After(t)
+	}), nil
+}
+
+// groupRuns reports whether a process of group runs.
+func groupRuns(group int) bool {
+	running, err := members(group)
+	return err == nil && len(running) > 0
 }
 
 // Lives returns what reports whether the process with pid, as it runs now,
@@ -109,7 +168,8 @@ func Children(pid int) []int {
 	if pid <= 0 {
 		return nil
 	}
-	return children(pid)
+	out, _ := children(pid)
+	return out
 }
 
 // split returns the strings that data holds, each ended by a NUL.

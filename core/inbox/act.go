@@ -565,6 +565,9 @@ const (
 // list has no card for it. SIGTERM goes to the whole process group, since its
 // leader can be a script that started the agent.
 func (in *Inbox) exitAgent(ctx context.Context, a agent) error {
+	if a.in == nil {
+		return in.exitOutside(ctx, a)
+	}
 	key := harnessOf(a.harness()).quitKey()
 	if key == "" || !a.can(integration.PressKeys) {
 		key = ""
@@ -607,6 +610,71 @@ func (in *Inbox) exitAgent(ctx context.Context, a agent) error {
 		case <-time.After(redrawPoll):
 		}
 	}
+}
+
+const (
+	// turnEndSlack is how long after the report of a turn's end what the harness
+	// runs at that end, such as its hooks, may still start.
+	turnEndSlack = time.Second
+	// passingFor is how long a program that an agent started since its turn ended
+	// may run on, as one that draws its status line does, and be no work of the
+	// operator's.
+	passingFor = time.Second
+)
+
+// exitOutside is exitAgent for an agent in no integration. No hook tells crook
+// of a command that the operator runs in the agent itself, so an agent that
+// started a program since its turn ended is not ended.
+func (in *Inbox) exitOutside(ctx context.Context, a agent) error {
+	report, err := ParseReport(a.record.Report)
+	if err != nil {
+		return fmt.Errorf("the agent was not ended, since its report could not be read: %w", err)
+	}
+	since := time.UnixMilli(report.Time).Add(turnEndSlack)
+	var unread error
+	idle, err := holdsWithin(ctx, passingFor, func() bool {
+		var busy bool
+		busy, unread = in.Processes.StartedSince(a.name.Pid, since)
+		return unread == nil && !busy
+	})
+	if err != nil {
+		return err
+	}
+	if unread != nil {
+		return fmt.Errorf("the agent was not ended, since it can't be told whether something runs in it: %w", unread)
+	}
+	if !idle {
+		return errors.New("the agent was not ended, since something was started in it after it was done, which still runs; look in its terminal")
+	}
+	// Its turn may have started while that was waited for.
+	if now, _, err := in.Store.Get(a.name); err != nil {
+		return fmt.Errorf("the agent was not ended, since its record could not be read: %w", err)
+	} else if now.Reports != a.record.Reports || now.Turn != a.record.Turn {
+		return errors.New("the agent was not ended, since it started to work")
+	}
+	if err := in.terminate(a.name.Pid); err != nil && !errors.Is(err, syscall.ESRCH) {
+		return fmt.Errorf("the agent could not be ended: %w", err)
+	}
+	ended, err := holdsWithin(ctx, exitTimeout, func() bool { return !in.Processes.Runs(a.name.Process) })
+	if err == nil && !ended {
+		err = fmt.Errorf("the agent was asked to exit, but was still running after %s", exitTimeout)
+	}
+	return err
+}
+
+// holdsWithin reports whether holds does within d.
+func holdsWithin(ctx context.Context, d time.Duration, holds func() bool) (bool, error) {
+	for deadline := time.Now().Add(d); !holds(); {
+		if !time.Now().Before(deadline) {
+			return false, nil
+		}
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-time.After(redrawPoll):
+		}
+	}
+	return true, nil
 }
 
 // refuse refuses press p as stale. On a turn's card, any press is the

@@ -554,7 +554,7 @@ One function builds every card's buttons, from its source, its asks' kinds and
 subjects, whether a merge ask names a head and a method, and what can be carried
 out for the agent: a button is there only when something can. So an agent in no
 integration, or whose integration can't be read, has Dismiss, Open and Merge, a
-decision's Reply, and while a hook or a window listens for it ("The press model"), Reply,
+decision's Reply, in no integration Exit agent, and while a hook or a window listens for it ("The press model"), Reply,
 Answer, or Allow, Deny and "Deny and say why" on a permission. An ask there that
 no button answers ends on a line that says to answer it in the terminal. One button waits on GitHub: Merge on an ask that
 leaves either open is added with what was read of its pull request ("The
@@ -582,7 +582,14 @@ Exit agent and Close terminal are offered only while the agent is `done` or `idl
 end no work: never to an agent at work on what its turn started, and never on
 the error card, whose terminal shows what failed. Exit agent also needs the
 agent to have been started from a shell: the terminal's own program is then
-another process than its foreground one, and stays when the agent ends.
+another process than its foreground one, and stays when the agent ends. For an
+agent in no integration crook asks the system: the agent is in the foreground of
+its terminal, and what started it is in the same terminal and the operator's own
+process, not the `login` that a terminal can start its program with, nor a shell
+run for one command. It has no
+Close terminal there, and no Exit agent when the process runs several sessions,
+when SIGTERM would leave the terminal unusable, or when crook can't tell whether
+the operator runs a command in it ("The press model").
 
 Snooze is no core button: each surface keeps its own ("Card identity and
 hiding").
@@ -1003,8 +1010,16 @@ crook serve
   typed past a draft. A harness that does not give the terminal back in order on
   SIGTERM has a quit key in its definition instead, as Codex has, pressed until
   it ends, and not once it works again. The press is done once its integration
-  no longer reports the agent, which has no card then. It asks for no
-  confirmation, since the terminal stays.
+  no longer reports the agent, which has no card then, or in no integration, once
+  its process has ended. crook can press no key there, so a harness with a quit
+  key has no Exit agent. Nor does a hook tell crook of a command that the
+  operator runs in the agent itself, so there a press ends nothing, and says so,
+  while something runs that the agent's processes started after its last turn
+  ended, or when that can't be told. For anything older, the `done` ask is the
+  agent's word that nothing runs. The check finds only what the agent's own processes
+  start, so a harness has Exit agent there only once its definition says that it
+  runs the operator's commands so, which OpenCode, with its server, does not.
+  It asks for no confirmation, since the terminal stays.
 - **Close terminal ends the agent's program and removes its terminal**, with
   `hc kill` and then `hc rm`. Nothing brings either back, so a surface runs
   it only once its button has been held down, and shows the hold filling up.

@@ -5,6 +5,10 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"syscall"
+	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // The fields of /proc/<pid>/stat that follow the program's name.
@@ -43,11 +47,47 @@ func started(pid int) (string, bool) {
 	return string(fields[starttime]), true
 }
 
+// ticks is how many clock ticks /proc counts in a second, which Linux has fixed
+// for programs.
+const ticks = 100
+
+func startedAt(pid int) (time.Time, bool) {
+	fields, ok := stat(pid)
+	if !ok {
+		return time.Time{}, false
+	}
+	started, err := strconv.ParseFloat(string(fields[starttime]), 64)
+	if err != nil {
+		return time.Time{}, false
+	}
+	// Not /proc/uptime, which a container can have count from its own start.
+	var up unix.Timespec
+	if err := unix.ClockGettime(unix.CLOCK_BOOTTIME, &up); err != nil {
+		return time.Time{}, false
+	}
+	return time.Now().Add(-time.Duration(up.Nano() - int64(started*float64(time.Second)/ticks))), true
+}
+
+// sameTerminal reports whether the processes with pids a and b run in one
+// terminal.
+func sameTerminal(a, b int) bool {
+	fa, okA := stat(a)
+	fb, okB := stat(b)
+	return okA && okB && string(fa[tty]) != "0" && bytes.Equal(fa[tty], fb[tty])
+}
+
+// ownedBy reports whether the process with pid acts as the user uid.
+func ownedBy(pid, uid int) bool {
+	var s syscall.Stat_t
+	err := syscall.Stat(fmt.Sprintf("/proc/%d", pid), &s)
+	return err == nil && int(s.Uid) == uid
+}
+
 // having returns the processes that run whose field, an index of stat's, is n.
-func having(field, n int) []int {
+func having(field, n int) ([]int, error) {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var out []int
 	for _, e := range entries {
@@ -59,13 +99,13 @@ func having(field, n int) []int {
 			out = append(out, pid)
 		}
 	}
-	return out
+	return out, nil
 }
 
-// groupRuns reports whether a process of group runs.
-func groupRuns(group int) bool { return len(having(pgrp, group)) > 0 }
+// members returns the processes of group that run.
+func members(group int) ([]int, error) { return having(pgrp, group) }
 
-func children(pid int) []int { return having(ppid, pid) }
+func children(pid int) ([]int, error) { return having(ppid, pid) }
 
 // parent returns the process that started the one with pid.
 func parent(pid int) (int, bool) {

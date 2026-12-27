@@ -13,6 +13,8 @@ func (claudeCode) picker() *pickerLayout { return &claudeCodePicker }
 
 func (claudeCode) fills(PromptQuestion) bool { return true }
 
+func (claudeCode) ownsCommands() bool { return true }
+
 func (claudeCode) keys() promptKeys {
 	return promptKeys{back: "left", up: "up", down: "down", clear: []string{"ctrl+u"}, leave: claudeCodePicker.leaveBox, confirm: "enter", submit: "1", button: true}
 }

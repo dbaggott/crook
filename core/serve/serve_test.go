@@ -85,6 +85,10 @@ func (f *fakeHC) Runs(p process.Process) bool {
 	return ok && now == p
 }
 
+func (f *fakeHC) OverShell(int) bool { return false }
+
+func (f *fakeHC) StartedSince(int, time.Time) (bool, error) { return false, nil }
+
 // report has each agent whose asks changed report them.
 func (f *fakeHC) report() {
 	for address, asks := range map[string]string{
