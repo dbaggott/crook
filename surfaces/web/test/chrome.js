@@ -61,8 +61,15 @@ export async function openChrome() {
     };
     const mouse = (type, x, y) => on("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
     await on("Page.navigate", { url });
+    // Moves the mouse in the window that the page popped out.
+    const mouseInPopOut = async (x, y) => {
+      const { targetInfos } = await send("Target.getTargets");
+      const { targetId: popOut } = targetInfos.find((t) => t.type === "page" && t.browserContextId === browserContextId && t.targetId !== targetId);
+      const { sessionId: there } = await send("Target.attachToTarget", { targetId: popOut, flatten: true });
+      await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }, there);
+    };
     const allow = (permission) => send("Browser.grantPermissions", { permissions: [permission], origin: new URL(url).origin, browserContextId });
-    return { on, js, until, mouse, allow, close: () => send("Target.disposeBrowserContext", { browserContextId }) };
+    return { on, js, until, mouse, mouseInPopOut, allow, close: () => send("Target.disposeBrowserContext", { browserContextId }) };
   }
 
   const close = async () => {

@@ -184,7 +184,7 @@ async function read(machine, fresh = false) {
     Object.assign(was, { error: hidden ? null : error.message, answers });
   }
   trying.delete(machine.name);
-  if (returning.delete(machine.name) && returning.size === 0) closeSpaces();
+  if (returning.delete(machine.name) && returning.size === 0 && view === window) closeSpaces();
   update();
   schedule(machine, isHidden() ? HIDDEN_READ_MS : READ_MS);
 }
@@ -1214,7 +1214,7 @@ $("machines").onclick = () => showTab("machines");
 
 // ---- Start
 
-document.addEventListener("visibilitychange", () => { if (isHidden()) return; cameAt = Date.now(); readAll(); resume(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden || view !== window) return; cameAt = Date.now(); readAll(); resume(); });
 // Dragging the list moves it under the finger anyway, but a context that scrolls
 // by itself does not move it.
 const scrollsAlone = (e) => { const context = e.target.closest?.(".context"); return context && context.scrollHeight > context.clientHeight; };

@@ -748,6 +748,42 @@ test("a second press on Pop out leaves the page in one window, and its cards clo
   await page.js(`${pip}.document.querySelector("[data-tab=settings]").click()`);
 });
 
+test("a card that left the pop-out keeps its space while the pointer is over it, also when the tab it came from is shown", { skip }, async () => {
+  await open(question(1, "Which?"), question(2, "Second?"));
+  const pip = "documentPictureInPicture.window";
+  await page.js(`document.querySelector("#pop-out").click()`);
+  await page.until(`${pip}?.document.querySelectorAll(".card").length === 2`);
+  await page.mouseInPopOut(100, 100);
+  await page.until(`${pip}.document.documentElement.matches(":hover")`);
+  machines[0].items = [question(2, "Second?")];
+  await page.until(`${pip}.document.querySelectorAll(".card").length === 1`);
+  const spaces = () => page.js(`${pip}.document.querySelectorAll(".space").length`);
+  await sleep(1500);
+  assert.equal(await spaces(), 1);
+  await page.js(`document.dispatchEvent(new Event("visibilitychange"))`);
+  await sleep(1500);
+  assert.equal(await spaces(), 1);
+});
+
+test("the pop-out has notifications turned on from the page, where the browser would ask", { skip }, async () => {
+  await open();
+  await page.on("Page.addScriptToEvaluateOnNewDocument", { source: `
+    const worker = { pushManager: { getSubscription: async () => null }, getNotifications: async () => [] };
+    Object.defineProperty(navigator, "serviceWorker", { value: { register: async () => worker, ready: Promise.resolve(worker) } });
+    window.PushManager = class {};
+    window.Notification = { permission: "default" };` });
+  await page.on("Page.reload");
+  const box = (root) => `${root}.document.querySelector("#settings input[type=checkbox]")`, pip = "documentPictureInPicture.window";
+  await page.until(box("window"));
+  await page.js(`document.querySelector("#pop-out").click()`);
+  await page.until(`${pip}?.document.querySelector("#settings")`);
+  await page.js(`${pip}.document.querySelector("[data-tab=settings]").click()`);
+  assert.match(await page.js(`${pip}.document.querySelector("#settings").innerText`), /To turn on notifications, first close this window/);
+  assert.equal(await page.js(box(pip)), null);
+  await page.js(`${pip}.close()`);
+  await page.until(box("window"));
+});
+
 test("a browser that can't keep a window above the others offers no pop-out", { skip }, async () => {
   machines[0].items = [];
   page = await chrome.open("about:blank");
