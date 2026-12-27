@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 7.31.1 — 2026-12-27
+
+- **The web app in Chrome on a Mac closes the notifications you have seen**, and its badge counts a new one. Chrome lost track of each one as it was shown.
+
 ## 7.31.0 — 2026-12-27
 
 - An agent that runs in tmux can now be answered from its card outside Herdr. Codex, started with `--no-daemon`, and Antigravity CLI take a reply and the options of a permission to run a command, and Antigravity CLI also the answers to its questions. A draft in the agent's input box is sent together with the reply. Nothing is typed once the agent has exited or is suspended. The buttons come with the agent's first turn after the upgrade.

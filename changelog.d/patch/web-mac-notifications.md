@@ -1,1 +1,0 @@
-- **The web app in Chrome on a Mac closes the notifications you have seen**, and its badge counts a new one. Chrome lost track of each one as it was shown.
