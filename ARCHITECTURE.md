@@ -714,7 +714,7 @@ nothing: no card is listed or judged for it.
   fails, or says what it can't, and a card stays pressable all the while:
   whoever is first, the other's press is stale. One that failed is asked again,
   after longer and longer waits, up to 6 times. What it left it judges again only
-  once the setting changes. An agent is asked back once, until something of its
+  once the instructions or repos change. An agent is asked back once, until something of its
   is answered or merged. A card it sent anything for, or may have, it leaves
   alone under any setting. It knows all this from the log of decisions.
 

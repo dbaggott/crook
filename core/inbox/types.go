@@ -496,7 +496,8 @@ type AssistantSetting struct {
 	Instructions string `json:"instructions"`
 	// MergeRepos are those, as owner/name, whose pull requests it may merge.
 	MergeRepos []string `json:"mergeRepos"`
-	// ChangedAtMs is when the operator last changed any of it, 0 for never.
+	// ChangedAtMs is when the operator last changed the instructions or repos, 0
+	// for never. Turning it on or off makes no older ones the latest.
 	ChangedAtMs int64 `json:"changedAtMs"`
 }
 

@@ -40,7 +40,12 @@ func (s Setting) check() error {
 
 // same reports whether s and o have the assistant do the same.
 func (s Setting) same(o Setting) bool {
-	return s.On == o.On && s.Instructions == o.Instructions && slices.Equal(s.MergeRepos, o.MergeRepos)
+	return s.On == o.On && s.sameWords(o)
+}
+
+// sameWords reports whether s and o differ at most in being on.
+func (s Setting) sameWords(o Setting) bool {
+	return s.Instructions == o.Instructions && slices.Equal(s.MergeRepos, o.MergeRepos)
 }
 
 func (s Setting) allowsMerge(repo string) bool {
@@ -64,8 +69,7 @@ func (f File) Read() (Setting, error) {
 }
 
 // Change changes what c has of the setting, now, and returns it as it is kept,
-// or an error of ErrInvalid when c makes none that can be. One that changes
-// nothing keeps its time, as each change has every card judged again.
+// or an error of ErrInvalid when c makes none that can be.
 func (f File) Change(c inbox.AssistantRequest, now time.Time) (s Setting, err error) {
 	if err := os.MkdirAll(filepath.Dir(string(f)), 0o700); err != nil {
 		return s, err
@@ -80,7 +84,7 @@ func (f File) Change(c inbox.AssistantRequest, now time.Time) (s Setting, err er
 		return s, err
 	}
 	// One that can't be read is as one never made, and is replaced.
-	was, _ := f.Read()
+	was, unread := f.Read()
 	s = was
 	if c.On != nil {
 		s.On = *c.On
@@ -94,10 +98,12 @@ func (f File) Change(c inbox.AssistantRequest, now time.Time) (s Setting, err er
 	if err := s.check(); err != nil {
 		return was, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
-	if was.same(s) && was.ChangedAtMs != 0 {
+	if unread == nil && was.same(s) {
 		return was, nil
 	}
-	s.ChangedAtMs = now.UnixMilli()
+	if !was.sameWords(s) {
+		s.ChangedAtMs = now.UnixMilli()
+	}
 	return s, statefile.Write(string(f), s)
 }
 

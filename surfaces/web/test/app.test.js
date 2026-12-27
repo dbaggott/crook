@@ -44,7 +44,7 @@ function machine(name) {
         if (m.holds) return;
         const set = JSON.parse(body);
         if (set.mergeRepos?.includes("bad")) return res.writeHead(400, { ...headers, "Content-Type": "application/json" }).end(JSON.stringify({ protocolVersion: 7, result: "error", message: '"bad" is no repo' }));
-        m.assistant.setting = { ...m.assistant.setting, ...set, changedAtMs: Date.now() };
+        m.assistant.setting = { ...m.assistant.setting, ...set, ...("instructions" in set && { changedAtMs: Date.now() }) };
       }
       return answer(m.assistant);
     }
@@ -768,6 +768,15 @@ test("the assistant is one setting on every machine, and shows what it did on ea
   await page.until(`${lines}.startsWith("alder: on\\nbirch: on")`);
   alder.assistant.setting = { ...alder.assistant.setting, instructions: "set elsewhere", changedAtMs: Date.now() + 1000 };
   await page.until(`document.querySelector("#assistant-instructions").value === "set elsewhere"`);
+
+  // Off leaves each its words, and those shown stay the last ones written.
+  birch.assistant.setting = { ...birch.assistant.setting, instructions: "older and wider", changedAtMs: 1 };
+  await page.until(`${lines}.includes("birch: on, with other")`);
+  await flip();
+  await page.until(`${lines}.startsWith("alder: off\\nbirch: off, with other")`);
+  await flip();
+  await page.until(`${lines}.startsWith("alder: on\\nbirch: on\\n")`);
+  assert.equal(birch.assistant.setting.instructions, "set elsewhere");
 
   // One that gives no answer holds up no turning off.
   await flip();
