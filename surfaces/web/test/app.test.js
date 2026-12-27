@@ -38,6 +38,7 @@ function machine(name) {
     if (pathname === "/v3/machines") return answer({ machines: machines.map((o) => ({ name: o.name, url: o.url })) });
     if (pathname === "/v3/assistant") {
       if (!m.assistant) return res.writeHead(404, { ...headers, "Content-Type": "application/json" }).end(JSON.stringify({ protocolVersion: 7, result: "error", message: "no request" }));
+      if (req.method === "GET") { m.assistantReads = (m.assistantReads ?? 0) + 1; await sleep(m.assistantDelay ?? 0); }
       if (req.method === "POST") {
         let body = "";
         for await (const part of req) body += part;
@@ -787,6 +788,20 @@ test("the assistant is one setting on every machine, and shows what it did on ea
   await flip();
   await page.until(`${lines}.startsWith("alder: off")`);
   assert.equal(alder.assistant.setting.on, false);
+});
+
+test("an assistant read that takes longer than the time between reads still counts", { skip }, async () => {
+  await open();
+  const [alder] = machines;
+  alder.assistant = { setting: { on: true, instructions: "all", mergeRepos: [], changedAtMs: 1 }, acts: [] };
+  await page.js(`document.querySelector("[data-tab=assistant]").click()`);
+  const shown = `document.querySelector("#assistant-on").checked`;
+  await page.until(shown);
+  alder.assistantDelay = 3500;
+  alder.assistant.setting.on = false;
+  const reads = alder.assistantReads;
+  for (let i = 0; alder.assistantReads === reads && i < 200; i++) await sleep(25);
+  await page.until(`!${shown}`);
 });
 
 test("the assistant's form takes nothing before a machine has answered", { skip }, async () => {

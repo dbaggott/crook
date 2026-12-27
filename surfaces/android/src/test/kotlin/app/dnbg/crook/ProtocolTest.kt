@@ -29,6 +29,19 @@ class ProtocolTest {
     }
 
     @Test
+    fun `every assistant state example is read whole, and a change is written as its examples are`() {
+        val examples = Examples.of("assistant-state")
+        assertTrue(examples.isNotEmpty())
+        for ((name, text) in examples) {
+            assertEquals(name, Json.parseToJsonElement(text), wire.encodeToJsonElement(AssistantState.serializer(), parseAssistantState(text)))
+        }
+        fun written(change: AssistantRequest) = wire.encodeToJsonElement(AssistantRequest.serializer(), change)
+        assertEquals(Json.parseToJsonElement(Examples.text("assistant-request.off.json")), written(AssistantRequest(on = false)))
+        val whole = Examples.text("assistant-request.json")
+        assertEquals(Json.parseToJsonElement(whole), written(wire.decodeFromString(AssistantRequest.serializer(), whole)))
+    }
+
+    @Test
     fun `a press is written as the act request examples are`() {
         fun check(name: String, item: Item, ask: Ask?, action: Action, input: Input) = assertEquals(
             name,

@@ -10,7 +10,7 @@ import {
   tickOf, toCards, undoneReason, unsentHeadline, unsentOn, unsettled, messageText, textPieces,
 } from "./inbox.js";
 import {
-  CAN_WAIT, HIDDEN_READ_MS, MACHINES_READ_MS, NO_ANSWER, READ_MS, SAVED_CARDS_MS, actBody, allActs, allAnswered, assistantLine, diagnose, fromBase64url, health, listToSave, machineLabel, newestSetting, nextMorning, pressOutcome, readList, registration, reposIn, sameWords, savedList, seenSince, settledSince,
+  CAN_WAIT, HIDDEN_READ_MS, MACHINES_READ_MS, NO_ANSWER, READ_MS, SAVED_CARDS_MS, actBody, allActs, allAnswered, anyOn, assistantLine, diagnose, fromBase64url, health, listToSave, machineLabel, newestSetting, nextMorning, pressOutcome, readList, registration, reposIn, sameWords, savedList, seenSince, settledSince,
 } from "./page.js";
 import { ICONS } from "./icons.js";
 
@@ -897,15 +897,26 @@ async function askAssistant({ name }, change, signal) {
     const body = await answer.json();
     next = answer.ok ? { state: body } : { error: answer.status === 404 ? "its crook has no assistant yet; run crook self-upgrade there" : body.message, refused: answer.status === 400 };
   } catch {
-    next = { error: "not reached, so it keeps the setting it has, on or off" };
+    // Nothing says whether a change reached it.
+    next = { error: "no answer, so it may still have the setting from before" };
   }
   if (asked.get(name) === turn) assistants.set(name, { state: assistants.get(name)?.state, ...next });
   return next;
 }
 
+// The machines whose assistant is being read. One that is slow to answer, or
+// asleep, takes longer than the time between reads, and another would discard
+// what comes of it.
+const reading = new Set();
+
 async function readAssistants() {
   if (changing) return;
-  await Promise.all(machines.map(async (m) => { await askAssistant(m); drawAssistant(); }));
+  await Promise.all(machines.filter((m) => !reading.has(m.name)).map(async (m) => {
+    reading.add(m.name);
+    await askAssistant(m);
+    reading.delete(m.name);
+    drawAssistant();
+  }));
 }
 
 // Changes on every machine what `change` has of the setting. A change still being
@@ -940,8 +951,13 @@ const fields = {
 
 function edited() {
   draft = { instructions: fields.instructions.value, repos: fields.repos.value };
+  // What is as it was follows the setting again.
+  const was = textsOf(shownSetting());
+  if (draft.instructions === was.instructions && draft.repos === was.repos) draft = null;
   drawAssistant();
 }
+
+const textsOf = (setting) => ({ instructions: setting.instructions, repos: setting.mergeRepos.join("\n") });
 
 // The instructions and repos as the page has them filled in, over those shown.
 const filled = (shown) => ({ instructions: (draft?.instructions ?? shown.instructions).trim(), mergeRepos: draft ? reposIn(draft.repos) : shown.mergeRepos });
@@ -959,9 +975,8 @@ function drawAssistant() {
   const shown = shownSetting();
   for (const f of Object.values(fields)) f.disabled = !shown;
   if (shown) {
-    // One machine that is on is enough to need turning off.
-    if (!changing) fields.on.checked = now.some((a) => a.state?.setting.on);
-    const texts = draft ?? { instructions: shown.instructions, repos: shown.mergeRepos.join("\n") };
+    if (!changing) fields.on.checked = anyOn(now);
+    const texts = draft ?? textsOf(shown);
     for (const name of ["instructions", "repos"]) if (fields[name].value !== texts[name]) fields[name].value = texts[name];
     const words = filled(shown);
     fields.save.hidden = now.every((a) => !a.state || sameWords(a.state.setting, words));

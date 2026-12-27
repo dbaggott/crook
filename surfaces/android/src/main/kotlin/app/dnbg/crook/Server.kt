@@ -62,7 +62,7 @@ interface Server {
 /** The port `crook setup --serve` publishes the server at. */
 const val SERVER_PORT = 8738
 
-class HttpServer(private val base: HttpUrl, client: OkHttpClient = OkHttpClient()) : Server {
+class HttpServer(private val base: HttpUrl, client: OkHttpClient = OkHttpClient()) : Server, AssistantServer {
     // A connection keeps the ping interval of the client that opened it, and
     // the two below share theirs. The ping finds a dead one long before a
     // press's timeout does.
@@ -158,6 +158,23 @@ class HttpServer(private val base: HttpUrl, client: OkHttpClient = OkHttpClient(
     override suspend fun unregister(request: UnregisterRequest) {
         val (status, body) = post("v3/unregister", wire.encodeToString(UnregisterRequest.serializer(), request))
         if (status != 200 && status != 404) throw IOException(errorMessage(status, body))
+    }
+
+    override suspend fun assistant(change: AssistantRequest?): AssistantState {
+        val (status, body, crookVersion) = if (change == null) {
+            listClient.newCall(request("v3/assistant").build()).answer()
+        } else {
+            post("v3/assistant", wire.encodeToString(AssistantRequest.serializer(), change))
+        }
+        if (status == 404 && crookVersion != null) throw NotServing("its crook has no assistant yet; run crook self-upgrade there", Fault.VERSION, crookVersion = crookVersion)
+        if (status != 200) throw notServing(status, body, crookVersion).let { if (status == 400 && it.fault != Fault.VERSION) Refused(it.text()) else it }
+        return try {
+            parseAssistantState(body)
+        } catch (e: OtherVersion) {
+            throw NotServing(e.message!!, Fault.VERSION, e, crookVersion)
+        } catch (e: SerializationException) {
+            throw NotServing("Unreadable answer: ${e.message}", Fault.STRANGER, e)
+        }
     }
 
     private suspend fun post(path: String, json: String) =

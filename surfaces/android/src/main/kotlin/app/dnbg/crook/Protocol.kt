@@ -286,6 +286,8 @@ fun parseActResult(json: String): ActResult = parseVersioned(json)
 
 fun parseRegisterResult(json: String): RegisterResult = parseVersioned(json)
 
+fun parseAssistantState(json: String): AssistantState = parseVersioned(json)
+
 /** The part of every document the server sends that every version of the protocol keeps. */
 @Serializable
 private data class Versioned(val protocolVersion: Int)

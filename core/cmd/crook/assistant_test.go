@@ -24,7 +24,7 @@ func TestAssistantCommand(t *testing.T) {
 		has  string
 	}{
 		{nil, 0, "is off"},
-		{[]string{"on"}, 1, "before you turn it on"},
+		{[]string{"on"}, 1, "say what the assistant may answer"},
 		{[]string{"on", "naming is yours", "--merge", "o/r", "--merge", "o/s"}, 0, "May merge in: o/r, o/s"},
 		{[]string{"off"}, 0, "is off"},
 		{[]string{"on"}, 0, "Your instructions: naming is yours\nMay merge in: o/r, o/s"},

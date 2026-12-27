@@ -55,6 +55,8 @@ class InboxApp : Application(), CoroutineScope by MainScope() {
         Inbox(Store(File(filesDir, "inbox.json")), this, pushes = pushes) { host -> HttpServer.at(host, http) }
     }
 
+    val assistants by lazy { Assistants(this, { inbox.machines.value.map { it.host } }) { host -> HttpServer.at(host, http) } }
+
     val presses by lazy { NotificationPresses(File(filesDir, "presses"), inbox, notifications) }
 
     private val pushes = object : Pushes {

@@ -24,9 +24,6 @@ type Setting inbox.AssistantSetting
 
 // check returns why s can't be a setting, or nil.
 func (s Setting) check() error {
-	if s.On && strings.TrimSpace(s.Instructions) == "" {
-		return errors.New("say what the assistant may answer for you before you turn it on")
-	}
 	if len(s.Instructions) > maxInstructions {
 		return fmt.Errorf("the instructions are %d bytes long, and can be %d at most", len(s.Instructions), maxInstructions)
 	}
@@ -95,7 +92,13 @@ func (f File) Change(c inbox.AssistantRequest, now time.Time) (s Setting, err er
 	if c.MergeRepos != nil {
 		s.MergeRepos = append([]string{}, *c.MergeRepos...)
 	}
-	if err := s.check(); err != nil {
+	err = s.check()
+	// Also while it is off, so that a change made on several machines is refused
+	// by all of them or by none.
+	if s.Instructions == "" && (s.On || c.Instructions != nil) {
+		err = errors.New("say what the assistant may answer for you")
+	}
+	if err != nil {
 		return was, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if unread == nil && was.same(s) {

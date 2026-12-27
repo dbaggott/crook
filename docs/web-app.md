@@ -18,7 +18,7 @@ On a computer, install the page as an app to have it in a window without tabs or
 
 ## Using it
 
-The page is laid out as the Android app is, with the same tabs, **Inbox**, **Machines** and **Settings**, and one more, **Assistant**, which turns [the assistant](usage.md#the-assistant) on or off for all your machines. Each card's icons are beside its title: ⋮ for reactions and what crook read, **Context**, **Snooze** and **Dismiss**. In a wide window, the tabs are at the left, and what the agent said is open beside its question; the **Context** icon closes it.
+The page is laid out as the Android app is, with the same tabs, **Inbox**, **Machines**, **Assistant** and **Settings**. Each card's icons are beside its title: ⋮ for reactions and what crook read, **Context**, **Snooze** and **Dismiss**. In a wide window, the tabs are at the left, and what the agent said is open beside its question; the **Context** icon closes it.
 
 The page reads the cards every few seconds while you look at it. Buttons, answers, merges, reactions and snoozes work as in [Using crook](usage.md). **Jump** is missing, since a browser can't show a terminal. Snoozes and reactions shown stay in that browser, and so does what you typed but did not send, until you do.
 

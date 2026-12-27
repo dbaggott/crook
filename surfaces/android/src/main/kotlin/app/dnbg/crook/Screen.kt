@@ -238,7 +238,7 @@ class SettingsHandlers(
     val onUpdate: (Release) -> Unit = {},
 )
 
-private enum class Tab { INBOX, MACHINES, SETTINGS }
+private enum class Tab { INBOX, MACHINES, ASSISTANT, SETTINGS }
 
 @Composable
 fun InboxTheme(content: @Composable () -> Unit) {
@@ -256,6 +256,7 @@ fun InboxScreen(
     onAdd: (host: String) -> Unit,
     onRemove: (host: String) -> Unit,
     on: Handlers,
+    assistants: Assistants,
     /** Puts the second host in the first's place. */
     onReplace: (host: String, to: String) -> Unit = { _, _ -> },
     now: () -> Long = System::currentTimeMillis,
@@ -330,6 +331,13 @@ fun InboxScreen(
                             },
                         )
                         NavigationBarItem(
+                            selected = tab == Tab.ASSISTANT,
+                            onClick = { chosen = Tab.ASSISTANT },
+                            icon = { Icon(painterResource(R.drawable.assistant), null) },
+                            modifier = Modifier.semantics { contentDescription = "Assistant" },
+                            label = { Box(Modifier.height(BARS_HEIGHT)) },
+                        )
+                        NavigationBarItem(
                             selected = tab == Tab.SETTINGS,
                             onClick = { chosen = Tab.SETTINGS },
                             icon = { Icon(painterResource(R.drawable.settings), null) },
@@ -351,6 +359,7 @@ fun InboxScreen(
                     }
                 }
                 Tab.MACHINES -> Pulled({ on.refresh() }) { MachineList(machines, onAdd, onReplace, onRemove, on.retry, onVpn, now, settings.settings.awayAfter) }
+                Tab.ASSISTANT -> Pulled({ assistants.read() }) { AssistantList(machines, assistants) }
                 Tab.SETTINGS -> SettingsList(machines, settings, notifying)
             }
             // Together, so that neither covers the other. What a press said waits while the keyboard is up, whose field it would cover.
@@ -2109,7 +2118,7 @@ private fun linkText(machine: Machine): String? {
 }
 
 @Composable
-private fun timeText(at: Long): String {
+internal fun timeText(at: Long): String {
     val date = if (DateUtils.isToday(at)) 0 else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH
     return DateUtils.formatDateTime(LocalContext.current, at, DateUtils.FORMAT_SHOW_TIME or date)
 }

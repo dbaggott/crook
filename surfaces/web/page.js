@@ -160,6 +160,14 @@ export const sameWords = (a, b) => a.instructions === b.instructions && String(a
 export const newestSetting = (assistants) => assistants.filter((a) => a.state).map((a) => a.state.setting)
   .reduce((newest, s) => (!newest || s.changedAtMs > newest.changedAtMs ? s : newest), null);
 
+// Whether the switch for all the assistants shows on: one that is on is enough to
+// need turning off. One that did not answer last can't be, so it counts only when
+// none did, and never keeps the others from being turned on.
+export function anyOn(assistants) {
+  const known = assistants.filter((a) => a.state), answered = known.filter((a) => !a.error);
+  return (answered.length ? answered : known).some((a) => a.state.setting.on);
+}
+
 // What the assistants did on all machines, by name, the latest first.
 export const allActs = (byMachine) => [...byMachine].flatMap(([machine, a]) => (a.state?.acts ?? []).map((act) => ({ machine, ...act }))).sort((a, b) => b.atMs - a.atMs);
 

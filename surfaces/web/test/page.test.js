@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import { PROTOCOL_VERSION, filledIn, sendOf, toCards } from "../inbox.js";
 import { ICONS } from "../icons.js";
-import { CAN_WAIT, actBody, allAnswered, diagnose, health, listToSave, nextMorning, pressOutcome, readList, registration, savedList, seenSince, settledSince } from "../page.js";
+import { CAN_WAIT, actBody, allAnswered, anyOn, diagnose, health, listToSave, nextMorning, pressOutcome, readList, registration, savedList, seenSince, settledSince } from "../page.js";
 
 const examples = new URL("../../../protocol/examples/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, examples), "utf8");
@@ -134,4 +134,11 @@ test("an icon that the Herdr mod has too is the same drawing", () => {
     const drawing = readFileSync(new URL(`${name}.svg`, mod), "utf8").replace(/^<svg[^>]*>|<\/svg>\s*$/g, "").replace(/\s*\n\s*/g, "");
     assert.equal(ICONS[name].replace(/> </g, "><"), drawing, name);
   }
+});
+
+test("one assistant that is on needs turning off, but not one that gives no answer while another does", () => {
+  const a = (on, error) => ({ state: { setting: { on } }, error });
+  assert.equal(anyOn([a(false), a(true), {}]), true);
+  assert.equal(anyOn([a(false), a(true, "no answer")]), false);
+  assert.equal(anyOn([a(true, "no answer"), { error: "no answer" }]), true);
 });
