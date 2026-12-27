@@ -59,17 +59,24 @@ func (in *Inbox) send(ctx context.Context, a agent, text string) error {
 	return in.sendInPane(ctx, a, text)
 }
 
+// errPrompted is why a text is not typed, which would answer the prompt.
+var errPrompted = errors.New("it was not sent, since the agent's terminal shows a prompt")
+
 // sendInPane gives text to an agent in its tmux pane, where tmux knows of
 // nothing else that would take it: a prompt, or an editor that the operator
 // opened in the agent. Of two replies to one turn it sends the first.
 func (in *Inbox) sendInPane(ctx context.Context, a agent, text string) error {
+	// Neither the hooks nor the screen reader know of every prompt.
+	if len(a.record.Waiting) > 0 {
+		return errPrompted
+	}
 	screen, err := a.pane.Screen(ctx, a.seen)
 	if err != nil {
 		return fmt.Errorf("it was not sent, since the agent's tmux pane could not be read: %w", err)
 	}
 	if layout := harnessOf(a.harness()).picker(); layout != nil {
 		if _, asks := layout.scan(screen); asks {
-			return errors.New("it was not sent, since the agent's terminal shows a prompt")
+			return errPrompted
 		}
 	}
 	if a.record.Turn != store.Stopped {

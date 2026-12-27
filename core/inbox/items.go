@@ -731,6 +731,7 @@ func (in *Inbox) item(a agent, turn string, c card) Item {
 		prompt: c.prompt,
 
 		listener: c.listener, promptID: c.promptID, inPane: c.inPane, waited: c.waited,
+		replyInPane: a.pane != nil && !a.record.Listens(a.record.TurnListener()) && !c.decision,
 	}
 	it.tickMerges()
 	if c.digest != "" {

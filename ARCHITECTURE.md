@@ -958,8 +958,8 @@ crook serve
   the text and does not run it. Only the moment between a check and its key is
   left. The pane is first taken out of copy mode, which would take the keys and
   have the text not marked as pasted. A draft in the agent's input box is sent
-  with the reply. A Reply is refused while the screen shows a prompt, which it
-  would answer. A press that answers a prompt is done once that has gone from
+  with the reply. A Reply is refused while a prompt waits, by the record or on the
+  screen, which it would answer. A press that answers a prompt is done once that has gone from
   the screen. A turn takes one reply, which the record keeps before it is typed.
   Nothing is sent while a program runs that was started in the agent since its
   turn ended, as an editor takes what is typed. The operator's assistant doesn't

@@ -546,7 +546,6 @@ func serveCards(ctx context.Context, in *inbox.Inbox, args []string, stderr io.W
 	if err != nil {
 		log.Warn("could not read the registered browsers; each registers again when its page is opened", "error", err)
 	}
-	in.Panes = integration.NewTmux()
 	setting := assistant.File(config.AssistantPath(os.Getenv, home))
 	helper := &assistant.Autopilot{Inbox: in, Setting: setting, Sharing: assistant.NewSharing(setting, relay, time.Now, log), Judge: assistant.Judging(c.Assistant), Now: time.Now, Log: log}
 	srv, err := serve.New(in, c.Server, id, peers, pusher, browsers, presence.IOReg(), relay, helper, version, time.Now, log)

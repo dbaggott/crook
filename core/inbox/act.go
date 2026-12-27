@@ -103,11 +103,7 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 		}
 		return stale()
 	}
-	if p.Standing == nil {
-		// Whatever the operator has typed there would go with the text of their
-		// assistant.
-		in.seat(ctx, &a)
-	}
+	in.seat(ctx, &a)
 	// While the agent's integration can't be read, what its record alone does
 	// not offer may be there all the same.
 	refuse := func(hidden bool) ActResult {
@@ -121,6 +117,9 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 	dismissed := ok && a.record.Dismissed == item.Dismissed()
 	if !ok || item.ID != p.ItemID || dismissed {
 		return refuse(dismissed)
+	}
+	if p.Standing != nil && !item.AssistantReplies() {
+		return Failed(errNoReply)
 	}
 	if ask := item.ask(p.Ask); ask != nil && in.Merger != nil {
 		// Act reads no facts, so the recomputed ask lacks the Merge that
@@ -396,7 +395,7 @@ func (in *Inbox) merge(ctx context.Context, a agent, item Item, button string, m
 		return done
 	}
 	if err == nil {
-		err = in.tell(ctx, a.name, text)
+		err = in.tell(ctx, a.name, text, p.Standing == nil)
 	}
 	if errors.Is(err, errUntellable) {
 		return untold
@@ -446,7 +445,7 @@ func (in *Inbox) Tell(ctx context.Context, itemID, text string) ActResult {
 		err = errors.New("there is no text to tell the agent")
 	}
 	if err == nil {
-		err = in.tell(ctx, name, text)
+		err = in.tell(ctx, name, text, true)
 	}
 	if err != nil {
 		return Failed(err)
@@ -456,12 +455,16 @@ func (in *Inbox) Tell(ctx context.Context, itemID, text string) ActResult {
 
 // tell sends text to the agent, whatever its card is now. When it has gone,
 // there is no one to tell.
-func (in *Inbox) tell(ctx context.Context, name store.Agent, text string) error {
+// typed is whether text may be typed in the agent's tmux pane, which that of the
+// assistant may not, also when what listened for it ended during a merge.
+func (in *Inbox) tell(ctx context.Context, name store.Agent, text string, typed bool) error {
 	if !in.Processes.Runs(name.Process) {
 		return nil
 	}
 	a, err := in.find(ctx, name)
-	in.seat(ctx, &a)
+	if typed {
+		in.seat(ctx, &a)
+	}
 	switch {
 	case a.in == nil && err != nil && !a.can(integration.SendText):
 		return err

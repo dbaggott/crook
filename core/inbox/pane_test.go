@@ -198,6 +198,24 @@ func TestAPermissionHasButtonsOnlyWhenThePaneShowsAllOfIt(t *testing.T) {
 	}
 }
 
+func TestNoTextGoesToAPaneWhileAPromptWaits(t *testing.T) {
+	_, in, p, name := paned(t, "opencode", store.Record{Report: writerReport(t, 7, false), Turn: store.Running, Reports: 2, Waiting: []store.Waiting{{ID: "permission-1", Text: "bash: ls"}}})
+	p.screen = "Permission required\n Allow once   Allow always   Reject"
+	if res := in.Tell(t.Context(), ItemID(name.String(), "w7", askCardKey), "I merged it."); res.Result != ResultError || len(p.sent) > 0 {
+		t.Errorf("Tell = %+v, sent %q", res, p.sent)
+	}
+}
+
+func TestWhatTheAssistantMergedIsNotTypedInAPane(t *testing.T) {
+	_, in, p, name := paned(t, "codex", store.Record{Report: questionReport(t), Turn: store.Stopped, Reports: 2})
+	if err := in.tell(t.Context(), name, "I merged it.", false); err == nil || len(p.sent) > 0 {
+		t.Errorf("tell = %v, sent %q", err, p.sent)
+	}
+	if err := in.tell(t.Context(), name, "I merged it.", true); err != nil || len(p.sent) != 1 {
+		t.Errorf("tell for the operator = %v, sent %q", err, p.sent)
+	}
+}
+
 func TestAPaneGetsOneReplyToATurnAndNoneOfTheAssistants(t *testing.T) {
 	f, in, p, name := paned(t, "codex", store.Record{Report: questionReport(t), Turn: store.Stopped, Reports: 2})
 	it := onlyCard(t, in)

@@ -57,8 +57,8 @@ func (s Setting) outside(it inbox.Item) string {
 		return "it stopped or failed without a question"
 	case has(inbox.KindCheck):
 		return "it asks you to do or check something"
-	case !it.Replies():
-		return "crook can't reply to this agent"
+	case !it.AssistantReplies():
+		return "the assistant can't reply to this agent"
 	case !has(inbox.KindMerge):
 		return ""
 	}

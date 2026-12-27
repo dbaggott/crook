@@ -82,5 +82,11 @@ func (it *Item) Merge() (ask *Ask, action string, ok bool) {
 	return &it.Asks[0], "", false
 }
 
-// Replies reports whether the item has Reply.
-func (it *Item) Replies() bool { return it.button("", ActReply) != nil }
+// AssistantReplies reports whether the item has a Reply that the assistant may
+// press. In a tmux pane it may not: whatever the operator has typed there would
+// go with its text.
+func (it *Item) AssistantReplies() bool { return it.button("", ActReply) != nil && !it.replyInPane }
+
+// errNoReply is why the assistant can't press anything on an item without such
+// a Reply.
+var errNoReply = errors.New("the assistant can't reply to this agent")

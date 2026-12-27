@@ -95,6 +95,8 @@ type Item struct {
 	// inPane and waited are the card's.
 	inPane bool
 	waited string
+	// replyInPane is whether Reply types in the agent's tmux pane.
+	replyInPane bool
 }
 
 // Former is what crook 6 and earlier named a card: its id, or what that began
