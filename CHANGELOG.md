@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 7.27.0 — 2026-12-27
+
+- With the assistant on, a card that it may act on waits for it before you see it. What it answers or merges in time never shows or notifies, and what it leaves to you appears once, right then. A card waits 60 seconds at most, also when the assistant or crook's server is slow or down. Change that in the **Assistant** tab, or with `crook assistant on --wait 2m`, up to 10 minutes; `--wait 0` shows every card at once, as before. Upgrade crook on all your machines for the time you set to hold on each.
+
 ## 7.26.0 — 2026-12-27
 
 - Your machines share the assistant's setting: whether it is on, your instructions, and the repos it may merge in. Whichever you set last holds on all that `crook peer` introduced, also when you set it in a terminal. A machine that was asleep does nothing for you until all the others have told it what you changed. Upgrade crook on all of them: one with an older crook can't tell the others.
