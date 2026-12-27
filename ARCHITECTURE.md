@@ -473,7 +473,8 @@ A card holds one ask or more. The cards, with the ask kind each carries:
   The core passes it on as the Markdown the agent wrote, and each surface formats
   it, never as HTML and with only web links to follow. The web app and the Android
   app find the same blocks and pieces in it, by
-  `surfaces/card-layout/context-blocks.json`, and the Herdr mod leaves that to
+  `surfaces/card-layout/context-blocks.json`, a table too wide for a phone as
+  text and items, which wrap, and the Herdr mod leaves that to
   Herdr's Markdown view, the one text of a mod that can be selected.
   Every card has a Context button, which opens it straight beneath the card's
   header, above its asks, so that it shows where the operator pressed,

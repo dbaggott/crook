@@ -24,11 +24,34 @@ private val ROW_ENDS = Regex("""^\||(?<!\\)\|$""")
 
 private fun cellsOf(row: String) = row.trim().replace(ROW_ENDS, "").split(CELL_END).map { it.trim().replace("\\|", "|") }
 
-private fun tableText(lines: List<String>): String {
-    val rows = lines.filterIndexed { i, _ -> i != 1 }.map(::cellsOf)
+private fun tableText(rows: List<List<String>>): String {
     val widths = List(rows.maxOf { it.size }) { i -> maxOf(3, rows.maxOf { it.getOrElse(i) { "" }.length }) }
     fun line(row: List<String>, fill: Char) = widths.mapIndexed { i, w -> row.getOrElse(i) { "" }.padEnd(w, fill) }.joinToString(" | ").trimEnd()
     return (listOf(line(rows.first(), ' '), line(emptyList(), '-')) + rows.drop(1).map { line(it, ' ') }).joinToString("\n")
+}
+
+/** The longest line of a table, in characters, that a card on a phone has room for. */
+private const val TABLE_WIDTH = 35
+private val CODE_OR_BREAK = Regex("""(`+)[^`]+\1|\s*<br\s*/?>\s*""", RegexOption.IGNORE_CASE)
+
+/** A [cell]'s text with its line breaks, which agents write as `<br>`, but for those in code. */
+private fun brokenCell(cell: String) = CODE_OR_BREAK.replace(cell) { if (it.groupValues[1].isEmpty()) "\n" else it.value }
+
+/**
+ * A table's blocks: one [ContextBlock.Table] where a phone has room for it, or
+ * it is empty. Any other has each row as a paragraph, its first cell, and an item for each
+ * further one, all under their column's name, since those wrap.
+ */
+private fun tableBlocks(lines: List<String>): List<ContextBlock> {
+    val rows = lines.filterIndexed { i, _ -> i != 1 }.map { row -> cellsOf(row).map(::brokenCell) }
+    val text = tableText(rows)
+    if (rows.drop(1).flatten().all { it.isEmpty() } || (rows.flatten().none { "\n" in it } && text.lines().all { it.length <= TABLE_WIDTH })) return listOf(ContextBlock.Table(text))
+    val names = rows.first().map { it.replace("**", "").replace("\n", " ") }
+    return rows.drop(1).flatMap { row ->
+        row.mapIndexed { i, c -> if (c.isEmpty() || names.getOrElse(i) { "" }.isEmpty()) c else "**${names[i]}:** $c" }
+            .filter { it.isNotEmpty() }
+            .mapIndexed { i, said -> if (i == 0) ContextBlock.Paragraph(said) else ContextBlock.Item(said, "•", 0) }
+    }
 }
 
 private fun closes(line: String, fence: String) = line.trim().let { it.length >= fence.length && it.all { c -> c == fence[0] } }
@@ -61,7 +84,7 @@ fun contextBlocks(text: String): List<ContextBlock> {
             line.isEmpty() -> Unit
             "|" in line && lines.getOrNull(i + 1)?.let { "|" in it && TABLE_RULE.matches(it) } == true -> {
                 val table = lines.drop(i).takeWhile { "|" in it }
-                blocks += ContextBlock.Table(tableText(table))
+                blocks += tableBlocks(table)
                 i += table.size - 1
             }
             heading != null -> blocks += ContextBlock.Heading(heading.groupValues[1])
