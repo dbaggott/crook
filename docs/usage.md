@@ -20,7 +20,7 @@ crook tells your harnesses' agents about `crook ask` at session start.
 
 ## The assistant
 
-Have your agents go on without you: turn the assistant on, and say what it may answer. In the [web app](web-app.md), the **Assistant** tab sets it for all your machines at once, and shows what it did on each. On one machine:
+Have your agents go on without you: turn the assistant on, and say what it may answer. In the [web app](web-app.md) and the [Android app](android-app.md), the **Assistant** tab sets it for all your machines at once, and shows what it did on each. On one machine:
 
 ```bash
 crook assistant on "use your judgment on naming and tests; no product choices" --merge owner/repo

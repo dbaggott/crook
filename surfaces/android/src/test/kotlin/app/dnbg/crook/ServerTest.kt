@@ -69,6 +69,28 @@ class ServerTest {
     }
 
     @Test
+    fun `the assistant is read, changed by what the change names, and says what is wrong`() = runBlocking {
+        val state = Examples.text("assistant-state.json")
+        web.enqueue(answer(200, state))
+        assertEquals(parseAssistantState(state), server.assistant())
+        web.takeRequest().let { assertEquals("GET /v3/assistant", "${it.method} ${it.url.encodedPath}") }
+        web.enqueue(answer(200, state))
+        server.assistant(AssistantRequest(on = false))
+        val sent = web.takeRequest()
+        assertEquals("POST /v3/assistant", "${sent.method} ${sent.url.encodedPath}")
+        assertTrue(sent.headers["Crook-Client"] != null)
+        assertEquals("""{"on":false}""", sent.body!!.utf8())
+
+        fun failure(answer: MockResponse) = web.enqueue(answer).let { assertThrows(IOException::class.java) { runBlocking { server.assistant(AssistantRequest(on = true)) } } }
+        val refused = failure(answer(400, """{"protocolVersion": 7, "result": "failed", "message": "say what it may answer"}"""))
+        assertTrue(refused is Refused)
+        assertEquals("say what it may answer", refused.message)
+        val old = failure(MockResponse.Builder().code(404).body("404 page not found").setHeader("Server", "crook/7.22.0").build())
+        assertTrue(old.message!!, old.message!!.contains("crook self-upgrade"))
+        assertEquals(Fault.SERVER, (failure(answer(502, "")) as NotServing).fault)
+    }
+
+    @Test
     fun `a registration is refused or taken, and its end needs the server's ok or an older server's 404`() = runBlocking {
         val registration = wire.decodeFromString(RegisterRequest.serializer(), Examples.text("register-request.json"))
         web.enqueue(answer(200, Examples.text("register-result.json")))

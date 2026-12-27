@@ -176,7 +176,7 @@ private fun LazyListScope.about(on: SettingsHandlers) {
 }
 
 @Composable
-private fun Heading(text: String) =
+internal fun Heading(text: String) =
     Text(text, Modifier.padding(start = 8.dp, top = 12.dp, bottom = 4.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
 
 /**

@@ -13,6 +13,8 @@ You can also install a newer `crook.apk` yourself, or have [Obtainium](https://o
 
 The **Machines** tab shows each machine's crook version and status (green when up, amber if it answers without cards or cannot reach Herdr, grey when unreachable), retry timers, and a help button diagnosing where a connection failed (from phone Tailscale to `crook serve`). Tap any machine to retry immediately.
 
+The **Assistant** tab turns [the assistant](usage.md#the-assistant) on or off for all your machines, holds what it may answer and where it may merge, and shows what it did on each.
+
 ## Queue behavior
 
 * **Machine bar and status:** A status line above the cards marks each machine with a checkmark (answered), spinner (connecting), `!` (up, partial read), or empty ring (unreachable). Empty-state text appears only once every machine has answered.

@@ -1,0 +1,181 @@
+package app.dnbg.crook
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+
+/** How the operator's assistant is set on one machine, and what it did there, the latest first. */
+@Serializable
+data class AssistantState(
+    val protocolVersion: Int,
+    val setting: AssistantSetting,
+    /** Why it can't work there, on or off. */
+    val problem: String? = null,
+    val acts: List<AssistantAct>,
+)
+
+@Serializable
+data class AssistantSetting(
+    val on: Boolean,
+    val instructions: String,
+    /** The repos, as owner/name, whose pull requests it may merge. */
+    val mergeRepos: List<String>,
+    /** When the instructions or repos last changed, by that machine's clock, 0 for never. */
+    val changedAtMs: Long,
+) {
+    val words get() = AssistantWords(instructions, mergeRepos)
+}
+
+/** One thing the assistant did, or, without [did], left to the operator, and [why]. */
+@Serializable
+data class AssistantAct(
+    val decision: String,
+    val atMs: Long,
+    val about: String,
+    val asked: List<String>,
+    val did: String? = null,
+    val why: String,
+)
+
+/** What to change of the setting: null stays as it is. */
+@Serializable
+data class AssistantRequest(val on: Boolean? = null, val instructions: String? = null, val mergeRepos: List<String>? = null)
+
+/** What the assistant may do, as the operator says it. */
+data class AssistantWords(val instructions: String, val mergeRepos: List<String>)
+
+/** The words as the operator types them, not saved yet. */
+data class AssistantDraft(val instructions: String, val repos: String) {
+    constructor(words: AssistantWords) : this(words.instructions, words.mergeRepos.joinToString("\n"))
+
+    val words get() = AssistantWords(instructions.trim(), repos.split(Regex("[\\s,]+")).filter { it.isNotEmpty() })
+}
+
+/** The part of a machine's server that is about the assistant. */
+interface AssistantServer {
+    /**
+     * The machine's assistant, after [change] if that is given. Throws
+     * [IOException], whose message is for the operator, when it can't be read
+     * or changed: [Refused] when the change makes no setting that can be.
+     */
+    suspend fun assistant(change: AssistantRequest? = null): AssistantState
+}
+
+/** The server took the request for a mistake of the operator's, which its message says. */
+class Refused(message: String) : IOException(message)
+
+/** What a machine said last of its assistant, and why its last request failed. */
+data class AssistantAnswer(val state: AssistantState? = null, val error: String? = null)
+
+/**
+ * The operator's assistant on all their machines, [hosts]. Its changes run in
+ * [scope], so that one outlives the screen it was made on. Used only on the main
+ * thread.
+ */
+class Assistants(private val scope: CoroutineScope, private val hosts: () -> List<String>, private val server: (host: String) -> AssistantServer) {
+    private val answers = mutableStateMapOf<String, AssistantAnswer>()
+
+    /** How many requests to each machine began. Only the one begun last counts, so that a read from before a change does not undo what shows of it. */
+    private val asked = mutableMapOf<String, Int>()
+
+    private var typed by mutableStateOf<AssistantDraft?>(null)
+    private var changing by mutableStateOf<AssistantRequest?>(null)
+    private var job: Job? = null
+
+    /** Why the last change was refused. */
+    var refused by mutableStateOf<String?>(null)
+        private set
+
+    /** Whether a change is on its way to the machines. */
+    val busy get() = changing != null
+
+    fun answer(host: String) = answers[host] ?: AssistantAnswer()
+
+    /** The setting to show: the one whose words were written last on any machine, or null when none has answered. */
+    val setting get() = settings().maxByOrNull { it.changedAtMs }
+
+    /** Whether the switch shows on: one machine that is on is enough to need turning off. */
+    val on get() = changing?.on ?: settings().any { it.on }
+
+    /** What the fields show. */
+    val draft get() = typed ?: setting?.let { AssistantDraft(it.words) }
+
+    /** Whether some machine that answered has other words than the fields. */
+    val unsaved get() = draft?.words.let { words -> settings().any { it.words != words } }
+
+    /** What it did on all machines, each with its host, the latest first. */
+    val acts get() = hosts().flatMap { host -> answer(host).state?.acts.orEmpty().map { host to it } }.sortedByDescending { it.second.atMs }
+
+    private fun settings() = hosts().mapNotNull { answer(it).state?.setting }
+
+    fun type(draft: AssistantDraft) {
+        typed = draft
+    }
+
+    /** Turns it on with the words in the fields, or off, at once and whatever they are, on every machine. */
+    fun turn(on: Boolean) = change(if (on) saying(on = true) else AssistantRequest(on = false))
+
+    /** Gives every machine the words in the fields, and turns none on or off. */
+    fun save() = change(saying())
+
+    private fun saying(on: Boolean? = null) = draft?.words.let { AssistantRequest(on, it?.instructions, it?.mergeRepos) }
+
+    /** Reads every machine's, unless a change is on its way, whose answers say the same. */
+    suspend fun read() {
+        if (!busy) askAll(null)
+    }
+
+    // A change still on its way, as one that a sleeping machine holds up, gives way.
+    private fun change(change: AssistantRequest) {
+        job?.cancel()
+        changing = change
+        refused = null
+        job = scope.launch {
+            // What one refuses, all do, and what was typed stays to be put right.
+            refused = askAll(change).firstNotNullOfOrNull { (it as? Refused)?.message }
+            changing = null
+            if (typed?.words == setting?.words) typed = null
+        }
+    }
+
+    /** Asks every machine at once, and returns why each that failed did. */
+    private suspend fun askAll(change: AssistantRequest?): List<IOException?> = coroutineScope {
+        hosts().map { host -> async { ask(host, change) } }.awaitAll()
+    }
+
+    private suspend fun ask(host: String, change: AssistantRequest?): IOException? {
+        val turn = (asked[host] ?: 0) + 1
+        asked[host] = turn
+        val (state, failed) = try {
+            server(host).assistant(change) to null
+        } catch (e: IOException) {
+            null to e
+        }
+        if (asked[host] == turn) {
+            val error = failed?.let { if (it is Refused || it.fault.answered) it.text() else "not reached, so it keeps the setting it has, on or off" }
+            answers[host] = AssistantAnswer(state ?: answer(host).state, error)
+        }
+        return failed
+    }
+}
+
+/** How a machine's assistant is doing, in words, when the app shows the words [newest]. */
+fun assistantLine(answer: AssistantAnswer, newest: AssistantWords?): String {
+    if (answer.error != null) return answer.error
+    val state = answer.state ?: return "asking it"
+    val on = if (state.setting.on) "on" else "off"
+    return when {
+        state.problem != null -> "$on, and it can't work: ${state.problem}"
+        state.setting.words != newest -> "$on, with other instructions or repos; press Save to give it these"
+        else -> on
+    }
+}

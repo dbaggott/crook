@@ -683,9 +683,10 @@ nothing: no card is listed or judged for it.
   can't be read is off. An agent can change the file, as it can press a card's
   buttons, so it guards against no program that sets out to get round it.
 - **It runs in `crook serve`**, so it is there whenever the server is, and
-  without a server it answers nothing. The web app shows the setting that was
-  made last on any machine, gives every machine what the operator saves there,
-  and says which it could not reach: such a machine keeps the setting it has.
+  without a server it answers nothing. The web and Android apps show the
+  setting that was made last on any machine, give every machine what the
+  operator saves there, and say which they could not reach: such a machine
+  keeps the setting it has.
 - **A program judges, and crook acts.** The program gets one card and the
   operator's instructions, and prints a verdict: answer, merge, ask the agent to
   make something clear, or leave it

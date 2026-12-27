@@ -67,6 +67,7 @@ class MainActivity : ComponentActivity() {
                     inbox::add,
                     { host -> inbox.remove(host); change { it.without(host) } },
                     Handlers(inbox::press, inbox::draft, inbox::fill, snooze, inbox::dismiss, inbox::refreshed, inbox::refresh, wake, inbox::dismiss, inbox::react),
+                    app.assistants,
                     onReplace = { host, to -> inbox.replace(host, to); change { it.renamed(host, to) } },
                     notifying = notifying,
                     onVpn = ::onVpn,

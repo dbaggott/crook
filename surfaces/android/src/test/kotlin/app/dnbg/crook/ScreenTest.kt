@@ -124,6 +124,7 @@ class ScreenTest {
                     onAdd = { machines = machines + Machine(it) },
                     onRemove = { host -> machines = machines.filter { it.host != host } },
                     on = handlers,
+                    assistants = noAssistants(),
                     onReplace = { host, to -> replaced += host to to },
                     now = { 0 },
                     settings = SettingsHandlers(settings, change = { settings = it(settings) }),
@@ -1594,7 +1595,7 @@ class ScreenTest {
     fun `a notification opens the inbox`() {
         machines = listOf(Machine("enoki.ts.net", Examples.list("item-list.json"), readAt = 1, link = Link.Reachable))
         screen.setContent {
-            InboxTheme { InboxScreen(machines, {}, {}, handlers, showInbox = androidx.compose.runtime.remember { inboxAsks.receiveAsFlow() }) }
+            InboxTheme { InboxScreen(machines, {}, {}, handlers, noAssistants(), showInbox = androidx.compose.runtime.remember { inboxAsks.receiveAsFlow() }) }
         }
         icon("Machines")
         inboxAsks.trySend(Unit)
