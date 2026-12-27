@@ -1,1 +1,0 @@
-- **Wide tables in a card's context can be read in the web app and the Android app.** A table too wide for a phone shows each of its rows, on a computer too, as a short list under the columns' names, wrapped to the card, instead of running off its side.

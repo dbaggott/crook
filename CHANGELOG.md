@@ -2,6 +2,10 @@
 
 <!-- releases below -->
 
+## 7.23.1 — 2026-12-27
+
+- **Wide tables in a card's context can be read in the web app and the Android app.** A table too wide for a phone shows each of its rows, on a computer too, as a short list under the columns' names, wrapped to the card, instead of running off its side.
+
 ## 7.23.0 — 2026-12-27
 
 - `crook away "<what is fine without you>"` answers your agents while you are away, until you press Ctrl-C. An assistant reads each card and answers what your words cover, and merges pull requests in the repos you name with `--merge`. Everything else waits for you as before, agents are told that the answer is not your own, and you get a list of what was done and why. It uses Claude Code, or a program of yours with `--assistant`.
