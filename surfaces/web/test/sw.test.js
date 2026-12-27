@@ -37,3 +37,12 @@ test("each agent's latest notification stays listed, and the badge counts them",
   assert.deepEqual(w.titles(), ["second", "third"]);
   assert.deepEqual(w.badges, [1, 2, 2]);
 });
+
+test("pushes that overlap count each other's notifications", async () => {
+  const w = worker();
+  await Promise.all([w.push("7-1", "first"), w.push("8-1", "second")]);
+  assert.equal(w.badges.at(-1), 2);
+  await w.push("8-1", "third");
+  assert.deepEqual(w.titles(), ["first", "third"]);
+  assert.equal(w.badges.at(-1), 2);
+});
