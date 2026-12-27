@@ -165,10 +165,18 @@ func (in *Inbox) Items(ctx context.Context) (Listing, error) {
 			add(a)
 		}
 	}
+	var outside []agent
 	for _, name := range slices.SortedFunc(maps.Keys(records), func(a, b store.Agent) int { return strings.Compare(a.String(), b.String()) }) {
 		r := records[name]
-		a := agent{name: name, record: r, recorded: true, unreadable: failed[r.Integration]}
-		in.seat(ctx, &a)
+		outside = append(outside, agent{name: name, record: r, recorded: true, unreadable: failed[r.Integration]})
+	}
+	// At once, since a tmux server that hangs holds up each of its own.
+	var seating sync.WaitGroup
+	for i := range outside {
+		seating.Go(func() { in.seat(ctx, &outside[i]) })
+	}
+	seating.Wait()
+	for _, a := range outside {
 		add(a)
 	}
 	for _, d := range asked {
@@ -266,7 +274,7 @@ type card struct {
 	listener, promptID string
 	// inPane is whether the card of an agent in no integration is of the prompt
 	// on its pane's screen, where the answer goes, and waited the id of that
-	// prompt, when no other waits.
+	// prompt.
 	inPane bool
 	waited string
 	// request is the turn that first raised the asks of a card made from a
@@ -499,33 +507,14 @@ func ending(text string) string {
 // screen is read only for a harness with a reader. A screen that cannot be
 // read costs the card its options, not the card: a blocked agent with no card
 // is stuck unseen. Outside an integration, the card is of the prompts that
-// wait, and of the one on the screen where that is in a tmux pane and nothing
-// listens for their answers.
+// wait.
 func (in *Inbox) blockedCard(ctx context.Context, a agent, prompt *Prompt) card {
 	if a.in == nil {
 		c := waitingCard(a.record, prompt)
-		waits := a.record.Shown()
-		if a.pane == nil || slices.ContainsFunc(waits, func(w store.Waiting) bool { return a.record.Listens(w.ID) }) {
-			return c
+		if a.pane != nil && !slices.ContainsFunc(a.record.Shown(), func(w store.Waiting) bool { return a.record.Listens(w.ID) }) {
+			c = in.paneCard(ctx, a, c)
 		}
-		s := in.screenedCard(ctx, a, prompt, c.asks[0].Text)
-		if s.picker == nil && s.prompt == nil {
-			return c
-		}
-		// It stays the same card while its pane can't be read.
-		s.key, s.inPane = c.key, true
-		if len(waits) == 1 {
-			s.waited = waits[0].ID
-			if s.prompt == nil {
-				s.asks[0].Key = c.asks[0].Key
-				call := squash(waits[0].Call)
-				if call != "" && strings.Contains(squash(s.picker.Question), call) && strings.Contains(squash(c.asks[0].Text), call) {
-					// The screen has other lines around it.
-					s.asks[0].Text = c.asks[0].Text
-				}
-			}
-		}
-		return s
+		return c
 	}
 	text := a.seen.Message
 	if text == "" {
@@ -534,12 +523,6 @@ func (in *Inbox) blockedCard(ctx context.Context, a agent, prompt *Prompt) card 
 			text += " (" + a.seen.Kind + ")"
 		}
 	}
-	return in.screenedCard(ctx, a, prompt, text)
-}
-
-// screenedCard is blockedCard for an agent whose screen can be read, and which
-// is said to wait on text.
-func (in *Inbox) screenedCard(ctx context.Context, a agent, prompt *Prompt, text string) card {
 	h := harnessOf(a.harness())
 	if h.picker() == nil || !a.can(integration.ReadScreen) {
 		return statusCard(KindBlocked, text, nil)
@@ -567,6 +550,59 @@ func (in *Inbox) screenedCard(ctx context.Context, a agent, prompt *Prompt, text
 	return c
 }
 
+// paneCard is c, the card of what waits on the operator in a, with the buttons
+// that answer it in a's tmux pane. It has them only while the screen shows a
+// prompt that crook was told of, and all that this asks for: there may be
+// others, and what doesn't fit the screen is not on it.
+func (in *Inbox) paneCard(ctx context.Context, a agent, c card) card {
+	h := harnessOf(a.harness())
+	layout := h.picker()
+	if layout == nil {
+		return c
+	}
+	screen, err := a.pane.Screen(ctx, a.seen)
+	if err != nil {
+		c.unread = true
+		return c
+	}
+	if c.prompt != nil {
+		if _, shown := h.page(screen, c.prompt); !shown {
+			return c
+		}
+		if fillable(h, c.prompt) {
+			c.inPane = true
+			return c
+		}
+		p, ok := layout.read(screen)
+		if !ok || len(c.prompt) > 1 {
+			return c
+		}
+		q := c.prompt[0]
+		c.asks = []Ask{{Key: c.asks[0].Key, Kind: KindBlocked, Text: q.Text}}
+		c.picker, c.options, c.prompt, c.inPane = &p, q.Options, nil, true
+		return c
+	}
+	p, ok := layout.read(screen)
+	if !ok || layout.call == nil {
+		return c
+	}
+	call := squash(layout.call(strings.Split(p.Question, "\n")))
+	for _, w := range a.record.Waiting {
+		if call == "" || squash(w.Call) != call {
+			continue
+		}
+		text := w.Text
+		if !strings.Contains(squash(text), call) {
+			// The hook cut it.
+			text = p.Question
+		}
+		c.asks = []Ask{{Key: w.ID, Kind: KindBlocked, Text: text}}
+		c.picker, c.inPane, c.waited = &p, true, w.ID
+		return c
+	}
+	return c
+}
+
 // waitingCard is the card of an agent in no integration, whose record is r, with
 // what waits on the operator there. A prompt of questions, prompt, is a card of
 // its own, before any permission, since one Answer is for all its questions.
@@ -581,6 +617,7 @@ func waitingCard(r store.Record, prompt *Prompt) card {
 		}
 		if prompt != nil && (w.Prompt == prompt.ID || len(w.Questions) > 0) {
 			c = promptCard(*prompt)
+			c.waited = w.ID
 			if r.Listens(w.ID) && distinct(prompt.Questions) {
 				c.listener, c.promptID = w.ID, prompt.ID
 			}

@@ -40,11 +40,17 @@ func runTmux(ctx context.Context, stdin string, args ...string) (string, error) 
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
+	if ctx.Err() != nil {
+		return "", errSlow
+	}
 	if err != nil {
 		return "", fmt.Errorf("tmux: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	return string(out), nil
 }
+
+// errSlow is that tmux did not answer in time. It may still do what it was asked.
+var errSlow = errors.New("tmux did not answer in time")
 
 var paneID = regexp.MustCompile(`^%[0-9]+$`)
 
@@ -117,6 +123,9 @@ func (t Tmux) Send(ctx context.Context, a Agent, text string) error {
 	_, err := t.run(ctx, typable(text), "-S", socket, "copy-mode", "-q", "-t", pane, ";", "load-buffer", "-b", buffer, "-", ";", "paste-buffer", "-d", "-p", "-r", "-b", buffer, "-t", pane)
 	if err != nil {
 		_, _ = t.run(context.WithoutCancel(ctx), "", "-S", socket, "delete-buffer", "-b", buffer)
+		if errors.Is(err, errSlow) {
+			return fmt.Errorf("it may have been typed in the agent's tmux pane, but was not sent, so look there: %w", err)
+		}
 		return fmt.Errorf("it was not sent: %w", err)
 	}
 	// A shell holds a paste until Enter, so this keeps one that the agent just

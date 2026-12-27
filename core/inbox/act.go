@@ -103,7 +103,11 @@ func (in *Inbox) Act(ctx context.Context, p Press) ActResult {
 		}
 		return stale()
 	}
-	in.seat(ctx, &a)
+	if p.Standing == nil {
+		// Whatever the operator has typed there would go with the text of their
+		// assistant.
+		in.seat(ctx, &a)
+	}
 	// While the agent's integration can't be read, what its record alone does
 	// not offer may be there all the same.
 	refuse := func(hidden bool) ActResult {
@@ -212,6 +216,11 @@ func (in *Inbox) answeredInPane(ctx context.Context, a agent, item Item) error {
 	}
 	// The answer is given, whatever becomes of the record: hooks put that right.
 	_ = in.PromptsOver(Reporter{agent: a}, func(w store.Waiting) bool { return w.ID == item.waited })
+	if len(a.record.Shown()) > 1 {
+		// The next list is read right away, and nothing says when the next prompt
+		// is drawn.
+		_ = in.awaitScreen(ctx, a, func(screen string) bool { _, ok := ReadPicker(a.harness(), screen); return ok })
+	}
 	return nil
 }
 
@@ -649,24 +658,11 @@ const (
 // of a command that the operator runs in the agent itself, so an agent that
 // started a program since its turn ended is not ended.
 func (in *Inbox) exitOutside(ctx context.Context, a agent) error {
-	report, err := ParseReport(a.record.Report)
+	busy, err := in.busySinceTurn(ctx, a)
 	if err != nil {
-		return fmt.Errorf("the agent was not ended, since its report could not be read: %w", err)
+		return fmt.Errorf("the agent was not ended, since %w", err)
 	}
-	since := time.UnixMilli(report.Time).Add(turnEndSlack)
-	var unread error
-	idle, err := holdsWithin(ctx, passingFor, func() bool {
-		var busy bool
-		busy, unread = in.Processes.StartedSince(a.name.Pid, since)
-		return unread == nil && !busy
-	})
-	if err != nil {
-		return err
-	}
-	if unread != nil {
-		return fmt.Errorf("the agent was not ended, since it can't be told whether something runs in it: %w", unread)
-	}
-	if !idle {
+	if busy {
 		return errors.New("the agent was not ended, since something was started in it after it was done, which still runs; look in its terminal")
 	}
 	// Its turn may have started while that was waited for.
@@ -683,6 +679,26 @@ func (in *Inbox) exitOutside(ctx context.Context, a agent) error {
 		err = fmt.Errorf("the agent was asked to exit, but was still running after %s", exitTimeout)
 	}
 	return err
+}
+
+// busySinceTurn reports whether something that was started in a, an agent in no
+// integration, since its last turn ended still runs, a moment later too.
+func (in *Inbox) busySinceTurn(ctx context.Context, a agent) (bool, error) {
+	report, err := ParseReport(a.record.Report)
+	if err != nil {
+		return false, fmt.Errorf("its report could not be read: %w", err)
+	}
+	since := time.UnixMilli(report.Time).Add(turnEndSlack)
+	var unread error
+	idle, err := holdsWithin(ctx, passingFor, func() bool {
+		var busy bool
+		busy, unread = in.Processes.StartedSince(a.name.Pid, since)
+		return unread == nil && !busy
+	})
+	if err == nil && unread != nil {
+		err = fmt.Errorf("it can't be told whether something runs in it: %w", unread)
+	}
+	return !idle, err
 }
 
 // holdsWithin reports whether holds does within d.

@@ -107,6 +107,13 @@ func (a agent) wire() Agent {
 	return w
 }
 
+// answered reports whether the agent took a reply to the turn that its last
+// report ended, and has yet to start on it.
+func (a agent) answered() bool {
+	l := a.record.Listener(a.record.TurnListener())
+	return l != nil && l.Taken
+}
+
 // terminal is what reads and types at the agent's terminal, for an agent that
 // can has one of those abilities for.
 func (a agent) terminal() integration.Terminal {
@@ -152,7 +159,7 @@ func (a agent) can(ability integration.Ability) bool {
 	if a.in != nil {
 		return a.seen.Can&ability == ability
 	}
-	if a.pane != nil && a.seen.Can&ability == ability {
+	if a.pane != nil && a.seen.Can&ability == ability && (ability != integration.SendText || !a.answered()) {
 		return true
 	}
 	switch ability {
@@ -438,9 +445,6 @@ func (in *Inbox) Take(ctx context.Context, r Reporter, write func(last store.Rec
 	var refused error
 	var told Told
 	var before, after store.Record
-	reached := r.agent
-	reached.record.Pane = r.at
-	in.seat(ctx, &reached)
 	err := in.Store.Update(r.name, func(rec *store.Record, exists bool) error {
 		last := *rec
 		if !exists {
@@ -491,7 +495,7 @@ func (in *Inbox) Take(ctx context.Context, r Reporter, write func(last store.Rec
 			rec.Title, rec.Harness = cmp.Or(r.seen.Title, rec.Title), cmp.Or(r.seen.Harness, rec.Harness)
 		}
 		if !told.Keep {
-			now := reached
+			now := r.agent
 			now.record = *rec
 			rec.WaitsUntilMs = in.waitAfter(now, last, time.Now())
 			rec.Suggested = suggestedAfter(*rec, last)

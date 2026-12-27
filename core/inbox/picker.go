@@ -73,6 +73,10 @@ type pickerLayout struct {
 	// top reports whether a line is the top of the picker's question. A run
 	// of blank lines is a top too.
 	top func(line string) bool
+	// call returns what the question of a permission asks to run, all of it, or
+	// empty for any other question. Nil means that no live run has shown how the
+	// harness draws it.
+	call func(question []string) string
 	// labels turns the options' texts into their labels. Nil keeps them.
 	labels func(texts []string) []string
 	// typed returns the number of the option that types an answer, or 0 when
@@ -440,9 +444,35 @@ var codexPicker = pickerLayout{
 		return strings.HasPrefix(last, "Press enter to confirm") || strings.HasPrefix(last, "enter submit")
 	},
 	cursor: "›",
+	call:   codexCall,
 	top:    func(line string) bool { return strings.HasPrefix(line, "•") },
 	labels: codexLabels,
 	typed:  typedLabel("Other"),
+}
+
+// codexCall is the command beneath the heading of a permission, which starts
+// with "$" (observed with Codex 0.180.0).
+func codexCall(question []string) string {
+	at := slices.Index(question, "Would you like to run the following command?")
+	if at < 0 {
+		return ""
+	}
+	for i, line := range question[at:] {
+		if command, ok := strings.CutPrefix(line, "$ "); ok {
+			return strings.Join(append([]string{command}, question[at+i+1:]...), "\n")
+		}
+	}
+	return ""
+}
+
+// antigravityCall is the command between the two lines of a permission's
+// question (observed with 1.6.4).
+func antigravityCall(question []string) string {
+	n := len(question)
+	if n < 3 || question[0] != "Requesting permission for:" || question[n-1] != "Run this command?" {
+		return ""
+	}
+	return strings.Join(question[1:n-1], "\n")
 }
 
 var codexShortcut = regexp.MustCompile(` \((?:[a-z]|esc)\)$`)
@@ -468,6 +498,7 @@ func codexLabels(texts []string) []string {
 var antigravityPicker = pickerLayout{
 	footer:     func(last string) bool { return strings.HasPrefix(last, "esc to cancel") },
 	cursor:     ">",
+	call:       antigravityCall,
 	top:        isRule,
 	typed:      typedLabel("Write-in..."),
 	box:        antigravityBox,

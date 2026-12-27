@@ -56,7 +56,13 @@ func (in *Inbox) send(ctx context.Context, a agent, text string) error {
 	if a.pane == nil || a.record.Listens(a.record.TurnListener()) {
 		return in.give(ctx, a.name, a.record.TurnListener(), text)
 	}
-	// Enter would answer a prompt, and tmux knows of none.
+	return in.sendInPane(ctx, a, text)
+}
+
+// sendInPane gives text to an agent in its tmux pane, where tmux knows of
+// nothing else that would take it: a prompt, or an editor that the operator
+// opened in the agent. Of two replies to one turn it sends the first.
+func (in *Inbox) sendInPane(ctx context.Context, a agent, text string) error {
 	screen, err := a.pane.Screen(ctx, a.seen)
 	if err != nil {
 		return fmt.Errorf("it was not sent, since the agent's tmux pane could not be read: %w", err)
@@ -66,7 +72,30 @@ func (in *Inbox) send(ctx context.Context, a agent, text string) error {
 			return errors.New("it was not sent, since the agent's terminal shows a prompt")
 		}
 	}
-	return a.pane.Send(ctx, a.seen, text)
+	if a.record.Turn != store.Stopped {
+		return a.pane.Send(ctx, a.seen, text)
+	}
+	if busy, err := in.busySinceTurn(ctx, a); err != nil {
+		return fmt.Errorf("it was not sent, since %w", err)
+	} else if busy {
+		return errors.New("it was not sent, since something was started in the agent after its turn, such as an editor, which still runs; look in its terminal")
+	}
+	id := a.record.TurnListener()
+	err = in.Store.Update(a.name, func(r *store.Record, _ bool) error {
+		if r.Reports != a.record.Reports || r.Listener(id) != nil {
+			return fmt.Errorf("it was not sent, since %w", errMovedOn)
+		}
+		r.Listening = append(r.Listening, store.Listener{ID: id, Answer: text, Taken: true})
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if err := a.pane.Send(ctx, a.seen, text); err != nil {
+		_ = in.Store.Update(a.name, func(r *store.Record, _ bool) error { r.StopListening(id); return nil })
+		return err
+	}
+	return nil
 }
 
 // give has what listens at id take answer, and fails, with nothing given to the

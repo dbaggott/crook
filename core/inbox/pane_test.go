@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dbaggott/crook/core/integration"
 	"github.com/dbaggott/crook/core/store"
@@ -162,12 +163,58 @@ func TestAPermissionIsAnsweredInTheAgentsPane(t *testing.T) {
 		t.Errorf("the prompt still waits: %+v", r.Waiting)
 	}
 
-	f, in, p, name = paned(t, "codex", waiting("permission-1", "permission-2"))
-	p.screen = codexPermission
+	two := waiting("permission-1", "permission-2")
+	two.Waiting[0].Call = "ls"
+	f, in, p, name = paned(t, "codex", two)
+	p.screen, p.next = codexPermission, strings.Replace(codexPermission, "touch x", "ls", 1)
 	it = onlyCard(t, in)
 	res := in.Act(t.Context(), Press{ItemID: it.ID, Ask: it.Asks[0].Key, ActionID: it.Asks[0].Actions[0].ID})
-	if r, _, _ := f.store.Get(name); res.Result != ResultOK || len(r.Waiting) != 2 {
-		t.Errorf("Allow of one of two = %+v, and %+v wait, want the hooks to say which", res, r.Waiting)
+	if r, _, _ := f.store.Get(name); res.Result != ResultOK || len(r.Waiting) != 1 || r.Waiting[0].ID != "permission-1" {
+		t.Errorf("Allow of the second of two = %+v, and %+v wait", res, r.Waiting)
+	}
+}
+
+func TestAPermissionHasButtonsOnlyWhenThePaneShowsAllOfIt(t *testing.T) {
+	for call, want := range map[string]bool{
+		"touch x":              true,
+		"touch":                false,
+		"rm -rf y\ntouch x":    false,
+		"touch x\nrm -rf y":    false,
+		"":                     false,
+		"write_file {\"a\":1}": false,
+	} {
+		_, in, p, _ := paned(t, "codex", store.Record{Report: writerReport(t, 7, false), Turn: store.Running, Reports: 2, Waiting: []store.Waiting{{ID: "permission-1", Text: call, Call: call, Shown: true}}})
+		p.screen = codexPermission
+		if got := len(onlyCard(t, in).Asks[0].Actions) > 0; got != want {
+			t.Errorf("buttons for %q: %v, want %v", call, got, want)
+		}
+	}
+	question := []string{"Requesting permission for:", "touch a &&", "touch b", "Run this command?"}
+	if got := antigravityCall(question); squash(got) != "toucha&&touchb" {
+		t.Errorf("antigravityCall = %q", got)
+	}
+	if got := antigravityCall(question[1:]); got != "" {
+		t.Errorf("antigravityCall of a question cut at its top = %q", got)
+	}
+}
+
+func TestAPaneGetsOneReplyToATurnAndNoneOfTheAssistants(t *testing.T) {
+	f, in, p, name := paned(t, "codex", store.Record{Report: questionReport(t), Turn: store.Stopped, Reports: 2})
+	it := onlyCard(t, in)
+	press := Press{ItemID: it.ID, ActionID: ActReply, Answers: []Answer{{Ask: it.Asks[0].Key, Text: "one"}}}
+	theirs := press
+	theirs.Standing = &Standing{}
+	if res := in.Act(t.Context(), theirs); res.Result == ResultOK || len(p.sent) > 0 {
+		t.Errorf("the assistant's reply = %+v, sent %q", res, p.sent)
+	}
+	f.started[name.Pid] = time.Now().Add(time.Hour)
+	if res := in.Act(t.Context(), press); res.Result != ResultError || len(p.sent) > 0 {
+		t.Errorf("a reply while an editor is open in the agent = %+v, sent %q", res, p.sent)
+	}
+	delete(f.started, name.Pid)
+	first, second := in.Act(t.Context(), press), in.Act(t.Context(), press)
+	if first.Result != ResultOK || second.Result != ResultStale || len(p.sent) != 1 {
+		t.Errorf("two replies = %+v and %+v, sent %q", first, second, p.sent)
 	}
 }
 

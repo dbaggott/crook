@@ -525,11 +525,12 @@ A card holds one ask or more. The cards, with the ask kind each carries:
 - **The blocked card of an agent in no integration** is made from what its
   harness's hooks told of its prompts: one `blocked` ask for each permission,
   with what is asked for, or else a prompt's card as above, for any number of
-  questions. Where nothing listens for the answers and the agent's tmux pane
-  shows a prompt that the core reads, the card is of that one, with the buttons
-  it would have in an integration, and stays the same card. It says what the hook
-  told, if one prompt waits and the screen shows the same call, and otherwise
-  what the screen shows.
+  questions. Where nothing listens for the answers, and
+  the agent's tmux pane shows a prompt that crook was told of, the card has the
+  buttons of that one as in an integration, and stays the same card. For a
+  permission, the pane has to show the whole command that the hook told of
+  (`call` in `core/inbox/picker.go`), so that nobody allows what they can't read
+  whole, or another prompt than the card's.
   A prompt leaves when it is answered through crook or refused, when
   the tool calls it was part of are done, when its subagent stops, or when the
   operator types a message.
@@ -959,7 +960,10 @@ crook serve
   have the text not marked as pasted. A draft in the agent's input box is sent
   with the reply. A Reply is refused while the screen shows a prompt, which it
   would answer. A press that answers a prompt is done once that has gone from
-  the screen.
+  the screen. A turn takes one reply, which the record keeps before it is typed.
+  Nothing is sent while a program runs that was started in the agent since its
+  turn ended, as an editor takes what is typed. The operator's assistant doesn't
+  reply there, since it would send the operator's draft.
 - **`act`** recomputes the pressed card first (`core/inbox/act.go`), and prints
   `"result":"stale"` without acting when the card, the ask, an answer's ask or
   the action is gone. A
