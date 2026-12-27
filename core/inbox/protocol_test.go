@@ -75,6 +75,8 @@ func TestExamples(t *testing.T) {
 		"register-result":        func() any { return &RegisterResult{} },
 		"web-register-request":   func() any { return &WebRegisterRequest{} },
 		"web-unregister-request": func() any { return &WebUnregisterRequest{} },
+		"assistant-state":        func() any { return &AssistantState{} },
+		"assistant-request":      func() any { return &AssistantRequest{} },
 		"machine-list":           func() any { return &MachineList{} },
 		"peer-introduce-request": func() any { return &PeerIntroduceRequest{} },
 		"peer-introduce-result":  func() any { return &PeerIntroduceResult{} },

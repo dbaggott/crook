@@ -1,9 +1,9 @@
 # The assistant
 
-What `crook away` exchanges with the program that judges cards for an operator
-who is away: `crook assistant`, or the one that `--assistant` names. What crook
-does with a verdict, and which cards it asks about, is in
-[`ARCHITECTURE.md`](../ARCHITECTURE.md#while-the-operator-is-away).
+What crook exchanges with the program that judges cards for the operator while
+their assistant is on: `crook judge`, or the one that `assistant` names in
+crook's config. What crook does with a verdict, and which cards it asks about,
+is in [`ARCHITECTURE.md`](../ARCHITECTURE.md#the-assistant).
 
 crook runs the program once for each card, with no arguments, one at a time. It
 writes a request to its standard input, and reads the verdict from its standard
@@ -31,7 +31,8 @@ starts gets no card.
 }
 ```
 
-- `words` are the operator's, and the only thing here that they wrote.
+- `words` are the operator's instructions, and the only thing here that they
+  wrote.
 - `mergeRepos` are the repos where they allowed merges. crook holds a `merge` to
   them, but can't hold an agent to them that is told yes in an `answer`.
 - `may` are the verdicts that crook would carry out for this card.

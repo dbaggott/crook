@@ -37,6 +37,10 @@ var (
 	InviteFile = filepath.Join("crook", "invite.json")
 )
 
+// AssistantFile is the path of the setting of the operator's assistant under
+// the user's state directory.
+var AssistantFile = filepath.Join("crook", "assistant.json")
+
 // AgentsDir is the path of the folder of the agents' records, under the user's
 // state directory.
 var AgentsDir = filepath.Join("crook", "agents")
@@ -57,6 +61,9 @@ type Config struct {
 	// Agents is which agents crook serves: InIntegrations, or, when empty, every
 	// one that has an operator.
 	Agents string `json:"agents,omitempty"`
+	// Assistant is the program that judges cards in place of crook's own, as
+	// protocol/assistant.md says. No surface can set it.
+	Assistant string `json:"assistant,omitempty"`
 	// ClosingLine is what an operator whose scripts run agents outside Herdr
 	// set before Agents was there: closingLineInHerdr means InIntegrations.
 	ClosingLine string `json:"closingLine,omitempty"`
@@ -116,6 +123,11 @@ func PeersPath(getenv func(string) string, home string) string {
 // InvitePath returns this machine's open invite's path, beside its peers.
 func InvitePath(getenv func(string) string, home string) string {
 	return filepath.Join(base(getenv, StateHome, home, ".local", "state"), InviteFile)
+}
+
+// AssistantPath returns the assistant's setting's path, beside the phones'.
+func AssistantPath(getenv func(string) string, home string) string {
+	return filepath.Join(base(getenv, StateHome, home, ".local", "state"), AssistantFile)
 }
 
 // AgentsPath returns the path of the folder of the agents' records, beside the

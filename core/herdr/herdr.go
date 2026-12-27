@@ -14,8 +14,6 @@ import (
 	"os/exec"
 	"strings"
 	"time"
-
-	"github.com/dbaggott/crook/core/process"
 )
 
 // Runner runs `hc` with args and returns what it printed on stdout.
@@ -56,7 +54,6 @@ type ExecRunner struct{}
 
 func (ExecRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "hc", args...)
-	process.Place(ctx, cmd)
 	// A child hc leaves holding the pipes open would otherwise keep Output
 	// waiting past ctx's end.
 	cmd.WaitDelay = time.Second

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dbaggott/crook/protocol/assistant-request.schema.json",
+  "title": "crook assistant request",
+  "description": "The body of POST /v3/assistant on `crook serve`: the setting that the operator's assistant is to have on that machine, whole. The answer is an assistant state, or an act result with the error.",
+  "type": "object",
+  "required": [
+    "on",
+    "instructions",
+    "mergeRepos"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "on": {
+      "description": "Whether it answers cards. It needs instructions then.",
+      "type": "boolean"
+    },
+    "instructions": {
+      "description": "The operator's own words on what it may answer for them.",
+      "type": "string"
+    },
+    "mergeRepos": {
+      "description": "The repos, as owner/name, whose pull requests it may merge.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[^/]+/[^/]+$"
+      }
+    }
+  }
+}

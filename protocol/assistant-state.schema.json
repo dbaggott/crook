@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dbaggott/crook/protocol/assistant-state.schema.json",
+  "title": "crook assistant state",
+  "description": "What `crook serve` answers to GET and POST /v3/assistant: how the operator's assistant is set on that machine, and what it did there.",
+  "type": "object",
+  "required": [
+    "protocolVersion",
+    "setting",
+    "acts"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "protocolVersion": {
+      "const": 7
+    },
+    "setting": {
+      "type": "object",
+      "required": [
+        "on",
+        "instructions",
+        "mergeRepos",
+        "changedAtMs"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "on": {
+          "description": "Whether it answers cards. It needs instructions then.",
+          "type": "boolean"
+        },
+        "instructions": {
+          "description": "The operator's own words on what it may answer for them.",
+          "type": "string"
+        },
+        "mergeRepos": {
+          "description": "The repos, as owner/name, whose pull requests it may merge.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[^/]+/[^/]+$"
+          }
+        },
+        "changedAtMs": {
+          "description": "When the operator last changed it, by that machine's clock, 0 for never.",
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "problem": {
+      "description": "Why it can't work on that machine, on or off.",
+      "type": "string",
+      "minLength": 1
+    },
+    "acts": {
+      "description": "The last things it did, the latest first.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "decision",
+          "atMs",
+          "about",
+          "asked",
+          "why"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "description": "What `crook decisions` names the decision by.",
+            "type": "string",
+            "minLength": 1
+          },
+          "atMs": {
+            "type": "integer"
+          },
+          "about": {
+            "description": "The work it is about.",
+            "type": "string"
+          },
+          "asked": {
+            "description": "The texts of what was asked.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "did": {
+            "description": "What it answered or merged. Absent when it left the decision to the operator.",
+            "type": "string",
+            "minLength": 1
+          },
+          "why": {
+            "description": "Its reason.",
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

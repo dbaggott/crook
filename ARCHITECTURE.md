@@ -24,7 +24,7 @@ A decision has several ways in and out:
 | **In** | An agent runs `crook ask`, and keeps working | The agent choosing to |
 | **Out** | The operator types in the terminal, and a hook sees it | The harness |
 | **Out** | The operator answers on a card, and crook tells the agent | A way to reach that agent |
-| **Out** | The operator's assistant answers while they are away ("While the operator is away") | A way to reach that agent |
+| **Out** | The operator's assistant answers, while they have it on ("The assistant") | A way to reach that agent |
 
 What a change keeps true, beyond the [principles](#principles):
 
@@ -34,9 +34,9 @@ What a change keeps true, beyond the [principles](#principles):
   can ignore crook, and its cards clear as they type.
 - **Who may answer is the operator's to say.** An answer given for them is never
   presented as their own, and code checks the limits they set
-  ([While the operator is away](#while-the-operator-is-away)). It can't tell who
+  ([The assistant](#the-assistant)). It can't tell who
   presses otherwise: any program that runs as the operator can press a card's
-  buttons, or start `crook away` itself.
+  buttons, or change the assistant's setting.
 
 crook doesn't start or direct agents, and doesn't follow transcripts to notice
 decisions: hooks say when something happened, and Claude Code writes a reply to
@@ -212,7 +212,7 @@ be missing.
 | --- | --- |
 | crook's records (`core/store/`) | A file for each agent, in a folder beside the server's files, which only the user can read: its last report as written, the harness, title and session that its reports gave, what the agent said around the asks it waits on and before the prompt it shows, whether crook is off for it, whether its turn runs, stopped or failed, how many reports it made, the prompts that wait, the integration it was last seen in, what names the dismissed card, the id of the turn's card a press was last refused on as stale, and what crook 6 called it, while a surface may still know that. Each write is made under the agent's lock and replaces the file whole. A record goes once its process has ended. In the same folder, for each decision, a file with what was asked, and once it is settled, one with how ("Decisions") |
 | The log of decisions (`core/store/log.go`) | One file beside the records' folder, readable by its user only, with a line for each thing crook saw of a decision that reached the operator ("Looking back"). Nothing drops a line of it |
-| Server | Its identity, an id and a signing key pair, in a file of its own, made at its first start. Its peers, each with its id, public key, address and when it was added, in a file of their own, and its open invite, the SHA-256 of its secret, the address it gave, when it expires, and the machine it is bound to once one introduced itself, in another. The registered phones, in a file of their own. The browsers registered for notifications, each with its subscription, the key that signs its pushes, the peer whose page it was, and what it was last told of each agent, in another, with the last presence report of this machine and of each peer, so that a restart sends no browser what quiet holds back. Each file is readable by its user only. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, the refused reports it last logged, what its last read said of the Mac, and the latest presence report each peer sent it as cards carry it, all of it a copy it can lose |
+| Server | The assistant's setting, in a file of its own ("The assistant"). Its identity, an id and a signing key pair, in a file of its own, made at its first start. Its peers, each with its id, public key, address and when it was added, in a file of their own, and its open invite, the SHA-256 of its secret, the address it gave, when it expires, and the machine it is bound to once one introduced itself, in another. The registered phones, in a file of their own. The browsers registered for notifications, each with its subscription, the key that signs its pushes, the peer whose page it was, and what it was last told of each agent, in another, with the last presence report of this machine and of each peer, so that a restart sends no browser what quiet holds back. Each file is readable by its user only. In memory only: the last list, the facts read, which cards have a press the list does not reflect yet, the cards last published, the refused reports it last logged, what its last read said of the Mac, and the latest presence report each peer sent it as cards carry it, all of it a copy it can lose |
 | Herdr mod | Its snoozes, the request of each agent's card the operator knows waits on them, the requests a press of runs, the reactions kept to the last card reacted to of each agent, and which of Herdr's spaces were already shown, in values Herdr keeps for it |
 | `crook notify`, on Linux | `$XDG_RUNTIME_DIR/crook/notify/`: a file for each banner posted and not yet closed, an expired one included, named for its group (escaped), holding the notification's id and the pid and bus name of the `crook` process that waits on it, the one process the notification service lets close it. Cleared at logout, with the notifications |
 | Web app | In the browser's storage for its page: its machines, their last lists, each with when it was read, its snoozes, when a notification was tapped of each machine that has not answered since, the reactions kept, what is filled in, with its cards, and what was not sent, its id, the key its subscription was made for, and whether to notify, of what can wait too, and be quiet |
@@ -670,42 +670,51 @@ it. The log is of one machine, as its records are.
   that can't be written stops neither a hook nor a press, and is told in the
   program's log.
 
-## While the operator is away
+## The assistant
 
-`crook away "<words>"` (`core/away/`) answers this machine's cards for the
-operator until they end it or its time is up.
+While the operator has it on, their assistant (`core/assistant/`) answers cards
+for them, on each machine that machine's own. It ships off, and off it does
+nothing: no card is listed or judged for it.
 
-- **Its limits are in the running process alone**: the operator's words, the
-  repos it may merge in, and when it ends. So no file that an agent could write
-  changes them, ending the process takes the permission back, and without it
-  nothing about any card differs. One runs on a machine at a time.
-- **An assistant judges, and crook acts.** The assistant is a program that gets
-  one card and the operator's words, and prints a verdict: answer, merge, ask
-  the agent to make something clear, or leave it
+- **The operator's setting is all it may do**: on or off, their instructions,
+  and the repos it may merge in. It is one file on each machine, which `crook
+  assistant` and `/v3/assistant` write and the assistant never does. One that
+  can't be read is off. An agent can change the file, as it can press a card's
+  buttons, so it guards against no program that sets out to get round it.
+- **It runs in `crook serve`**, so it is there whenever the server is, and
+  without a server it answers nothing. The web app shows the setting that was
+  made last on any machine, gives every machine what the operator saves there,
+  and says which it could not reach: such a machine keeps the setting it has.
+- **A program judges, and crook acts.** The program gets one card and the
+  operator's instructions, and prints a verdict: answer, merge, ask the agent to
+  make something clear, or leave it
   ([`protocol/assistant.md`](protocol/assistant.md)). crook's own, `crook
-  assistant`, has Claude Code judge with no tools. It has nothing that another
-  lacks, and `--assistant` names another. crook does not confine it: it runs as
-  the operator, as any program they start.
+  judge`, has Claude Code judge with no tools. It has nothing that another lacks,
+  and the config's `assistant` names another, which no surface can set. crook
+  does not confine it: it runs as the operator, as any program they start.
 - **Code decides what a verdict can do.** It is a press like the operator's,
   with a `Standing` (`core/inbox/standing.go`), and `act` takes only Reply and
-  the Merge of a card's only ask with one. Right before the effect it checks
-  that the permission still holds, and for a merge, that the repo is allowed.
-  Such a merge also needs GitHub to call the pull request clean and its base to
-  be the repo's default branch, and never turns on auto-merge. One that only
-  has to wait, as for its checks, is tried again each minute, always at the
-  commit that was judged, and any other failure leaves the card. An agent
-  that repeats its ask meanwhile is judged again, by what it says then.
+  the Merge of a card's only ask with one. Right before the effect it reads the
+  setting again: it must be on and still the one the card was judged by, and for
+  a merge, allow the repo. Such a merge also needs GitHub to call the pull
+  request clean and its base to be the repo's default branch, and never turns on
+  auto-merge. One that only has to wait, as for its checks, is tried again each
+  minute for 2 hours, always at the commit that was judged, and any other failure
+  leaves the card. An agent that repeats its ask meanwhile is judged again, by
+  what it says then.
 - **What it does is never the operator's.** Each message to an agent begins by
   saying whose it is, a decision is settled by `assistant`, and the log has it
-  as the assistant's, with why.
+  as the assistant's, with why. What a surface shows of what it did comes from
+  that log.
 - **Some cards are never judged**: a prompt in the agent's terminal, since what
   answers one reaches the agent as the operator's own, a `check`, a merge asked
   for with something else, and a card made from a status.
 - **A doubt leaves the card where it is.** So does an assistant that is slow,
   fails twice, or says what it can't, and a card stays pressable all the while:
-  whoever is first, the other's press is stale. An agent is asked back once,
-  until something of its is answered or merged. A reply that failed, also one
-  that tells of a merge, is not sent again.
+  whoever is first, the other's press is stale. What it left it judges again
+  only once the setting changes, also after a restart, which the log tells it.
+  An agent is asked back once, until something of its is answered or merged. A
+  reply that failed, also one that tells of a merge, is not sent again.
 
 ## Card identity and hiding
 
@@ -810,7 +819,7 @@ crook ls [--json]
 crook act <item-id> <action-id> [--ask <key>] [--text <text>] [--answer <key>=<text>]... [--choose <key>=<option>]... [--tell-later]
 crook tell <item-id> <text>
 crook react <request>
-crook away <words> [--merge <owner/repo>]... [--for <duration>] [--assistant <program>]
+crook assistant [on [<words>] [--merge <owner/repo>]... | off]
 crook serve
 ```
 

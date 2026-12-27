@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dbaggott/crook/core/assistant"
 	"github.com/dbaggott/crook/core/config"
 	"github.com/dbaggott/crook/core/github"
 	"github.com/dbaggott/crook/core/inbox"
@@ -614,7 +615,7 @@ func TestServeAnswersWhatTheCommandsPrint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv, err := serve.New(in, config.Server{Login: "me@example.com", Host: "mac.example.ts.net"}, nil, nil, push.NewPusher(&push.Phones{}, nil, "mac.example.ts.net", nil, log), browsers, nil, peer.NewRelay(nil, "", nil, nil, 0, log), version, time.Now, log)
+	srv, err := serve.New(in, config.Server{Login: "me@example.com", Host: "mac.example.ts.net"}, nil, nil, push.NewPusher(&push.Phones{}, nil, "mac.example.ts.net", nil, log), browsers, nil, peer.NewRelay(nil, "", nil, nil, 0, log), &assistant.Autopilot{Inbox: in, Setting: assistant.File(filepath.Join(t.TempDir(), "assistant.json")), Now: time.Now, Log: log}, version, time.Now, log)
 	if err != nil {
 		t.Fatal(err)
 	}
