@@ -45,14 +45,18 @@ const (
 	reasonMethodNotAllowed = "method-not-allowed"
 )
 
-// GitHub's states of an open and a merged PR.
+// GitHub's states of a PR.
 const (
 	stateOpen   = "OPEN"
 	stateMerged = "MERGED"
+	stateClosed = "CLOSED"
 )
 
 // statusClean is the merge status of a PR that nothing holds back.
 const statusClean = "clean"
+
+// statusBlocked is that of one that waits for a check, a review or a rule.
+const statusBlocked = "blocked"
 
 // statusIndeterminate is the merge status GitHub answers while it recomputes
 // mergeability.
@@ -93,7 +97,19 @@ func (m Merger) Merge(ctx context.Context, prURL string, pin inbox.MergePin, sta
 	}
 	mg, err := m.read(ctx, prURL, pin, true)
 	if err != nil {
-		return notMerged("%v", err), nil
+		res := notMerged("%v", err)
+		res.Later = true
+		return res, nil
+	}
+	if standing != nil && mg.reason != reasonMerged {
+		switch {
+		case mg.base == "" || mg.base != mg.defaultBranch:
+			return notMerged("it merges into %q, which is not the repo's default branch", mg.base), nil
+		case mg.status != statusClean:
+			res := notMerged("GitHub does not call it clean, but %s", cmp.Or(mg.reason, mg.status))
+			res.Later = mg.mayBeClean()
+			return res, nil
+		}
 	}
 	switch {
 	case mg.form == formPlain || mg.form == formAuto:
@@ -103,12 +119,6 @@ func (m Merger) Merge(ctx context.Context, prURL string, pin inbox.MergePin, sta
 		return notMerged("form %s, reason %s", mg.form, orNone(mg.reason)), nil
 	}
 	if standing != nil {
-		switch {
-		case mg.status != statusClean:
-			return notMerged("GitHub does not call it clean, but %s", orNone(cmp.Or(mg.reason, mg.status))), nil
-		case mg.base == "" || mg.base != mg.defaultBranch:
-			return notMerged("it merges into %q, which is not the repo's default branch", mg.base), nil
-		}
 		if err := standing.Allows(mg.repo); err != nil {
 			return notMerged("%v", err), nil
 		}
@@ -149,6 +159,16 @@ type merge struct {
 	form, reason string
 	// status is mergeStatus's, and defaultBranch the repo's.
 	status, defaultBranch string
+}
+
+// mayBeClean reports whether a merge that is not clean may become so with its
+// commit as it is: its checks or a review may still come.
+func (mg merge) mayBeClean() bool {
+	switch mg.reason {
+	case reasonHeadMoved, reasonMethodNotAllowed, strings.ToLower(stateClosed):
+		return false
+	}
+	return mg.status == statusBlocked || mg.status == "unstable" || mg.status == statusIndeterminate
 }
 
 func (mg merge) url() string { return "https://github.com/" + mg.repo + "/pull/" + mg.number }
@@ -227,12 +247,12 @@ func choose(repo repoSettings, pr prView, pin inbox.MergePin) (form, reason stri
 	switch {
 	case status == statusClean || status == "unstable":
 		return formPlain, ""
-	case status == "blocked" && (cause == "checks_running" || cause == "checks_expected"):
+	case status == statusBlocked && (cause == "checks_running" || cause == "checks_expected"):
 		if repo.autoMerge {
 			return formAuto, ""
 		}
 		return formAfterChecks, ""
-	case status == "blocked":
+	case status == statusBlocked:
 		return inbox.FormNone, cause
 	}
 	return inbox.FormNone, status
@@ -259,15 +279,15 @@ func (pr prView) mergeStatus() (status, cause string) {
 		passing, failing, pending := pr.checkCounts()
 		switch {
 		case pending > 0:
-			return "blocked", "checks_running"
+			return statusBlocked, "checks_running"
 		case failing > 0:
-			return "blocked", "checks_failing"
+			return statusBlocked, "checks_failing"
 		case pr.ReviewDecision == "REVIEW_REQUIRED" || pr.ReviewDecision == "CHANGES_REQUESTED":
-			return "blocked", "review_required"
+			return statusBlocked, "review_required"
 		case passing == 0:
-			return "blocked", "checks_expected"
+			return statusBlocked, "checks_expected"
 		}
-		return "blocked", "terminal"
+		return statusBlocked, "terminal"
 	}
 	return "unrecognised", ""
 }

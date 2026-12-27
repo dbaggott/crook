@@ -690,8 +690,9 @@ operator until they end it or its time is up.
   the Merge of a card's only ask with one. Right before the effect it checks
   that the permission still holds, and for a merge, that the repo is allowed.
   Such a merge also needs GitHub to call the pull request clean and its base to
-  be the repo's default branch, and never turns on auto-merge. One that does not go
-  through is tried again each minute, always at the commit that was judged. An agent
+  be the repo's default branch, and never turns on auto-merge. One that only
+  has to wait, as for its checks, is tried again each minute, always at the
+  commit that was judged, and any other failure leaves the card. An agent
   that repeats its ask meanwhile is judged again, by what it says then.
 - **What it does is never the operator's.** Each message to an agent begins by
   saying whose it is, a decision is settled by `assistant`, and the log has it
@@ -702,8 +703,8 @@ operator until they end it or its time is up.
 - **A doubt leaves the card where it is.** So does an assistant that is slow,
   fails twice, or says what it can't, and a card stays pressable all the while:
   whoever is first, the other's press is stale. An agent is asked back once,
-  until something of its is answered or merged. A reply that failed is not sent
-  again.
+  until something of its is answered or merged. A reply that failed, also one
+  that tells of a merge, is not sent again.
 
 ## Card identity and hiding
 

@@ -307,11 +307,15 @@ func (in *Inbox) merge(ctx context.Context, a agent, item Item, button string, m
 		var operator, agent string
 		switch {
 		case err != nil && i == 0:
-			return Failed(fmt.Errorf("could not confirm the merge%s: %w", ofMore(len(merges)+len(answers), url), err))
+			res := Failed(fmt.Errorf("could not confirm the merge%s: %w", ofMore(len(merges)+len(answers), url), err))
+			res.later = true
+			return res
 		case err != nil:
 			operator, agent = "Could not confirm the merge: "+err.Error(), "I asked GitHub to merge "+url+", but crook could not confirm whether it merged."
 		case res.State == MergeNone && i == 0:
-			return Failed(fmt.Errorf("Not merged%s: %s", ofMore(len(merges)+len(answers), url), res.Why))
+			failed := Failed(fmt.Errorf("Not merged%s: %s", ofMore(len(merges)+len(answers), url), res.Why))
+			failed.later = res.Later
+			return failed
 		case res.State == MergeNone:
 			operator, agent = "Not merged: "+res.Why, "I tried to merge "+url+", but it was not merged."
 		default:

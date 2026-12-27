@@ -68,11 +68,13 @@ const (
 )
 
 // MergeResult is what came of a merge: its state, the branch the pull request
-// merges into, and for MergeNone, why.
+// merges into, and for MergeNone, why, and whether the same merge may work
+// later with nothing done to it but waiting.
 type MergeResult struct {
 	State MergeState
 	Base  string
 	Why   string
+	Later bool
 }
 
 // MergeCommand is what the Merger composes for a pull request: its form, the

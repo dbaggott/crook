@@ -54,8 +54,10 @@ const (
 
 // pulls claims pull requests and merges them, or says why not.
 type pulls struct {
-	head   string
-	why    string
+	head string
+	why  string
+	// never is that why does not pass.
+	never  bool
 	merged []string
 }
 
@@ -74,7 +76,7 @@ func (p *pulls) Merge(_ context.Context, url string, pin inbox.MergePin, standin
 		return inbox.MergeResult{Why: err.Error()}, nil
 	}
 	if p.why != "" {
-		return inbox.MergeResult{Why: p.why}, nil
+		return inbox.MergeResult{Why: p.why, Later: !p.never}, nil
 	}
 	p.merged = append(p.merged, url+"@"+pin.Head)
 	return inbox.MergeResult{State: inbox.MergeDone, Base: "main"}, nil
@@ -318,8 +320,18 @@ func TestAMergeTheAgentWasNotToldOfIsDone(t *testing.T) {
 	tr.look()
 	tr.host.fail, tr.now = nil, tr.now.Add(mergeAgain)
 	tr.look()
-	if len(tr.did) != 1 || len(tr.held) != 0 || len(tr.host.sent) != 1 {
-		t.Errorf("did %q, held %q, sent %q", tr.did, tr.held, tr.host.sent)
+	if len(tr.did) != 1 || len(tr.held) != 1 || len(tr.host.sent) != 0 || len(tr.pulls.merged) != 1 {
+		t.Errorf("did %q, held %q, sent %q, merged %q, want it told of once", tr.did, tr.held, tr.host.sent, tr.pulls.merged)
+	}
+}
+
+func TestAMergeThatCanNeverWorkIsLeft(t *testing.T) {
+	tr := newTrip(t, doMerge)
+	tr.pulls.why, tr.pulls.never = "head-moved", true
+	tr.asks(merge)
+	tr.look()
+	if held := tr.logged(store.EventHeld); len(held) != 1 || !strings.Contains(held[0].Why, "head-moved") {
+		t.Errorf("held %+v", held)
 	}
 }
 

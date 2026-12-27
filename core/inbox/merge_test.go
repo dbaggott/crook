@@ -334,7 +334,7 @@ func testMergePress(t *testing.T, madeUp bool) {
 			ActResult{Result: ResultOK, Message: "GitHub accepted the merge into main, but crook has not seen it merged yet."},
 			[]string{"I asked GitHub to merge " + mergePR + ". GitHub accepted, but it may not be merged yet, as when it waits in a merge queue."}},
 		{"not merged", &fakeMerger{res: MergeResult{State: MergeNone, Why: "dirty"}}, ActResult{Result: ResultError, Message: "Not merged: dirty"}, nil},
-		{"unknown", &fakeMerger{mergeErr: errors.New("boom")}, ActResult{Result: ResultError, Message: "could not confirm the merge: boom"}, nil},
+		{"unknown", &fakeMerger{mergeErr: errors.New("boom")}, ActResult{Result: ResultError, Message: "could not confirm the merge: boom", later: true}, nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

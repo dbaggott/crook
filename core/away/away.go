@@ -39,8 +39,8 @@ const (
 	// lookAgain is how often the cards are listed when no record changes, since
 	// a change that only an integration knows of changes none.
 	lookAgain = 30 * time.Second
-	// mergeAgain is how long after a merge that did not go through it is tried
-	// again: its checks may still run.
+	// mergeAgain is how long after a merge that may work later it is tried again:
+	// its checks may still run.
 	mergeAgain = time.Minute
 	// pressTimeout ends a press that hangs.
 	pressTimeout = 4 * time.Minute
@@ -82,8 +82,6 @@ type card struct {
 	// it was given for.
 	merge  *Verdict
 	action string
-	// merged is that it is merged, though the agent has yet to be told.
-	merged bool
 	// waits is why it is not merged yet, and next when to try again.
 	waits string
 	next  time.Time
@@ -156,7 +154,7 @@ func (p *Autopilot) card(it inbox.Item) *card {
 		c = &card{}
 		p.cards[it.Dismissed()] = c
 	}
-	if c.item.ID != it.ID && !c.merged {
+	if c.item.ID != it.ID {
 		c.merge, c.action, c.next = nil, "", time.Time{}
 	}
 	c.item = it
@@ -326,18 +324,20 @@ func (p *Autopilot) merge(ctx context.Context, c *card) {
 	case inbox.ResultOK:
 		c.settled = true
 		delete(p.clarified, c.item.Agent.Name)
-		if !c.merged {
-			p.done(c, res.Message, c.merge.Why)
-		}
+		p.done(c, res.Message, c.merge.Why)
 	case inbox.ResultStale:
 		p.changed(c)
 	default:
-		if res.Merged() {
-			if !c.merged {
-				p.done(c, res.Message, c.merge.Why)
-			}
-			c.merged = true
-		} else if c.waits != res.Message {
+		switch {
+		case res.Merged():
+			// Not told again: it may have been told in part.
+			p.done(c, res.Message, c.merge.Why)
+			p.hold(c, "it is merged, but the agent may not know")
+			return
+		case !res.Later():
+			p.hold(c, res.Message)
+			return
+		case c.waits != res.Message:
 			p.tell(c, "not merged yet, and tried again each minute: "+res.Message, "")
 		}
 		c.waits, c.next = res.Message, p.Now().Add(mergeAgain)
@@ -382,8 +382,6 @@ func (p *Autopilot) finish() {
 		c := p.card(it)
 		switch {
 		case c.settled || !asks(it):
-		case c.merged:
-			p.hold(c, "the agent has yet to be told of the merge")
 		case c.waits != "":
 			p.hold(c, "not merged: "+c.waits)
 		default:

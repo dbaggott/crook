@@ -524,23 +524,26 @@ func TestWhoMerged(t *testing.T) {
 func TestAStandingMergeIsClean(t *testing.T) {
 	allowed := func(string) error { return nil }
 	for name, c := range map[string]struct {
-		pr     prState
-		repo   string
-		allows func(string) error
-		merges bool
+		pr            prState
+		repo          string
+		allows        func(string) error
+		merges, later bool
 	}{
-		"clean":                  {pr("CLEAN"), repoJSON, allowed, true},
-		"a failing check":        {pr("UNSTABLE"), repoJSON, allowed, false},
-		"checks still run":       {pr("BLOCKED"), repoJSON, allowed, false},
-		"another branch":         {pr("CLEAN"), repoWith(`{"name":"main"}`, `{"name":"trunk"}`), allowed, false},
-		"unknown default branch": {pr("CLEAN"), repoWith(`{"name":"main"}`, `null`), allowed, false},
-		"not allowed":            {pr("CLEAN"), repoJSON, func(repo string) error { return errors.New("no " + repo) }, false},
+		"clean":                  {pr("CLEAN"), repoJSON, allowed, true, false},
+		"a failing check":        {pr("UNSTABLE"), repoJSON, allowed, false, true},
+		"checks still run":       {pr("BLOCKED"), repoJSON, allowed, false, true},
+		"another branch":         {pr("CLEAN"), repoWith(`{"name":"main"}`, `{"name":"trunk"}`), allowed, false, false},
+		"unknown default branch": {pr("CLEAN"), repoWith(`{"name":"main"}`, `null`), allowed, false, false},
+		"not allowed":            {pr("CLEAN"), repoJSON, func(repo string) error { return errors.New("no " + repo) }, false, false},
+		"a conflict":             {pr("DIRTY"), repoJSON, allowed, false, false},
+		"closed":                 {pr("BLOCKED").with(func(s *prState) { s.State = "CLOSED" }), repoJSON, allowed, false, false},
+		"head moved, checks run": {pr("BLOCKED").with(func(s *prState) { s.HeadRefOid = otherSHA }), repoJSON, allowed, false, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := gh(c.pr, merged(c.pr))
 			g.repo = c.repo
 			res, err := Merger{Runner: g}.Merge(t.Context(), mergeURL, squashPin, &inbox.Standing{Allows: c.allows})
-			if err != nil || (len(g.merges()) == 1) != c.merges || (res.State == inbox.MergeDone) != c.merges {
+			if err != nil || (len(g.merges()) == 1) != c.merges || (res.State == inbox.MergeDone) != c.merges || res.Later != c.later {
 				t.Errorf("Merge = %+v, %v, merges %q", res, err, g.merges())
 			}
 		})
