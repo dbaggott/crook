@@ -103,8 +103,12 @@ class Assistants(private val scope: CoroutineScope, private val hosts: () -> Lis
     /** The setting to show: the one whose words were written last on any machine, or null when none has answered. */
     val setting get() = settings().maxByOrNull { it.changedAtMs }
 
-    /** Whether the switch shows on: one machine that is on is enough to need turning off. */
-    val on get() = changing?.on ?: settings().any { it.on }
+    /**
+     * Whether the switch shows on: one machine that is on is enough to need
+     * turning off. One that did not answer last can't be, so it counts only when
+     * none did, and never keeps the others from being turned on.
+     */
+    val on get() = changing?.on ?: hosts().map(::answer).filter { it.state != null }.let { known -> known.filter { it.error == null }.ifEmpty { known } }.any { it.state!!.setting.on }
 
     /** What the fields show. */
     val draft get() = typed ?: setting?.let { AssistantDraft(it.words) }
@@ -118,7 +122,8 @@ class Assistants(private val scope: CoroutineScope, private val hosts: () -> Lis
     private fun settings() = hosts().mapNotNull { answer(it).state?.setting }
 
     fun type(draft: AssistantDraft) {
-        typed = draft
+        // What is as it was follows the setting again.
+        typed = draft.takeIf { it != setting?.let { set -> AssistantDraft(set.words) } }
     }
 
     /** Turns it on with the words in the fields, or off, at once and whatever they are, on every machine. */
@@ -161,7 +166,8 @@ class Assistants(private val scope: CoroutineScope, private val hosts: () -> Lis
             null to e
         }
         if (asked[host] == turn) {
-            val error = failed?.let { if (it is Refused || it.fault.answered) it.text() else "not reached, so it keeps the setting it has, on or off" }
+            // Without the server's own answer, nothing says whether a change reached it.
+            val error = failed?.let { if (it is Refused || (it.fault.answered && it.fault.down == null)) it.text() else "no answer, so it may still have the setting from before" }
             answers[host] = AssistantAnswer(state ?: answer(host).state, error)
         }
         return failed

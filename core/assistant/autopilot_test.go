@@ -606,6 +606,10 @@ func TestASettingIsKeptOnlyWhenItCanBe(t *testing.T) {
 	if again, err := f.Change(all(s), now.Add(time.Hour)); err != nil || again.ChangedAtMs != 5 {
 		t.Errorf("the same setting again is %+v, %v", again, err)
 	}
+	none := ""
+	if _, err := f.Change(inbox.AssistantRequest{Instructions: &none}, now); !errors.Is(err, ErrInvalid) {
+		t.Errorf("no instructions gave %v", err)
+	}
 	// The page takes the words with the latest time for the newest.
 	off := false
 	if s, err := f.Change(inbox.AssistantRequest{On: &off}, now.Add(time.Hour)); err != nil || s.On || s.ChangedAtMs != 5 {

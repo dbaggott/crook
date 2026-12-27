@@ -119,7 +119,13 @@ class AssistantTest {
     fun `a machine not reached is named so, and one that holds up a change does not hold up the next`() {
         older.fails = IOException(UnknownHostException("alder"))
         read()
-        assertTrue(line("alder.ts.net").startsWith("not reached, so it keeps"))
+        assertTrue(line("alder.ts.net").startsWith("no answer, so it may still"))
+        older.fails = NotServing("HTTP 502", Fault.SERVER)
+        read()
+        assertTrue(line("alder.ts.net").startsWith("no answer, so it may still"))
+        older.fails = NotServing("its crook is old", Fault.VERSION)
+        read()
+        assertEquals("its crook is old", line("alder.ts.net"))
         older.fails = null
         older.held = CompletableDeferred()
         assistants.turn(true)
@@ -131,6 +137,33 @@ class AssistantTest {
         assistants.turn(false)
         assertFalse(assistants.busy || assistants.on)
         assertEquals(listOf(false, false), fakes.values.map { it.setting.on })
+    }
+
+    @Test
+    fun `one that was on and gives no answer does not keep the others from being turned on`() {
+        fakes.values.forEach { it.setting = it.setting.copy(on = true) }
+        read()
+        older.fails = IOException("asleep")
+        assistants.turn(false)
+        assertFalse(assistants.on)
+        assistants.turn(true)
+        assertTrue(assistants.on && newer.setting.on)
+        // With no answer from any, what they said last is all there is to go by.
+        newer.fails = older.fails
+        read()
+        assertTrue(assistants.on)
+    }
+
+    @Test
+    fun `an edit taken back is none, and follows what is set elsewhere`() {
+        read()
+        val shown = assistants.draft!!
+        assistants.type(shown.copy(instructions = shown.instructions + " "))
+        assertEquals("naming is yours ", assistants.draft!!.instructions)
+        assistants.type(shown)
+        newer.setting = newer.setting.copy(instructions = "nothing", changedAtMs = 5)
+        read()
+        assertEquals("nothing", assistants.draft!!.instructions)
     }
 
     @Test
